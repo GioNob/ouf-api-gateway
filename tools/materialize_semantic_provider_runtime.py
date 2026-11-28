@@ -10,8 +10,7 @@ import json
 from pathlib import Path
 import re
 
-from tools.materialize_semantic_provider import materialize
-from tools.semantic_provider_adapter import AdapterBinding
+from tools.materialize_semantic_provider import file_reference, materialize
 from tools.semantic_provider_admission import AdmissionBinding
 from tools.semantic_provider_relay import ProviderBinding
 
@@ -42,13 +41,9 @@ def hostname(value):
     raise RuntimePlanDenied('DNS_IDENTITY_INVALID')
 
 
-def file_reference(value):
-    if not isinstance(value, str) or not re.fullmatch(r'/[A-Za-z0-9_./-]{1,255}', value) \
-            or any(part in ('', '.', '..') for part in value.split('/')[1:]):
-        raise RuntimePlanDenied('RUNTIME_FILE_REFERENCE_INVALID')
-
-
 def compile_plan(config):
+    from tools.semantic_provider_adapter import AdapterBinding
+
     exact(config, ('routes', 'adapter', 'tlsIdentities', 'dns'))
     route = config['routes']; adapter = config['adapter']; identities = config['tlsIdentities']
     exact(identities, ('adapterHostname', 'southboundHostname'))
@@ -125,11 +120,18 @@ def compile_plan(config):
     paths = [adapter[k] for k in ('receiptKeyFile', 'tlsCertificateFile', 'tlsPrivateKeyFile')]
     paths.append(adapter['provider']['ca_file'])
     for path in paths:
-        file_reference(path)
+        try:
+            file_reference(path)
+        except ValueError as exc:
+            raise RuntimePlanDenied(str(exc)) from exc
     if len(set(paths)) != len(paths):
         raise RuntimePlanDenied('DISTINCT_RUNTIME_FILES_REQUIRED')
     if adapter['provider']['ca_file'] != route['tlsProfile']['trustedCertificateFile']:
         raise RuntimePlanDenied('TRUST_BUNDLE_BINDING_MISMATCH')
+    if 'rateLimitFile' in route:
+        state = route['rateLimitStateDirectory']
+        if any(path in (route['rateLimitFile'], state) or path.startswith(state + '/') for path in paths):
+            raise RuntimePlanDenied('QUOTA_AND_OTHER_RUNTIME_FILES_MUST_BE_DISTINCT')
     # Independently derived network family is an explicit input, never inferred
     # from certificate names, domain names or the provider's current DNS answers.
     dns = config['dns']; exact(dns, ('resolvers', 'networkIPVersion', 'resolverPort'))
@@ -169,6 +171,8 @@ def compile_plan(config):
             'DNS_ALL_ANSWER_TTL_AND_FAIL_CLOSED_REFRESH', 'DOCKER_DNS_FORWARDING_BOUNDARY',
             'PROVIDER_GOVERNANCE_AND_WORKLOAD_ADMISSION', 'RESTART_RENEWAL_AND_PRODUCTION_BYPASS'],
         'installed': False, 'providerCalls': 0, 'notReleaseAcceptance': True}
+    if 'rateLimitFile' in route:
+        result['installationGates'].extend(['READ_ONLY_PROVIDER_QUOTA_DATA', 'SHARED_PERSISTENT_PROVIDER_QUOTA_STATE'])
     if len(json.dumps(result).encode()) > 131072 or len(json.dumps(adapter).encode()) > 32768:
         raise RuntimePlanDenied('CONFIGURATION_TOO_LARGE')
     return result

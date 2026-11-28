@@ -1,4 +1,15 @@
-"""Add two explicitly installed, workload-only provider routes without live writes."""
+"""Add two explicitly installed, workload-only provider routes without live writes.
+
+For D-107, rateLimitFile names a JSON file (count and timeWindowSeconds) inside
+a read-only directory bind mount. Mount the directory so an atomic file
+replacement reaches every replica. Bind rateLimitStateDirectory to the same
+persistent, writable local Linux filesystem on every southbound replica of
+this installation. Provision search/window and fetch/window with "0 0" followed
+by a newline once, before activation. Keep the two directories and their
+committed state across reloads, replacement and restart.
+Separate hosts or per-replica volumes cannot enforce this quota. The legacy
+rateLimit binding continues to compile the predecessor for D-080.
+"""
 import copy
 import json
 from pathlib import Path
@@ -7,11 +18,18 @@ from urllib.parse import urlsplit
 from tools.semantic_provider_admission import AdmissionBinding
 
 
+def file_reference(value):
+    if not isinstance(value, str) or not re.fullmatch(r'/[A-Za-z0-9_./-]{1,255}', value) \
+            or any(part in ('', '.', '..') for part in value.split('/')[1:]):
+        raise ValueError('RUNTIME_FILE_REFERENCE_INVALID')
+
+
 def materialize(existing, config):
     required = {'installation', 'issuer', 'audience', 'workload', 'scope', 'tenants',
                 'searchPath', 'fetchPath', 'searchRouteId', 'fetchRouteId',
-                'receiptKeyEnvironment', 'oidcSecretRef', 'upstream', 'tlsProfile', 'rateLimit', 'maxRequestBytes'}
-    if not isinstance(config, dict) or set(config) != required:
+                'receiptKeyEnvironment', 'oidcSecretRef', 'upstream', 'tlsProfile', 'maxRequestBytes'}
+    external_quota = {'rateLimitFile', 'rateLimitStateDirectory'}
+    if not isinstance(config, dict) or set(config) not in (required | {'rateLimit'}, required | external_quota):
         raise ValueError('explicit provider installation binding required')
     binding = AdmissionBinding(*(config[k] for k in ('installation', 'issuer', 'audience', 'workload', 'scope', 'tenants')))
     binding.validate()
@@ -63,13 +81,22 @@ def materialize(existing, config):
             or '..' in tls['trustedCertificateFile'].split('/') \
             or type(tls['verifyDepth']) is not int or not 1 <= tls['verifyDepth'] <= 5:
         raise ValueError('explicit dedicated southbound NGINX TLS profile required')
-    rate = config['rateLimit']
-    if not isinstance(rate, dict) or set(rate) != {'count', 'time_window', 'key_type', 'key', 'policy', 'rejected_code'} \
-            or type(rate.get('count')) is not int or not 1 <= rate['count'] <= 1000 \
-            or type(rate.get('time_window')) is not int or not 1 <= rate['time_window'] <= 3600 \
-            or rate.get('key_type') != 'var' or rate.get('key') != 'remote_addr' \
-            or rate.get('policy') != 'local' or rate.get('rejected_code') != 429:
-        raise ValueError('explicit bounded rate limit required')
+    if 'rateLimit' in config:
+        rate = config['rateLimit']
+        if not isinstance(rate, dict) or set(rate) != {'count', 'time_window', 'key_type', 'key', 'policy', 'rejected_code'} \
+                or type(rate.get('count')) is not int or not 1 <= rate['count'] <= 1000 \
+                or type(rate.get('time_window')) is not int or not 1 <= rate['time_window'] <= 3600 \
+                or rate.get('key_type') != 'var' or rate.get('key') != 'remote_addr' \
+                or rate.get('policy') != 'local' or rate.get('rejected_code') != 429:
+            raise ValueError('explicit bounded rate limit required')
+    else:
+        for field in external_quota:
+            file_reference(config[field])
+        state = config['rateLimitStateDirectory']
+        if any(path == state or path.startswith(state + '/')
+               for path in (config['rateLimitFile'], tls['trustedCertificateFile'])) \
+                or config['rateLimitFile'] == tls['trustedCertificateFile']:
+            raise ValueError('quota data, quota state and TLS trust must be distinct')
     if not isinstance(existing, dict) or not isinstance(existing.get('routes'), list):
         raise ValueError('existing route snapshot required')
     if any(route.get('id') in ids or route.get('uri') in paths for route in existing['routes']):
@@ -82,6 +109,8 @@ def materialize(existing, config):
         'nginxHTTPConfigurationSnippet': 'proxy_ssl_verify on;\nproxy_ssl_verify_depth '+str(tls['verifyDepth'])+';',
         'installed': False}
     template = (Path(__file__).parent/'lua/admit_semantic_provider.lua').read_text()
+    if 'rateLimitFile' in config:
+        quota_template = (Path(__file__).parent/'lua/limit_semantic_provider.lua').read_text(encoding='utf-8')
     constants = {'INSTALLATION': binding.installation, 'ISSUER': binding.issuer, 'AUDIENCE': binding.audience,
                  'WORKLOAD': binding.workload, 'SCOPE': binding.scope, 'RECEIPT_KEY_ENV': config['receiptKeyEnvironment']}
     prefix = '\n'.join('local '+key+'='+json.dumps(value) for key, value in constants.items())
@@ -89,9 +118,18 @@ def materialize(existing, config):
     strip = "return function(conf,ctx) for name,_ in pairs(ngx.req.get_headers(0)) do if name:lower():sub(1,6)=='x-ouf-' then ngx.req.clear_header(name) end end end"
     for name, method in (('search', 'POST'), ('fetch', 'GET')):
         lua = 'return function(conf,ctx)\n'+prefix+'local METHOD='+json.dumps(method)+'\nlocal PATH='+json.dumps(config[name+'Path'])+'\nlocal MAX_REQUEST_BYTES='+str(max_bytes)+'\n'+template+'\nend'
+        if 'rateLimitFile' in config:
+            quota_constants = {'RATE_FILE': config['rateLimitFile'],
+                               'STATE_PATH': config['rateLimitStateDirectory'] + '/' + name}
+            quota_prefix = ''.join('local '+key+'='+json.dumps(value)+'\n' for key, value in quota_constants.items())
+            rate_plugins = {}
+            functions = [lua, quota_prefix + quota_template]
+        else:
+            rate_plugins = {'limit-count': copy.deepcopy(rate)}
+            functions = [lua]
         result['routes'].append({'id': config[name+'RouteId'], 'uri': config[name+'Path'], 'methods': [method],
             'labels': {'ouf-managed': 'true', 'ouf-installation': binding.installation, 'ouf-mediation': 'semantic-provider-transport-v1'},
-            'plugins': {'client-control': {'max_body_size': max_bytes}, 'limit-count': copy.deepcopy(rate),
+            'plugins': {'client-control': {'max_body_size': max_bytes}, **rate_plugins,
                 'serverless-pre-function': {'phase': 'rewrite', 'functions': [strip]},
                 'openid-connect': {'client_id': binding.audience, 'client_secret': config['oidcSecretRef'],
                     'discovery': binding.issuer.rstrip('/')+'/.well-known/openid-configuration',
@@ -99,6 +137,6 @@ def materialize(existing, config):
                     'required_scopes': [binding.scope],
                     'claim_validator': {'audience': {'required': True, 'match_with_client_id': True}},
                     'set_access_token_header': False, 'set_id_token_header': False, 'set_userinfo_header': False},
-                'serverless-post-function': {'phase': 'access', 'functions': [lua]}},
+                'serverless-post-function': {'phase': 'access', 'functions': functions}},
             'upstream': {**copy.deepcopy(upstream), 'retries': 0}})
     return result

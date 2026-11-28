@@ -107,6 +107,10 @@ jobs:
         env:
           OUF_APISIX_LIVE_TEST: '1'
         run: python3 -m pytest -q tests/test_apisix_lua_schema_parity.py
+      - name: Shared Semantic provider quotas in two APISIX instances
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+        run: python3 -m pytest -q tests/test_semantic_provider_quota.py
       - name: Upload qualified Gateway release bundle
         if: success() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4

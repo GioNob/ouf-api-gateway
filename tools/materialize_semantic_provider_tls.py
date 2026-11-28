@@ -51,7 +51,8 @@ def materialize_tls(route_binding, transport, *, certificate_pem, private_key_pe
                 'ssl_protocols': 'TLSv1.2 TLSv1.3', 'ssl_session_tickets': False,
                 'ssl_trusted_certificate': tls['apisixSSLTrustedCertificate']}},
         'deployment': {'role': 'data_plane', 'role_data_plane': {'config_provider': 'yaml'}},
-        'plugins': ['client-control', 'limit-count', 'openid-connect', 'serverless-pre-function', 'serverless-post-function'],
+        'plugins': ['client-control', *(['limit-count'] if 'rateLimit' in route_binding else []),
+                    'openid-connect', 'serverless-pre-function', 'serverless-post-function'],
         'nginx_config': {'envs': [route_binding['oidcSecretRef'].removeprefix('$ENV://'),
                                   route_binding['receiptKeyEnvironment']],
             'http_configuration_snippet': tls['nginxHTTPConfigurationSnippet']}}
