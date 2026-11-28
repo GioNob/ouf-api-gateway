@@ -2,6 +2,8 @@
 
 This plan is intentionally not an APISIX startup configuration or an egress
 installation receipt. No secret value is accepted: only runtime file references.
+The southboundReplicas installation parameter defaults to one. A higher count
+requires an explicit shared Redis quota binding on the provider routes.
 """
 import argparse
 import copy
@@ -44,7 +46,12 @@ def hostname(value):
 def compile_plan(config):
     from tools.semantic_provider_adapter import AdapterBinding
 
-    exact(config, ('routes', 'adapter', 'tlsIdentities', 'dns'))
+    required = {'routes', 'adapter', 'tlsIdentities', 'dns'}
+    if not isinstance(config, dict) or set(config) not in (required, required | {'southboundReplicas'}):
+        raise RuntimePlanDenied('EXPLICIT_BINDING_REQUIRED')
+    replicas = config.get('southboundReplicas', 1)
+    if type(replicas) is not int or replicas < 1:
+        raise RuntimePlanDenied('SOUTHBOUND_REPLICA_COUNT_INVALID')
     route = config['routes']; adapter = config['adapter']; identities = config['tlsIdentities']
     exact(identities, ('adapterHostname', 'southboundHostname'))
     for value in identities.values():
@@ -99,6 +106,8 @@ def compile_plan(config):
         '0' * 64, adapter['requestTimeoutSeconds'])
     native.validate()
     routes = materialize({'routes': []}, route)
+    if replicas > 1 and 'rateLimitRedis' not in route:
+        raise RuntimePlanDenied('SHARED_PROVIDER_QUOTA_REQUIRED_FOR_MULTIPLE_REPLICAS')
     for name in ('installation', 'issuer', 'audience', 'workload', 'scope', 'tenants'):
         if route[name] != adapter['admission'][name]:
             raise RuntimePlanDenied('ADMISSION_BINDING_MISMATCH')
@@ -129,8 +138,9 @@ def compile_plan(config):
     if adapter['provider']['ca_file'] != route['tlsProfile']['trustedCertificateFile']:
         raise RuntimePlanDenied('TRUST_BUNDLE_BINDING_MISMATCH')
     if 'rateLimitFile' in route:
-        state = route['rateLimitStateDirectory']
-        if any(path in (route['rateLimitFile'], state) or path.startswith(state + '/') for path in paths):
+        state = route.get('rateLimitStateDirectory')
+        if route['rateLimitFile'] in paths or (state and any(
+                path == state or path.startswith(state + '/') for path in paths)):
             raise RuntimePlanDenied('QUOTA_AND_OTHER_RUNTIME_FILES_MUST_BE_DISTINCT')
     # Independently derived network family is an explicit input, never inferred
     # from certificate names, domain names or the provider's current DNS answers.
@@ -171,8 +181,17 @@ def compile_plan(config):
             'DNS_ALL_ANSWER_TTL_AND_FAIL_CLOSED_REFRESH', 'DOCKER_DNS_FORWARDING_BOUNDARY',
             'PROVIDER_GOVERNANCE_AND_WORKLOAD_ADMISSION', 'RESTART_RENEWAL_AND_PRODUCTION_BYPASS'],
         'installed': False, 'providerCalls': 0, 'notReleaseAcceptance': True}
-    if 'rateLimitFile' in route:
-        result['installationGates'].extend(['READ_ONLY_PROVIDER_QUOTA_DATA', 'SHARED_PERSISTENT_PROVIDER_QUOTA_STATE'])
+    if 'rateLimitFile' in route or 'southboundReplicas' in config:
+        result['southboundReplicas'] = replicas
+        quota_gates = result['installationGates']
+        if 'rateLimitFile' in route:
+            quota_gates.append('READ_ONLY_PROVIDER_QUOTA_DATA')
+        if 'rateLimitRedis' in route:
+            quota_gates.append('SHARED_PROVIDER_QUOTA_REDIS')
+        else:
+            quota_gates.append('SINGLE_SOUTHBOUND_REPLICA')
+            if 'rateLimitStateDirectory' in route:
+                quota_gates.append('PERSISTENT_PROVIDER_QUOTA_STATE')
     if len(json.dumps(result).encode()) > 131072 or len(json.dumps(adapter).encode()) > 32768:
         raise RuntimePlanDenied('CONFIGURATION_TOO_LARGE')
     return result

@@ -107,7 +107,7 @@ jobs:
         env:
           OUF_APISIX_LIVE_TEST: '1'
         run: python3 -m pytest -q tests/test_apisix_lua_schema_parity.py
-      - name: Shared Semantic provider quotas in two APISIX instances
+      - name: Semantic provider quota and southbound replica admission
         env:
           OUF_APISIX_LIVE_TEST: '1'
         run: python3 -m pytest -q tests/test_semantic_provider_quota.py

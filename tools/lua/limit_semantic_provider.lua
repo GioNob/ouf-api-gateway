@@ -13,8 +13,6 @@ ffi.cdef[[
 local C = ffi.C
 local READ_NONBLOCK, READ_WRITE = 2048, 2 -- Linux O_NONBLOCK, O_RDWR
 local LOCK_EX_NONBLOCK, WOULD_BLOCK = 6, 11 -- Linux LOCK_EX|LOCK_NB, EWOULDBLOCK
-local STATE_FILE = STATE_PATH .. '/window'
-local NEXT_FILE = STATE_PATH .. '/window.next'
 
 local function read_bounded(path, maximum)
     local fd = C.open(path, READ_NONBLOCK)
@@ -45,6 +43,18 @@ local function read_quota()
     if not count or count > 1000 or window > 3600 then return nil end
     return count, window
 end
+
+if not STATE_PATH then
+    return function(conf, ctx)
+        local count, window = read_quota()
+        if not count then return 503 end
+        ctx.var.ouf_provider_quota_count = tostring(count)
+        ctx.var.ouf_provider_quota_window = tostring(window)
+    end
+end
+
+local STATE_FILE = STATE_PATH .. '/window'
+local NEXT_FILE = STATE_PATH .. '/window.next'
 
 local function persist(dir_fd, deadline, used)
     local next_file = io.open(NEXT_FILE, 'wb')
@@ -81,8 +91,8 @@ local function reserve(dir_fd)
 end
 
 return function(conf, ctx)
-    -- All replicas on this host open the same pre-provisioned directory inode
-    -- per route. The lock survives file replacement and is released on exit.
+    -- Workers in the replica open the same pre-provisioned directory inode per
+    -- route. The lock survives file replacement and is released on exit.
     ngx.update_time()
     local stop_waiting = ngx.now() + 0.020
     for attempt = 1, 21 do
