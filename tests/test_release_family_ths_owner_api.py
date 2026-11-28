@@ -71,10 +71,10 @@ def test_predecessor_and_adopted_ids(release):
     """GW-60h-01 / GW-60h-08. Freeze both explicit predecessors independently of other families."""
     resources = json.loads((release / 'bundle.json').read_bytes())['resources']
     old = [r for r in resources if r['id'] in BASE_3D69CB4_IDS]
-    assert sha256(canonical_json(old)) == 'fd8252656d638689551ccecedc1d91a2fe46e3013b9ac12da931781b2f977cdc'
+    assert sha256(canonical_json(old)) == 'bf755e532cf17c506f3d33e5151ad9a697195f7a5272f343b933e6ec0cfd5011'
     first_pass = BASE_3D69CB4_IDS.union(THS_OWNER_IDS)
     previous = [r for r in resources if r['id'] in first_pass]
-    assert sha256(canonical_json(previous)) == 'd23523057a28383f678b09bc262fcda058742ef5ef2c96724c72c3f3fce3bb0f'
+    assert sha256(canonical_json(previous)) == 'da9bdbd817ae8c73bd34d0004d13a58374dfadd6cbbb67222d783264fe681fb7'
     ids = {r['id'] for r in resources}
     assert first_pass.union(THS_RECOVERY_IDS) <= ids
 

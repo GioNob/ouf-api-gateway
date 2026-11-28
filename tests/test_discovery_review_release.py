@@ -9,6 +9,7 @@ from jsonschema import Draft7Validator, FormatChecker
 
 from ops.apisix.deploy_internal_m2m_routes import apply, restore
 from tests.release_bundle_fixture import DISCOVERY_REVIEW_IDS
+from tests.test_dispatch_schema_contract import semantic_candidate_cases
 from tests.test_execute_delegation import Denied, Engine, KEY, human, proof, workload
 from tests.test_onboarding_review import request as review_request
 from tests.test_semantic_discovery_execute import request as discovery_request
@@ -18,12 +19,9 @@ from tools.mcp_dispatch_contract import DISCOVERY_REVIEW_MANIFEST, DISCOVERY_SCO
 
 
 def test_snapshot_provenance():
-    """GW-51J-MANIFEST / GW-59F-MANIFEST. Canonical five-row extraction from MCP cefa37c (task-59c).
-
-    json.dumps(rows, indent=2) + newline, rows in the order of the previous extraction (868daf3).
-    """
+    """MCP cefa37c extraction with the Semantic candidate-page contract from PR 71 (ee541f8)."""
     assert hashlib.sha256(DISCOVERY_REVIEW_MANIFEST.read_bytes()).hexdigest() == (
-        'fec1ea84d71464efe7bb85e618c10fae4a92dad903846b9879d04ae8a28c593d')
+        '64db66cd9d4db991faeee0dcff4649eb04f85c5795c252558edb589bec595dfe')
 
 
 @pytest.mark.parametrize('route_id', DISCOVERY_REVIEW_IDS)
@@ -93,6 +91,12 @@ def test_discovery_common_scope_and_signed_body(routes, mode):
         dispatch(routes, mode, arguments=arguments, scopes=specific)
     with pytest.raises(Denied, match='403'):
         dispatch(routes, mode, arguments=arguments, actor='AI_AGENT')
+
+
+def test_compact_candidate_page_forwards_the_signed_original_body(routes):
+    accepted, _ = semantic_candidate_cases()
+    page = next(arguments for arguments in accepted if {'cursor', 'limit', 'projection'} <= arguments.keys())
+    dispatch(routes, 'candidates', arguments=page)
 
 
 @pytest.mark.parametrize('mode', ['adopt', 'review-prepare'])

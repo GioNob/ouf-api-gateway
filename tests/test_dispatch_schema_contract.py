@@ -25,7 +25,7 @@ HANDOFF_URI = EXECUTE_PATH + '/managed.file/handoff'
 REVIEW_READ_URI = EXECUTE_PATH + '/managed.file/review-read'
 PREVIEW_URI = EXECUTE_PATH + '/managed.file/preview'
 SEMANTIC_READ_URI = EXECUTE_PATH + '/semantic/read'
-MANIFEST_SHA256 = '2d0a096c7bdfde0bbd31d57ed97f559858bf42a5058e1651982f9a92faab7326'
+MANIFEST_SHA256 = 'e57865b7089794d01ca11ff4c0de20b79e7aef40dbbc482f7e23b413e49ea221'
 THS_LINK_DISPATCH_CASES = {
     'mcp-ingestion-run-recovery-link': (
         '/api/internal/v1/onboarding/ths-links/ingestion-run-recovery',
@@ -72,6 +72,7 @@ def dispatch_body(schema, arguments):
 
 
 def test_manifest_is_exact_snapshot():
+    """The two D-103 MCP analysis rows are pinned from owner commit 85a61d5."""
     assert hashlib.sha256(MANIFEST.read_bytes()).hexdigest() == MANIFEST_SHA256
 
 
@@ -153,6 +154,19 @@ def test_review_read_forms_in_manifest_and_inline():
         assert gateway.is_valid(dict(body, Arguments=args)) == tool.is_valid(args) == allowed
 
 
+def semantic_candidate_cases():
+    legacy = {'requestId': '11111111-1111-4111-8111-111111111111'}
+    page = dict(legacy, projection='COMPACT', limit=64, cursor='A' * 88, includeState=True)
+    return (
+        [legacy, dict(legacy, includeState=True), dict(legacy, projection='COMPACT'),
+         dict(legacy, cursor=page['cursor']), dict(legacy, limit=1), page],
+        [dict(legacy, includeState='true'), {'projection': 'COMPACT'},
+         dict(page, analysisId='a' * 64), dict(page, limit=0), dict(page, limit=65),
+         dict(page, limit=1.5), dict(page, projection='FULL'), dict(page, cursor='A' * 87),
+         dict(page, cursor='A' * 87 + '\n')],
+    )
+
+
 def wave2_dispatch_cases(routes=()):
     exact = review_request('review-read')['Arguments']
     latest = {'sourceId': exact['sourceId'], 'view': 'LATEST'}
@@ -162,10 +176,7 @@ def wave2_dispatch_cases(routes=()):
     other = '22222222-2222-4222-8222-222222222222'
     cases = {
         EXECUTE_PATH + '/semantic/discovery/candidates': (
-            '/api/internal/v1/semantic/discovery/candidates',
-            [{'requestId': asset, 'includeState': True}],
-            [{'requestId': asset, 'includeState': 'true'}, {'includeState': True},
-             {'requestId': asset, 'analysisId': checksum}],
+            '/api/internal/v1/semantic/discovery/candidates', *semantic_candidate_cases(),
         ),
         HANDOFF_URI: (
             '/api/internal/v1/onboarding/managed-file-mcp/handoff',

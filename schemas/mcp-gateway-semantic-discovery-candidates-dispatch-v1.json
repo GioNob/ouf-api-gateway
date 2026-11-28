@@ -44,6 +44,20 @@
         },
         "includeState": {
           "type": "boolean"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 88,
+          "maxLength": 88,
+          "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])"
+        },
+        "projection": {
+          "const": "COMPACT"
         }
       }
     },
