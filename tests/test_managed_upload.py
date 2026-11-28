@@ -50,6 +50,12 @@ def test_media_type_outside_allowlist_never_reaches_owner(media_type):
     with pytest.raises(Denied) as rejected:
         execute({'Content-Type': media_type})
     assert rejected.value.args == (415,)
+    assert rejected.value.response_status == 415
+    assert rejected.value.response_content_type == b'application/problem+json'
+    problem = json.loads(rejected.value.response_body)
+    assert problem['type'] == 'urn:ouf:problem:invalid_tool_arguments'
+    assert problem['code'] == 'INVALID_TOOL_ARGUMENTS'
+    assert problem['status'] == 415
 
 @pytest.mark.parametrize('change',[
     {'Content-Type':None}, {'Content-Type':''}, {'Content-Length':'0'},

@@ -75,6 +75,8 @@ class Engine:
         def denied(code):
             error = Denied(code)
             error.response_body = self.response_body
+            error.response_content_type = ngx[b'header'][b'content_type']
+            error.response_status = ngx[b'status']
             raise error
         def set_header(name,value): self.headers[name.lower()]=value
         def clear_header(name): self.headers.pop(name.lower(),None)
