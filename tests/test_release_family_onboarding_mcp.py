@@ -43,7 +43,7 @@ def test_baseline_and_snapshot(artifact):
     resources = json.loads((artifact / 'bundle.json').read_bytes())['resources']
     baseline = [r for r in resources if r['id'] in BASELINE_3D69CB4_IDS]
     assert {r['id'] for r in baseline} == BASELINE_3D69CB4_IDS
-    assert sha256(canonical_json(baseline)) == 'bf755e532cf17c506f3d33e5151ad9a697195f7a5272f343b933e6ec0cfd5011'
+    assert sha256(canonical_json(baseline)) == '077c4d325201bfa50e7e0e751051ebc743eb9a7424d81deb529040aaf7025210'
     snapshot = json.loads(ONBOARDING_MANIFEST.read_bytes())
     assert sha256(canonical_json(snapshot['capabilities'])) == '79b0639a09acd77deca7e463842d040b1447aeecfc22d61b55a2d3c4a8e4e0d6'
     assert snapshot['provenance']['commit'] == '4b395686ab1dccb80e37e63d26a8228b472d05ac'

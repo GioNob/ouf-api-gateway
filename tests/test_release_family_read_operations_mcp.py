@@ -49,7 +49,7 @@ def test_predecessor_and_adopted_ids(artifact):
     """GW-60d-01. Pin the explicit predecessor independently of future families."""
     rows = resources(artifact)
     baseline = [r for r in rows if r['id'] in BASELINE_51M_IDS]
-    assert digest(canonical(baseline)) == 'bf755e532cf17c506f3d33e5151ad9a697195f7a5272f343b933e6ec0cfd5011'
+    assert digest(canonical(baseline)) == '077c4d325201bfa50e7e0e751051ebc743eb9a7424d81deb529040aaf7025210'
     assert {r['id'] for r in rows}.issuperset(READ_OPERATIONS_IDS)
     assert set(READ_OPERATIONS_IDS) == ROUTES.keys()
     assert 'mcp-ingestion-history' not in {r['id'] for r in rows}

@@ -160,7 +160,7 @@ def semantic_candidate_cases():
     return (
         [legacy, dict(legacy, includeState=True), dict(legacy, projection='COMPACT'),
          dict(legacy, cursor=page['cursor']), dict(legacy, limit=1), page],
-        [dict(legacy, includeState='true'), {'projection': 'COMPACT'},
+        [dict(legacy, includeState='true'), {'includeState': True}, {'projection': 'COMPACT'},
          dict(page, analysisId='a' * 64), dict(page, limit=0), dict(page, limit=65),
          dict(page, limit=1.5), dict(page, projection='FULL'), dict(page, cursor='A' * 87),
          dict(page, cursor='A' * 87 + '\n')],

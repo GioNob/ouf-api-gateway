@@ -59,7 +59,7 @@ def test_release_additions_preserve_predecessor_resources_and_placeholders(bundl
     """GW-51J-PARITY / GW-51I-BUNDLE-PARITY / GW-51D3-BASELINE-PARITY."""
     task_51j = [row for row in bundle['resources'] if row['id'] in BASELINE_3D69CB4_IDS - set(SEARCH_IDS)]
     assert len(task_51j) == 29 and sha256(canonical_json(task_51j)) == (
-        '67e06470741e5ca48f690b6be315652d79e48f8b9a495f74700f02c6a4712bd3')
+        '3eeb08e6c5a82572c392999f437d0b8867757d0b8962cc10a6bbb1508d66eb90')
     predecessor = [row for row in task_51j if row['id'] not in DISCOVERY_REVIEW_IDS]
     assert len(predecessor) == 24 and sha256(canonical_json(predecessor)) == TASK_51I_RESOURCES_SHA256
     retained = [item for item in predecessor if item['id'] not in PICKER_IDS]
@@ -73,7 +73,7 @@ def test_v3_preserves_baseline_resources_and_placeholders(bundle):
     """GW-60J-01. Pin the 3d69cb4 route set with the D-103 candidate-page schema."""
     baseline = [row for row in bundle['resources'] if row['id'] in BASELINE_3D69CB4_IDS]
     assert {row['id'] for row in baseline} == BASELINE_3D69CB4_IDS
-    assert sha256(canonical_json(baseline)) == 'bf755e532cf17c506f3d33e5151ad9a697195f7a5272f343b933e6ec0cfd5011'
+    assert sha256(canonical_json(baseline)) == '077c4d325201bfa50e7e0e751051ebc743eb9a7424d81deb529040aaf7025210'
     assert bundle['resourcesSha256'] == sha256(canonical_json(bundle['resources']))
     names = set(placeholder_names(baseline))
     placeholders = [p for p in bundle['placeholders'] if p['name'] in names]

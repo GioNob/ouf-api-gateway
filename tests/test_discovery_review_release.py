@@ -40,7 +40,7 @@ def test_release_schema_matches_manifest(routes, route_id):
     assert fields['MaxResultBytes']['maximum'] == maximum
 
 
-def dispatch(routes, mode, *, scopes=None, actor='HUMAN', arguments=None):
+def dispatch(routes, mode, *, scopes=None, actor='HUMAN', arguments=None, limit_member=None):
     review = mode == 'review-prepare'
     route = routes[('mcp-managed-file-' if review else 'mcp-semantic-discovery-') + mode]
     body = review_request() if review else discovery_request(mode)
@@ -55,6 +55,8 @@ def dispatch(routes, mode, *, scopes=None, actor='HUMAN', arguments=None):
                'X-Correlation-ID': body['CorrelationID'], 'Idempotency-Key': body['IdempotencyKey'],
                'X-Tool-Attempt-ID': body['AttemptID']}
     engine = Engine(workload(), headers, body, uri=route['uri'])
+    if limit_member is not None:
+        engine.body = engine.body.replace(b'"limit": 1', limit_member)
     keys = {b'DELEGATION_KEY': KEY.encode(), b'DISCOVERY_KEY': b'45' * 32, b'OWNER_KEY': b'cd' * 32}
     engine.lua.globals()[b'os'][b'getenv'] = keys.get
     ctx = matched_route_context(engine, route)
@@ -62,7 +64,7 @@ def dispatch(routes, mode, *, scopes=None, actor='HUMAN', arguments=None):
     run_dispatch_rewrite(engine, route, ctx)
     schema = route['plugins']['request-validation']['body_schema']
     if actor == 'HUMAN':
-        Draft7Validator(schema, format_checker=FormatChecker()).validate(body)
+        Draft7Validator(schema, format_checker=FormatChecker()).validate(json.loads(original))
     if mode in ('candidates', 'adopt'):
         # Simulate a validator that rewrites JSON whitespace after the rewrite phase.
         engine.body = json.dumps(body, separators=(',', ':')).encode()
@@ -97,6 +99,17 @@ def test_compact_candidate_page_forwards_the_signed_original_body(routes):
     accepted, _ = semantic_candidate_cases()
     page = next(arguments for arguments in accepted if {'cursor', 'limit', 'projection'} <= arguments.keys())
     dispatch(routes, 'candidates', arguments=page)
+
+
+@pytest.mark.parametrize('member', [b'"limit": 1.0', b'"limit": 1e0', br'"l\u0069mit": 1.0'])
+def test_candidate_limit_rejects_floating_point_tokens_in_original_body(routes, member):
+    with pytest.raises(Denied, match='400') as error:
+        dispatch(routes, 'candidates', arguments={'limit': 1}, limit_member=member)
+    assert json.loads(error.value.response_body)['code'] == 'INVALID_TOOL_ARGUMENTS'
+
+
+def test_candidate_limit_preserves_escaped_integer_member(routes):
+    dispatch(routes, 'candidates', arguments={'limit': 1}, limit_member=br'"l\u0069mit": 1')
 
 
 @pytest.mark.parametrize('mode', ['adopt', 'review-prepare'])
