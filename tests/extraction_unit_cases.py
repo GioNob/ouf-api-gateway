@@ -44,6 +44,9 @@ def unit_cases():
     proposal = dict(legacy, contract=CONTRACT)
     yield 'source.onboarding.review.prepare', [
         (review, True), (dict(review, executionProposal=legacy), True), (dict(review, executionProposal=proposal), True),
+        (dict(review, executionProposal={k: v for k, v in proposal.items() if k != 'limits'}), True),
+        (dict(review, executionProposal=dict(proposal, limits={'maxRows': 17})), True),
+        (dict(review, executionProposal=dict(proposal, limits={'other': 17})), False),
         (dict(review, executionProposal=dict(legacy, contract='typed-csv:v2')), False),
         (dict(review, executionProposal=dict(proposal, udp=dict(proposal['udp'], spatial={}))), False),
         (dict(review, candidateAction='WITHDRAW', executionProposal=proposal), False),

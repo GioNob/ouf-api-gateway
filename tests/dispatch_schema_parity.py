@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 from tests.release_bundle_fixture import ci_profile, load_release_routes
 from tests.extraction_unit_cases import unit_cases
+from tools.release_family_read_operations_mcp import ROUTES as READ_IDS, arguments as read_arguments
 from tests.schema_corpus import corpus
 from tests.test_dispatch_schema_contract import dispatch_body, dispatch_profiles
 from tests.test_execute_delegation import runtime
@@ -126,7 +127,9 @@ def cases(routes):
         schema = route['plugins']['request-validation']['body_schema']
         capability = bound_capability(schema)
         route_id = route['id']
-        if route_id in PICKER_ROUTES:
+        if route_id in READ_IDS:
+            source = read_arguments(capability)
+        elif route_id in PICKER_ROUTES:
             _, field, _ = PICKER_ROUTES[route_id]
             source = picker_contract(route_id)[field]
         elif capability in contracts:
@@ -136,7 +139,7 @@ def cases(routes):
         check = Draft202012Validator(source, format_checker=WIRE_FORMATS)
         for arguments in corpus(source, fixtures(capability)):
             result.append((uri, dispatch_body(schema, copy.deepcopy(arguments)), check.is_valid(arguments), 'current'))
-        if route_id not in PICKER_ROUTES:
+        if capability in contracts and route_id not in PICKER_ROUTES:
             for arguments, verdict in units.get(contracts[capability].get('toolName'), []):
                 assert check.is_valid(arguments) == verdict
                 result.append((uri, dispatch_body(schema, arguments), verdict, 'current'))

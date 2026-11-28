@@ -10,7 +10,7 @@ from tests.test_dispatch_schema_contract import dispatch_body
 from tests.test_execute_delegation import Engine, human, proof, workload
 from tests.test_value_type_schemas import matched_route_context, routes, run_dispatch_rewrite
 from tools.gateway_release_bundle import canonical, digest
-from tools.mcp_dispatch_contract import MANIFEST, capability_contracts
+from tools.mcp_dispatch_contract import DISCOVERY_REVIEW_MANIFEST, MANIFEST, capability_contracts
 
 
 @pytest.mark.parametrize('tool,vectors', list(unit_cases()))
@@ -59,13 +59,17 @@ def test_local_plan_and_upload_manifest():
 
 
 def test_historical_preview_and_proposal_fragments():
-    """GW-62D-PREDECESSOR. Canonical schema bytes from 3d69cb4."""
+    """GW-62D-PREDECESSOR. Preserve the historical preview and the exact 59f proposal."""
     rows = capability_contracts()
     preview = rows['ouf.managed-source.preview']['inputSchema']
     assert digest(canonical(preview['oneOf'][:-3])) == '6e237f6562fe96099883e4102c4a5b6994e7378feac31de58c684ea1aa31b717'
     review = rows['ouf.managed-source.onboarding.review.prepare']['inputSchema']
     legacy, managed = review['properties']['executionProposal']['oneOf']
-    assert digest(canonical(legacy)) == 'd1e43087b1940816c90eec6b4769b6d467716a2d19e26c055f3d1c54fc7f4b97'
+    historical, = (row['inputSchema'] for row in json.loads(DISCOVERY_REVIEW_MANIFEST.read_bytes())
+                   if row['toolName'] == 'source.onboarding.review.prepare')
+    assert legacy == historical['properties']['executionProposal']
+    assert managed['properties']['limits'] == legacy['properties']['limits']
+    assert managed['required'] == [*legacy['required'], 'contract']
     args = dict(execution_proposal('string'), contract=CONTRACT)
     assert not Draft202012Validator(legacy).is_valid(args)
     assert Draft202012Validator(managed).is_valid(args)

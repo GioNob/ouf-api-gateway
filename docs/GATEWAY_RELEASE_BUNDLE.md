@@ -2,7 +2,7 @@
 
 ## Unità di estrazione e upload XLSX (F1–F2, task-62d)
 
-Il bundle include le rotte POST esistenti `mcp-managed-file-profile` e
+La famiglia Onboarding MCP del bundle v3 pubblica le rotte POST esistenti `mcp-managed-file-profile` e
 `mcp-managed-file-upload`. Entrambe raggiungono l’owner Onboarding attraverso
 `/internal/capabilities/v1/execute/managed.file/{profile,upload}`.
 
@@ -11,14 +11,16 @@ Il bundle include le rotte POST esistenti `mcp-managed-file-profile` e
 | `mcp-managed-file-preview` | `UNITS` richiede `profileId` e accetta `assetId`, `offset` e `limit`. `UNIT` richiede anche `unitRef` e ammette la paginazione per intervallo oppure per `distinctValuesCursor`. |
 | `mcp-managed-file-profile` | `readOptions.xlsx.headerRows` associa da 1 a 64 chiavi `sheet:<n>` a righe di intestazione numerate da 1. |
 | `mcp-managed-file-create` | `unitProfileRef` identifica l’unità. L’owner verifica la concordanza degli eventuali identificativi storici. |
-| `mcp-managed-file-review-prepare` | `unitProfileRef` e proposta `ouf.managed-unit-execution-proposal.v1`. La proposta CSV storica conserva la forma senza il campo `contract`. |
+| `mcp-managed-file-review-prepare` | `unitProfileRef` e proposta `ouf.managed-unit-execution-proposal.v1`. Entrambi i rami ammettono `limits` assente o parziale e respingono campi sconosciuti. Il ramo storico conserva la forma senza `contract`. |
 | `mcp-source-revision-prepare` | La sostituzione accetta uno fra `unitProfileRef` e `assetRef`, conserva le regole per `newColumns` e inoltra `If-Match` da `expectedVersion`. Il ramo `changes` esclude la selezione dell’unità entrante. |
 
 Il Gateway firma e inoltra l’envelope JSON attraverso il binding esistente.
 `source.analysis.plan` è locale al MCP. Il controllo della disponibilità del
-profilo e della corrispondenza degli hash spetta all’owner. Per la review lo
-schema corrente proviene da `contracts/mcp-capabilities.json`. L’estratto
-storico 51j continua a fornire le quattro dichiarazioni discovery.
+profilo e della corrispondenza degli hash spetta all’owner. Per la review il
+compilatore combina la proposta storica di 59f in
+`contracts/mcp-discovery-review-capabilities.json` con i frammenti unità di
+`contracts/mcp-capabilities.json`. Per il profilo estende gli argomenti del
+manifest Onboarding R-050 con `readOptions`.
 
 **Registro D-065.** `gateway.managedUploadMediaTypes` è una stringa pubblica
 del profilo d’installazione. Contiene media type MIME minuscoli, separati da
@@ -83,6 +85,36 @@ I PET `GW-51J-MANIFEST`, `GW-51J-SCHEMA`, `GW-51J-FORWARD`, `GW-51J-SCOPE`,
 `GW-51J-PARITY` verifica il digest delle precedenti 24 risorse in
 [`test_r2b_release.py`](../tests/test_r2b_release.py).
 
+## Pagine THS, approvazioni e autorizzazione (D-087, 60f)
+
+Onboarding gestisce sessione e CSRF per le pagine e i callback. Le API di approvazione
+e le operazioni amministrative GET e POST conservano il bearer per la verifica dell’owner.
+Prima del rilascio, il profilo dell’esecutore deve fornire `count` e `timeWindowSeconds`
+per `gateway.rateLimits.thsApprovals` e `gateway.rateLimits.thsAuthorization`.
+I quattro valori sono interi e provengono da `limit-count.count` e `limit-count.time_window`
+delle rispettive rotte installate. PUT e DELETE amministrativi restano da valutare con l’owner.
+
+I PET da `GW-60f-01` a `GW-60f-08` verificano il sottoinsieme di base, i corpi APISIX,
+i conflitti, il ritorno, i deployer legacy e gli header inoltrati. La prova sull’inventario
+richiede i due export sanificati del task. [Test della famiglia](../tests/test_release_family_ths_pages.py)
+### Limiti dell'acquisizione derivati da Onboarding (59f)
+
+Lo snapshot delle cinque righe viene ora dal manifest MCP `cefa37c`
+(1.18.0-onboarding-next-v1, task-59c), con lo stesso ordine e la stessa
+serializzazione (`json.dumps(rows, indent=2)` più il ritorno a capo). Cambia
+solo `review-prepare`: `executionProposal.limits` e i suoi tre campi sono
+facoltativi, perché Onboarding calcola i tetti dal profilo del file e l'agente
+può solo restringerli. Tipi, minimi, massimi e oggetto chiuso restano uguali.
+Le richieste del MCP in esercizio, che inviano i tre limiti, restano valide.
+
+`draftAssetRef` e `revisionAssetRef` sono contesto locale del MCP, come
+`analysisId`: l'orchestrazione li toglie prima del dispatch
+(`withoutDraftContext`). La proiezione del Gateway li esclude, quindi la rotta
+resta chiusa. I PET `GW-59F-ACCEPT`, `GW-59F-BOUNDS`, `GW-59F-LOCAL` e
+`GW-59F-WIRE` sono in
+[`test_review_prepare_limits_optional.py`](../tests/test_review_prepare_limits_optional.py).
+Il rilascio di questo Gateway precede quello del MCP del task-59c.
+
 ## Rotte del rilascio
 
 | ID rotta | Metodo e percorso | Capability | Backend logico |
@@ -107,13 +139,13 @@ la validazione del corpo. [Schema della conferma](../schemas/ths-resolution-pack
 
 Il bundle incrementale contiene le risorse APISIX in tabella e quelle del
 secondo giro D-085 riportate più avanti.
-Il contratto `ouf.gateway-release-bundle.v2` usa i segnaposto D-058 per host,
+Il contratto `ouf.gateway-release-bundle.v3` usa i segnaposto D-058 per host,
 porta intera, discovery OIDC, audience, riferimento al segreto client e label
-d’installazione. Il manifest `ouf.gateway-release-manifest.v2` riporta commit,
+d’installazione. Il manifest `ouf.gateway-release-manifest.v3` riporta commit,
 workflow, ID del run e digest.
 
-L’elenco `retired` dichiara due rotte create a mano che duplicano percorso,
-metodo e `vars` delle rotte Ingestion governate. Ogni voce riporta i `vars` letterali
+Nell’elenco `retired` le due rotte sostituite duplicano percorso, metodo e
+`vars` delle rotte Ingestion governate. Le due voci riportano i `vars` letterali
 della rotta legacy: le classi di caratteri sono scritte in un altro ordine, con la stessa
 semantica, e l’esecutore rimuove solo una rotta con quei `vars` esatti. Bundle e manifest riportano
 `retiredSha256`, lo SHA-256 del JSON canonico di `retired`.
@@ -124,9 +156,17 @@ semantica, e l’esecutore rimuove solo una rotta con quei `vars` esatti. Bundle
 | `r4a-ingestion-human-run-read` | `trusted-human-ingestion-run-read` |
 | `r4a-ingestion-human-run-resume` | `trusted-human-ingestion-run-resume` |
 
-L’esecutore di task-51h2 mostra le rimozioni nel plan sottoposto all’operatore
-HUMAN e verifica la corrispondenza di selettori e `vars` prima di rimuovere
-ciascuna rotta. Ritorno e compensazione ricreano le rotte rimosse.
+Le due copie disattivate della ricerca correlata hanno `supersededBy: null`.
+Per ciascun ID il digest copre anche il motivo pubblico e il `match` letterale
+di selettori, stato ed etichette. Un campo assente nell’export vale `null`.
+Prima del rilascio v3 va attivato l’esecutore aggiornato di `ouf-deploy` (task-60k).
+Il plan HUMAN mostra l’ID e «da rimuovere (obsoleta: motivo)» oppure «già assente».
+L’apply verifica il corpo approvato e conferma ogni assenza. Al ritorno l’esecutore
+ripristina e rilegge il corpo del primo snapshot se l’ID è libero. Un corpo diverso
+richiede riconciliazione. Un ID già assente al primo plan resta assente.
+I PET `GW-60J-01`–`03` verificano i 31 ID di `3d69cb4` con i corpi aggiornati al 62d-b e le quattro identità
+in `tests/test_r2b_release.py`. I PET `GW-60J-04`–`06` coprono gli errori statici,
+il caricamento in CI e i valori JSON letterali in `tests/test_gateway_release_bundle.py`.
 
 Il job `config-contract` genera il bundle dal commit testato sia su `push` sia
 su `pull_request` e risolve i segnaposto con un profilo di test. Il gate esegue
