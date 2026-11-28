@@ -31,11 +31,13 @@ local length = headers['content-length']
 local hash = headers['x-content-sha256']
 local file_id = headers['x-ouf-file-id']
 local key = headers['idempotency-key']
+local media_type = headers['content-type']
 if type(length) ~= 'string' or not length:match('^[1-9][0-9]*$') or #length > 8
     or tonumber(length) > 10485760 or type(hash) ~= 'string' or not hash:match('^sha256:[0-9a-f]+$')
     or #hash ~= 71 or type(file_id) ~= 'string' or not file_id:match('^file_[A-Za-z0-9_-]+$')
     or #file_id > 133 or type(key) ~= 'string' or not key:match('^[A-Za-z0-9_.:-]+$')
-    or #key > 128 or headers['content-type'] ~= 'text/csv' then return fail(400) end
+    or #key > 128 or type(media_type) ~= 'string' or media_type == '' then return fail(400) end
+if media_type ~= 'text/csv' then return fail(415) end
 for name, _ in pairs(headers) do
     local lower = name:lower()
     if lower:sub(1,6) == 'x-ouf-' or lower == 'authorization' or lower == 'cookie'

@@ -23,7 +23,7 @@ def execute(changes=None,delegation=None,uri=URI):
         'X-OUF-Managed-File-Receipt':'forged','Cookie':'secret',
     }
     headers.update(changes or {})
-    engine=Engine(workload(),headers,uri=uri)
+    engine=Engine(workload(),{name: value for name, value in headers.items() if value is not None},uri=uri)
     engine.body=CSV
     engine.lua.globals()[b'ngx'][b'req'][b'read_body']=lambda:pytest.fail('Gateway buffered the CSV')
     engine.lua.globals()[b'ngx'][b'req'][b'get_body_data']=lambda:pytest.fail('Gateway read the CSV')
@@ -45,11 +45,17 @@ def test_signed_metadata_and_exact_unmodified_stream():
     assert b'authorization' not in engine.headers and b'x-ouf-delegation' not in engine.headers
     assert b'x-ouf-file-id' not in engine.headers
 
+@pytest.mark.parametrize('media_type', ['application/json', 'multipart/form-data'])
+def test_media_type_outside_allowlist_never_reaches_owner(media_type):
+    with pytest.raises(Denied) as rejected:
+        execute({'Content-Type': media_type})
+    assert rejected.value.args == (415,)
+
 @pytest.mark.parametrize('change',[
-    {'Content-Type':'application/json'}, {'Content-Length':'0'},
+    {'Content-Type':None}, {'Content-Type':''}, {'Content-Length':'0'},
     {'Content-Length':'10485761'}, {'Content-Length':'100000000'},
     {'X-Content-SHA256':'sha256:'+'A'*64}, {'X-OUF-File-ID':'other'},
-    {'Idempotency-Key':'../../wrong'},
+    {'Idempotency-Key':'../../wrong'}, {'Content-Type':'application/json', 'X-Content-SHA256':'bad'},
 ])
 def test_invalid_stream_metadata_never_reaches_owner(change):
     with pytest.raises(Denied) as rejected:

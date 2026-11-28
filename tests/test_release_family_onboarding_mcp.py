@@ -334,9 +334,10 @@ def check_onboarding_http(release, request, token, installation):
         if route_id == UPLOAD_ID:
             assert received == CSV and receipt['fileId'] == 'file_fixture'
             assert receipt['expectedLength'] == len(CSV) and receipt['expectedHash'] == 'sha256:' + sha256(CSV)
-            for field, bad in [('Content-Type', 'multipart/form-data'), ('X-Content-SHA256', 'bad')]:
+            for field, bad, expected in [('Content-Type', 'multipart/form-data', 415),
+                                         ('X-Content-SHA256', 'bad', 400)]:
                 assert request('POST', route['uri'], body, token('SERVICE'), delegation,
-                               extra_headers={**headers, field: bad})[0] == 400
+                               extra_headers={**headers, field: bad})[0] == expected
         else:
             assert json.loads(received) == body and receipt['bodyHash'] == sha256(received)
 
