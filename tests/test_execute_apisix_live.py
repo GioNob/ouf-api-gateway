@@ -80,10 +80,10 @@ def start_source_api_fixture(folder, owners, profile):
     handler = server.RequestHandlerClass
 
     class CaptureReceipt(handler):
-        def handle_request(self):
+        def do_POST(self):
             with receipts.open('a', encoding='ascii') as stream:
-                stream.write(self.headers[source_api.HEADER] + '\n')
-            super().handle_request()
+                stream.write(self.headers.get(source_api.HEADER, '') + '\n')
+            super().do_POST()
 
     server.RequestHandlerClass = CaptureReceipt
     threading.Thread(target=server.serve_forever, daemon=True).start()
