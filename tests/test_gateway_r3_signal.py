@@ -1,16 +1,21 @@
 import json
 import os
+import shlex
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from configparser import ConfigParser
+from contextlib import redirect_stdout
 from dataclasses import replace
 from datetime import datetime, timezone
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from tools import gateway_operational_collector as collector
-from tools.gateway_r3_alerts import GatewayR3Alerts
+from tools import gateway_r3_alerts
 from tools.operational_alert_outbox import AlertBlocked, AlertDestination, AlertOutcome
 from tools.operational_incidents import SQLiteOperationalIncidentStore
 
@@ -89,7 +94,8 @@ class GatewayR3Test(unittest.TestCase):
                 'tenant': 'fixture-tenant'}
 
     def alerts(self, *, deputy=None):
-        return GatewayR3Alerts(self.store, primary=self.primary, deputy=deputy or self.deputy, authorize=self.authorize)
+        return gateway_r3_alerts.GatewayR3Alerts(
+            self.store, primary=self.primary, deputy=deputy or self.deputy, authorize=self.authorize)
 
     def test_outage_escalation_and_recovery_keep_one_episode_across_restart(self):
         self.assertEqual(self.sample(health(self.now)), 0)
@@ -224,6 +230,70 @@ class GatewayR3Test(unittest.TestCase):
         alerts.run_once(channels)
         recovery = [call[0] for call in transport.calls if call[0]['phase'] == 'RECOVERY']
         self.assertEqual([payload['incidentRef'] for payload in recovery], [first, first])
+
+    def test_timer_starts_dispatcher_against_probe_store_for_both_roles(self):
+        root = Path(__file__).resolve().parents[1] / 'ops' / 'systemd'
+
+        def unit(name):
+            config = ConfigParser(interpolation=None)
+            with (root / name).open(encoding='utf-8') as source:
+                config.read_file(source)
+            return config
+
+        timer = unit('ouf-gateway-semantic-provider-probe.timer')
+        probe_name = timer['Timer']['Unit']
+        probe = unit(probe_name)
+        alert_name = 'ouf-gateway-semantic-provider-alerts.service'
+        self.assertIn(alert_name, probe['Unit']['Wants'].split())
+        dispatcher = unit(alert_name)
+        self.assertIn(probe_name, dispatcher['Unit']['After'].split())
+        command = shlex.split(dispatcher['Service']['ExecStart'])
+        probe_command = shlex.split(probe['Service']['ExecStart'])
+        self.assertEqual(command[1:3], ['-m', 'tools.gateway_r3_alerts'])
+        self.assertEqual(command[3:], ['--store', probe_command[probe_command.index('--store') + 1]])
+
+        self.alerts().configure()
+        self.sample(health(self.now, ready=False))
+        transport = FakeTransport(self.store)
+        runtime = SimpleNamespace(bindings=lambda: (self.primary, self.deputy, self.authorize,
+                                                    {transport.transport_ref: transport}))
+        with patch.dict(sys.modules, {'fixture_r3_runtime': runtime}), patch.dict(
+                os.environ, {'OUF_GATEWAY_R3_ALERT_RUNTIME': 'fixture_r3_runtime:bindings'}), redirect_stdout(StringIO()):
+            self.assertEqual(gateway_r3_alerts.main([command[3], str(self.args.store)]), 0)
+        self.assertEqual([(call[1], call[0]['incidentRef']) for call in transport.calls],
+                         [(role.recipient_ref, self.outage().incident_id) for role in (self.primary, self.deputy)])
+
+    def test_closed_outage_is_dispatched_from_history_when_first_run_is_late(self):
+        self.alerts().configure()
+        self.sample(health(self.now, ready=False))
+        first = self.outage().incident_id
+        self.now += 300
+        self.sample(health(self.now))
+        self.now += 300
+        self.sample(health(self.now, ready=False))
+        second = self.outage().incident_id
+        self.now += 300
+        self.sample(health(self.now))
+        self.assertNotEqual(first, second)
+        with self.assertRaises(KeyError):
+            self.store.get(first)
+
+        transport = FakeTransport(self.store)
+        channels = {transport.transport_ref: transport}
+        self.alerts().run_once(channels)
+        self.store.close()
+        self.store = transport.store = self.open_store()
+        for _ in range(4):
+            self.alerts().run_once(channels)
+
+        for role in (self.primary, self.deputy):
+            calls = [(payload['incidentRef'], payload['phase'], payload['impactSummary'])
+                     for payload, recipient, *_ in transport.calls if recipient == role.recipient_ref]
+            self.assertCountEqual(calls, [(incident, phase, summary) for incident in (first, second)
+                                         for phase, summary in (
+                                             ('PROBLEM', collector.SEMANTIC_EVENTS['STOPPED']),
+                                             ('RECOVERY', self.outage().impact_summary))])
+        self.assertEqual(self.outage().lifecycle_state, 'RESOLVED')
 
     def test_alert_failure_revocation_and_restart_preserve_role_independence(self):
         self.alerts().configure()

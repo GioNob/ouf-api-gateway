@@ -1,6 +1,7 @@
 [Unit]
 Description=OUF Gateway semantic provider R3 health probe
 After=local-fs.target ouf-semantic-provider-r3-health.service
+Wants=ouf-gateway-semantic-provider-alerts.service
 
 [Service]
 Type=oneshot

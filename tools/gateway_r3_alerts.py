@@ -1,14 +1,26 @@
 """Gateway host entry point for D-061 R3 alerts.
 
 Installation supplies two governed destinations and calls configure() with
-HUMAN authority. The host scheduler calls run_once() with current owner-local
-authorization and qualified transports keyed by their installation references.
-Both operations use the same incident database as the Gateway collector.
+HUMAN authority. For scheduled dispatch, the installation sets
+OUF_GATEWAY_R3_ALERT_RUNTIME to an installed module:factory in the systemd
+environment file. The zero-argument factory returns (primary, deputy,
+authorize, transports) with current owner-local authorization and qualified
+transports keyed by their installation references. Both operations use the
+same incident database as the Gateway collector.
 """
 from __future__ import annotations
 
+import argparse
+import json
+import os
+import sys
+from collections.abc import Mapping
+from importlib import import_module
+from pathlib import Path
+
 from tools.gateway_operational_collector import SEMANTIC_INCIDENT_KEYS
 from tools.operational_alert_outbox import AlertBlocked, AlertDestination, AlertOutbox
+from tools.operational_incidents import SQLiteOperationalIncidentStore
 
 
 class GatewayR3Alerts:
@@ -55,3 +67,37 @@ class GatewayR3Alerts:
                 results[role] = {'status': str(error), 'providerCalls': 0}
             results[role]['reconciliationStatus'] = reconciliation_status
         return results
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--store', type=Path, required=True)
+    args = parser.parse_args(argv)
+
+    module, _, factory = os.environ.get('OUF_GATEWAY_R3_ALERT_RUNTIME', '').partition(':')
+    try:
+        primary, deputy, authorize, transports = getattr(import_module(module), factory)()
+        if not callable(authorize) or not isinstance(transports, Mapping):
+            raise ValueError('invalid runtime bindings')
+    except Exception:
+        print('R3_ALERT_RUNTIME_UNAVAILABLE', file=sys.stderr)
+        return 1
+
+    try:
+        store = SQLiteOperationalIncidentStore(args.store)
+        try:
+            results = GatewayR3Alerts(store, primary=primary, deputy=deputy, authorize=authorize).run_once(transports)
+        finally:
+            store.close()
+    except Exception:
+        print('R3_ALERT_RUN_FAILED', file=sys.stderr)
+        return 1
+
+    print(json.dumps(results, sort_keys=True))
+    healthy = {'ACCEPTED', 'NO_ELIGIBLE_DELIVERY', 'PENDING'}
+    return int(any(result['status'] not in healthy or result.get('reconciliationStatus') not in {'COMPLETE', 'PENDING'}
+                   for result in results.values()))
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass
 
 PROFILE = 'ouf.alert-delivery.finite.v1'
 BACKOFF = (5, 15, 60, 300, 900)
+SEVERITIES = ('INFO', 'WARNING', 'ERROR', 'CRITICAL')
 
 
 class AlertBlocked(ValueError): pass
@@ -157,6 +158,7 @@ class AlertOutbox:
         grant = self._authorize('ENQUEUE', destination_ref)
         db = self.store.db
         placeholders = ','.join('?' for _ in incident_keys)
+        capacity_blocked = None
         db.execute('begin immediate')
         try:
             config = db.execute('select * from gateway_alert_destination where destination_ref=?', (destination_ref,)).fetchone()
@@ -168,23 +170,50 @@ class AlertOutbox:
             for item in current:
                 # Collector IDs already identify episodes, and are replaced after recovery.
                 self._enqueue(item, 1, config, grant)
-            closed = db.execute(f'''select distinct t.sequence_id,t.projection from gateway_alert_delivery d
-                join gateway_incident_transition t on t.sequence_id=(
-                    select sequence_id from gateway_incident_transition where incident_id=d.incident_id
-                    order by sequence_id desc limit 1)
-                where d.destination_ref=? and d.phase!='RECOVERY'
-                and json_extract(t.projection,'$.dedup_key') in ({placeholders})
+            minimum = json.loads(config['config'])['minimum_severity']
+            eligible = SEVERITIES[SEVERITIES.index(minimum):]
+            severity_slots = ','.join('?' for _ in eligible)
+            closed = db.execute(f'''select t.projection,
+                    case when d.delivery_id is null then problem.projection end as problem
+                from gateway_incident_transition t
+                left join gateway_alert_delivery d on d.delivery_id=(
+                    select delivery_id from gateway_alert_delivery where incident_id=t.incident_id
+                    and destination_ref=? and episode=1 and phase!='RECOVERY' limit 1)
+                left join gateway_incident_transition problem on d.delivery_id is null and problem.sequence_id=(
+                    select p.sequence_id from gateway_incident_transition p where p.incident_id=t.incident_id
+                    and p.sequence_id<t.sequence_id and json_extract(p.projection,'$.lifecycle_state')!='RESOLVED'
+                    and json_extract(p.projection,'$.severity') in ({severity_slots})
+                    order by case json_extract(p.projection,'$.severity')
+                        when 'CRITICAL' then 0 when 'ERROR' then 1 else 2 end,p.sequence_id desc limit 1)
+                where json_extract(t.projection,'$.dedup_key') in ({placeholders})
                 and json_extract(t.projection,'$.lifecycle_state')='RESOLVED'
-                and not exists(select 1 from gateway_alert_delivery r where r.incident_id=d.incident_id
-                    and r.destination_ref=d.destination_ref and r.episode=d.episode and r.phase='RECOVERY')
-                order by t.sequence_id limit 65''', (destination_ref, *incident_keys)).fetchall()
+                and t.sequence_id=(select max(sequence_id) from gateway_incident_transition where incident_id=t.incident_id)
+                and (d.delivery_id is not null or problem.sequence_id is not null)
+                and not exists(select 1 from gateway_alert_delivery r where r.incident_id=t.incident_id
+                    and r.destination_ref=? and r.episode=1 and r.phase='RECOVERY')
+                order by t.sequence_id limit 65''', (destination_ref, *eligible, *incident_keys, destination_ref)).fetchall()
             for row in closed[:64]:
-                self._enqueue(json.loads(row['projection']), 1, config, grant)
+                # Admit the historical pair together and retain prior work if the batch fills the outbox.
+                db.execute('savepoint closed_episode')
+                try:
+                    if row['problem'] is not None:
+                        self._enqueue(json.loads(row['problem']), 1, config, grant)
+                    self._enqueue(json.loads(row['projection']), 1, config, grant)
+                except AlertBlocked as error:
+                    if str(error) != 'ALERT_OUTBOX_CAPACITY':
+                        raise
+                    db.execute('rollback to closed_episode')
+                    capacity_blocked = error
+                db.execute('release closed_episode')
+                if capacity_blocked is not None:
+                    break
             db.commit()
-            return {'ownerTransitionsPending': len(closed) > 64}
         except Exception:
             db.rollback()
             raise
+        if capacity_blocked is not None:
+            raise capacity_blocked
+        return {'ownerTransitionsPending': len(closed) > 64}
 
     def _enqueue_current(self, incident_id, config, grant):
         db=self.store.db
@@ -199,11 +228,11 @@ class AlertOutbox:
     def _enqueue(self, item, episode, config, grant):
         db = self.store.db
         incident_id = item['incident_id']
-        settings=json.loads(config['config']);rank={'INFO':1,'WARNING':2,'ERROR':3,'CRITICAL':4}
+        settings=json.loads(config['config'])
         phase='RECOVERY' if item['lifecycle_state']=='RESOLVED' else ('CRITICAL' if item['severity']=='CRITICAL' else 'PROBLEM')
         if phase=='RECOVERY':
             if not db.execute("select 1 from gateway_alert_delivery where incident_id=? and destination_ref=? and episode=? and phase!='RECOVERY'",(incident_id,config['destination_ref'],episode)).fetchone(): return
-        elif rank[item['severity']]<rank[settings['minimum_severity']]: return
+        elif SEVERITIES.index(item['severity'])<SEVERITIES.index(settings['minimum_severity']): return
         if db.execute('select 1 from gateway_alert_delivery where incident_id=? and destination_ref=? and episode=? and phase=?',(incident_id,config['destination_ref'],episode,phase)).fetchone(): return
         total=db.execute('select count(*) from gateway_alert_delivery').fetchone()[0]
         active=db.execute("select count(*) from gateway_alert_delivery where state not in('ACCEPTED','CANCELLED')").fetchone()[0]
