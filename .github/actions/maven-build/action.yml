@@ -1,0 +1,62 @@
+name: Build with bounded Maven download retries
+description: Preserve dependency downloads and the Maven retry reservation across CI reruns
+inputs:
+  cache-key:
+    description: Primary dependency cache key
+    required: true
+  restore-keys:
+    description: Compatible dependency cache prefixes
+    required: false
+    default: ''
+  build:
+    description: Local build commands
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Identify previous retry checkpoint
+      id: previous
+      if: github.run_attempt != 1
+      shell: bash
+      run: echo "attempt=$((GITHUB_RUN_ATTEMPT - 1))" >> "$GITHUB_OUTPUT"
+    - name: Restore retry checkpoint
+      if: github.run_attempt != 1
+      uses: actions/download-artifact@v4
+      with:
+        name: maven-retry-${{ github.job }}-${{ steps.previous.outputs.attempt }}
+        path: ${{ runner.temp }}/maven-retry
+    - name: Restore Maven dependencies
+      id: dependencies
+      uses: actions/cache/restore@v4
+      with:
+        path: /home/runner/.m2/repository
+        key: ${{ inputs.cache-key }}
+        restore-keys: |
+          ${{ inputs.cache-key }}-partial-
+          ${{ inputs.restore-keys }}
+    - name: Run the Maven build
+      id: build
+      shell: bash
+      env:
+        OUF_MAVEN_BUILD: ${{ inputs.build }}
+      run: bash "${GITHUB_ACTION_PATH}/build.sh" "$RUNNER_TEMP/maven-retry/state" "$OUF_MAVEN_BUILD"
+    - name: Persist retry checkpoint
+      if: always() && steps.build.outputs.checkpoint == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: maven-retry-${{ github.job }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/maven-retry/state
+        if-no-files-found: error
+        retention-days: 30
+    - name: Preserve partial Maven downloads
+      if: always() && steps.build.outputs.started == 'true' && steps.build.outcome != 'success'
+      uses: actions/cache/save@v4
+      with:
+        path: /home/runner/.m2/repository
+        key: ${{ inputs.cache-key }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
+    - name: Save completed Maven dependency cache
+      if: always() && steps.build.outcome == 'success' && steps.dependencies.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: /home/runner/.m2/repository
+        key: ${{ inputs.cache-key }}
