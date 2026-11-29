@@ -6,9 +6,11 @@ import os
 from pathlib import Path
 
 import pytest
+from lupa import LuaRuntime
 
-from tests.release_bundle_fixture import canonical_json, ci_profile, load_release_routes, sha256
+from tests.release_bundle_fixture import canonical_json, ci_profile, load_release_routes, sha256, source_api_profile
 from tools.gateway_release_bundle import generate
+from tools.release_family_source_api import upstream_tls_configuration
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,9 +18,9 @@ EXPORT = Path(os.environ.get('OUF_SOURCE_API_ROUTE_EXPORT', ROOT / '.codex-input
 ROUTE = 'source-api-fetch'
 PATH = '/internal/sources/v1/fetch'
 WORKFLOW = '.github/workflows/ci.yml'
-PROFILE = ci_profile({'installationId': 'lab-installation', 'revision': '1',
-                      'issuerUrl': 'https://issuer.invalid', 'gatewayAudience': 'test-gateway',
-                      'mcpServiceIdentity': 'test-mcp'}, 18080)
+INSTALLATION = {'installationId': 'lab-installation', 'revision': '1', 'issuerUrl': 'https://issuer.invalid',
+                'gatewayAudience': 'test-gateway', 'mcpServiceIdentity': 'test-mcp'}
+PROFILE = {**ci_profile(INSTALLATION, 18080), **source_api_profile(INSTALLATION, 18080)}
 PROFILE.update({'gateway.sourceApi.internalHost': 'internal.example.invalid',
                 'services.bindings.ouf-source-api-adapter': 'source-adapter.example.invalid'})
 
@@ -26,7 +28,7 @@ PROFILE.update({'gateway.sourceApi.internalHost': 'internal.example.invalid',
 @pytest.fixture
 def release(tmp_path):
     commit = '1' * 40
-    generate(tmp_path, commit, WORKFLOW, '61')
+    generate(tmp_path, commit, WORKFLOW, '61', include_source_api=True)
     bundle = json.loads((tmp_path / 'bundle.json').read_bytes())
     routes = load_release_routes(tmp_path, commit, WORKFLOW, '61', PROFILE)
     return bundle, {r['id']: r for r in routes}
@@ -67,6 +69,21 @@ def test_source_fetch_route_uses_only_profile_bindings(release):
         assert value not in raw
 
 
+def test_fetch_refuses_admission_without_nginx_adapter_verification(release):
+    _, routes = release
+    config = upstream_tls_configuration('/fixture/adapter-ca.pem')
+    assert config['http_server_location_configuration_snippet'].splitlines() == [
+        'proxy_ssl_trusted_certificate /fixture/adapter-ca.pem;', 'proxy_ssl_verify on;',
+        'proxy_ssl_verify_depth 2;', 'proxy_ssl_name $upstream_host;', 'proxy_ssl_server_name on;',
+        'set $ouf_source_api_tls_verified 1;',
+    ]
+    lua = LuaRuntime()
+    lua.execute('ngx = {var = {}}')
+    admit = lua.execute(routes[ROUTE]['plugins']['serverless-post-function']['functions'][0])
+    status, error = admit(None, None)
+    assert (status, error['code']) == (503, 'SOURCE_UNAVAILABLE')
+
+
 def check_create(live, fetch):
     assert ROUTE not in live, 'fetch ID already assigned in APISIX'
     conflicts = []
@@ -81,13 +98,19 @@ def check_create(live, fetch):
     assert conflicts == [], f'export selects the fetch path through {conflicts}'
 
 
-def test_predecessor_routes_survive_addition_and_return(release):
+def test_predecessor_routes_survive_addition_and_return(release, tmp_path):
     bundle, routes = release
     previous = [item for item in bundle['resources'] if item['id'] != ROUTE]
     # Pinned independently from origin/main (R-050 60u/60v, ead98dd).
     assert sha256(canonical_json(previous)) == 'a2988606696bb0e556105bf3dcacfd3814f9f9884076cfb42fec5e7eb631a1e5'
     assert bundle['retiredSha256'] == 'ec3e6de5924733bf018ab1ca6394bcc56f4e7f98f451dcd9511921eb887bfa94'
-    before = {route_id: route for route_id, route in routes.items() if route_id != ROUTE}
+    default = tmp_path / 'default'
+    commit = '1' * 40
+    generate(default, commit, WORKFLOW, '61')
+    base = json.loads((default / 'bundle.json').read_bytes())
+    assert base['resources'] == previous and base['retired'] == bundle['retired']
+    base_routes = load_release_routes(default, commit, WORKFLOW, '61', ci_profile(INSTALLATION, 18080))
+    before = {route['id']: route for route in base_routes}
     fetch = routes[ROUTE]
     check_create(before, fetch)
     state = copy.deepcopy(before)

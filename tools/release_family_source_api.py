@@ -1,5 +1,6 @@
 """Materialize the internal source API fetch route for the governed bundle."""
 from pathlib import Path
+import re
 
 
 FETCH_ID = 'source-api-fetch'
@@ -7,6 +8,21 @@ FETCH_PATH = '/internal/sources/v1/fetch'
 ADAPTER = 'ouf-source-api-adapter'
 MAX_REQUEST_BYTES = 16384
 LUA = Path(__file__).with_name('lua') / 'admit_source_api_fetch.lua'
+
+
+def upstream_tls_configuration(ca_file):
+    """NGINX configuration for the dedicated APISIX data plane serving fetch."""
+    if (not isinstance(ca_file, str) or not re.fullmatch(r'/[A-Za-z0-9_./-]{1,255}', ca_file)
+            or '..' in ca_file.split('/')):
+        raise ValueError('absolute adapter CA file required')
+    return {'http_server_location_configuration_snippet': (
+        f'proxy_ssl_trusted_certificate {ca_file};\n'
+        'proxy_ssl_verify on;\n'
+        'proxy_ssl_verify_depth 2;\n'
+        'proxy_ssl_name $upstream_host;\n'
+        'proxy_ssl_server_name on;\n'
+        'set $ouf_source_api_tls_verified 1;'
+    )}
 
 
 def resources(installation):

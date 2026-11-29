@@ -20,13 +20,13 @@ Boundaries:
 import argparse
 import contextlib
 from dataclasses import dataclass, field
+from functools import partial
 import base64
 import hashlib
 import hmac
 import http.client
 import ipaddress
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -34,7 +34,6 @@ import socket
 import socketserver
 import ssl
 import stat
-import struct
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -487,14 +486,41 @@ def target_of(request):
 
 # --- limits -----------------------------------------------------------------------------
 
+class PostgresBindingRates:
+    """Charge the shared sliding window before a worker can contact the source."""
+
+    def __init__(self, installation, connect):
+        self.installation, self.connect = installation, connect
+
+    def charge(self, binding):
+        from psycopg import Error, OperationalError
+
+        key = hashlib.sha256(f'{self.installation}\n{binding.ref}'.encode('utf-8')).hexdigest()
+        try:
+            with self.connect(autocommit=True, connect_timeout=2, target_session_attrs='primary',
+                              options='-c statement_timeout=1500 -c lock_timeout=1000 -c synchronous_commit=on') as conn:
+                result = conn.execute('select ouf_source_api.charge(%s, %s)',
+                                      (key, binding.limits.max_requests_per_minute)).fetchone()
+        except OperationalError:
+            # A lost reply may have charged the request. Never replay it or contact the source.
+            raise SourceFailure('SOURCE_UNAVAILABLE', log='BINDING_RATE_STORE_UNAVAILABLE') from None
+        except Error:
+            raise ConfigurationDenied('BINDING_RATE_STORE_CONFIGURATION_INVALID') from None
+        if result is None or not _int(result[0], 0, 60):
+            raise ConfigurationDenied('BINDING_RATE_STORE_RESULT_INVALID')
+        retry_after, = result
+        if retry_after:
+            raise SourceFailure('SOURCE_RATE_LIMITED', retry_after=retry_after, log='BINDING_RATE_LIMIT')
+
+
 class BindingLimiter:
-    """Per-binding concurrency and rate shared by processes on the same local state volume.
+    """Local concurrency slots coupled to a shared rate authority.
 
     Locks are released by the kernel when a worker exits, so a crash never leaks a slot.
     """
 
-    def __init__(self, directory, clock=time.time):
-        self.directory, self.clock = directory, clock
+    def __init__(self, directory, charge):
+        self.directory, self.charge = directory, charge
 
     def _open(self, name):
         return os.open(os.path.join(self.directory, name),
@@ -516,50 +542,10 @@ class BindingLimiter:
         if slot is None:
             raise SourceFailure('SOURCE_UNAVAILABLE', retry_after=1, log='BINDING_CONCURRENCY_LIMIT')
         try:
-            self._rate(fcntl, key, binding.limits.max_requests_per_minute)
+            self.charge(binding)
             yield
         finally:
             os.close(slot)
-
-    def _rate(self, fcntl, key, limit):
-        fd = self._open(key + '.rate.lock')
-        try:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise SourceFailure('SOURCE_UNAVAILABLE', retry_after=1, log='BINDING_RATE_BUSY') from None
-            instant = self.clock()
-            path = os.path.join(self.directory, key + '.rate')
-            try:
-                raw = private_file(path, 8 * 6000)
-            except FileNotFoundError:
-                raw = b''
-            if len(raw) % 8:
-                raise ConfigurationDenied('BINDING_RATE_STATE_INVALID')
-            values = struct.unpack('<%dd' % (len(raw) // 8), raw)
-            if any(not math.isfinite(v) for v in values):
-                raise ConfigurationDenied('BINDING_RATE_STATE_INVALID')
-            # A backward wall-clock step must preserve already charged calls.
-            instant = max(instant, max(values, default=instant))
-            window = sorted(v for v in values if instant - 60 < v)
-            if len(window) >= limit:
-                wait = min(60, max(1, math.ceil(window[-limit] + 60 - instant)))
-                raise SourceFailure('SOURCE_RATE_LIMITED', retry_after=wait, log='BINDING_RATE_LIMIT')
-            window.append(instant)
-            data = struct.pack('<%dd' % len(window), *window[-6000:])
-            temporary = path + '.next'
-            with open(temporary, 'wb', opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW, 0o600)) as stream:
-                stream.write(data)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, path)
-            directory = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
-        finally:
-            os.close(fd)
 
 
 # --- transport and interpretation -------------------------------------------------------
@@ -769,6 +755,7 @@ class AdapterConfiguration:
     state_directory: str
     request_timeout_seconds: int
     active_publications_file: str | None = None
+    rate_database: str | None = field(default=None, repr=False)
 
     def validate(self):
         self.admission.validate()
@@ -860,8 +847,14 @@ def dispatch(config, method, target, headers, body, *, trace=None, resolver=sock
         publication = config.publication(revision, request, tenant, time.time() if now is None else now)
         if publication is None:
             raise not_allowed('PUBLICATION_ABSENT')
-    limiter = limiter or BindingLimiter(config.state_directory)
     try:
+        if limiter is None:
+            if config.rate_database is None:
+                raise ConfigurationDenied('BINDING_RATE_STORE_REQUIRED')
+            from psycopg import connect
+            rates = PostgresBindingRates(config.admission.installation,
+                                         partial(connect, config.rate_database, sslmode='verify-full', gssencmode='disable'))
+            limiter = BindingLimiter(config.state_directory, rates.charge)
         with limiter.admit(binding):
             token = config.credential(binding)
             upstream = exchange(binding, target_of(request), token, trust_file=config.trust(binding),
@@ -976,7 +969,7 @@ class BoundedTLSServer(getattr(socketserver, 'ForkingMixIn', socketserver.Thread
 
 CONFIG_KEYS = {'listenAddress', 'listenPort', 'maxWorkers', 'requestTimeoutSeconds', 'fetchPath', 'admission',
                'receiptKeyFile', 'registryFile', 'secretsDirectory', 'trustDirectory', 'stateDirectory',
-               'tlsCertificateFile', 'tlsPrivateKeyFile'}
+               'tlsCertificateFile', 'tlsPrivateKeyFile', 'rateDatabaseFile'}
 
 
 def load_configuration(path):
@@ -995,9 +988,22 @@ def load_configuration(path):
     key = private_file(cfg['receiptKeyFile'], 256).decode('ascii').strip()
     if cfg['fetchPath'] != FETCH_PATH:
         raise ConfigurationDenied('ADAPTER_PATH_INVALID')
+    from psycopg import ProgrammingError
+    from psycopg.conninfo import conninfo_to_dict
+    rate_file = cfg['rateDatabaseFile']
+    if not isinstance(rate_file, str) or not os.path.isabs(rate_file):
+        raise ConfigurationDenied('BINDING_RATE_STORE_FILE_INVALID')
+    try:
+        rate_database = private_file(rate_file, 8192).decode('utf-8').strip()
+        rate = conninfo_to_dict(rate_database)
+    except (ProgrammingError, UnicodeError):
+        raise ConfigurationDenied('BINDING_RATE_STORE_CONFIGURATION_INVALID') from None
+    if not rate.get('host') or ',' in rate['host'] or rate['host'].startswith(('/', '@')) or not rate.get('dbname') \
+            or {'service', 'hostaddr'} & rate.keys():
+        raise ConfigurationDenied('BINDING_RATE_STORE_CONFIGURATION_INVALID')
     config = AdapterConfiguration(cfg['fetchPath'], Admission(**admission), key, cfg['registryFile'],
                                   cfg['secretsDirectory'], cfg['trustDirectory'], cfg['stateDirectory'],
-                                  cfg['requestTimeoutSeconds'], cfg.get('activePublicationsFile'))
+                                  cfg['requestTimeoutSeconds'], cfg.get('activePublicationsFile'), rate_database)
     config.validate()
     state = os.lstat(config.state_directory)
     if not stat.S_ISDIR(state.st_mode) or state.st_uid != os.geteuid() or stat.S_IMODE(state.st_mode) & 0o077:

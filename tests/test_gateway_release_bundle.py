@@ -47,13 +47,6 @@ def test_published_terms_release(tmp_path):
 
     bundle = json.loads((tmp_path / 'bundle.json').read_bytes())
     assert {p['name']: p['type'] for p in bundle['placeholders']} == {
-        'gateway.sourceApi.internalHost': 'string', 'gateway.sourceApi.fetchScope': 'string',
-        'gateway.sourceApi.receiptKeyEnv': 'secret', 'gateway.sourceApi.readTimeoutSeconds': 'integer',
-        'gateway.rateLimits.sourceApiFetch.count': 'integer',
-        'gateway.rateLimits.sourceApiFetch.timeWindowSeconds': 'integer',
-        'iam.workloadClients.onboarding': 'string',
-        'services.bindings.ouf-source-api-adapter': 'string',
-        'services.ports.ouf-source-api-adapter': 'integer',
         'gateway.rateLimits.semanticMcp.count': 'integer', 'gateway.rateLimits.semanticMcp.timeWindowSeconds': 'integer',
         **dict.fromkeys(READ_KEYS, 'secret'), **{'services.bindings.' + name: 'string' for name in READ_BACKENDS},
         **{'services.ports.' + name: 'integer' for name in READ_BACKENDS},

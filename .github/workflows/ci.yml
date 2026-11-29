@@ -70,6 +70,15 @@ jobs:
   config-contract:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      source-api-rate:
+        image: postgres:17-alpine
+        env: {POSTGRES_DB: source_api, POSTGRES_USER: source_api, POSTGRES_PASSWORD: ci-only-password}
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U source_api -d source_api" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      OUF_SOURCE_API_TEST_RATE_DSN: postgresql://source_api:ci-only-password@127.0.0.1:5432/source_api
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,9 +99,13 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - run: bash scripts/verify.sh
       - name: Generate Gateway release bundle from the tested checkout
-        run: >-
-          python3 -m tools.gateway_release_bundle --output "$RUNNER_TEMP/gateway-release-bundle"
-          --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID"
+        env:
+          OUF_GATEWAY_INCLUDE_SOURCE_API: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API }}
+        run: |
+          options=()
+          if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API" == 'true' ]]; then options+=(--include-source-api); fi
+          python3 -m tools.gateway_release_bundle --output "$RUNNER_TEMP/gateway-release-bundle" \
+            --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID" "${options[@]}"
       - name: Real APISIX OIDC, delegation and dispatch contract gate
         env:
           OUF_GATEWAY_RELEASE_BUNDLE: ${{ runner.temp }}/gateway-release-bundle

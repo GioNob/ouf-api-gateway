@@ -172,7 +172,6 @@ def release_resources():
     generic, = (r for r in managed['routes'] if r['id'] == 'mcp-generic-execution')
     resources.extend(read_operations(runtime, generic, route_resource, installation))
     resources.extend(public_mcp_resources(managed, runtime['x-ouf-installation'], installation, route_resource))
-    resources.extend(source_api_resources(installation))
     return resources
 
 
@@ -325,14 +324,17 @@ def load_retired_routes(path, resources):
     return retired
 
 
-def generate(output, source_commit, workflow_path, run_id):
+def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False):
     if not re.fullmatch(r'[0-9a-f]{40}', source_commit):
         raise ValueError('expected full Git commit SHA')
     if not re.fullmatch(r'\.github/workflows/[^/\\\r\n]+\.yml', workflow_path):
         raise ValueError('expected workflow path .github/workflows/<file>.yml')
     if not re.fullmatch(r'[0-9]+', run_id):
         raise ValueError('expected numeric workflow run ID')
-    resources = ordered_resources(release_resources())
+    resources = release_resources()
+    if include_source_api:
+        resources.extend(source_api_resources(installation))
+    resources = ordered_resources(resources)
     verify_dispatch_arguments(resources)
     encoded = canonical(resources)
     if b'bundle-input-' in encoded or b'BUNDLE_INPUT_' in encoded or b'installation://' in encoded:
@@ -366,9 +368,11 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--workflow-path', required=True)
     parser.add_argument('--run-id', required=True)
+    parser.add_argument('--include-source-api', action='store_true',
+                        help='include fetch for a profile provisioned for the source API')
     args = parser.parse_args()
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    generate(args.output, commit, args.workflow_path, args.run_id)
+    generate(args.output, commit, args.workflow_path, args.run_id, include_source_api=args.include_source_api)
 
 
 if __name__ == '__main__':

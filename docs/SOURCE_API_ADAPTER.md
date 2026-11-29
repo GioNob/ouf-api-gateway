@@ -135,7 +135,8 @@ Corpo chiuso `{"code","reason"?,"schemaVersion"?,"epoch"?,"retryAfter"?}`.
 | Binding sconosciuto, inattivo, di altro tenant, collezione o risorsa fuori perimetro | `SOURCE_BINDING_NOT_ALLOWED`, risposta identica | 403 |
 | Ricevuta assente, non valida, scaduta o `Authorization` del chiamante | `SOURCE_ADMISSION_DENIED` (aggiunta) | 403 |
 | Grammatica | `SOURCE_REQUEST_INVALID` (aggiunta) | 400 |
-| Limite locale di frequenza | `SOURCE_RATE_LIMITED`, `retryAfter` | 429 |
+| Limite condiviso di frequenza | `SOURCE_RATE_LIMITED`, `retryAfter` | 429 |
+| Coordinatore della frequenza indisponibile | `SOURCE_UNAVAILABLE` | 503 |
 | Limite locale di concorrenza | `SOURCE_UNAVAILABLE`, `retryAfter: 1` | 503 |
 
 Il client Ingestion 61g conserva `X-Ouf-Source-Schema-Version`, `X-Ouf-Source-Epoch` e i codici
@@ -146,12 +147,12 @@ Tipi JSON errati, annidamento eccessivo e surrogati producono `400 SOURCE_REQUES
 
 ## Limiti
 - Corpo in ingresso fino a 16 KiB, `Content-Length` obbligatorio, niente `Transfer-Encoding`.
-- `maxRequestsPerMinute` (finestra scorrevole) e `maxConcurrency` per binding, condivisi fra i
-  processi figli e le repliche sullo stesso host tramite il medesimo volume locale privato
-  `stateDirectory` e `flock`. Il kernel rilascia gli slot alla fine del processo. La finestra viene
-  aggiornata atomicamente su disco, quindi il riavvio del processo conserva le chiamate già addebitate.
-- La topologia qualificata dal meccanismo è un solo host per il registro e il suo volume. Repliche
-  attive su host diversi richiedono un coordinatore condiviso con fencing.
+- `maxRequestsPerMinute` usa una finestra scorrevole per installazione e binding, aggiornata
+  atomicamente su un primario PostgreSQL condiviso prima di chiamare la fonte. Tutte le repliche
+  usano lo stesso primario e lo stesso registro governato. L'installazione deve impedire primari
+  concorrenti e perdita di addebiti confermati durante il failover.
+- `maxConcurrency` per binding continua a usare `flock` sul volume privato `stateDirectory`
+  condiviso dai processi e dalle repliche dello stesso host. Il kernel rilascia gli slot a fine processo.
 - `maxWorkers` limita i processi figli in totale.
 
 ## Segreti e log
@@ -167,9 +168,17 @@ Tipi JSON errati, annidamento eccessivo e surrogati producono `400 SOURCE_REQUES
 Chiavi chiuse: `listenAddress`, `listenPort`, `maxWorkers`, `requestTimeoutSeconds`, `fetchPath`,
 `admission` (`installation`, `issuer`, `audience`, `scope`, `workloads.INGESTION`,
 `workloads.ONBOARDING`), `receiptKeyFile`, `registryFile`, `secretsDirectory`, `trustDirectory`,
-`stateDirectory`, `tlsCertificateFile`, `tlsPrivateKeyFile` e `activePublicationsFile` facoltativo.
+`stateDirectory`, `tlsCertificateFile`, `tlsPrivateKeyFile`, `rateDatabaseFile` e
+`activePublicationsFile` facoltativo.
 Sono tutti parametri d'installazione
 (D-056): nessun host, porta, rete, client IAM o percorso è cablato.
+
+Installare `psycopg[binary]` e applicare `ops/source-api-rate-quota.sql` come proprietario dedicato.
+Al ruolo dell'adattatore concedere `USAGE` sullo schema `ouf_source_api` ed `EXECUTE` su
+`ouf_source_api.charge(text, integer)`. `rateDatabaseFile` è un file privato con una singola
+conninfo libpq che identifica il primario e il database. La connessione usa TLS `verify-full`.
+Se sono già attive repliche con quota locale, fermarle e lasciare scadere la finestra di 60 secondi
+prima di ammettere traffico con il coordinatore condiviso.
 
 ## Prove (D-082)
 `tests/test_source_api_adapter.py`, con un verticale fittizio TLS (`tests/source_api_vertical_fixture.py`,
@@ -183,22 +192,27 @@ CA effimera generata nel test):
 | Ammissione e risposta identica senza enumerazione, segreto non letto | `test_not_allowed_is_identical_for_unknown_inactive_foreign_and_out_of_scope`, `test_receipt_failures_stop_before_grammar_and_transport` |
 | GW-01 (PULL `fetch`), tabella errori riga per riga, un solo tentativo | `test_source_errors_map_to_the_typed_table`, `test_items_cursor_reaches_registered_origin_with_bearer_and_bytes_unchanged` |
 | Limiti: scadenza, pagina al limite e oltre (anche chunked), risposta incompleta | `test_deadline_bounds_a_slow_source`, `test_page_at_the_limit_passes_and_limit_plus_one_fails_without_partial_body`, `test_incomplete_response_is_unavailable` |
-| Frequenza e concorrenza per binding | `test_rate_limit_per_binding_with_retry_after`, `test_concurrency_limit_is_shared_across_workers` |
+| Frequenza e concorrenza per binding | `test_shared_rate_limit_across_replicas_and_restart`, `test_concurrency_limit_is_shared_across_workers` |
 | Rotazione e revoca | `test_registry_rotation_and_revocation_apply_to_the_next_request` |
 | Segreti e log | `test_forked_server_serves_and_logs_only_code_duration_bytes_and_correlation`, `test_sentinel_bearer_never_appears_in_errors` |
 
 ## Bundle e ripristino
 
-Il bundle v3 genera `source-api-fetch` per `POST /internal/sources/v1/fetch` sul solo host interno
-del profilo. L'upstream HTTPS punta all'identità DNS dell'adattatore e ha `retries: 0`. Il profilo
+Il bundle v3 predefinito resta compatibile con R-050. L'opzione di build `--include-source-api`
+include `source-api-fetch` per `POST /internal/sources/v1/fetch` sul solo host interno del profilo
+predisposto. In CI l'opzione si attiva con la variabile `OUF_GATEWAY_INCLUDE_SOURCE_API=true`.
+L'upstream HTTPS punta all'identità DNS dell'adattatore e ha `retries: 0`. Il profilo
 risolve host e porta, issuer, audience, client OIDC, workload Onboarding e Ingestion, scope,
 riferimento alla chiave HMAC e quota APISIX. La chiave è una variabile del worker e viene montata
 in un file privato nell'adattatore. La quota APISIX limita il traffico ammesso sul nodo. Il registro
 privato governa la quota per binding, il timeout della fonte e la dimensione della pagina.
 
-La verifica TLS dell'upstream HTTPS richiede `proxy_ssl_verify on`, `proxy_ssl_server_name` e la CA
-dell'adattatore sul listener APISIX dedicato. Le scadenze devono consentire al client di attendere
-il Gateway, al Gateway di attendere l'adattatore e all'adattatore di completare la chiamata alla
+Sul data plane APISIX dedicato, aggiungere a `nginx_config` il risultato di
+`tools.release_family_source_api.upstream_tls_configuration` con il percorso assoluto della CA
+dell'adattatore. Lo snippet applica verifica della CA, nome e SNI nella location proxy.
+Senza la configurazione NGINX la rotta risponde `503` ai chiamanti ammessi da OIDC. Le scadenze
+devono consentire al client di attendere il Gateway, al Gateway di attendere l'adattatore e
+all'adattatore di completare la chiamata alla
 fonte entro il proprio limite. L'egress di rete effettivo (GW-A13, GW-A16) va provato sull'installazione.
 
 Per la voce D-065 `gateway.source-api.bindings@1`, catturare in custodia revisione e digest del

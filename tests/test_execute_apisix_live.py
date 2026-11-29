@@ -35,11 +35,11 @@ from tests.test_release_family_onboarding_mcp import check_onboarding_http, repl
 from tests.test_release_family_semantic_mcp import check_denied_dispatch, check_owner_receipt
 from tests.release_bundle_fixture import (ONBOARDING_IDS, READ_OPERATIONS_IDS, SEMANTIC_MCP_IDS, R2B_ROUTE_IDS,
                                           RELEASE_ROUTE_IDS, SEARCH_IDS, THS_OWNER_IDS, THS_RECOVERY_IDS,
-                                          ci_profile, load_release_routes)
+                                          ci_profile, load_release_routes, source_api_profile)
 from tests.public_mcp_fixture import LEGACY_METADATA_PROBE, check_public_mcp_http
 from tests.test_release_family_ths_owner_api import HTTP_CASES, check_owner_http
 from tools.release_family_public_mcp import PUBLIC_IDS
-from tools.release_family_source_api import ADAPTER, FETCH_ID, FETCH_PATH
+from tools.release_family_source_api import ADAPTER, FETCH_ID, FETCH_PATH, upstream_tls_configuration
 from tools.gateway_release_bundle import generate
 from tools.materialize_onboarding_review import RECOVERY_PAGE_ID, RUN_ROUTES
 from tools.mcp_dispatch_contract import INVALID_TOOL_ARGUMENTS, PICKER_ROUTES, bound_capability, capability_contracts, picker_contract
@@ -74,7 +74,7 @@ def start_source_api_fixture(folder, owners, profile):
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(certificate, key)
     server = owners.enter_context(source_api.BoundedTLSServer(('127.0.0.1', 0), config, tls, 4,
-        resolver=env.network.resolver, connection_factory=env.network.connection_factory))
+        resolver=env.network.resolver, connection_factory=env.network.connection_factory, limiter=env.limiter))
     profile['services.ports.' + ADAPTER] = server.server_port
     receipts = path / 'receipts'
     handler = server.RequestHandlerClass
@@ -470,9 +470,20 @@ def test_real_apisix_oidc_delegation_and_execute():
             bundle_path = Path(folder, 'release')
             commit, run_id = '1' * 40, '50'
             generate(bundle_path, commit, workflow, run_id)
-        profile = ci_profile(installation, server.server_port)
+        base_profile = ci_profile(installation, server.server_port)
+        profile = {**base_profile, **source_api_profile(installation, server.server_port)}
         source_stack = start_source_api_fixture(folder, owners, profile)
-        release = load_release_routes(bundle_path, commit, workflow, run_id, profile)
+        bundle = json.loads((bundle_path / 'bundle.json').read_bytes())
+        includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
+        source_bundle = bundle_path
+        if not includes_fetch:
+            source_bundle = Path(folder, 'source-release')
+            generate(source_bundle, commit, workflow, run_id, include_source_api=True)
+        candidate = load_release_routes(source_bundle, commit, workflow, run_id, profile)
+        fetch, = (route for route in candidate if route['id'] == FETCH_ID)
+        release = [route for route in candidate if route['id'] != FETCH_ID]
+        if not includes_fetch:
+            assert release == load_release_routes(bundle_path, commit, workflow, run_id, base_profile)
         reads = [r for r in release if r['id'] in READ_OPERATIONS_IDS]
         if udp_port:
             next(r for r in reads if r['id'] == 'execute-urban-object-search')['upstream']['nodes'][0]['port'] = udp_port
@@ -493,8 +504,12 @@ def test_real_apisix_oidc_delegation_and_execute():
             doc['routes'].extend(route for route in release if route['id'] in READ_OPERATIONS_IDS or route.get('uri') in wave2_dispatch
                                  or route['id'] == RECOVERY_PAGE_ID or route['id'] in RUN_ROUTES
                                  or route['id'] in R2B_ROUTE_IDS or route['id'] in ONBOARDING_IDS
-                                 or route['id'] in PUBLIC_IDS or route['id'] in THS_OWNER_IDS + THS_RECOVERY_IDS
-                                 or route['id'] == FETCH_ID)
+                                 or route['id'] in PUBLIC_IDS or route['id'] in THS_OWNER_IDS + THS_RECOVERY_IDS)
+        wrong_name = copy.deepcopy(fetch)
+        wrong_name.update(id='source-api-fetch-tls-negative', host='wrong-adapter-name.invalid')
+        wrong_name['upstream']['upstream_host'] = 'wrong-adapter-name.invalid'
+        del wrong_name['plugins']['limit-count']
+        doc['routes'].extend((fetch, wrong_name))
         probes[FETCH_PATH] = source_stack[1].body({'resource': 'COLLECTIONS'})
         changed_routes = {route['uri']: route for route in release if route.get('uri') in wave2_dispatch}
         assert changed_routes.keys() == wave2_dispatch.keys()
@@ -514,18 +529,14 @@ def test_real_apisix_oidc_delegation_and_execute():
             for tool_name, (suffix, _) in dispatch_paths.items():
                 probes['/internal/capabilities/v1/execute/' + suffix] = dispatch(tool_name)
         config = {
-            'apisix': {
-                'node_listen': port, 'enable_admin': False,
-                # APISIX sets the trusted certificate in the proxy server block.
-                'ssl': {'ssl_trusted_certificate': '/usr/local/apisix/conf/source-api-ca.pem'},
-            },
+            'apisix': {'node_listen': port, 'enable_admin': False},
             'plugins': sorted({plugin for route in doc['routes'] for plugin in route.get('plugins', {})}),
             'deployment': {'role': 'data_plane', 'role_data_plane': {'config_provider': 'yaml'}},
             'nginx_config': {'envs': ['OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY', 'UDP_KEY',
                                       'DISCOVERY_KEY', 'READ_KEY', 'GATEWAY_SUMMARY_RECEIPT_KEY', 'INGESTION_SUMMARY_RECEIPT_KEY',
                                       'SOURCE_FETCH_KEY'],
-                             'http_configuration_snippet': 'proxy_ssl_verify on;\nproxy_ssl_verify_depth 2;',
-                             'http': {'proxy_ssl_server_name': True}},
+                             **upstream_tls_configuration('/usr/local/apisix/conf/source-api-ca.pem'),
+                             'http': {}},
         }
         if bundle_dir:
             # Route readiness and the bundle assertions must observe the same worker.
@@ -533,7 +544,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             # Keep route-load errors visible in the failure log during readiness.
             config['nginx_config']['http']['enable_access_log'] = False
         Path(folder,'config.yaml').write_text(yaml.safe_dump(config))
-        retired = json.loads((bundle_path / 'bundle.json').read_bytes())['retired']
+        retired = bundle['retired']
         assert {e['id'] for e in retired}.isdisjoint(r.get('id') for r in doc['routes'])
         Path(folder,'apisix.yaml').write_text(yaml.safe_dump({'routes':doc['routes']})+'\n#END\n')
         container_id = subprocess.check_output([
@@ -550,6 +561,11 @@ def test_real_apisix_oidc_delegation_and_execute():
         ], text=True).strip()
         try:
             wait_for_protected_routes(post, probes)
+            tls_bearer = token('SERVICE', azp=profile['iam.workloadClients.ingestion'],
+                               scope=profile['gateway.sourceApi.fetchScope'])
+            assert request('POST', FETCH_PATH, probes[FETCH_PATH], tls_bearer,
+                           extra_headers={'Host': wrong_name['host']})[0] == 502
+            assert not source_stack[3].exists()
             check_source_api_http(request, token, source_stack, profile)
             check_onboarding_http(release, request, token, installation)
             check_public_mcp_http(request, token, installation)

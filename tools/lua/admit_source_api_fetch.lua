@@ -1,4 +1,8 @@
 return function(conf, ctx)
+    -- This is set in the NGINX proxy location that enforces the adapter TLS profile.
+    if ngx.var.ouf_source_api_tls_verified ~= '1' then
+        return 503, {code = 'SOURCE_UNAVAILABLE'}
+    end
     -- The access phase runs after openid-connect verifies the bearer against the configured JWKS.
     local cjson = require('cjson.safe')
     local function deny(status, code)

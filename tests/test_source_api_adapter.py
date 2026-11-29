@@ -5,6 +5,8 @@ with DNS answers and the approved address injected. Every SSRF vector is refused
 connection; the error table of ouf.source-api.v1 section 2.2 is exercised row by row.
 """
 import copy
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 import hashlib
 import http.client
 import io
@@ -15,6 +17,7 @@ import socket
 import ssl
 import threading
 import time
+import uuid
 
 import jsonschema
 import pytest
@@ -81,8 +84,7 @@ class Env:
                                               str(tmp_path / 'state'), 10, str(tmp_path / 'active.json'))
         self.write_publications()
         self.config.validate()
-        self.clock = [1_800_000_000.0]
-        self.limiter = sa.BindingLimiter(str(tmp_path / 'state'), clock=lambda: self.clock[0])
+        self.limiter = sa.BindingLimiter(str(tmp_path / 'state'), lambda binding: None)
 
     def write_registry(self, document):
         private(self.tmp / 'registry.json', json.dumps(document))
@@ -262,22 +264,6 @@ def test_publication_revoked_during_read_fences_items_response(env):
     env.vertical.plan = revoked
     assert env.failure(items_parameters()).body() == b'{"code":"SOURCE_BINDING_NOT_ALLOWED"}'
     assert len(env.vertical.requests) == 1
-
-
-def test_quota_survives_adapter_restart_and_recovers_after_outage(env):
-    _, bindings = sa.load_registry(json.dumps(registry(binding(limits={
-        'maxPageBytes': 65536, 'timeout': 'PT2S', 'maxRequestsPerMinute': 1, 'maxConcurrency': 1,
-    }))).encode())
-    with env.limiter.admit(bindings[REF]):
-        pass
-    replica = sa.BindingLimiter(env.config.state_directory, clock=lambda: env.clock[0])
-    with pytest.raises(sa.SourceFailure, match='SOURCE_RATE_LIMITED') as denied:
-        with replica.admit(bindings[REF]):
-            pytest.fail('a restarted adapter granted an extra call')
-    assert denied.value.retry_after == 60
-    env.clock[0] += 3 * 3600
-    with replica.admit(bindings[REF]):
-        pass
 
 
 def test_watermark_and_snapshot_queries_follow_the_closed_templates(env):
@@ -605,18 +591,59 @@ def test_success_responses_must_declare_a_consistent_schema_version(env, reply, 
 
 # --- limits -------------------------------------------------------------------------------
 
-def test_rate_limit_per_binding_with_retry_after(env):
+def test_shared_rate_limit_across_replicas_and_restart(env):
+    from psycopg import OperationalError, connect
+
+    dsn = os.environ.get('OUF_SOURCE_API_TEST_RATE_DSN')
+    if not dsn:
+        pytest.skip('requires a disposable PostgreSQL database')
+    with connect(dsn, autocommit=True) as conn:
+        conn.execute((ROOT / 'ops' / 'source-api-rate-quota.sql').read_text(encoding='utf-8'))
+    installation = str(uuid.uuid4())
     env.write_registry(registry(binding(limits={'maxPageBytes': 65536, 'timeout': 'PT2S',
-                                                'maxRequestsPerMinute': 3, 'maxConcurrency': 4})))
-    for _ in range(3):
-        env.call({'resource': 'COLLECTIONS'})
-        env.clock[0] += 1
-    failure = env.failure({'resource': 'COLLECTIONS'})
-    assert failure.code == 'SOURCE_RATE_LIMITED' and failure.status == 429 and failure.retry_after == 57
-    assert len(env.vertical.requests) == 3
-    env.clock[0] += 57
+                                                'maxRequestsPerMinute': 1, 'maxConcurrency': 1}), binding(RESTRICTED)))
+    _, bindings = env.config.registry()
+    first_state = env.config.state_directory
+    second_state = env.tmp / 'replica-state'
+    second_state.mkdir(mode=0o700)
+    charge = partial(connect, dsn)
+
+    def replica(state, connector=charge):
+        return sa.BindingLimiter(state, sa.PostgresBindingRates(installation, connector).charge)
+
+    ready = threading.Barrier(2, timeout=5)
+
+    def attempt(state):
+        limiter = replica(state)
+        ready.wait()
+        try:
+            with limiter.admit(bindings[REF]):
+                return 200
+        except sa.SourceFailure as failure:
+            assert failure.code == 'SOURCE_RATE_LIMITED' and 1 <= failure.retry_after <= 60
+            return failure.status
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(attempt, (first_state, second_state))) == [200, 429]
+
+    env.limiter = replica(second_state)
+    assert env.failure({'resource': 'COLLECTIONS'}).status == 429
+    assert env.vertical.requests == []
+    env.call({'resource': 'COLLECTIONS'}, RESTRICTED)
+
+    def unavailable(**options):
+        raise OperationalError('fixture outage')
+
+    env.limiter = replica(first_state, unavailable)
+    assert env.failure({'resource': 'COLLECTIONS'}).log == 'BINDING_RATE_STORE_UNAVAILABLE'
+    assert len(env.vertical.requests) == 1
+    key = hashlib.sha256(f'{installation}\n{REF}'.encode()).hexdigest()
+    with connect(dsn) as conn:
+        conn.execute("UPDATE ouf_source_api.binding_rate SET calls = ARRAY[clock_timestamp() - interval '3 hours'] "
+                     "WHERE binding_key = %s", (key,))
+    env.limiter = replica(first_state)
     env.call({'resource': 'COLLECTIONS'})
-    assert len(env.vertical.requests) == 4
+    assert len(env.vertical.requests) == 2
 
 
 def test_concurrency_limit_is_shared_across_workers(env):
@@ -678,7 +705,8 @@ def adapter(env, tmp_path):
     log = tmp_path / 'adapter.log'
     stream = open(log, 'a', buffering=1, encoding='utf-8')
     server = sa.BoundedTLSServer(('127.0.0.1', 0), env.config, context, 4, log_stream=stream,
-                                 resolver=env.network.resolver, connection_factory=env.network.connection_factory)
+                                 resolver=env.network.resolver, connection_factory=env.network.connection_factory,
+                                 limiter=env.limiter)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     client = ssl.create_default_context(cafile=str(ca))
@@ -751,6 +779,7 @@ def test_configuration_is_closed_and_fails_on_invalid_registry(env, tmp_path):
     (tmp_path / 'cfg-pki').mkdir()
     _, cert, key = fx.make_pki(tmp_path / 'cfg-pki', 'source-adapter.example.invalid')
     private(tmp_path / 'receipt.key', KEY)
+    rate_file = private(tmp_path / 'rate-database', 'host=quota.example.invalid dbname=quota')
     config = {'listenAddress': '127.0.0.1', 'listenPort': 9443, 'maxWorkers': 4, 'requestTimeoutSeconds': 30,
               'fetchPath': PATH, 'admission': {'installation': ADMISSION.installation, 'issuer': ADMISSION.issuer,
                                                'audience': ADMISSION.audience, 'scope': ADMISSION.scope,
@@ -758,7 +787,7 @@ def test_configuration_is_closed_and_fails_on_invalid_registry(env, tmp_path):
               'receiptKeyFile': str(tmp_path / 'receipt.key'), 'registryFile': env.config.registry_file,
               'secretsDirectory': env.config.secrets_directory, 'trustDirectory': env.config.trust_directory,
               'stateDirectory': env.config.state_directory, 'tlsCertificateFile': str(cert),
-              'tlsPrivateKeyFile': str(key)}
+              'tlsPrivateKeyFile': str(key), 'rateDatabaseFile': str(rate_file)}
     path = tmp_path / 'adapter.json'
     path.write_text(json.dumps(config))
     _, loaded, _ = sa.load_configuration(path)
