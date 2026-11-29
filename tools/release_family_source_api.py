@@ -1,13 +1,35 @@
-"""Materialize the internal source API fetch route for the governed bundle."""
+"""Materialize the governed routes for source API transport and D-109."""
+import copy
+import json
 from pathlib import Path
 import re
+
+from tools.apisix_request_schema import dispatch_validation
+from tools.delegation_functions import INSTALLATION_LABELS
+from tools.mcp_dispatch_contract import EXECUTE_PATH, envelope_refs
 
 
 FETCH_ID = 'source-api-fetch'
 FETCH_PATH = '/internal/sources/v1/fetch'
+SOURCE_API_PREFIX = '/internal/sources/v1'
+CONTROL_PATHS = {
+    SOURCE_API_PREFIX + '/registration/resolve': 'resolve',
+    SOURCE_API_PREFIX + '/registration/confirm': 'confirm',
+    SOURCE_API_PREFIX + '/quota': 'quota',
+}
+BINDINGS_PATH = '/source.api/bindings'
 ADAPTER = 'ouf-source-api-adapter'
 MAX_REQUEST_BYTES = 16384
 LUA = Path(__file__).with_name('lua') / 'admit_source_api_fetch.lua'
+CONTRACTS = Path(__file__).resolve().parents[1] / 'contracts/mcp-source-api-capabilities.json'
+SUFFIXES = {
+    'bindings.read': 'bindings', 'collections.read': 'collections', 'prepare': 'prepare', 'read': 'read',
+    'registration.prepare': 'registration/prepare', 'collections.select': 'collections/select',
+    'cadence.set': 'cadence/set',
+}
+NOTICE_ID = 'source-api-schema-notice'
+DELTA_ID = 'mcp-source-api-delta-read'
+DELTA_CAPABILITY = 'ouf.ingestion.delta.read'
 
 
 def upstream_tls_configuration(ca_file):
@@ -72,3 +94,118 @@ def resources(installation):
             'timeout': {'connect': 3, 'send': 3, 'read': installation(profile + 'readTimeoutSeconds')},
         },
     }}
+
+
+def lua_dispatch(installation_labels, capability, owner, operation, owner_path):
+    purpose = {'gateway': 'source-api-bindings', 'onboarding': 'source-api-owner',
+               'ingestion': 'ingestion-read-owner'}[owner]
+    values = {'CAPABILITY': capability, 'OWNER': owner, 'OPERATION': operation,
+              'OWNER_PATH': owner_path, 'PURPOSE': purpose}
+    settings = '\n'.join(f'local {k} = {json.dumps(v)}' for k, v in values.items())
+    labels = '\n'.join(f'local {key} = route.labels[{json.dumps(installation_labels[key])}]'
+                       for key in installation_labels)
+    source = '\n'.join((LUA.parent / name).read_text(encoding='utf-8') for name in
+                       ('delegation.lua', 'source_api_errors.lua', 'execute_source_api.lua'))
+    return ('return function(conf, ctx)\nlocal route = ctx.matched_route.value\n'
+            "local issuers = route.plugins['openid-connect'].claim_validator.issuer.valid_issuers\n"
+            'local ISSUER = #issuers == 1 and issuers[1]\n' + labels + '\n' + settings
+            + '\n' + source + '\nend')
+
+
+def lua_screen(capability):
+    source = '\n'.join((LUA.parent / name).read_text(encoding='utf-8') for name in
+                       ('source_api_json.lua', 'source_api_errors.lua', 'screen_source_api.lua'))
+    return ('return function(conf, ctx)\nlocal route = ctx.matched_route.value\n'
+            f'local CAPABILITY = {json.dumps(capability)}\n'
+            "local cjson = require('cjson.safe')\n" + source + '\nend')
+
+
+def dispatch_declarations():
+    rows = json.loads(CONTRACTS.read_bytes())
+    by_capability = {entry['capabilityId']: entry for entry in rows}
+    prefix = 'ouf.source.api.'
+    expected = {prefix + name for name in SUFFIXES} | {DELTA_CAPABILITY}
+    if len(by_capability) != len(rows) or by_capability.keys() != expected:
+        raise ValueError('invalid pinned source API capability declarations')
+    return {**{'mcp-source-api-' + name.replace('.', '-'): by_capability[prefix + name] for name in SUFFIXES},
+            DELTA_ID: by_capability[DELTA_CAPABILITY]}
+
+
+def conversation_resources(installation, predecessor):
+    """D-109 routes are an additive, separately gated bundle extension."""
+    fetch, = resources(installation)
+    fetch_body = fetch['body']
+    adapter_upstream = fetch_body['upstream']
+    for path, operation in CONTROL_PATHS.items():
+        route_id = 'source-api-control-' + operation
+        body = copy.deepcopy(fetch_body)
+        body.update(name=route_id, uri=path)
+        body['plugins']['limit-count']['key'] = route_id
+        yield {'kind': 'routes', 'id': route_id, 'body': body}
+
+    declarations = dispatch_declarations()
+    template, = (item['body'] for item in predecessor if item['id'] == 'mcp-source-revision-read')
+    selectors = {'mcp-source-api-' + name.replace('.', '-'): '/source.api/' + suffix
+                 for name, suffix in SUFFIXES.items()}
+    selectors[DELTA_ID] = '/' + DELTA_CAPABILITY
+    ingestion_template, = (item['body'] for item in predecessor if item['id'] == 'mcp-ingestion-status')
+    for route_id, suffix in selectors.items():
+        declaration = declarations[route_id]
+        capability = declaration['capabilityId']
+        owner = {'/source.api/bindings': 'gateway', '/' + DELTA_CAPABILITY: 'ingestion'}.get(suffix, 'onboarding')
+        operation = ('COMMAND' if suffix in {'/source.api/prepare', '/source.api/registration/prepare',
+                                             '/source.api/collections/select', '/source.api/cadence/set'} else 'READ')
+        if declaration['owner'] != owner or declaration['operationClass'] != operation or (
+                declaration['gatewayBindingRef'] != 'capability://' + capability):
+            raise ValueError('source API declaration does not match governed binding')
+        owner_path = {'gateway': BINDINGS_PATH, 'ingestion': '/api/internal/v1/ingestion/operations/delta',
+                      'onboarding': '/api/internal/v1/onboarding/source-api/' + suffix.removeprefix('/source.api/')}[owner]
+        body = copy.deepcopy(ingestion_template if owner == 'ingestion' else template)
+        body.update(name=route_id, uri=EXECUTE_PATH + suffix, host=fetch_body['host'])
+        body['plugins']['proxy-rewrite'] = {'uri': owner_path}
+        body['plugins']['client-control'] = {'max_body_size': MAX_REQUEST_BYTES if owner == 'gateway' else 65536}
+        if owner == 'gateway':
+            body['upstream'] = adapter_upstream
+        else:
+            body['upstream']['timeout'] = {'connect': 2, 'send': 2, 'read': 8}
+        body['upstream']['retries'] = 0
+        body['labels']['ouf-mediation'] = 'source-api-v1'
+        owner_key = {'gateway': 'gateway.sourceApi.bindingsReceiptKeyEnv',
+                     'onboarding': 'gateway.sourceApi.onboardingReceiptKeyEnv',
+                     'ingestion': 'gateway.ingestionReadOwnerKeyEnv'}[owner]
+        body['labels']['ouf-owner-key-env'] = installation(owner_key)
+        schema = body['plugins']['request-validation']['body_schema']
+        fields = schema['properties']
+        fields.update({'CapabilityID': {'const': capability}, 'Owner': {'const': owner},
+                       'OperationClass': {'const': operation},
+                       'GatewayBindingRef': {'const': declaration['gatewayBindingRef']},
+                       'Arguments': envelope_refs(declaration['inputSchema'])})
+        plugins = body['plugins']
+        plugins['request-validation'] = dispatch_validation(schema, body['plugins']['client-control']['max_body_size'])
+        # APISIX request-validation runs in rewrite, before owner admission in access.
+        plugins['serverless-pre-function'] = {
+            'phase': 'rewrite', 'functions': [lua_screen(capability)],
+        }
+        plugins['limit-count']['_meta'] = {'priority': -2002}
+        plugins['serverless-post-function'] = {
+            'phase': 'access',
+            'functions': [lua_dispatch(INSTALLATION_LABELS, capability, owner, operation, owner_path)],
+        }
+        yield {'kind': 'routes', 'id': route_id, 'body': body}
+
+    body = copy.deepcopy(fetch_body)
+    plugins = body['plugins']
+    body.update(name=NOTICE_ID, uri='/api/onboarding/v1/sources/*', priority=1,
+                vars=[['uri', '~~', r'^/api/onboarding/v1/sources/[a-z0-9][a-z0-9-]{0,159}/schema-surveillance$']])
+    body['upstream'] = copy.deepcopy(template['upstream'])
+    body['upstream']['retries'] = 0
+    body['upstream']['timeout']['read'] = 8
+    body['labels'].pop('ouf-source-fetch-key-env')
+    body['labels'].pop('ouf-onboarding-workload')
+    plugins['openid-connect']['required_scopes'] = [installation('gateway.sourceApi.schemaNoticeScope')]
+    plugins['client-control']['max_body_size'] = 65536
+    plugins['limit-count'].update(key=NOTICE_ID, count=installation('gateway.rateLimits.sourceApiNotices.count'),
+                                  time_window=installation('gateway.rateLimits.sourceApiNotices.timeWindowSeconds'))
+    plugins['serverless-post-function']['functions'] = ['\n'.join(
+        LUA.with_name(name).read_text(encoding='utf-8') for name in ('source_api_json.lua', 'admit_source_api_notice.lua'))]
+    yield {'kind': 'routes', 'id': NOTICE_ID, 'body': body}

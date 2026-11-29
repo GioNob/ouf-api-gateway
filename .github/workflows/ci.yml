@@ -101,9 +101,11 @@ jobs:
       - name: Generate Gateway release bundle from the tested checkout
         env:
           OUF_GATEWAY_INCLUDE_SOURCE_API: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API }}
+          OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION }}
         run: |
           options=()
           if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API" == 'true' ]]; then options+=(--include-source-api); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION" == 'true' ]]; then options+=(--include-source-api-conversation); fi
           python3 -m tools.gateway_release_bundle --output "$RUNNER_TEMP/gateway-release-bundle" \
             --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID" "${options[@]}"
       - name: Real APISIX OIDC, delegation and dispatch contract gate

@@ -27,6 +27,12 @@
           "maxLength": 270,
           "pattern": "^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[1-9][0-9]{0,4})?$"
         },
+        "registrationEndpoint": {
+          "description": "Optional tenant-specific public HTTPS root alias for the installation-owned origin and dedicated custody slot.",
+          "type": "string",
+          "maxLength": 271,
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+(:[1-9][0-9]{0,4})?/?$"
+        },
         "allowedNetworks": {
           "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true,
           "items": {"type": "string", "minLength": 1, "maxLength": 49, "pattern": "^[0-9a-f.:]+/[0-9]{1,3}$"}

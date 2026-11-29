@@ -39,7 +39,10 @@ from tests.release_bundle_fixture import (ONBOARDING_IDS, READ_OPERATIONS_IDS, S
 from tests.public_mcp_fixture import LEGACY_METADATA_PROBE, check_public_mcp_http
 from tests.test_release_family_ths_owner_api import HTTP_CASES, check_owner_http
 from tools.release_family_public_mcp import PUBLIC_IDS
-from tools.release_family_source_api import ADAPTER, FETCH_ID, FETCH_PATH, upstream_tls_configuration
+from tools.release_family_source_api import (
+    ADAPTER, CONTROL_PATHS, DELTA_ID, FETCH_ID, FETCH_PATH, NOTICE_ID, dispatch_declarations,
+    upstream_tls_configuration,
+)
 from tools.gateway_release_bundle import generate
 from tools.materialize_onboarding_review import RECOVERY_PAGE_ID, RUN_ROUTES
 from tools.mcp_dispatch_contract import INVALID_TOOL_ARGUMENTS, PICKER_ROUTES, bound_capability, capability_contracts, picker_contract
@@ -55,7 +58,7 @@ R2B_CASES = {
 }
 
 
-def start_source_api_fixture(folder, owners, profile):
+def start_source_api_fixture(folder, owners, profile, bindings_key=None):
     from tests.test_source_api_adapter import Env, KEY
     from tests.source_api_vertical_fixture import make_pki
 
@@ -66,7 +69,9 @@ def start_source_api_fixture(folder, owners, profile):
     admission = source_api.Admission(profile['installationId'], profile['gateway.issuerUrl'],
         profile['gateway.requiredAudience'], profile['gateway.sourceApi.fetchScope'],
         {role: profile['iam.workloadClients.' + role.lower()] for role in source_api.ROLES})
-    config = replace(env.config, admission=admission)
+    config = replace(env.config, admission=admission,
+                     mcp_workload=profile['iam.workloadClients.mcpServer'] if bindings_key else None,
+                     bindings_receipt_key=bindings_key)
     env.write_publications(installation=admission.installation)
     pki = path / 'adapter-pki'
     pki.mkdir()
@@ -148,6 +153,120 @@ def check_source_api_http(request, token, stack, profile):
         assert request('POST', FETCH_PATH, body, bearer)[0] == 200
     assert request('POST', FETCH_PATH, body, bearer)[0] == 429
     assert len(env.vertical.requests) == quota - 3
+
+
+def check_source_api_conversation_http(routes, request, post, token, stack, profile, owner_calls):
+    from tests.test_source_api_adapter import REF, private, registry
+
+    _, vertical, admission, _, _ = stack
+    control = {operation: path for path, operation in CONTROL_PATHS.items()}
+    public_endpoint = 'https://catalogue.example.invalid'
+    staged = registry()
+    binding = next(entry for entry in staged['bindings'] if entry['bindingRef'] == REF)
+    binding.update(registrationEndpoint=public_endpoint, credentialRef='secret://custody-slot',
+                   tenants=['tenant-a'])
+    vertical.write_registry(staged)
+    owner = token('SERVICE', azp=admission.workloads['ONBOARDING'], scope=admission.scope)
+    status, raw = request('POST', control['resolve'], {'endpoint': public_endpoint}, owner)
+    assert status == 200
+    refs = json.loads(raw)
+    assert refs == {'bindingRef': REF, 'credentialRef': 'secret://custody-slot'}
+    assert request('POST', control['confirm'], refs, owner)[0] == 403
+    private(vertical.tmp / 'secrets' / 'custody-slot', vertical.credential_token + '\n')
+    assert request('POST', control['confirm'], refs, owner)[0] == 200
+    windows = [request('POST', control['quota'], {'bindingRef': REF, 'collection': name}, owner)
+               for name in ('edicole', 'cantieri')]
+    assert windows[0][0] == 200 and windows[0] == windows[1]
+    assert vertical.credential_token.encode() not in windows[0][1]
+
+    endpoints = {route['id']: route for route in routes}
+    registration = endpoints['mcp-source-api-registration-prepare']
+    route = registration['uri']
+    schema = registration['plugins']['request-validation']['body_schema']
+    cap = 'ouf.source.api.registration.prepare'
+    status, raw = post('/mcp', {}, token(scope='mcp.connect ' + cap))
+    assert status == 200
+    proof = json.loads(raw)['proof']
+    key = '11111111-1111-4111-8111-111111111111'
+    supplied = dispatch_body(schema, {'endpoint': public_endpoint, 'commandKey': key})
+    bearer = token('SERVICE')
+    before = len(owner_calls)
+    for args in ({'password': vertical.credential_token}, {'endpoint': vertical.credential_token}):
+        status, raw = post(route, {**supplied, 'Arguments': {**supplied['Arguments'], **args}}, bearer, proof)
+        assert status == 422 and json.loads(raw)['code'] == 'ONB_API_PLAINTEXT_FORBIDDEN'
+        assert vertical.credential_token.encode() not in raw
+    assert len(owner_calls) == before
+    assert post(route, supplied, bearer, proof)[0] == 200
+    owner_path, wire, headers = owner_calls[-1]
+    assert owner_path.endswith('/registration/prepare') and json.loads(wire) == supplied
+    assert not {'authorization', 'x-ouf-delegation'} & headers.keys()
+    encoded, _ = headers['x-ouf-source-api-receipt'].split('.')
+    claims = json.loads(base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)))
+    assert claims['bodyHash'] == hashlib.sha256(wire).hexdigest() and claims['path'] == owner_path
+    assert vertical.credential_token.encode() not in wire
+
+    path_args = {
+        'collections-read': {'bindingRef': REF, 'practiceRef': 'practice-a'},
+        'collections-select': {'practiceRef': 'practice-a', 'bindingRef': REF,
+                               'collections': ['edicole', 'cantieri'], 'expectedVersion': 1, 'commandKey': key},
+        'prepare': {'bindingRef': REF, 'collection': 'edicole', 'sourceId': 'source-a', 'name': 'Edicole',
+                    'owner': 'owner-a', 'commandKey': key},
+        'read': {'view': 'OPEN'},
+        'cadence-set': {'practiceRef': 'practice-a', 'collection': 'edicole', 'sourceId': 'source-a',
+                        'onboardingVersionId': 'version-a', 'expectedVersion': 2, 'pollInterval': 'PT1H',
+                        'commandKey': key},
+    }
+    for suffix, arguments in path_args.items():
+        definition = endpoints['mcp-source-api-' + suffix]
+        schema = definition['plugins']['request-validation']['body_schema']
+        body = dispatch_body(schema, arguments)
+        status, raw = post('/mcp', {}, token(scope='mcp.connect ' + body['CapabilityID']))
+        assert status == 200
+        assert post(definition['uri'], body, bearer, json.loads(raw)['proof'])[0] == 200
+        assert json.loads(owner_calls[-1][1]) == body
+
+    listing = endpoints['mcp-source-api-bindings-read']
+    scope = 'mcp.connect ' + source_api.BINDINGS_CAPABILITY
+    status, raw = post('/mcp', {}, token(scope=scope))
+    assert status == 200
+    proof = json.loads(raw)['proof']
+    status, raw = post(listing['uri'], dispatch_body(listing['plugins']['request-validation']['body_schema'], {}),
+                       bearer, proof)
+    assert status == 200 and REF in {item['bindingRef'] for item in json.loads(raw)['bindings']}
+    assert b'credentialRef' not in raw and vertical.credential_token.encode() not in raw
+
+    delta = endpoints[DELTA_ID]
+    status, raw = post('/mcp', {}, token(scope='mcp.connect ouf.ingestion.delta.read ingestion.operations.read'))
+    assert status == 200
+    proof = json.loads(raw)['proof']
+    args = {'sourceId': 'source-a'}
+    body = dispatch_body(delta['plugins']['request-validation']['body_schema'], args)
+    assert post(delta['uri'], body, bearer, proof)[0] == 200
+    owner_path, wire, headers = owner_calls[-1]
+    assert owner_path == '/api/internal/v1/ingestion/operations/delta' and json.loads(wire) == args
+    assert 'authorization' not in headers and 'x-ouf-ingestion-read-receipt' in headers
+
+    notice_path = '/api/onboarding/v1/sources/source-a/schema-surveillance'
+    notice = {'incidentKey': 'ingestion:tenant-a:source-a:observation', 'state': 'OPEN',
+              'observedSchemaRef': 'api-schema:observation', 'classification': 'UNKNOWN',
+              'observedFingerprint': 'b' * 64,
+              'observedSchema': {'schemaVersion': 'a' * 64, 'fieldsSha256': 'b' * 64, 'fields': []}}
+    scope = profile['gateway.sourceApi.schemaNoticeScope']
+    producer = token('SERVICE', azp=admission.workloads['INGESTION'], scope=scope)
+    before = len(owner_calls)
+    assert request('POST', notice_path, notice, owner)[0] in (401, 403)
+    assert request('POST', notice_path, {**notice, 'incidentKey': 'ingestion:other:source-a:observation'},
+                   producer)[0] == 400
+    assert len(owner_calls) == before
+    for state in ('OPEN', 'UPDATE', 'RESOLVED'):
+        event = {**notice, 'state': state}
+        report = {'detail': event, **{key: event[key] for key in (
+            'observedSchemaRef', 'observedFingerprint', 'classification')}}
+        status, raw = request('POST', notice_path, event if state == 'OPEN' else report, producer)
+        assert status == 201 and json.loads(raw)['detail']['incidentKey'] == notice['incidentKey']
+        assert json.loads(owner_calls[-1][1]) == report
+        assert owner_calls[-1][2]['x-ouf-tenant-id'] == 'tenant-a'
+        assert 'authorization' not in owner_calls[-1][2]
 
 
 def check_r2b_mixed_window(request, token, installation):
@@ -288,6 +407,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         "source.onboarding.revision.prepare": ("source.revision/prepare", "/api/internal/v1/onboarding/source-revision-mcp/prepare"),
     }
     dispatch_calls = []
+    source_calls = []
     dispatch_bodies = {}
     class Fixture(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -309,6 +429,16 @@ def test_real_apisix_oidc_delegation_and_execute():
         def do_POST(self):
             body=self.rfile.read(int(self.headers.get('Content-Length','0')))
             if reply_onboarding_owner(self, body): return
+            if self.path.startswith('/api/internal/v1/onboarding/source-api/') or self.path in (
+                    '/api/internal/v1/ingestion/operations/delta',
+                    '/api/onboarding/v1/sources/source-a/schema-surveillance'):
+                source_calls.append((self.path, body, {key.lower(): value for key, value in self.headers.items()}))
+                args = json.loads(body)
+                if self.path.endswith('/schema-surveillance'):
+                    self.reply({'detail': {'incidentKey': args['detail']['incidentKey']}}, 201)
+                else:
+                    self.reply({'accepted': True})
+                return
             if self.path in R2B_CASES:
                 self.r2b()
             elif self.path.startswith(terms_path):
@@ -472,18 +602,38 @@ def test_real_apisix_oidc_delegation_and_execute():
             generate(bundle_path, commit, workflow, run_id)
         base_profile = ci_profile(installation, server.server_port)
         profile = {**base_profile, **source_api_profile(installation, server.server_port)}
-        source_stack = start_source_api_fixture(folder, owners, profile)
         bundle = json.loads((bundle_path / 'bundle.json').read_bytes())
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
+        includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
+        exercise_conversation = includes_conversation or bool(bundle_dir)
+        bindings_key = None
+        if exercise_conversation:
+            import secrets
+            bindings_key = secrets.token_hex(32)
+            profile.update({
+                'gateway.sourceApi.bindingsReceiptKeyEnv': 'SOURCE_BINDINGS_KEY',
+                'gateway.sourceApi.onboardingReceiptKeyEnv': 'OWNER_KEY',
+                'gateway.sourceApi.schemaNoticeScope': 'ingestion.schema.notice',
+                'gateway.rateLimits.sourceApiNotices.count': 12,
+                'gateway.rateLimits.sourceApiNotices.timeWindowSeconds': 60,
+            })
+        source_stack = start_source_api_fixture(folder, owners, profile, bindings_key)
         source_bundle = bundle_path
-        if not includes_fetch:
+        if not includes_fetch or (exercise_conversation and not includes_conversation):
             source_bundle = Path(folder, 'source-release')
-            generate(source_bundle, commit, workflow, run_id, include_source_api=True)
+            generate(source_bundle, commit, workflow, run_id, include_source_api=True,
+                     include_source_api_conversation=exercise_conversation)
         candidate = load_release_routes(source_bundle, commit, workflow, run_id, profile)
         fetch, = (route for route in candidate if route['id'] == FETCH_ID)
         release = [route for route in candidate if route['id'] != FETCH_ID]
-        if not includes_fetch:
-            assert release == load_release_routes(bundle_path, commit, workflow, run_id, base_profile)
+        conversation_ids = set(dispatch_declarations()) | {NOTICE_ID} | {
+            'source-api-control-' + operation for operation in CONTROL_PATHS.values()}
+        conversation = [route for route in release if route['id'] in conversation_ids]
+        if not includes_conversation:
+            previous = [route for route in candidate if route['id'] not in conversation_ids
+                        and (includes_fetch or route['id'] != FETCH_ID)]
+            previous_profile = {item['name']: profile[item['name']] for item in bundle['placeholders']}
+            assert previous == load_release_routes(bundle_path, commit, workflow, run_id, previous_profile)
         reads = [r for r in release if r['id'] in READ_OPERATIONS_IDS]
         if udp_port:
             next(r for r in reads if r['id'] == 'execute-urban-object-search')['upstream']['nodes'][0]['port'] = udp_port
@@ -493,7 +643,8 @@ def test_real_apisix_oidc_delegation_and_execute():
         read_uris = {r['uri'] for r in reads}
         doc['routes'] = [r for r in doc['routes'] if r.get('uri') not in read_uris]
         optional_ids = [r['id'] for r in release if r['id'] in THS_LINK_DISPATCH_CASES]
-        assert [route['id'] for route in release] == sorted(RELEASE_ROUTE_IDS + optional_ids)
+        assert [route['id'] for route in release] == sorted(RELEASE_ROUTE_IDS + optional_ids
+                                                          + [r['id'] for r in conversation])
         wave2_dispatch = wave2_dispatch_cases(release)
         legacy_metadata, = (r for r in doc['routes'] if r.get('uri') == '/.well-known/oauth-protected-resource')
         doc['routes'] = [r for r in doc['routes'] if r['id'] not in ONBOARDING_IDS and r['id'] not in PUBLIC_IDS]
@@ -511,6 +662,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         del wrong_name['plugins']['limit-count']
         doc['routes'].extend((fetch, wrong_name))
         probes[FETCH_PATH] = source_stack[1].body({'resource': 'COLLECTIONS'})
+        probes.update({route['uri']: {} for route in conversation if route['id'].startswith('source-api-control-')})
         changed_routes = {route['uri']: route for route in release if route.get('uri') in wave2_dispatch}
         assert changed_routes.keys() == wave2_dispatch.keys()
         for uri, (_, accepted, _) in wave2_dispatch.items():
@@ -534,7 +686,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             'deployment': {'role': 'data_plane', 'role_data_plane': {'config_provider': 'yaml'}},
             'nginx_config': {
                 'envs': ['OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY', 'UDP_KEY', 'DISCOVERY_KEY',
-                         'READ_KEY', 'GATEWAY_SUMMARY_RECEIPT_KEY', 'INGESTION_SUMMARY_RECEIPT_KEY', 'SOURCE_FETCH_KEY'],
+                         'READ_KEY', 'GATEWAY_SUMMARY_RECEIPT_KEY', 'INGESTION_SUMMARY_RECEIPT_KEY',
+                         'SOURCE_FETCH_KEY', 'SOURCE_BINDINGS_KEY'],
                 **upstream_tls_configuration('/usr/local/apisix/conf/source-api-ca.pem'),
             },
         }
@@ -555,6 +708,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             '-e', 'DISCOVERY_KEY=' + '45' * 32, '-e', 'UDP_KEY=' + '34' * 32, '-e', 'GATEWAY_SUMMARY_RECEIPT_KEY=' + '12' * 32,
             '-e', 'INGESTION_SUMMARY_RECEIPT_KEY=' + 'ef' * 32,
             '-e', 'SOURCE_FETCH_KEY=' + source_stack[-1],
+            '-e', 'SOURCE_BINDINGS_KEY=' + (bindings_key or ''),
             '-v', folder + '/config.yaml:/usr/local/apisix/conf/config.yaml:ro',
             '-v', folder + '/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro',
             '-v', str(source_stack[0]) + ':/usr/local/apisix/conf/source-api-ca.pem:ro',
@@ -568,6 +722,8 @@ def test_real_apisix_oidc_delegation_and_execute():
                            extra_headers={'Host': wrong_name['host']})[0] == 502
             assert not source_stack[3].exists()
             check_source_api_http(request, token, source_stack, profile)
+            if exercise_conversation:
+                check_source_api_conversation_http(conversation, request, post, token, source_stack, profile, source_calls)
             check_onboarding_http(release, request, token, installation)
             check_public_mcp_http(request, token, installation)
             check_owner_http(request, token)

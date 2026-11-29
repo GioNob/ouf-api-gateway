@@ -1,0 +1,484 @@
+[
+  {
+    "capabilityId": "ouf.source.api.bindings.read",
+    "gatewayBindingRef": "capability://ouf.source.api.bindings.read",
+    "owner": "gateway",
+    "operationClass": "READ",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "after": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    }
+  },
+  {
+    "capabilityId": "ouf.source.api.collections.read",
+    "gatewayBindingRef": "capability://ouf.source.api.collections.read",
+    "owner": "onboarding",
+    "operationClass": "READ",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bindingRef": {
+          "type": "string",
+          "pattern": "^gateway://sources/[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "after": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "practiceRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        }
+      },
+      "required": [
+        "bindingRef"
+      ]
+    }
+  },
+  {
+    "capabilityId": "ouf.source.api.prepare",
+    "gatewayBindingRef": "capability://ouf.source.api.prepare",
+    "owner": "onboarding",
+    "operationClass": "COMMAND",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "practiceRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "bindingRef": {
+          "type": "string",
+          "pattern": "^gateway://sources/[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "collection": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+        },
+        "sourceId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,159}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "extraction": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "enum": [
+                "CURSOR",
+                "WATERMARK",
+                "SNAPSHOT"
+              ]
+            },
+            "pageSize": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "pollInterval": {
+              "type": "string",
+              "format": "duration"
+            },
+            "lookback": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "duration"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "clockMargin": {
+              "type": "string",
+              "format": "duration"
+            },
+            "revisionFrom": {
+              "enum": [
+                "REVISION",
+                "CHANGED_AT"
+              ]
+            },
+            "maxInFlightPages": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            },
+            "massDeletionGuard": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "reconcileEvery": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "duration"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "commandKey": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "bindingRef",
+        "collection",
+        "sourceId",
+        "name",
+        "owner",
+        "commandKey"
+      ]
+    }
+  },
+  {
+    "capabilityId": "ouf.source.api.read",
+    "gatewayBindingRef": "capability://ouf.source.api.read",
+    "owner": "onboarding",
+    "operationClass": "READ",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sourceId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,159}$"
+        },
+        "commandKey": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "view": {
+          "enum": [
+            "UNIT",
+            "OPEN"
+          ]
+        },
+        "profileId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "unitRef": {
+          "const": "collection:0"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1023
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128
+        },
+        "practiceRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "after": {
+          "type": "string",
+          "maxLength": 256
+        }
+      },
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "sourceId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,159}$"
+            }
+          },
+          "required": [
+            "sourceId"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "commandKey": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "commandKey"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "view": {
+              "const": "UNIT"
+            },
+            "practiceRef": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            },
+            "profileId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "unitRef": {
+              "const": "collection:0"
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1023
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128
+            }
+          },
+          "required": [
+            "view",
+            "profileId",
+            "unitRef"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "view": {
+              "const": "OPEN"
+            },
+            "practiceRef": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            },
+            "after": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          "required": [
+            "view"
+          ],
+          "not": {
+            "required": [
+              "practiceRef",
+              "after"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "capabilityId": "ouf.source.api.registration.prepare",
+    "gatewayBindingRef": "capability://ouf.source.api.registration.prepare",
+    "owner": "onboarding",
+    "operationClass": "COMMAND",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "pattern": "^https://"
+        },
+        "commandKey": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "endpoint",
+        "commandKey"
+      ]
+    }
+  },
+  {
+    "capabilityId": "ouf.source.api.collections.select",
+    "gatewayBindingRef": "capability://ouf.source.api.collections.select",
+    "owner": "onboarding",
+    "operationClass": "COMMAND",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "practiceRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "bindingRef": {
+          "type": "string",
+          "pattern": "^gateway://sources/[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "collections": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          }
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "commandKey": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "practiceRef",
+        "bindingRef",
+        "collections",
+        "expectedVersion",
+        "commandKey"
+      ]
+    }
+  },
+  {
+    "capabilityId": "ouf.source.api.cadence.set",
+    "gatewayBindingRef": "capability://ouf.source.api.cadence.set",
+    "owner": "onboarding",
+    "operationClass": "COMMAND",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "practiceRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "collection": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+        },
+        "sourceId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,159}$"
+        },
+        "onboardingVersionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pollInterval": {
+          "type": "string",
+          "maxLength": 32,
+          "format": "duration"
+        },
+        "commandKey": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "practiceRef",
+        "collection",
+        "sourceId",
+        "onboardingVersionId",
+        "expectedVersion",
+        "pollInterval",
+        "commandKey"
+      ]
+    }
+  },
+  {
+    "capabilityId": "ouf.ingestion.delta.read",
+    "gatewayBindingRef": "capability://ouf.ingestion.delta.read",
+    "owner": "ingestion",
+    "operationClass": "READ",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sourceId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,159}$"
+        },
+        "collection": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+        },
+        "publicationRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        }
+      },
+      "required": [
+        "sourceId"
+      ]
+    }
+  }
+]

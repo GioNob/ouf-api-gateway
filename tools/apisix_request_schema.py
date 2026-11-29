@@ -11,6 +11,9 @@ from tools.mcp_dispatch_contract import (
 def verify_dispatch_arguments(resources):
     """Check every released execute route against its declaration, including nested constraints."""
     from tools.release_family_read_operations_mcp import ROUTES, arguments as read_arguments
+    from tools.release_family_source_api import dispatch_declarations
+    source_api = dispatch_declarations() if any(
+        item['id'].startswith('mcp-source-api-') for item in resources) else {}
     for item in resources:
         route = item['body']
         uri = route.get('uri', '')
@@ -30,6 +33,15 @@ def verify_dispatch_arguments(resources):
             continue
         schema = route['plugins']['request-validation']['body_schema']
         capability = bound_capability(schema)
+        if route_id in source_api:
+            declaration = source_api[route_id]
+            if capability != declaration['capabilityId']:
+                raise ValueError(f'{route_id}: unexpected source API dispatch capability')
+            expected = dispatch_validation({'properties': {'Arguments': envelope_refs(declaration['inputSchema'])}},
+                                           65536)['body_schema']['properties']['Arguments']
+            if schema['properties']['Arguments'] != expected:
+                raise ValueError(f'{route_id}: Arguments differ from its source API contract')
+            continue
         if route_id in ONBOARDING_DISPATCH and capability != ONBOARDING_DISPATCH[route_id]:
             raise ValueError(f'{route_id}: unexpected Onboarding dispatch capability')
         if route_id in ROUTES:

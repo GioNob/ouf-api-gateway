@@ -42,7 +42,7 @@ from urllib.parse import quote, urlencode
 from tools.semantic_provider_admission import AdmissionDenied, no_duplicates, receipt_key, request_hash
 from tools.semantic_provider_relay import PinnedHTTPSConnection, RelayDenied, request_deadline
 from tools.southbound_security import RegisteredEndpoint, SouthboundDenied, validate_destination
-from tools.release_family_source_api import FETCH_PATH, MAX_REQUEST_BYTES
+from tools.release_family_source_api import BINDINGS_PATH, CONTROL_PATHS, FETCH_PATH, MAX_REQUEST_BYTES
 
 REGISTRY_SCHEMA = 'ouf.source-api-binding-registry.v1'
 CONTRACT = 'ouf.vertical-source.v1'
@@ -56,6 +56,8 @@ RESOURCE_ROLES = {'COLLECTIONS': frozenset(ROLES), 'SCHEMA': frozenset(ROLES), '
 
 NAME = r'[a-z0-9][a-z0-9-]{0,62}'
 BINDING_REF = re.compile(r'gateway://sources/' + NAME)
+BINDINGS_CAPABILITY = 'ouf.source.api.bindings.read'
+OWNER_RECEIPT_HEADER = 'X-OUF-Source-Api-Receipt'
 COLLECTION = re.compile(r'[a-z][a-z0-9_-]{0,62}')
 LABEL = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
 ORIGIN = re.compile(r'https://(' + LABEL + r'(?:\.' + LABEL + r')*)(?::([1-9][0-9]{0,4}))?')
@@ -106,6 +108,7 @@ class SourceFailure(Exception):
         'SOURCE_BINDING_NOT_ALLOWED': 403,
         'SOURCE_ADMISSION_DENIED': 403,
         'SOURCE_REQUEST_INVALID': 400,
+        'ONB_API_PLAINTEXT_FORBIDDEN': 422,
     }
 
     def __init__(self, code, *, reason=None, schema_version=None, epoch=None, retry_after=None, log=None):
@@ -213,6 +216,7 @@ class Binding:
     collections: frozenset | None  # None means every collection of the source ("*")
     limits: Limits
     active: bool
+    registration_endpoint: str | None = None
 
     def allows(self, collection):
         return self.collections is None or collection in self.collections
@@ -220,7 +224,7 @@ class Binding:
 
 BINDING_REQUIRED = {'bindingRef', 'title', 'contract', 'origin', 'allowedNetworks', 'credentialRef',
                     'tenants', 'collections', 'limits', 'status'}
-BINDING_OPTIONAL = {'trustRef'}
+BINDING_OPTIONAL = {'trustRef', 'registrationEndpoint'}
 LIMIT_KEYS = {'maxPageBytes', 'timeout', 'maxRequestsPerMinute', 'maxConcurrency'}
 
 
@@ -230,6 +234,19 @@ def _int(value, low, high):
 
 def _unique_list(value, low, high):
     return isinstance(value, list) and low <= len(value) <= high and len(set(map(json.dumps, value))) == len(value)
+
+
+def public_endpoint(value):
+    """Canonical HTTPS root used only as a lookup key for a provisioned origin."""
+    if not isinstance(value, str) or not value.isascii() or len(value) > 271:
+        return None
+    match = ORIGIN.fullmatch(value.removesuffix('/').lower())
+    if not match:
+        return None
+    host, port = match.groups()
+    if '.' not in host or len(host) > 253 or host.rsplit('.', 1)[-1].isdigit() or (port and int(port) > 65535):
+        return None
+    return 'https://' + host + (':' + port if port and port != '443' else '')
 
 
 def parse_binding(entry):
@@ -281,11 +298,16 @@ def parse_binding(entry):
             or not isinstance(limits['timeout'], str) or not TIMEOUT.fullmatch(limits['timeout']) \
             or not _int(limits['maxRequestsPerMinute'], 1, 6000) or not _int(limits['maxConcurrency'], 1, 16):
         raise ConfigurationDenied('BINDING_LIMITS_INVALID')
+    registration = None
+    if 'registrationEndpoint' in entry:
+        registration = public_endpoint(entry['registrationEndpoint'])
+        if registration is None or len(tenants) != 1:
+            raise ConfigurationDenied('REGISTRATION_ENDPOINT_INVALID')
     return Binding(ref, entry['title'], match.group(1), port, tuple(map(str, parsed_networks)), credential[len('secret://'):],
                    trust[len('trust://'):] if trust else None, frozenset(tenants), allowed,
                    Limits(limits['maxPageBytes'], int(TIMEOUT.fullmatch(limits['timeout']).group(1)),
                           limits['maxRequestsPerMinute'], limits['maxConcurrency']),
-                   entry['status'] == 'ACTIVE')
+                   entry['status'] == 'ACTIVE', registration)
 
 
 def load_registry(raw):
@@ -305,6 +327,15 @@ def load_registry(raw):
         if binding.ref in bindings:
             raise ConfigurationDenied('REGISTRY_DUPLICATE_BINDING')
         bindings[binding.ref] = binding
+    registrations = set()
+    for binding in bindings.values():
+        if binding.registration_endpoint is None:
+            continue
+        slot = (next(iter(binding.tenants)), binding.registration_endpoint)
+        if slot in registrations or any(other is not binding and other.credential_name == binding.credential_name
+                                         for other in bindings.values()):
+            raise ConfigurationDenied('REGISTRATION_SLOT_AMBIGUOUS')
+        registrations.add(slot)
     return document['revision'], bindings
 
 
@@ -406,6 +437,38 @@ def verify_receipt(admission, key, receipt, method, target, body, *, now=None):
     return claims['tenant'], role
 
 
+def verify_bindings_receipt(config, receipt, body, now):
+    if config.bindings_receipt_key is None or not isinstance(receipt, str) or len(receipt) > 16384:
+        raise AdmissionDenied('RECEIPT_INVALID')
+    match = re.fullmatch(r'([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})', receipt)
+    if not match:
+        raise AdmissionDenied('RECEIPT_INVALID')
+    encoded, signature = match.groups()
+    mac = hmac.new(receipt_key(config.bindings_receipt_key),
+                   ('ouf-source-api-bindings-v1.' + encoded).encode('ascii'), hashlib.sha256).digest()
+    if not hmac.compare_digest(base64.urlsafe_b64encode(mac).decode('ascii').rstrip('='), signature):
+        raise AdmissionDenied('RECEIPT_INVALID')
+    try:
+        claims = strict_json(base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)))
+    except (ValueError, UnicodeError):
+        raise AdmissionDenied('RECEIPT_INVALID') from None
+    required = {'v': 1, 'purpose': 'source-api-bindings', 'method': 'POST', 'path': BINDINGS_PATH,
+                'bodyHash': hashlib.sha256(body).hexdigest(), 'capability': BINDINGS_CAPABILITY,
+                'issuer': config.admission.issuer, 'audience': config.admission.audience,
+                'workload': config.mcp_workload, 'actor': 'HUMAN', 'installation': config.admission.installation}
+    if not isinstance(claims, dict) or any(claims.get(k) != value for k, value in required.items()):
+        raise AdmissionDenied('RECEIPT_CONTEXT_REJECTED')
+    tenant, scope = claims.get('tenant'), claims.get('scope')
+    if not isinstance(tenant, str) or not TENANT.fullmatch(tenant) or not isinstance(scope, str) \
+            or not _text(claims.get('subject'), 4096) or not _text(claims.get('acr'), 4096) \
+            or BINDINGS_CAPABILITY not in scope.split():
+        raise AdmissionDenied('RECEIPT_CONTEXT_REJECTED')
+    issued, expires = claims.get('iat'), claims.get('exp')
+    if type(issued) is not int or type(expires) is not int or not issued <= now < expires or expires - issued > 30:
+        raise AdmissionDenied('RECEIPT_EXPIRED')
+    return tenant
+
+
 # --- request grammar --------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -495,7 +558,7 @@ class PostgresBindingRates:
     def charge(self, binding):
         from psycopg import Error, OperationalError
 
-        key = hashlib.sha256(f'{self.installation}\n{binding.ref}'.encode('utf-8')).hexdigest()
+        key = quota_key(self.installation, binding)
         try:
             with self.connect(autocommit=True, connect_timeout=2, target_session_attrs='primary',
                               options='-c statement_timeout=1500 -c lock_timeout=1000 -c synchronous_commit=on') as conn:
@@ -511,6 +574,10 @@ class PostgresBindingRates:
         retry_after, = result
         if retry_after:
             raise SourceFailure('SOURCE_RATE_LIMITED', retry_after=retry_after, log='BINDING_RATE_LIMIT')
+
+
+def quota_key(installation, binding):
+    return hashlib.sha256(f'{installation}\n{binding.ref}'.encode('utf-8')).hexdigest()
 
 
 class BindingLimiter:
@@ -748,7 +815,7 @@ class Trace:
 class AdapterConfiguration:
     fetch_path: str
     admission: Admission
-    receipt_key: str
+    receipt_key: str = field(repr=False)
     registry_file: str
     secrets_directory: str
     trust_directory: str | None
@@ -756,10 +823,19 @@ class AdapterConfiguration:
     request_timeout_seconds: int
     active_publications_file: str | None = None
     rate_database: str | None = field(default=None, repr=False)
+    mcp_workload: str | None = None
+    bindings_receipt_key: str | None = field(default=None, repr=False)
 
     def validate(self):
         self.admission.validate()
         receipt_key(self.receipt_key)
+        if self.mcp_workload is not None or self.bindings_receipt_key is not None:
+            if not isinstance(self.mcp_workload, str) or not re.fullmatch(r'[!-~]{1,512}', self.mcp_workload) \
+                    or self.mcp_workload in self.admission.workloads.values():
+                raise ConfigurationDenied('BINDINGS_WORKLOAD_INVALID')
+            if not isinstance(self.bindings_receipt_key, str) \
+                    or hmac.compare_digest(receipt_key(self.bindings_receipt_key), receipt_key(self.receipt_key)):
+                raise ConfigurationDenied('BINDINGS_RECEIPT_KEY_INVALID')
         if not isinstance(self.fetch_path, str) or not re.fullmatch(r'/[A-Za-z0-9_/-]{1,200}', self.fetch_path) \
                 or '//' in self.fetch_path or self.fetch_path.endswith('/'):
             raise ConfigurationDenied('ADAPTER_PATH_INVALID')
@@ -798,6 +874,15 @@ class AdapterConfiguration:
             raise SourceFailure('SOURCE_UNAVAILABLE', log='CREDENTIAL_UNAVAILABLE')
         return token
 
+    def credential_present(self, binding):
+        try:
+            info = os.lstat(os.path.join(self.secrets_directory, binding.credential_name))
+        except FileNotFoundError:
+            return False
+        except OSError:
+            raise SourceFailure('SOURCE_UNAVAILABLE', log='CUSTODY_UNAVAILABLE') from None
+        return stat.S_ISREG(info.st_mode) and 0 < info.st_size <= 8192 and not info.st_mode & 0o077
+
     def trust(self, binding):
         if binding.trust_name is None:
             return None
@@ -817,19 +902,29 @@ def dispatch(config, method, target, headers, body, *, trace=None, resolver=sock
              connection_factory=PinnedHTTPSConnection, limiter=None, now=None):
     """Authenticate the exact received bytes, then grammar, binding, limits, secret and transport."""
     trace = trace or Trace()
-    if method != 'POST' or target != config.fetch_path:
+    if method != 'POST' or target not in {config.fetch_path, BINDINGS_PATH, *CONTROL_PATHS}:
         raise invalid('ROUTE')
-    receipts = headers.get_all(HEADER, []) or []
+    receipts = headers.get_all(OWNER_RECEIPT_HEADER if target == BINDINGS_PATH else HEADER, []) or []
     if len(receipts) != 1 or headers.get_all('Authorization', []):
         # The caller's bearer stops at APISIX; it must never reach the adapter or the vertical.
         raise SourceFailure('SOURCE_ADMISSION_DENIED', log='RECEIPT_MISSING_OR_BEARER_PRESENT')
     media = headers.get_all('Content-Type', []) or []
     if len(media) != 1 or media[0].split(';', 1)[0].strip().lower() != 'application/json':
         raise invalid('MEDIA')
+    if target == BINDINGS_PATH:
+        try:
+            tenant = verify_bindings_receipt(config, receipts[0], body, time.time() if now is None else now)
+        except AdmissionDenied as denied:
+            raise SourceFailure('SOURCE_ADMISSION_DENIED', log='ADMISSION_' + str(denied)) from None
+        return list_bindings(config, tenant, body)
     try:
         tenant, role = verify_receipt(config.admission, config.receipt_key, receipts[0], method, target, body, now=now)
     except AdmissionDenied as denied:
         raise SourceFailure('SOURCE_ADMISSION_DENIED', log='ADMISSION_' + str(denied)) from None
+    if target in CONTROL_PATHS:
+        if role != 'ONBOARDING':
+            raise SourceFailure('SOURCE_ADMISSION_DENIED')
+        return control(config, tenant, CONTROL_PATHS[target], body)
     request = parse_request(body)
     trace.correlation = request.correlation
     revision, bindings = config.registry()
@@ -847,6 +942,8 @@ def dispatch(config, method, target, headers, body, *, trace=None, resolver=sock
         publication = config.publication(revision, request, tenant, time.time() if now is None else now)
         if publication is None:
             raise not_allowed('PUBLICATION_ABSENT')
+    if binding.registration_endpoint is not None and not config.credential_present(binding):
+        raise not_allowed('CUSTODY_PROOF')
     try:
         if limiter is None:
             if config.rate_database is None:
@@ -866,10 +963,152 @@ def dispatch(config, method, target, headers, body, *, trace=None, resolver=sock
         if current_revision != revision or current_bindings.get(binding.ref) != binding or \
                 config.publication(revision, request, tenant, time.time() if now is None else now) != publication:
             raise not_allowed('PUBLICATION_CHANGED')
+    if upstream_contains_credential(upstream, token):
+        code = 'SOURCE_CREDENTIAL_REJECTED' if upstream.status in (401, 403) else 'SOURCE_RESPONSE_INVALID'
+        raise SourceFailure(code, log='SOURCE_CREDENTIAL_REFLECTED')
     outcome = interpret(request, binding, upstream)
     if isinstance(outcome, SourceFailure):
         raise outcome
     return outcome
+
+
+def upstream_contains_credential(upstream, token):
+    if token.encode('ascii') in upstream.body or any(token in value for values in upstream.headers.values()
+                                                     for value in values):
+        return True
+    if b'\\' not in upstream.body:
+        return False
+    try:
+        pending = [strict_json(upstream.body)]
+    except (ValueError, UnicodeError, RecursionError):
+        return False  # An invalid JSON response cannot be forwarded.
+    while pending:
+        value = pending.pop()
+        if isinstance(value, str) and token in value:
+            return True
+        if isinstance(value, dict):
+            pending.extend(value)
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+    return False
+
+
+def json_result(payload):
+    return Result(200, json.dumps(payload, separators=(',', ':')).encode('ascii'),
+                  {'Content-Type': 'application/json'})
+
+
+def body_object(body):
+    try:
+        args = strict_json(body)
+    except (ValueError, UnicodeError, RecursionError):
+        raise invalid('JSON') from None
+    if not isinstance(args, dict):
+        raise invalid('JSON')
+    return args
+
+
+def list_bindings(config, tenant, body):
+    args = body_object(body).get('Arguments')
+    if not isinstance(args, dict):
+        raise invalid('BINDINGS_ARGUMENTS')
+    reject_plaintext(args)
+    if set(args) - {'limit', 'after'}:
+        raise invalid('BINDINGS_ARGUMENTS')
+    limit, after = args.get('limit', 50), args.get('after', '')
+    if not _int(limit, 1, 50) or not isinstance(after, str) or (after and not BINDING_REF.fullmatch(after)):
+        raise invalid('BINDINGS_PAGE')
+    _, bindings = config.registry()
+    eligible = [binding for ref, binding in sorted(bindings.items()) if ref > after
+                and binding.active and tenant in binding.tenants
+                and (binding.registration_endpoint is None or config.credential_present(binding))]
+    more = len(eligible) > limit
+    page = eligible[:limit]
+    reason = 'SOURCE_API_BINDING_SELECTION_REQUIRED' if page else 'SOURCE_API_ENDPOINT_REQUIRED'
+    next_step = {'contract': 'ouf.next-step.v1', 'action': 'BLOCKED', 'reasonCode': reason, 'actor': 'AGENT',
+                 'userMessage': ("Scegli un collegamento." if page else
+                                 "Fornisci l'endpoint pubblico. Inserisci la credenziale solo in THS, mai in chat."),
+                 'alternatives': [{'action': 'CALL_TOOL', 'tool': 'source.api.collections.read',
+                                   'arguments': {'bindingRef': binding.ref}, 'reasonCode': reason,
+                                   'userMessage': 'Leggi le collezioni autorizzate.'} for binding in page]}
+    if len(page) == 1 and not more:
+        next_step = {'contract': 'ouf.next-step.v1', **next_step['alternatives'][0]}
+    return json_result({'bindings': [{'bindingRef': b.ref, 'title': b.title, 'contract': CONTRACT, 'status': 'ACTIVE'}
+                                     for b in page], 'hasMore': more, 'nextCursor': page[-1].ref if more else None,
+                        'next': next_step})
+
+
+def control(config, tenant, operation, body):
+    args = body_object(body)
+    allowed_field = {'resolve': 'endpoint', 'confirm': 'credentialRef'}.get(operation)
+    reject_plaintext(args, allowed_field)
+    _, bindings = config.registry()
+    if operation == 'resolve':
+        if args.keys() != {'endpoint'}:
+            raise invalid('REGISTRATION_ARGUMENTS')
+        endpoint = public_endpoint(args['endpoint'])
+        matches = [binding for binding in bindings.values()
+                   if endpoint is not None and binding.registration_endpoint == endpoint
+                   and binding.active and tenant in binding.tenants]
+        if len(matches) != 1:
+            raise not_allowed('ORIGIN')
+        binding, = matches
+        # Only the authenticated owner receives the installation-owned custody slot.
+        return json_result({'bindingRef': binding.ref, 'credentialRef': 'secret://' + binding.credential_name})
+
+    if args.keys() != ({'bindingRef', 'credentialRef'} if operation == 'confirm' else {'bindingRef', 'collection'}):
+        raise invalid('BINDING_ARGUMENTS')
+    ref = args['bindingRef']
+    binding = bindings.get(ref) if isinstance(ref, str) else None
+    if binding is None or not binding.active or tenant not in binding.tenants:
+        raise not_allowed('UNKNOWN_OR_INACTIVE')
+    if operation == 'confirm':
+        if binding.registration_endpoint is None or args['credentialRef'] != 'secret://' + binding.credential_name:
+            raise not_allowed('CUSTODY_SLOT')
+        if not config.credential_present(binding):
+            raise not_allowed('CUSTODY_PROOF')
+        return json_result({'bindingRef': binding.ref, 'status': 'ACTIVE'})
+    collection = args['collection']
+    if not isinstance(collection, str) or not COLLECTION.fullmatch(collection) or not binding.allows(collection):
+        raise not_allowed('COLLECTION')
+    if binding.registration_endpoint is not None and not config.credential_present(binding):
+        raise not_allowed('CUSTODY_PROOF')
+    return json_result({'windows': [{'limitRef': 'source-api-rate:' + quota_key(config.admission.installation, binding),
+                                    'windowSeconds': 60, 'maxRequests': binding.limits.max_requests_per_minute}]})
+
+
+SENSITIVE_NAMES = frozenset({
+    'authorization', 'authorizationheader', 'apikey', 'accesstoken', 'refreshtoken', 'clientsecret',
+    'credential', 'credentials', 'credentialref', 'headers', 'origin', 'endpoint', 'password',
+    'privatekey', 'secret', 'token', 'bearer', 'cookie', 'url',
+})
+SENSITIVE_VALUE = re.compile(
+    r'^\s*(?:(?:bearer|basic)\s+|secret://|eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+$)'
+    r'|-----BEGIN |://[^/]*@|[?&](?:[\w-]*token|api[_-]?key)=', re.IGNORECASE)
+
+
+def reject_plaintext(args, allowed_field=None):
+    pending = [(args, allowed_field)]
+    while pending:
+        value, allowed = pending.pop()
+        if isinstance(value, dict):
+            for name, child in value.items():
+                if name == allowed:
+                    if name == 'credentialRef' and isinstance(child, str) and re.fullmatch('secret://' + NAME, child):
+                        continue
+                    if name == 'endpoint' and isinstance(child, str) and not re.search(r'[?@#%]', child) \
+                            and not BEARER.fullmatch(child):
+                        pending.append((child, None))
+                        continue
+                    raise SourceFailure('ONB_API_PLAINTEXT_FORBIDDEN')
+                if re.sub('[^a-z0-9]', '', name.lower()) in SENSITIVE_NAMES:
+                    raise SourceFailure('ONB_API_PLAINTEXT_FORBIDDEN')
+                pending.append((child, None))
+        elif isinstance(value, list):
+            pending.extend((child, None) for child in value)
+        elif isinstance(value, str) and SENSITIVE_VALUE.search(value):
+            raise SourceFailure('ONB_API_PLAINTEXT_FORBIDDEN')
 
 
 def log_line(trace, started, stream=None):
@@ -909,6 +1148,14 @@ def handler_for(config, options, log_stream=None):
                 trace.code = 'OK'
             except SourceFailure as failure:
                 status, payload, extra = failure.status, failure.body(), failure.headers()
+                if self.path == BINDINGS_PATH:
+                    sensitive = failure.code == 'ONB_API_PLAINTEXT_FORBIDDEN'
+                    payload = json_result({'code': failure.code, 'next': {
+                        'contract': 'ouf.next-step.v1', 'action': 'BLOCKED',
+                        'actor': 'HUMAN_THS' if sensitive else 'OPERATOR',
+                        'reasonCode': failure.code, 'alternatives': [],
+                        'userMessage': ('Inserisci la credenziale solo nel modulo THS della pratica, mai in chat.'
+                                        if sensitive else 'Verifica il collegamento prima di proseguire.')}}).body
                 extra['Content-Type'] = 'application/json'
                 trace.code = failure.log
             except Exception:
@@ -978,7 +1225,9 @@ def load_configuration(path):
     if len(raw) > 32768:
         raise ConfigurationDenied('CONFIGURATION_TOO_LARGE')
     cfg = strict_json(raw)
-    if not isinstance(cfg, dict) or set(cfg) - {'activePublicationsFile'} != CONFIG_KEYS:
+    options = {'activePublicationsFile', 'mcpWorkload', 'bindingsReceiptKeyFile'}
+    if not isinstance(cfg, dict) or set(cfg) - options != CONFIG_KEYS \
+            or ('mcpWorkload' in cfg) != ('bindingsReceiptKeyFile' in cfg):
         raise ConfigurationDenied('CONFIGURATION_INVALID')
     if not isinstance(cfg['listenAddress'], str) or not cfg['listenAddress'] or not _int(cfg['listenPort'], 1, 65535):
         raise ConfigurationDenied('LISTENER_BINDING_INVALID')
@@ -1001,9 +1250,13 @@ def load_configuration(path):
     if not rate.get('host') or ',' in rate['host'] or rate['host'].startswith(('/', '@')) or not rate.get('dbname') \
             or {'service', 'hostaddr'} & rate.keys():
         raise ConfigurationDenied('BINDING_RATE_STORE_CONFIGURATION_INVALID')
+    bindings_key = None
+    if 'bindingsReceiptKeyFile' in cfg:
+        bindings_key = private_file(cfg['bindingsReceiptKeyFile'], 256).decode('ascii').strip()
     config = AdapterConfiguration(cfg['fetchPath'], Admission(**admission), key, cfg['registryFile'],
                                   cfg['secretsDirectory'], cfg['trustDirectory'], cfg['stateDirectory'],
-                                  cfg['requestTimeoutSeconds'], cfg.get('activePublicationsFile'), rate_database)
+                                  cfg['requestTimeoutSeconds'], cfg.get('activePublicationsFile'), rate_database,
+                                  cfg.get('mcpWorkload'), bindings_key)
     config.validate()
     state = os.lstat(config.state_directory)
     if not stat.S_ISDIR(state.st_mode) or state.st_uid != os.geteuid() or stat.S_IMODE(state.st_mode) & 0o077:
