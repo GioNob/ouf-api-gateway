@@ -2,8 +2,10 @@
 import json
 import re
 from hashlib import sha256
+from pathlib import Path
 
 import pytest
+import yaml
 
 from tests.release_bundle_fixture import ci_profile, load_release_routes, source_api_profile
 from tools.gateway_release_bundle import generate
@@ -54,6 +56,31 @@ def bundles(tmp_path_factory):
 def route(bundles):
     result, = (route for route in bundles[1] if route['id'] == ROUTE_ID)
     return result
+
+
+def test_enabled_outcome_read_materializes_with_development_rate_limits(tmp_path):
+    config = Path(__file__).resolve().parents[1] / 'config'
+    catalog = yaml.safe_load((config / 'runtime-catalog-v1.yaml').read_text())['entries']
+    limits = yaml.safe_load((config / 'development/r2b-rate-limits.yaml').read_text())['gateway']['rateLimits']
+    args = ('1' * 40, '.github/workflows/ci.yml', '75')
+    generate(tmp_path, *args, include_handoff_outcome_read=True)
+    bundle = json.loads((tmp_path / 'bundle.json').read_bytes())
+    prefix = f'gateway.rateLimits.{RATE_CLASS}.'
+    declarations = {item['name']: item['type'] for item in bundle['placeholders'] if item['name'].startswith(prefix)}
+    assert declarations == {
+        prefix + 'count': 'integer', prefix + 'timeWindowSeconds': 'integer', prefix + 'key': 'string',
+    }
+    for name, kind in declarations.items():
+        assert catalog[name]['type'] == kind and catalog[name]['default'] is None
+
+    installation = {'installationId': 'fixture', 'revision': '1', 'issuerUrl': 'https://issuer.invalid',
+                    'gatewayAudience': 'fixture-gateway', 'mcpServiceIdentity': 'fixture-mcp'}
+    profile = ci_profile(installation, 18080)
+    profile.update({f'gateway.rateLimits.{rate_class}.{field}': value
+                    for rate_class, settings in limits.items() for field, value in settings.items()})
+    outcome, = (row for row in load_release_routes(tmp_path, *args, profile) if row['id'] == ROUTE_ID)
+    quota = outcome['plugins']['limit-count']
+    assert {'count': quota['count'], 'timeWindowSeconds': quota['time_window'], 'key': quota['key']} == limits[RATE_CLASS]
 
 
 @pytest.mark.parametrize('rule', OUTCOMES)
