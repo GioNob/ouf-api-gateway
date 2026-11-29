@@ -532,17 +532,18 @@ def test_real_apisix_oidc_delegation_and_execute():
             'apisix': {'node_listen': port, 'enable_admin': False},
             'plugins': sorted({plugin for route in doc['routes'] for plugin in route.get('plugins', {})}),
             'deployment': {'role': 'data_plane', 'role_data_plane': {'config_provider': 'yaml'}},
-            'nginx_config': {'envs': ['OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY', 'UDP_KEY',
-                                      'DISCOVERY_KEY', 'READ_KEY', 'GATEWAY_SUMMARY_RECEIPT_KEY', 'INGESTION_SUMMARY_RECEIPT_KEY',
-                                      'SOURCE_FETCH_KEY'],
-                             **upstream_tls_configuration('/usr/local/apisix/conf/source-api-ca.pem'),
-                             'http': {}},
+            'nginx_config': {
+                'envs': ['OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY', 'UDP_KEY', 'DISCOVERY_KEY',
+                         'READ_KEY', 'GATEWAY_SUMMARY_RECEIPT_KEY', 'INGESTION_SUMMARY_RECEIPT_KEY', 'SOURCE_FETCH_KEY'],
+                **upstream_tls_configuration('/usr/local/apisix/conf/source-api-ca.pem'),
+            },
         }
         if bundle_dir:
             # Route readiness and the bundle assertions must observe the same worker.
             config['nginx_config']['worker_processes'] = 1
             # Keep route-load errors visible in the failure log during readiness.
-            config['nginx_config']['http']['enable_access_log'] = False
+            config['nginx_config']['http'] = {'enable_access_log': False}
+        # An empty `http` mapping would replace APISIX's HTTP defaults, including lua_shared_dict.
         Path(folder,'config.yaml').write_text(yaml.safe_dump(config))
         retired = bundle['retired']
         assert {e['id'] for e in retired}.isdisjoint(r.get('id') for r in doc['routes'])
