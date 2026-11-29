@@ -67,8 +67,8 @@ return function(conf, ctx)
     end
     local schema_ref, fingerprint, classification = report.observedSchemaRef, report.observedFingerprint,
         report.classification
-    if report == notice and notice.state == 'OPEN' and schema_ref == nil and fingerprint == nil
-        and classification == nil then
+    if report == notice and schema_ref == nil and fingerprint == nil and classification == nil then
+        if type(schema) ~= 'table' then return deny(400, 'SOURCE_REQUEST_INVALID') end
         local version, fields_hash = schema.schemaVersion, schema.fieldsSha256
         local checkpoint = notice.frozenCheckpointRef
         local scope = type(checkpoint) == 'string' and checkpoint:match('^api%-position:([A-Za-z0-9_-]+)/[0-9]+$')

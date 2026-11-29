@@ -275,11 +275,12 @@ def check_source_api_conversation_http(routes, request, post, token, stack, prof
         event = {**notice, 'state': state}
         report = {'detail': event, 'observedSchemaRef': 'api-schema:scope-a/' + observation,
                   'observedFingerprint': 'b' * 64, 'classification': 'UNKNOWN'}
-        status, raw = request('POST', notice_path, event if state == 'OPEN' else report, producer)
-        assert status == 200 and json.loads(raw)['detail']['incidentKey'] == notice['incidentKey']
-        assert json.loads(owner_calls[-1][1]) == report
-        assert owner_calls[-1][2]['x-ouf-tenant-id'] == 'tenant-a'
-        assert 'authorization' not in owner_calls[-1][2]
+        for payload in ((event,) if state == 'OPEN' else (event, report)):
+            status, raw = request('POST', notice_path, payload, producer)
+            assert status == 200 and json.loads(raw)['detail']['incidentKey'] == notice['incidentKey']
+            assert json.loads(owner_calls[-1][1]) == report
+            assert owner_calls[-1][2]['x-ouf-tenant-id'] == 'tenant-a'
+            assert 'authorization' not in owner_calls[-1][2]
     unverified = {**notice, 'observedSchema': {'schemaVersion': 'v2', 'fieldsSha256': None}}
     assert request('POST', notice_path, unverified, producer)[0] == 200
     observation = hashlib.sha256(b'["v2",null]').hexdigest()

@@ -877,22 +877,24 @@ class AdapterConfiguration:
         except (OSError, ValueError):
             raise not_allowed('PUBLICATION_UNVERIFIED') from None
 
+    def _read_credential(self, binding):
+        raw = private_file(os.path.join(self.secrets_directory, binding.credential_name), MAX_CREDENTIAL_BYTES)
+        token = raw.decode('ascii').strip()
+        if not BEARER.fullmatch(token):
+            raise ConfigurationDenied('CREDENTIAL_FORMAT')
+        return token
+
     def credential(self, binding):
         try:
-            raw = private_file(os.path.join(self.secrets_directory, binding.credential_name), MAX_CREDENTIAL_BYTES)
-            token = raw.decode('ascii').strip()
+            return self._read_credential(binding)
         except (ConfigurationDenied, OSError, UnicodeError):
             raise SourceFailure('SOURCE_UNAVAILABLE', log='CREDENTIAL_UNAVAILABLE') from None
-        if not BEARER.fullmatch(token):
-            raise SourceFailure('SOURCE_UNAVAILABLE', log='CREDENTIAL_UNAVAILABLE')
-        return token
 
     def credential_present(self, binding):
         try:
-            path = os.path.join(self.secrets_directory, binding.credential_name)
-            with open_private_file(path, MAX_CREDENTIAL_BYTES) as (_, info):
-                return info.st_size > 0
-        except (ConfigurationDenied, FileNotFoundError, PermissionError):
+            self._read_credential(binding)
+            return True
+        except (ConfigurationDenied, FileNotFoundError, PermissionError, UnicodeError):
             return False
         except OSError as error:
             if error.errno == errno.ELOOP:

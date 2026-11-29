@@ -696,7 +696,7 @@ def test_credential_must_be_a_private_custodian_file(env, damage):
     assert env.vertical.requests == [] and env.network.lookups == []
 
 
-def test_registration_confirmation_requires_the_same_custody_metadata_as_fetch(env, monkeypatch):
+def test_registration_confirmation_requires_the_same_credential_as_fetch(env, monkeypatch):
     config = replace(env.config, registration_endpoints={REF: 'https://catalog.example.invalid'})
     env.write_registry(registry(binding(credentialRef='secret://registration-slot')))
     _, bindings = config.registry()
@@ -719,6 +719,10 @@ def test_registration_confirmation_requires_the_same_custody_metadata_as_fetch(e
     os.link(credential, alias)
     assert_denied()
     alias.unlink()
+    for malformed in ('short', 'Bearer ' + SENTINEL, b'\xff'):
+        private(credential, malformed)
+        assert_denied()
+    private(credential, SENTINEL + '\n')
     assert json.loads(sa.control(config, 'tenant-a', 'confirm', args).body)['status'] == 'ACTIVE'
     assert config.credential(bindings[REF]) == SENTINEL
 
