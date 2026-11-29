@@ -208,4 +208,8 @@ def conversation_resources(installation, predecessor):
                                   time_window=installation('gateway.rateLimits.sourceApiNotices.timeWindowSeconds'))
     plugins['serverless-post-function']['functions'] = ['\n'.join(
         LUA.with_name(name).read_text(encoding='utf-8') for name in ('source_api_json.lua', 'admit_source_api_notice.lua'))]
+    plugins['serverless-pre-function'] = {'phase': 'header_filter', 'functions': [
+        'return function(conf, ctx)\n'
+        '    if ctx.ouf_source_api_notice_admitted and ngx.status == 201 then ngx.status = 200 end\n'
+        'end']}
     yield {'kind': 'routes', 'id': NOTICE_ID, 'body': body}

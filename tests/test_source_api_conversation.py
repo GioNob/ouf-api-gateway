@@ -26,11 +26,18 @@ def registry_entry(endpoint='https://catalog.example.invalid', suffix='one', ten
             'status': 'ACTIVE'}
 
 
+def load_registry(*entries):
+    aliases = {entry['bindingRef']: entry['registrationEndpoint'] for entry in entries if 'registrationEndpoint' in entry}
+    bindings = [{key: value for key, value in entry.items() if key != 'registrationEndpoint'} for entry in entries]
+    return adapter.load_registry(json.dumps(
+        {'schema': adapter.REGISTRY_SCHEMA, 'revision': 1, 'bindings': bindings}).encode(), aliases)
+
+
 class CustodyConversation(TestCase):
     def setUp(self):
         self.entry = registry_entry()
         self.ref = self.entry['bindingRef']
-        self.binding = adapter.parse_binding(self.entry)
+        self.binding = load_registry(self.entry)[1][self.ref]
         self.admission = adapter.Admission('installation', 'https://issuer.example.invalid', 'gateway', 'source.fetch',
                                            {'ONBOARDING': 'onboarding', 'INGESTION': 'ingestion'})
         self.key = secrets.token_hex(32)
@@ -164,17 +171,31 @@ class CustodyConversation(TestCase):
         self.assertEqual(result['schemaVersion'], adapter.catalog_digest([('edicole', 'v1'), ('cantieri', 'v1')]))
 
     def test_registration_registry_rejects_slot_aliasing_and_preserves_legacy(self):
-        def load(entries):
-            return adapter.load_registry(json.dumps(
-                {'schema': adapter.REGISTRY_SCHEMA, 'revision': 1, 'bindings': entries}).encode())
-
         with self.assertRaisesRegex(adapter.ConfigurationDenied, 'REGISTRATION_SLOT_AMBIGUOUS'):
-            load([self.entry, registry_entry(suffix='other')])
+            load_registry(self.entry, registry_entry(suffix='other'))
         with self.assertRaisesRegex(adapter.ConfigurationDenied, 'REGISTRATION_SLOT_AMBIGUOUS'):
-            load([self.entry, {**registry_entry(suffix='other', tenant='neighbor'),
-                              'credentialRef': self.entry['credentialRef']}])
+            load_registry(self.entry, {**registry_entry(suffix='other', tenant='neighbor'),
+                                       'credentialRef': self.entry['credentialRef']})
         legacy = {key: value for key, value in self.entry.items() if key != 'registrationEndpoint'}
-        self.assertIsNone(load([legacy])[1][self.ref].registration_endpoint)
+        self.assertIsNone(load_registry(legacy)[1][self.ref].registration_endpoint)
+
+    def test_binding_selection_reserves_one_of_four_alternatives_for_pagination(self):
+        entries = [registry_entry(endpoint=f'https://catalog-{i}.example.invalid', suffix=f'binding-{i}')
+                   for i in range(5)]
+        self.config.registry.return_value = load_registry(*reversed(entries))
+        self.config.credential_present.return_value = True
+
+        page = self.bindings({})
+        alternatives = page['next']['alternatives']
+        self.assertEqual(len(alternatives), 4)
+        continuation = alternatives[-1]
+        self.assertTrue(page['hasMore'])
+        self.assertEqual(continuation['tool'], 'source.api.bindings.read')
+        self.assertEqual(continuation['arguments']['after'], page['nextCursor'])
+        remainder = self.bindings(continuation['arguments'])
+        self.assertFalse(remainder['hasMore'])
+        self.assertEqual([alt['arguments']['bindingRef'] for alt in alternatives[:-1] +
+                          remainder['next']['alternatives']], [entry['bindingRef'] for entry in entries])
 
 
 class ConversationRoutes(TestCase):

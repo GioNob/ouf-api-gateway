@@ -36,6 +36,16 @@ local function plaintext(value, top, depth)
     end
 end
 local unsafe = plaintext(e.Arguments, true, 0)
+if CAPABILITY == 'ouf.source.api.prepare' then
+    -- The free-text metadata can also contain a bare source bearer credential.
+    for _, name in ipairs({'name', 'owner'}) do
+        local value = e.Arguments[name]
+        if type(value) == 'string' then
+            local opaque = value:match('^%s*([A-Za-z0-9._~+/-]+)=*%s*$')
+            unsafe = unsafe or (opaque and #opaque >= 16)
+        end
+    end
+end
 if CAPABILITY == 'ouf.source.api.registration.prepare' and type(e.Arguments.endpoint) == 'string' then
     local endpoint = e.Arguments.endpoint
     unsafe = unsafe or endpoint:find('[%?%@%#%%]') or (#endpoint >= 16 and endpoint:match('^[%w._~+/-]+=*$')

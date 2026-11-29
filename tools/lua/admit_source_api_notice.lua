@@ -61,10 +61,33 @@ return function(conf, ctx)
         or #notice.incidentKey > #prefix + 128 or not notice.incidentKey:sub(#prefix+1):match('^[A-Za-z0-9_-]+$') then
         return deny(400, 'SOURCE_REQUEST_INVALID')
     end
+    local schema = notice.observedSchema
+    if notice.state == 'OPEN' and type(schema) ~= 'table' then
+        return deny(400, 'SOURCE_REQUEST_INVALID')
+    end
+    local schema_ref, fingerprint, classification = report.observedSchemaRef, report.observedFingerprint,
+        report.classification
+    if report == notice and notice.state == 'OPEN' and schema_ref == nil and fingerprint == nil
+        and classification == nil then
+        local version, fields_hash = schema.schemaVersion, schema.fieldsSha256
+        local checkpoint = notice.frozenCheckpointRef
+        local scope = type(checkpoint) == 'string' and checkpoint:match('^api%-position:([A-Za-z0-9_-]+)/[0-9]+$')
+        if type(version) ~= 'string' or #version > 128 or not version:match('^[A-Za-z0-9._:-]+$')
+            or not scope or #scope > 128 or (fields_hash ~= nil and fields_hash ~= cjson.null
+            and (type(fields_hash) ~= 'string' or #fields_hash ~= 64 or not fields_hash:match('^[0-9a-f]+$'))) then
+            return deny(400, 'SOURCE_REQUEST_INVALID')
+        end
+        local evidence = cjson.encode({version, fields_hash or cjson.null})
+        local digest = require('resty.openssl.digest').new('sha256')
+        local hash = evidence and digest and digest:final(evidence)
+        if not hash then return deny(503, 'SOURCE_UNAVAILABLE') end
+        local evidence_hash = require('resty.string').to_hex(hash)
+        schema_ref = 'api-schema:' .. scope .. '/' .. evidence_hash
+        fingerprint = type(fields_hash) == 'string' and fields_hash or 'unverified:' .. evidence_hash
+        classification = 'UNKNOWN'
+    end
     local classifications = {UNCHANGED=true,ADDITIVE=true,BREAKING=true,UNKNOWN=true}
-    if not text(report.observedSchemaRef) or not text(report.observedFingerprint)
-        or not classifications[report.classification] or (notice.state == 'OPEN'
-        and type(notice.observedSchema) ~= 'table') then
+    if not text(schema_ref) or not text(fingerprint) or not classifications[classification] then
         return deny(400, 'SOURCE_REQUEST_INVALID')
     end
     if report ~= notice then
@@ -73,16 +96,17 @@ return function(conf, ctx)
         end
     else
         -- Onboarding's existing API receives the schema report with V4 evidence in detail.
-        local metadata = cjson.encode({observedSchemaRef=notice.observedSchemaRef,
-            previousFingerprint=notice.previousFingerprint, observedFingerprint=notice.observedFingerprint,
-            classification=notice.classification})
+        local metadata = cjson.encode({observedSchemaRef=schema_ref,
+            previousFingerprint=notice.previousFingerprint, observedFingerprint=fingerprint,
+            classification=classification})
         if not metadata then return deny(400, 'SOURCE_REQUEST_INVALID') end
         -- Keep the original JSON inside detail, including empty arrays.
         body = metadata:sub(1, -2) .. ',"detail":' .. body .. '}'
         if #body > 65536 then return deny(400, 'SOURCE_REQUEST_INVALID') end
         ngx.req.set_body_data(body)
     end
-    -- Preserve the owner's HTTP receipt, including its incident identity.
+    -- The response hook translates the owner's creation status for the producer.
+    ctx.ouf_source_api_notice_admitted = true
     for name in pairs(headers) do
         if name ~= 'host' and name ~= 'content-length' and name ~= 'content-type' then
             ngx.req.clear_header(name)

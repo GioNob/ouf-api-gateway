@@ -56,6 +56,8 @@ R2B_CASES = {
     R2B_GET: ('GET', 'ouf.semantic.read'),
     R2B_GET + '-batch': ('POST', 'ouf.semantic.read'),
 }
+REGISTRATION_ENDPOINT = 'https://catalogue.example.invalid'
+REGISTRATION_REF = 'gateway://sources/conversation-lab'
 
 
 def start_source_api_fixture(folder, owners, profile, bindings_key=None):
@@ -71,7 +73,8 @@ def start_source_api_fixture(folder, owners, profile, bindings_key=None):
         {role: profile['iam.workloadClients.' + role.lower()] for role in source_api.ROLES})
     config = replace(env.config, admission=admission,
                      mcp_workload=profile['iam.workloadClients.mcpServer'] if bindings_key else None,
-                     bindings_receipt_key=bindings_key)
+                     bindings_receipt_key=bindings_key,
+                     registration_endpoints={REGISTRATION_REF: REGISTRATION_ENDPOINT} if bindings_key else {})
     env.write_publications(installation=admission.installation)
     pki = path / 'adapter-pki'
     pki.mkdir()
@@ -160,21 +163,19 @@ def check_source_api_conversation_http(routes, request, post, token, stack, prof
 
     _, vertical, admission, _, _ = stack
     control = {operation: path for path, operation in CONTROL_PATHS.items()}
-    public_endpoint = 'https://catalogue.example.invalid'
     staged = registry()
     binding = next(entry for entry in staged['bindings'] if entry['bindingRef'] == REF)
-    binding.update(registrationEndpoint=public_endpoint, credentialRef='secret://custody-slot',
-                   tenants=['tenant-a'])
+    staged['bindings'].append(dict(binding, bindingRef=REGISTRATION_REF, credentialRef='secret://custody-slot'))
     vertical.write_registry(staged)
     owner = token('SERVICE', azp=admission.workloads['ONBOARDING'], scope=admission.scope)
-    status, raw = request('POST', control['resolve'], {'endpoint': public_endpoint}, owner)
+    status, raw = request('POST', control['resolve'], {'endpoint': REGISTRATION_ENDPOINT}, owner)
     assert status == 200
     refs = json.loads(raw)
-    assert refs == {'bindingRef': REF, 'credentialRef': 'secret://custody-slot'}
+    assert refs == {'bindingRef': REGISTRATION_REF, 'credentialRef': 'secret://custody-slot'}
     assert request('POST', control['confirm'], refs, owner)[0] == 403
     private(vertical.tmp / 'secrets' / 'custody-slot', vertical.credential_token + '\n')
     assert request('POST', control['confirm'], refs, owner)[0] == 200
-    windows = [request('POST', control['quota'], {'bindingRef': REF, 'collection': name}, owner)
+    windows = [request('POST', control['quota'], {'bindingRef': REGISTRATION_REF, 'collection': name}, owner)
                for name in ('edicole', 'cantieri')]
     assert windows[0][0] == 200 and windows[0] == windows[1]
     assert vertical.credential_token.encode() not in windows[0][1]
@@ -188,7 +189,7 @@ def check_source_api_conversation_http(routes, request, post, token, stack, prof
     assert status == 200
     proof = json.loads(raw)['proof']
     key = '11111111-1111-4111-8111-111111111111'
-    supplied = dispatch_body(schema, {'endpoint': public_endpoint, 'commandKey': key})
+    supplied = dispatch_body(schema, {'endpoint': REGISTRATION_ENDPOINT, 'commandKey': key})
     bearer = token('SERVICE')
     before = len(owner_calls)
     for args in ({'password': vertical.credential_token}, {'endpoint': vertical.credential_token}):
@@ -222,7 +223,16 @@ def check_source_api_conversation_http(routes, request, post, token, stack, prof
         body = dispatch_body(schema, arguments)
         status, raw = post('/mcp', {}, token(scope='mcp.connect ' + body['CapabilityID']))
         assert status == 200
-        assert post(definition['uri'], body, bearer, json.loads(raw)['proof'])[0] == 200
+        proof = json.loads(raw)['proof']
+        if suffix == 'prepare':
+            before = len(owner_calls)
+            for field in ('name', 'owner'):
+                rejected = {**body, 'Arguments': {**arguments, field: vertical.credential_token}}
+                status, raw = post(definition['uri'], rejected, bearer, proof)
+                assert status == 422 and json.loads(raw)['code'] == 'ONB_API_PLAINTEXT_FORBIDDEN'
+                assert vertical.credential_token.encode() not in raw
+            assert len(owner_calls) == before
+        assert post(definition['uri'], body, bearer, proof)[0] == 200
         assert json.loads(owner_calls[-1][1]) == body
 
     listing = endpoints['mcp-source-api-bindings-read']
@@ -232,7 +242,7 @@ def check_source_api_conversation_http(routes, request, post, token, stack, prof
     proof = json.loads(raw)['proof']
     status, raw = post(listing['uri'], dispatch_body(listing['plugins']['request-validation']['body_schema'], {}),
                        bearer, proof)
-    assert status == 200 and REF in {item['bindingRef'] for item in json.loads(raw)['bindings']}
+    assert status == 200 and {REF, REGISTRATION_REF} <= {item['bindingRef'] for item in json.loads(raw)['bindings']}
     assert b'credentialRef' not in raw and vertical.credential_token.encode() not in raw
 
     delta = endpoints[DELTA_ID]
@@ -248,8 +258,8 @@ def check_source_api_conversation_http(routes, request, post, token, stack, prof
 
     notice_path = '/api/onboarding/v1/sources/source-a/schema-surveillance'
     notice = {'incidentKey': 'ingestion:tenant-a:source-a:observation', 'state': 'OPEN',
-              'observedSchemaRef': 'api-schema:observation', 'classification': 'UNKNOWN',
-              'observedFingerprint': 'b' * 64,
+              'expectedSchemaRef': 'schema:approved', 'frozenCheckpointRef': 'api-position:scope-a/0',
+              'observedAt': '2026-01-01T00:00:00Z', 'differences': [], 'observationPolls': 1,
               'observedSchema': {'schemaVersion': 'a' * 64, 'fieldsSha256': 'b' * 64, 'fields': []}}
     scope = profile['gateway.sourceApi.schemaNoticeScope']
     producer = token('SERVICE', azp=admission.workloads['INGESTION'], scope=scope)
@@ -257,16 +267,26 @@ def check_source_api_conversation_http(routes, request, post, token, stack, prof
     assert request('POST', notice_path, notice, owner)[0] in (401, 403)
     assert request('POST', notice_path, {**notice, 'incidentKey': 'ingestion:other:source-a:observation'},
                    producer)[0] == 400
+    assert request('POST', notice_path, {**notice, 'observedSchema': {'schemaVersion': 'v1', 'fieldsSha256': 'bad'}},
+                   producer)[0] == 400
     assert len(owner_calls) == before
+    observation = hashlib.sha256(json.dumps(['a' * 64, 'b' * 64], separators=(',', ':')).encode()).hexdigest()
     for state in ('OPEN', 'UPDATE', 'RESOLVED'):
         event = {**notice, 'state': state}
-        report = {'detail': event, **{key: event[key] for key in (
-            'observedSchemaRef', 'observedFingerprint', 'classification')}}
+        report = {'detail': event, 'observedSchemaRef': 'api-schema:scope-a/' + observation,
+                  'observedFingerprint': 'b' * 64, 'classification': 'UNKNOWN'}
         status, raw = request('POST', notice_path, event if state == 'OPEN' else report, producer)
-        assert status == 201 and json.loads(raw)['detail']['incidentKey'] == notice['incidentKey']
+        assert status == 200 and json.loads(raw)['detail']['incidentKey'] == notice['incidentKey']
         assert json.loads(owner_calls[-1][1]) == report
         assert owner_calls[-1][2]['x-ouf-tenant-id'] == 'tenant-a'
         assert 'authorization' not in owner_calls[-1][2]
+    unverified = {**notice, 'observedSchema': {'schemaVersion': 'v2', 'fieldsSha256': None}}
+    assert request('POST', notice_path, unverified, producer)[0] == 200
+    observation = hashlib.sha256(b'["v2",null]').hexdigest()
+    assert json.loads(owner_calls[-1][1]) == {
+        'detail': unverified, 'observedSchemaRef': 'api-schema:scope-a/' + observation,
+        'observedFingerprint': 'unverified:' + observation, 'classification': 'UNKNOWN',
+    }
 
 
 def check_r2b_mixed_window(request, token, installation):

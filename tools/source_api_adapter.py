@@ -2,6 +2,9 @@
 
 Invoked as `python -B -m tools.source_api_adapter --configuration <file>` behind APISIX,
 on the model of the Semantic provider transport (`tools/semantic_provider_adapter.py`).
+`OUF_SOURCE_API_CONVERSATION_CONFIGURATION` optionally names a private JSON file
+with `mcpWorkload`, `bindingsReceiptKeyFile` and `registrationEndpoints` (binding ref
+to HTTPS alias). The shared listener configuration and registry keep their previous format.
 
 Boundaries:
 - APISIX performs OIDC admission (issuer, audience, technical scope, SERVICE actor,
@@ -19,9 +22,10 @@ Boundaries:
 """
 import argparse
 import contextlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 import base64
+import errno
 import hashlib
 import hmac
 import http.client
@@ -74,6 +78,7 @@ RFC3339 = re.compile(r'[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0
 TIMEOUT = re.compile(r'PT([1-9]|[1-5][0-9]|60)S')
 CONTROL = re.compile('[\u0000-\u001f\u007f-\u009f]')
 MAX_REGISTRY_BYTES = 1048576
+MAX_CREDENTIAL_BYTES = 8192
 MAX_ERROR_BYTES = 65536
 MAX_RETRY_AFTER = 86400
 PUBLICATIONS_SCHEMA = 'ouf.source-api-active-publications.v1'
@@ -177,20 +182,26 @@ def _utf8_length(value):
         return None
 
 
-def private_file(path, max_bytes):
-    """Read a custodian-mapped file: regular, single link, owned by this process, no group/other bits."""
+@contextlib.contextmanager
+def open_private_file(path, max_bytes):
+    """Open a custodian-mapped file and verify its metadata on the open descriptor."""
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_CLOEXEC', 0))
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid() \
                 or stat.S_IMODE(info.st_mode) & 0o077 or info.st_size > max_bytes:
             raise ConfigurationDenied('PRIVATE_FILE_REQUIRED')
+        yield fd, info
+    finally:
+        os.close(fd)
+
+
+def private_file(path, max_bytes):
+    with open_private_file(path, max_bytes) as (fd, _):
         raw = os.read(fd, max_bytes + 1)
         if len(raw) > max_bytes:
             raise ConfigurationDenied('PRIVATE_FILE_REQUIRED')
         return raw
-    finally:
-        os.close(fd)
 
 
 # --- binding registry -------------------------------------------------------------------
@@ -224,7 +235,7 @@ class Binding:
 
 BINDING_REQUIRED = {'bindingRef', 'title', 'contract', 'origin', 'allowedNetworks', 'credentialRef',
                     'tenants', 'collections', 'limits', 'status'}
-BINDING_OPTIONAL = {'trustRef', 'registrationEndpoint'}
+BINDING_OPTIONAL = {'trustRef'}
 LIMIT_KEYS = {'maxPageBytes', 'timeout', 'maxRequestsPerMinute', 'maxConcurrency'}
 
 
@@ -298,19 +309,14 @@ def parse_binding(entry):
             or not isinstance(limits['timeout'], str) or not TIMEOUT.fullmatch(limits['timeout']) \
             or not _int(limits['maxRequestsPerMinute'], 1, 6000) or not _int(limits['maxConcurrency'], 1, 16):
         raise ConfigurationDenied('BINDING_LIMITS_INVALID')
-    registration = None
-    if 'registrationEndpoint' in entry:
-        registration = public_endpoint(entry['registrationEndpoint'])
-        if registration is None or len(tenants) != 1:
-            raise ConfigurationDenied('REGISTRATION_ENDPOINT_INVALID')
     return Binding(ref, entry['title'], match.group(1), port, tuple(map(str, parsed_networks)), credential[len('secret://'):],
                    trust[len('trust://'):] if trust else None, frozenset(tenants), allowed,
                    Limits(limits['maxPageBytes'], int(TIMEOUT.fullmatch(limits['timeout']).group(1)),
                           limits['maxRequestsPerMinute'], limits['maxConcurrency']),
-                   entry['status'] == 'ACTIVE', registration)
+                   entry['status'] == 'ACTIVE')
 
 
-def load_registry(raw):
+def load_registry(raw, registration_endpoints=None):
     if not isinstance(raw, (bytes, bytearray)) or len(raw) > MAX_REGISTRY_BYTES:
         raise ConfigurationDenied('REGISTRY_TOO_LARGE')
     try:
@@ -322,8 +328,14 @@ def load_registry(raw):
             or not isinstance(document['bindings'], list) or len(document['bindings']) > 256:
         raise ConfigurationDenied('REGISTRY_INVALID')
     bindings = {}
+    registration_endpoints = registration_endpoints or {}
     for entry in document['bindings']:
         binding = parse_binding(entry)
+        if binding.ref in registration_endpoints:
+            endpoint = public_endpoint(registration_endpoints[binding.ref])
+            if endpoint is None or len(binding.tenants) != 1:
+                raise ConfigurationDenied('REGISTRATION_ENDPOINT_INVALID')
+            binding = replace(binding, registration_endpoint=endpoint)
         if binding.ref in bindings:
             raise ConfigurationDenied('REGISTRY_DUPLICATE_BINDING')
         bindings[binding.ref] = binding
@@ -825,6 +837,7 @@ class AdapterConfiguration:
     rate_database: str | None = field(default=None, repr=False)
     mcp_workload: str | None = None
     bindings_receipt_key: str | None = field(default=None, repr=False)
+    registration_endpoints: dict = field(default_factory=dict)
 
     def validate(self):
         self.admission.validate()
@@ -851,7 +864,7 @@ class AdapterConfiguration:
 
     def registry(self):
         try:
-            return load_registry(private_file(self.registry_file, MAX_REGISTRY_BYTES))
+            return load_registry(private_file(self.registry_file, MAX_REGISTRY_BYTES), self.registration_endpoints)
         except (ConfigurationDenied, OSError):
             raise SourceFailure('SOURCE_UNAVAILABLE', log='REGISTRY_UNAVAILABLE') from None
 
@@ -866,7 +879,7 @@ class AdapterConfiguration:
 
     def credential(self, binding):
         try:
-            raw = private_file(os.path.join(self.secrets_directory, binding.credential_name), 8192)
+            raw = private_file(os.path.join(self.secrets_directory, binding.credential_name), MAX_CREDENTIAL_BYTES)
             token = raw.decode('ascii').strip()
         except (ConfigurationDenied, OSError, UnicodeError):
             raise SourceFailure('SOURCE_UNAVAILABLE', log='CREDENTIAL_UNAVAILABLE') from None
@@ -876,12 +889,15 @@ class AdapterConfiguration:
 
     def credential_present(self, binding):
         try:
-            info = os.lstat(os.path.join(self.secrets_directory, binding.credential_name))
-        except FileNotFoundError:
+            path = os.path.join(self.secrets_directory, binding.credential_name)
+            with open_private_file(path, MAX_CREDENTIAL_BYTES) as (_, info):
+                return info.st_size > 0
+        except (ConfigurationDenied, FileNotFoundError, PermissionError):
             return False
-        except OSError:
+        except OSError as error:
+            if error.errno == errno.ELOOP:
+                return False
             raise SourceFailure('SOURCE_UNAVAILABLE', log='CUSTODY_UNAVAILABLE') from None
-        return stat.S_ISREG(info.st_mode) and 0 < info.st_size <= 8192 and not info.st_mode & 0o077
 
     def trust(self, binding):
         if binding.trust_name is None:
@@ -1023,8 +1039,11 @@ def list_bindings(config, tenant, body):
     eligible = [binding for ref, binding in sorted(bindings.items()) if ref > after
                 and binding.active and tenant in binding.tenants
                 and (binding.registration_endpoint is None or config.credential_present(binding))]
-    more = len(eligible) > limit
-    page = eligible[:limit]
+    page_size = min(limit, 4)
+    more = len(eligible) > page_size
+    if more:
+        page_size = min(page_size, 3)  # Reserve one alternative for the next page.
+    page = eligible[:page_size]
     reason = 'SOURCE_API_BINDING_SELECTION_REQUIRED' if page else 'SOURCE_API_ENDPOINT_REQUIRED'
     next_step = {'contract': 'ouf.next-step.v1', 'action': 'BLOCKED', 'reasonCode': reason, 'actor': 'AGENT',
                  'userMessage': ("Scegli un collegamento." if page else
@@ -1032,6 +1051,10 @@ def list_bindings(config, tenant, body):
                  'alternatives': [{'action': 'CALL_TOOL', 'tool': 'source.api.collections.read',
                                    'arguments': {'bindingRef': binding.ref}, 'reasonCode': reason,
                                    'userMessage': 'Leggi le collezioni autorizzate.'} for binding in page]}
+    if more:
+        next_step['alternatives'].append({'action': 'CALL_TOOL', 'tool': 'source.api.bindings.read',
+                                          'arguments': {'after': page[-1].ref, 'limit': limit}, 'reasonCode': reason,
+                                          'userMessage': 'Leggi gli altri collegamenti autorizzati.'})
     if len(page) == 1 and not more:
         next_step = {'contract': 'ouf.next-step.v1', **next_step['alternatives'][0]}
     return json_result({'bindings': [{'bindingRef': b.ref, 'title': b.title, 'contract': CONTRACT, 'status': 'ACTIVE'}
@@ -1219,15 +1242,34 @@ CONFIG_KEYS = {'listenAddress', 'listenPort', 'maxWorkers', 'requestTimeoutSecon
                'tlsCertificateFile', 'tlsPrivateKeyFile', 'rateDatabaseFile'}
 
 
+def load_conversation_configuration():
+    path = os.environ.get('OUF_SOURCE_API_CONVERSATION_CONFIGURATION')
+    if path is None:
+        return None, None, {}
+    if not os.path.isabs(path):
+        raise ConfigurationDenied('CONVERSATION_CONFIGURATION_INVALID')
+    options = strict_json(private_file(path, 262144))
+    if not isinstance(options, dict) or options.keys() != {
+        'mcpWorkload', 'bindingsReceiptKeyFile', 'registrationEndpoints'
+    }:
+        raise ConfigurationDenied('CONVERSATION_CONFIGURATION_INVALID')
+    endpoints = options['registrationEndpoints']
+    key_file = options['bindingsReceiptKeyFile']
+    if not isinstance(endpoints, dict) or len(endpoints) > 256 or any(
+        not BINDING_REF.fullmatch(ref) or public_endpoint(endpoint) is None for ref, endpoint in endpoints.items()
+    ) or not isinstance(key_file, str) or not os.path.isabs(key_file):
+        raise ConfigurationDenied('CONVERSATION_CONFIGURATION_INVALID')
+    bindings_key = private_file(key_file, 256).decode('ascii').strip()
+    return options['mcpWorkload'], bindings_key, endpoints
+
+
 def load_configuration(path):
     with Path(path).open('rb') as stream:
         raw = stream.read(32769)
     if len(raw) > 32768:
         raise ConfigurationDenied('CONFIGURATION_TOO_LARGE')
     cfg = strict_json(raw)
-    options = {'activePublicationsFile', 'mcpWorkload', 'bindingsReceiptKeyFile'}
-    if not isinstance(cfg, dict) or set(cfg) - options != CONFIG_KEYS \
-            or ('mcpWorkload' in cfg) != ('bindingsReceiptKeyFile' in cfg):
+    if not isinstance(cfg, dict) or set(cfg) - {'activePublicationsFile'} != CONFIG_KEYS:
         raise ConfigurationDenied('CONFIGURATION_INVALID')
     if not isinstance(cfg['listenAddress'], str) or not cfg['listenAddress'] or not _int(cfg['listenPort'], 1, 65535):
         raise ConfigurationDenied('LISTENER_BINDING_INVALID')
@@ -1250,19 +1292,17 @@ def load_configuration(path):
     if not rate.get('host') or ',' in rate['host'] or rate['host'].startswith(('/', '@')) or not rate.get('dbname') \
             or {'service', 'hostaddr'} & rate.keys():
         raise ConfigurationDenied('BINDING_RATE_STORE_CONFIGURATION_INVALID')
-    bindings_key = None
-    if 'bindingsReceiptKeyFile' in cfg:
-        bindings_key = private_file(cfg['bindingsReceiptKeyFile'], 256).decode('ascii').strip()
+    mcp_workload, bindings_key, endpoints = load_conversation_configuration()
     config = AdapterConfiguration(cfg['fetchPath'], Admission(**admission), key, cfg['registryFile'],
                                   cfg['secretsDirectory'], cfg['trustDirectory'], cfg['stateDirectory'],
                                   cfg['requestTimeoutSeconds'], cfg.get('activePublicationsFile'), rate_database,
-                                  cfg.get('mcpWorkload'), bindings_key)
+                                  mcp_workload, bindings_key, endpoints)
     config.validate()
     state = os.lstat(config.state_directory)
     if not stat.S_ISDIR(state.st_mode) or state.st_uid != os.geteuid() or stat.S_IMODE(state.st_mode) & 0o077:
         raise ConfigurationDenied('STATE_DIRECTORY_PRIVATE_REQUIRED')
     # Fail closed at start: an invalid registry never serves.
-    load_registry(private_file(config.registry_file, MAX_REGISTRY_BYTES))
+    load_registry(private_file(config.registry_file, MAX_REGISTRY_BYTES), config.registration_endpoints)
     private_file(cfg['tlsPrivateKeyFile'], 32768)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2

@@ -83,6 +83,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0  # The adapter rollback test loads the exact predecessor.
       - uses: actions/checkout@v4
         with:
           repository: GioNob/ouf-source-onboarding

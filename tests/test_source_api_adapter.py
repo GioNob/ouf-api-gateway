@@ -6,6 +6,7 @@ connection; the error table of ouf.source-api.v1 section 2.2 is exercised row by
 """
 import copy
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from functools import partial
 import hashlib
 import http.client
@@ -15,8 +16,11 @@ import os
 from pathlib import Path
 import socket
 import ssl
+import subprocess
+import sys
 import threading
 import time
+from types import ModuleType
 import uuid
 
 import jsonschema
@@ -692,6 +696,33 @@ def test_credential_must_be_a_private_custodian_file(env, damage):
     assert env.vertical.requests == [] and env.network.lookups == []
 
 
+def test_registration_confirmation_requires_the_same_custody_metadata_as_fetch(env, monkeypatch):
+    config = replace(env.config, registration_endpoints={REF: 'https://catalog.example.invalid'})
+    env.write_registry(registry(binding(credentialRef='secret://registration-slot')))
+    _, bindings = config.registry()
+    args = json.dumps({'bindingRef': REF, 'credentialRef': 'secret://registration-slot'}).encode()
+    credential = private(env.tmp / 'secrets' / 'registration-slot', SENTINEL)
+
+    def assert_denied():
+        with pytest.raises(sa.SourceFailure, match='SOURCE_BINDING_NOT_ALLOWED'):
+            sa.control(config, 'tenant-a', 'confirm', args)
+        with pytest.raises(sa.SourceFailure, match='SOURCE_UNAVAILABLE'):
+            config.credential(bindings[REF])
+
+    with monkeypatch.context() as different_owner:
+        different_owner.setattr(os, 'geteuid', lambda: credential.stat().st_uid + 1)
+        # Confirm uses registry custody too. Keep the checked registry snapshot fixed here.
+        different_owner.setattr(sa.AdapterConfiguration, 'registry', lambda self: (1, bindings))
+        assert_denied()
+
+    alias = credential.with_name('hard-link')
+    os.link(credential, alias)
+    assert_denied()
+    alias.unlink()
+    assert json.loads(sa.control(config, 'tenant-a', 'confirm', args).body)['status'] == 'ACTIVE'
+    assert config.credential(bindings[REF]) == SENTINEL
+
+
 # --- process boundary: server, logs and secrets -------------------------------------------
 
 
@@ -775,19 +806,24 @@ def test_workload_credentials_are_refused_until_a_provider_exists(env):
         sa.load_registry(json.dumps(registry(binding(credentialRef='workload://vertical-read'))).encode())
 
 
-def test_configuration_is_closed_and_fails_on_invalid_registry(env, tmp_path):
+@pytest.fixture
+def adapter_settings(env, tmp_path):
     (tmp_path / 'cfg-pki').mkdir()
     _, cert, key = fx.make_pki(tmp_path / 'cfg-pki', 'source-adapter.example.invalid')
     private(tmp_path / 'receipt.key', KEY)
     rate_file = private(tmp_path / 'rate-database', 'host=quota.example.invalid dbname=quota')
-    config = {'listenAddress': '127.0.0.1', 'listenPort': 9443, 'maxWorkers': 4, 'requestTimeoutSeconds': 30,
-              'fetchPath': PATH, 'admission': {'installation': ADMISSION.installation, 'issuer': ADMISSION.issuer,
-                                               'audience': ADMISSION.audience, 'scope': ADMISSION.scope,
-                                               'workloads': dict(ADMISSION.workloads)},
-              'receiptKeyFile': str(tmp_path / 'receipt.key'), 'registryFile': env.config.registry_file,
-              'secretsDirectory': env.config.secrets_directory, 'trustDirectory': env.config.trust_directory,
-              'stateDirectory': env.config.state_directory, 'tlsCertificateFile': str(cert),
-              'tlsPrivateKeyFile': str(key), 'rateDatabaseFile': str(rate_file)}
+    return {'listenAddress': '127.0.0.1', 'listenPort': 9443, 'maxWorkers': 4, 'requestTimeoutSeconds': 30,
+            'fetchPath': PATH, 'admission': {'installation': ADMISSION.installation, 'issuer': ADMISSION.issuer,
+                                             'audience': ADMISSION.audience, 'scope': ADMISSION.scope,
+                                             'workloads': dict(ADMISSION.workloads)},
+            'receiptKeyFile': str(tmp_path / 'receipt.key'), 'registryFile': env.config.registry_file,
+            'secretsDirectory': env.config.secrets_directory, 'trustDirectory': env.config.trust_directory,
+            'stateDirectory': env.config.state_directory, 'tlsCertificateFile': str(cert),
+            'tlsPrivateKeyFile': str(key), 'rateDatabaseFile': str(rate_file)}
+
+
+def test_configuration_is_closed_and_fails_on_invalid_registry(env, tmp_path, adapter_settings):
+    config = adapter_settings
     path = tmp_path / 'adapter.json'
     path.write_text(json.dumps(config))
     _, loaded, _ = sa.load_configuration(path)
@@ -803,3 +839,45 @@ def test_configuration_is_closed_and_fails_on_invalid_registry(env, tmp_path):
     env.write_registry({'schema': 'broken'})
     with pytest.raises(sa.ConfigurationDenied):
         sa.load_configuration(path)
+
+
+def test_configuration_and_registry_are_readable_by_exact_predecessor(env, tmp_path, adapter_settings, monkeypatch):
+    source = subprocess.check_output(['git', 'show', '3c49508:tools/source_api_adapter.py'], cwd=ROOT)
+    predecessor = ModuleType('source_api_adapter_3c49508')
+    monkeypatch.setitem(sys.modules, predecessor.__name__, predecessor)
+    exec(compile(source, '3c49508:tools/source_api_adapter.py', 'exec'), predecessor.__dict__)
+
+    path = tmp_path / 'adapter.json'
+    path.write_text(json.dumps({**adapter_settings, 'activePublicationsFile': env.config.active_publications_file}))
+    endpoint = 'https://catalog.example.invalid'
+    bindings_key = private(tmp_path / 'bindings-key', '1' * 64)
+    conversation = private(tmp_path / 'conversation.json', json.dumps({
+        'mcpWorkload': 'ouf-mcp', 'bindingsReceiptKeyFile': str(bindings_key),
+        'registrationEndpoints': {RESTRICTED: endpoint},
+    }))
+    monkeypatch.setenv('OUF_SOURCE_API_CONVERSATION_CONFIGURATION', str(conversation))
+    _, before, _ = predecessor.load_configuration(path)
+
+    def read_legacy(module, config):
+        body = env.body({'resource': 'COLLECTIONS'})
+        response = module.dispatch(config, 'POST', PATH, env.headers(body), body, resolver=env.network.resolver,
+                                   connection_factory=env.network.connection_factory, limiter=env.limiter)
+        assert response.status == 200
+
+    read_legacy(predecessor, before)
+
+    env.write_registry(registry(binding(), binding(RESTRICTED, credentialRef='secret://registration-slot',
+                                                   collections=['edicole'])))
+    env.write_publications(publications=[])
+    _, candidate, _ = sa.load_configuration(path)
+    assert candidate.registry()[1][RESTRICTED].registration_endpoint == endpoint
+    assert candidate.bindings_receipt_key == '1' * 64
+    read_legacy(sa, candidate)
+    _, rolled_back, _ = predecessor.load_configuration(path)
+    read_legacy(predecessor, rolled_back)
+
+    # The retained publication gate remains fail-closed for an unapproved source.
+    body = env.body(items_parameters(), RESTRICTED)
+    with pytest.raises(predecessor.SourceFailure, match='SOURCE_BINDING_NOT_ALLOWED') as failure:
+        predecessor.dispatch(rolled_back, 'POST', PATH, env.headers(body), body, limiter=env.limiter)
+    assert failure.value.log == 'SOURCE_BINDING_NOT_ALLOWED_PUBLICATION_ABSENT'
