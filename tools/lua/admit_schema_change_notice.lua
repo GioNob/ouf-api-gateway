@@ -61,6 +61,9 @@ return function(conf, ctx)
     -- Recover the predecessor's flat notice without changing JSON array types.
     local wire = cjson.new()
     wire.decode_array_with_array_mt(true)
+    local function is_array(value)
+        return getmetatable(value) == wire.array_mt
+    end
     local report = wire.decode(body)
     if type(report) ~= 'table' then return deny(400, 'SOURCE_REQUEST_INVALID') end
     local notice = report
@@ -89,7 +92,14 @@ return function(conf, ctx)
         -- The predecessor used this default before D-110 made the reason explicit.
         if notice.state == 'RESOLVED' and notice.reason == nil then notice.reason = 'SCHEMA_RETURNED' end
     end
-    if not core.schema.check(NOTICE_SCHEMA, notice) then return deny(400, 'SOURCE_REQUEST_INVALID') end
+    -- The APISIX schema validator accepts an empty Lua table as either JSON type.
+    local observed_schema = notice.observedSchema
+    if (notice.differences ~= nil and not is_array(notice.differences))
+        or (type(observed_schema) == 'table' and observed_schema.fields ~= nil
+            and not is_array(observed_schema.fields))
+        or not core.schema.check(NOTICE_SCHEMA, notice) then
+        return deny(400, 'SOURCE_REQUEST_INVALID')
+    end
     local prefix = 'ingestion:' .. claims.tenant_id .. ':' .. source .. ':'
     if notice.incidentKey:sub(1, #prefix) ~= prefix
         or #notice.incidentKey > #prefix + 128

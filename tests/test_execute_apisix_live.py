@@ -337,9 +337,14 @@ def check_schema_change_http(routes, request, post, token, profile, owner_calls,
         assert request('POST', notice_path, legacy_loss, producer)[0] == 200
         assert json.loads(owner_calls[-1][1])['positionState'] == wire_state
 
+    before = len(owner_calls)
     assert request('POST', notice_path, event('UPDATE') | {'observationPolls': -1}, producer)[0] == 400
     assert request('POST', notice_path, event('OPEN') | {'differences': {}}, producer)[0] == 400
+    legacy = predecessor_event('OPEN')
+    legacy['detail']['observedSchema']['fields'] = {}
+    assert request('POST', notice_path, legacy, producer)[0] == 400
     assert request('POST', notice_path, event('RESOLVED') | {'reason': 'POSITION_LOST'}, producer)[0] == 400
+    assert len(owner_calls) == before
     human = token(scope=NOTICE_READ_CAPABILITY)
     assert request('GET', NOTICE_READ_PATH, bearer=producer)[0] in (401, 403)
     status, raw = request('GET', NOTICE_READ_PATH + '?state=OPEN', bearer=human)
