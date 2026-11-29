@@ -103,7 +103,7 @@ THS_OWNER_IDS = ('semantic-human-card', 'semantic-human-decision', 'semantic-hum
                  'ths-identity-preflight-create')
 THS_RECOVERY_IDS = ('r4a-ingestion-human-quarantine-read', 'r4a-ingestion-human-quarantine-retry',
                     'r4a-udp-human-materialization-review', 'r4a-udp-human-materialization-retry')
-RELEASE_ROUTE_IDS = sorted({*RELEASE_ROUTE_IDS, *THS_OWNER_IDS, *THS_RECOVERY_IDS})
+RELEASE_ROUTE_IDS = sorted({*RELEASE_ROUTE_IDS, *THS_OWNER_IDS, *THS_RECOVERY_IDS, 'source-api-fetch'})
 THS_QUOTAS = ('thsSemantic', 'thsIngestionReadiness', 'thsIdentityPreflight')
 
 RATE_CLASSES = ('r2bLakeWrite', 'r2bHandoffWrite', 'r2bSemanticGet', 'r2bSemanticBatch', 'r2bPublication',
@@ -190,6 +190,11 @@ def load_release_routes(directory, commit, workflow_path, run_id, profile):
 
 def ci_profile(installation, port):
     return {
+        'gateway.sourceApi.internalHost': '127.0.0.1', 'gateway.sourceApi.fetchScope': 'ouf.source.api.fetch',
+        'gateway.sourceApi.receiptKeyEnv': 'SOURCE_FETCH_KEY', 'gateway.sourceApi.readTimeoutSeconds': 25,
+        'gateway.rateLimits.sourceApiFetch.count': 12, 'gateway.rateLimits.sourceApiFetch.timeWindowSeconds': 60,
+        'iam.workloadClients.onboarding': installation.get('onboardingServiceIdentity', 'test-onboarding'),
+        'services.bindings.ouf-source-api-adapter': '127.0.0.1', 'services.ports.ouf-source-api-adapter': port,
         'gateway.rateLimits.semanticMcp.count': 12, 'gateway.rateLimits.semanticMcp.timeWindowSeconds': 60,
         **READ_KEYS, **{'services.bindings.' + name: '127.0.0.1' for name in READ_BACKENDS},
         **{'services.ports.' + name: port for name in READ_BACKENDS},

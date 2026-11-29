@@ -28,6 +28,7 @@ from tools.materialize_source_revision import materialize as revision_prepare
 from tools.materialize_resolution_ths import UDP, materialize as resolution
 from tools.materialize_semantic_human_runtime import materialize
 from tools.release_family_ths_owner_api import owner_routes, recovery_resources
+from tools.release_family_source_api import resources as source_api_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
 from tools import release_family_semantic_mcp as semantic_mcp
 from tools.mcp_dispatch_contract import SEARCH_BINDINGS, THS_LINK_ROUTE_KEYS
@@ -73,7 +74,7 @@ def placeholder_names(value):
 
 
 def placeholder_type(name):
-    if (name.startswith('services.ports.') or
+    if (name.startswith('services.ports.') or name == 'gateway.sourceApi.readTimeoutSeconds' or
             name.startswith('gateway.rateLimits.') and name.endswith(('.count', '.timeWindowSeconds'))):
         return 'integer'
     # References and environment bindings for signing keys are sensitive too.
@@ -171,6 +172,7 @@ def release_resources():
     generic, = (r for r in managed['routes'] if r['id'] == 'mcp-generic-execution')
     resources.extend(read_operations(runtime, generic, route_resource, installation))
     resources.extend(public_mcp_resources(managed, runtime['x-ouf-installation'], installation, route_resource))
+    resources.extend(source_api_resources(installation))
     return resources
 
 

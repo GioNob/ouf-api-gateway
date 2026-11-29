@@ -6,11 +6,13 @@ materialization keeps HTTPS discovery with certificate verification enabled.
 import base64
 import copy
 import contextlib
+from dataclasses import replace
 import hashlib
 import hmac
 import json
 import os
 import socket
+import ssl
 import subprocess
 import tempfile
 import threading
@@ -37,9 +39,11 @@ from tests.release_bundle_fixture import (ONBOARDING_IDS, READ_OPERATIONS_IDS, S
 from tests.public_mcp_fixture import LEGACY_METADATA_PROBE, check_public_mcp_http
 from tests.test_release_family_ths_owner_api import HTTP_CASES, check_owner_http
 from tools.release_family_public_mcp import PUBLIC_IDS
+from tools.release_family_source_api import ADAPTER, FETCH_ID, FETCH_PATH
 from tools.gateway_release_bundle import generate
 from tools.materialize_onboarding_review import RECOVERY_PAGE_ID, RUN_ROUTES
 from tools.mcp_dispatch_contract import INVALID_TOOL_ARGUMENTS, PICKER_ROUTES, bound_capability, capability_contracts, picker_contract
+from tools import source_api_adapter as source_api
 
 
 R2B_GET = '/api/semantic/v1/references:resolve'
@@ -49,6 +53,101 @@ R2B_CASES = {
     R2B_GET: ('GET', 'ouf.semantic.read'),
     R2B_GET + '-batch': ('POST', 'ouf.semantic.read'),
 }
+
+
+def start_source_api_fixture(folder, owners, profile):
+    from tests.test_source_api_adapter import Env, KEY
+    from tests.source_api_vertical_fixture import make_pki
+
+    path = Path(folder, 'source-api')
+    path.mkdir()
+    env = Env(path)
+    owners.callback(env.vertical.close)
+    admission = source_api.Admission(profile['installationId'], profile['gateway.issuerUrl'],
+        profile['gateway.requiredAudience'], profile['gateway.sourceApi.fetchScope'],
+        {role: profile['iam.workloadClients.' + role.lower()] for role in source_api.ROLES})
+    config = replace(env.config, admission=admission)
+    env.write_publications(installation=admission.installation)
+    pki = path / 'adapter-pki'
+    pki.mkdir()
+    ca, certificate, key = make_pki(pki, profile['services.bindings.' + ADAPTER])
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(certificate, key)
+    server = owners.enter_context(source_api.BoundedTLSServer(('127.0.0.1', 0), config, tls, 4,
+        resolver=env.network.resolver, connection_factory=env.network.connection_factory))
+    profile['services.ports.' + ADAPTER] = server.server_port
+    receipts = path / 'receipts'
+    handler = server.RequestHandlerClass
+
+    class CaptureReceipt(handler):
+        def handle_request(self):
+            with receipts.open('a', encoding='ascii') as stream:
+                stream.write(self.headers[source_api.HEADER] + '\n')
+            super().handle_request()
+
+    server.RequestHandlerClass = CaptureReceipt
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    owners.callback(server.shutdown)
+    return ca, env, admission, receipts, KEY
+
+
+def check_source_api_http(request, token, stack, profile):
+    from tests.source_api_vertical_fixture import default_reply
+
+    _, env, admission, receipts, key = stack
+    scope = admission.scope
+    ingest = admission.workloads['INGESTION']
+    onboard = admission.workloads['ONBOARDING']
+    body = env.body({'resource': 'COLLECTIONS'}) + b'\n '
+    for bearer in (token('HUMAN', azp=ingest, scope=scope), token('SERVICE', scope=scope),
+                   token('SERVICE', azp=ingest, scope='other.scope'),
+                   token('SERVICE', azp=ingest, client_id=onboard, scope=scope),
+                   token('SERVICE', azp=ingest, aud='other-audience', scope=scope)):
+        assert request('POST', FETCH_PATH, body, bearer)[0] in (401, 403)
+    assert not receipts.exists() and not env.vertical.requests
+    assert request('POST', FETCH_PATH + '?extra=1', body, token('SERVICE', azp=ingest, scope=scope))[0] == 400
+    assert not receipts.exists()
+
+    cases = [
+        ('ONBOARDING', body.ljust(source_api.MAX_REQUEST_BYTES), '/collections'),
+        ('ONBOARDING', env.body({'resource': 'SCHEMA', 'collection': 'edicole'}), '/collections/edicole/schema'),
+        ('INGESTION', env.body({'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'CURSOR',
+                                'cursor': 'page+1/='}), '/collections/edicole/items?mode=CURSOR&cursor=page%2B1%2F%3D'),
+    ]
+    env.write_publications(installation=admission.installation)
+    for index, (role, exact, path) in enumerate(cases):
+        status, payload, headers = request('POST', FETCH_PATH, exact,
+            token('SERVICE', azp=admission.workloads[role], scope=scope), with_headers=True,
+            extra_headers={source_api.HEADER: 'forged', 'Cookie': 'untrusted', 'X-OUF-Tenant-ID': 'foreign'})
+        expected = default_reply(path)
+        assert status == 200 and payload == expected.body
+        assert headers['X-Ouf-Source-Schema-Version'] == dict(expected.headers)['X-Schema-Version']
+        assert int(headers['X-RateLimit-Remaining']) == profile['gateway.rateLimits.sourceApiFetch.count'] - index - 1
+        assert env.vertical.requests[-1]['path'] == path
+        assert dict(env.vertical.requests[-1]['headers'])['authorization'] == 'Bearer ' + env.credential_token
+        signed = receipts.read_text(encoding='ascii').splitlines()[-1]
+        encoded = signed.split('.')[0]
+        claims = json.loads(base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)))
+        assert signed == source_api.sign_receipt(key, claims)
+        assert source_api.verify_receipt(admission, key, signed, 'POST', FETCH_PATH, exact) == ('tenant-a', role)
+        with pytest.raises(source_api.AdmissionDenied):
+            source_api.verify_receipt(admission, key, signed, 'POST', FETCH_PATH, exact + b' ')
+
+    for exact, bearer, expected in (
+        (cases[-1][1], token('SERVICE', azp=onboard, scope=scope), 403),
+        (body, token('SERVICE', azp=ingest, scope=scope, tenant_id='foreign'), 403),
+        (env.body({'resource': 'SCHEMA', 'collection': '../admin'}), token('SERVICE', azp=ingest, scope=scope), 400),
+    ):
+        assert request('POST', FETCH_PATH, exact, bearer)[0] == expected
+    assert len(env.vertical.requests) == len(cases)
+
+    # The transport emits one request per admitted call. The edge rejects the rest.
+    bearer = token('SERVICE', azp=ingest, scope=scope)
+    quota = profile['gateway.rateLimits.sourceApiFetch.count']
+    for _ in range(quota - len(cases) - 3):
+        assert request('POST', FETCH_PATH, body, bearer)[0] == 200
+    assert request('POST', FETCH_PATH, body, bearer)[0] == 429
+    assert len(env.vertical.requests) == quota - 3
 
 
 def check_r2b_mixed_window(request, token, installation):
@@ -372,6 +471,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             commit, run_id = '1' * 40, '50'
             generate(bundle_path, commit, workflow, run_id)
         profile = ci_profile(installation, server.server_port)
+        source_stack = start_source_api_fixture(folder, owners, profile)
         release = load_release_routes(bundle_path, commit, workflow, run_id, profile)
         reads = [r for r in release if r['id'] in READ_OPERATIONS_IDS]
         if udp_port:
@@ -393,7 +493,9 @@ def test_real_apisix_oidc_delegation_and_execute():
             doc['routes'].extend(route for route in release if route['id'] in READ_OPERATIONS_IDS or route.get('uri') in wave2_dispatch
                                  or route['id'] == RECOVERY_PAGE_ID or route['id'] in RUN_ROUTES
                                  or route['id'] in R2B_ROUTE_IDS or route['id'] in ONBOARDING_IDS
-                                 or route['id'] in PUBLIC_IDS or route['id'] in THS_OWNER_IDS + THS_RECOVERY_IDS)
+                                 or route['id'] in PUBLIC_IDS or route['id'] in THS_OWNER_IDS + THS_RECOVERY_IDS
+                                 or route['id'] == FETCH_ID)
+        probes[FETCH_PATH] = source_stack[1].body({'resource': 'COLLECTIONS'})
         changed_routes = {route['uri']: route for route in release if route.get('uri') in wave2_dispatch}
         assert changed_routes.keys() == wave2_dispatch.keys()
         for uri, (_, accepted, _) in wave2_dispatch.items():
@@ -416,13 +518,17 @@ def test_real_apisix_oidc_delegation_and_execute():
             'plugins': sorted({plugin for route in doc['routes'] for plugin in route.get('plugins', {})}),
             'deployment': {'role': 'data_plane', 'role_data_plane': {'config_provider': 'yaml'}},
             'nginx_config': {'envs': ['OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY', 'UDP_KEY',
-                                      'DISCOVERY_KEY', 'READ_KEY', 'GATEWAY_SUMMARY_RECEIPT_KEY', 'INGESTION_SUMMARY_RECEIPT_KEY']},
+                                      'DISCOVERY_KEY', 'READ_KEY', 'GATEWAY_SUMMARY_RECEIPT_KEY', 'INGESTION_SUMMARY_RECEIPT_KEY',
+                                      'SOURCE_FETCH_KEY'],
+                             'http_configuration_snippet': 'proxy_ssl_verify on;\nproxy_ssl_verify_depth 2;\n'
+                             'proxy_ssl_trusted_certificate /usr/local/apisix/conf/source-api-ca.pem;',
+                             'http': {'proxy_ssl_server_name': True}},
         }
         if bundle_dir:
             # Route readiness and the bundle assertions must observe the same worker.
             config['nginx_config']['worker_processes'] = 1
             # Keep route-load errors visible in the failure log during readiness.
-            config['nginx_config']['http'] = {'enable_access_log': False}
+            config['nginx_config']['http']['enable_access_log'] = False
         Path(folder,'config.yaml').write_text(yaml.safe_dump(config))
         retired = json.loads((bundle_path / 'bundle.json').read_bytes())['retired']
         assert {e['id'] for e in retired}.isdisjoint(r.get('id') for r in doc['routes'])
@@ -433,12 +539,15 @@ def test_real_apisix_oidc_delegation_and_execute():
             '-e', 'READ_KEY=' + '56' * 32,
             '-e', 'DISCOVERY_KEY=' + '45' * 32, '-e', 'UDP_KEY=' + '34' * 32, '-e', 'GATEWAY_SUMMARY_RECEIPT_KEY=' + '12' * 32,
             '-e', 'INGESTION_SUMMARY_RECEIPT_KEY=' + 'ef' * 32,
+            '-e', 'SOURCE_FETCH_KEY=' + source_stack[-1],
             '-v', folder + '/config.yaml:/usr/local/apisix/conf/config.yaml:ro',
             '-v', folder + '/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro',
+            '-v', str(source_stack[0]) + ':/usr/local/apisix/conf/source-api-ca.pem:ro',
             'apache/apisix:3.18.0-debian',
         ], text=True).strip()
         try:
             wait_for_protected_routes(post, probes)
+            check_source_api_http(request, token, source_stack, profile)
             check_onboarding_http(release, request, token, installation)
             check_public_mcp_http(request, token, installation)
             check_owner_http(request, token)
