@@ -4,9 +4,11 @@ import json
 from pathlib import Path
 import re
 
-from tools.apisix_request_schema import dispatch_validation
+from tools.apisix_request_schema import dispatch_validation, inline_dispatch_schema
 from tools.delegation_functions import INSTALLATION_LABELS
+from tools.materialize_r4a_identity_preflight import strip_headers
 from tools.mcp_dispatch_contract import EXECUTE_PATH, envelope_refs
+from tools.materialize_trusted_human_onboarding_runtime import human_guard
 
 
 FETCH_ID = 'source-api-fetch'
@@ -28,8 +30,15 @@ SUFFIXES = {
     'cadence.set': 'cadence/set',
 }
 NOTICE_ID = 'source-api-schema-notice'
+NOTICE_READ_ID = 'mcp-source-api-notices-read'
+NOTICE_HUMAN_READ_ID = 'source-api-schema-notices-read'
+NOTICE_READ_CAPABILITY = 'ouf.onboarding.schema-notices.read'
+NOTICE_READ_PATH = '/api/onboarding/v1/schema-notices'
+NOTICE_READ_DISPATCH = '/' + NOTICE_READ_CAPABILITY
+NOTICE_READ_OWNER_PATH = '/api/internal/v1/onboarding/source-api/notices/read'
 DELTA_ID = 'mcp-source-api-delta-read'
 DELTA_CAPABILITY = 'ouf.ingestion.delta.read'
+REVISION_ID = 'mcp-source-revision-prepare'
 
 
 def upstream_tls_configuration(ca_file):
@@ -120,18 +129,21 @@ def lua_screen(capability):
             "local cjson = require('cjson.safe')\n" + source + '\nend')
 
 
-def dispatch_declarations():
+def dispatch_declarations(*, schema_change=False):
     rows = json.loads(CONTRACTS.read_bytes())
     by_capability = {entry['capabilityId']: entry for entry in rows}
     prefix = 'ouf.source.api.'
     expected = {prefix + name for name in SUFFIXES} | {DELTA_CAPABILITY}
     if len(by_capability) != len(rows) or by_capability.keys() != expected:
         raise ValueError('invalid pinned source API capability declarations')
-    return {**{'mcp-source-api-' + name.replace('.', '-'): by_capability[prefix + name] for name in SUFFIXES},
-            DELTA_ID: by_capability[DELTA_CAPABILITY]}
+    declarations = {**{'mcp-source-api-' + name.replace('.', '-'): by_capability[prefix + name]
+                       for name in SUFFIXES}, DELTA_ID: by_capability[DELTA_CAPABILITY]}
+    if schema_change:
+        declarations[NOTICE_READ_ID] = json.loads(CONTRACTS.with_name('schema-notices-read.json').read_bytes())
+    return declarations
 
 
-def conversation_resources(installation, predecessor):
+def conversation_resources(installation, predecessor, *, schema_change=False):
     """D-109 routes are an additive, separately gated bundle extension."""
     fetch, = resources(installation)
     fetch_body = fetch['body']
@@ -143,11 +155,13 @@ def conversation_resources(installation, predecessor):
         body['plugins']['limit-count']['key'] = route_id
         yield {'kind': 'routes', 'id': route_id, 'body': body}
 
-    declarations = dispatch_declarations()
+    declarations = dispatch_declarations(schema_change=schema_change)
     template, = (item['body'] for item in predecessor if item['id'] == 'mcp-source-revision-read')
     selectors = {'mcp-source-api-' + name.replace('.', '-'): '/source.api/' + suffix
                  for name, suffix in SUFFIXES.items()}
     selectors[DELTA_ID] = '/' + DELTA_CAPABILITY
+    if schema_change:
+        selectors[NOTICE_READ_ID] = NOTICE_READ_DISPATCH
     ingestion_template, = (item['body'] for item in predecessor if item['id'] == 'mcp-ingestion-status')
     for route_id, suffix in selectors.items():
         declaration = declarations[route_id]
@@ -160,6 +174,8 @@ def conversation_resources(installation, predecessor):
             raise ValueError('source API declaration does not match governed binding')
         owner_path = {'gateway': BINDINGS_PATH, 'ingestion': '/api/internal/v1/ingestion/operations/delta',
                       'onboarding': '/api/internal/v1/onboarding/source-api/' + suffix.removeprefix('/source.api/')}[owner]
+        if route_id == NOTICE_READ_ID:
+            owner_path = NOTICE_READ_OWNER_PATH
         body = copy.deepcopy(ingestion_template if owner == 'ingestion' else template)
         body.update(name=route_id, uri=EXECUTE_PATH + suffix, host=fetch_body['host'])
         body['plugins']['proxy-rewrite'] = {'uri': owner_path}
@@ -182,6 +198,8 @@ def conversation_resources(installation, predecessor):
                        'Arguments': envelope_refs(declaration['inputSchema'])})
         plugins = body['plugins']
         plugins['request-validation'] = dispatch_validation(schema, body['plugins']['client-control']['max_body_size'])
+        if route_id == NOTICE_READ_ID:
+            plugins['response-rewrite'] = {'headers': {'set': {'Cache-Control': 'no-store'}}}
         # APISIX request-validation runs in rewrite, before owner admission in access.
         plugins['serverless-pre-function'] = {
             'phase': 'rewrite', 'functions': [lua_screen(capability)],
@@ -206,6 +224,18 @@ def conversation_resources(installation, predecessor):
     plugins['client-control']['max_body_size'] = 65536
     plugins['limit-count'].update(key=NOTICE_ID, count=installation('gateway.rateLimits.sourceApiNotices.count'),
                                   time_window=installation('gateway.rateLimits.sourceApiNotices.timeWindowSeconds'))
+    if schema_change:
+        plugins['serverless-post-function']['functions'] = [
+            schema_lua('ouf.schema-notice.v1.json', 'NOTICE_SCHEMA',
+                       'source_api_json.lua', 'admit_schema_change_notice.lua')]
+        plugins['serverless-pre-function'] = {'phase': 'body_filter', 'functions': [
+            schema_lua('ouf.schema-notice-receipt.v1.json', 'RECEIPT_SCHEMA',
+                       'source_api_json.lua', 'schema_notice_legacy_receipt.lua')]}
+        plugins['response-rewrite'] = {'headers': {'remove': ['Content-Length', 'ETag'],
+                                                    'set': {'Cache-Control': 'no-store'}}}
+        yield {'kind': 'routes', 'id': NOTICE_ID, 'body': body}
+        yield notice_human_read(fetch_body, template, installation)
+        return
     plugins['serverless-post-function']['functions'] = ['\n'.join(
         LUA.with_name(name).read_text(encoding='utf-8') for name in ('source_api_json.lua', 'admit_source_api_notice.lua'))]
     plugins['serverless-pre-function'] = {'phase': 'header_filter', 'functions': [
@@ -213,3 +243,46 @@ def conversation_resources(installation, predecessor):
         '    if ctx.ouf_source_api_notice_admitted and ngx.status == 201 then ngx.status = 200 end\n'
         'end']}
     yield {'kind': 'routes', 'id': NOTICE_ID, 'body': body}
+
+
+def notice_human_read(fetch, onboarding, installation):
+    route_id = NOTICE_HUMAN_READ_ID
+    body = copy.deepcopy(fetch)
+    body.update(name=route_id, uri=NOTICE_READ_PATH, methods=['GET'])
+    body['labels'] = {'ouf-installation': installation('installationId'), 'ouf-exposure': 'internal'}
+    body['upstream'] = copy.deepcopy(onboarding['upstream'])
+    body['upstream']['retries'] = 0
+    plugins = body['plugins']
+    plugins.pop('client-control')
+    plugins['openid-connect']['required_scopes'] = [NOTICE_READ_CAPABILITY]
+    plugins['serverless-pre-function'] = {'phase': 'rewrite', 'functions': [strip_headers()]}
+    plugins['serverless-post-function']['functions'] = [human_guard()]
+    plugins['response-rewrite'] = {'headers': {'set': {'Cache-Control': 'no-store'}}}
+    plugins['limit-count'].update(key=route_id, count=installation('gateway.rateLimits.onboardingMcp.count'),
+                                  time_window=installation('gateway.rateLimits.onboardingMcp.timeWindowSeconds'))
+    return {'kind': 'routes', 'id': route_id, 'body': body}
+
+
+def schema_lua(contract, local_name, *sources):
+    schema = json.loads(CONTRACTS.with_name(contract).read_bytes())
+    schema.pop('$schema')
+    encoded = json.dumps(inline_dispatch_schema(schema))
+    return '\n'.join([f'local {local_name} = require("cjson.safe").decode([==[{encoded}]==])',
+                      *((LUA.parent / name).read_text(encoding='utf-8') for name in sources)])
+
+
+def schema_change_revision_arguments(previous):
+    extra = json.loads(CONTRACTS.with_name('schema-change-revision-arguments.json').read_bytes())
+    required = previous['required']
+    revision = {'type': 'object', 'additionalProperties': False, 'required': [*required, *extra],
+                'properties': {**{key: previous['properties'][key] for key in required}, **extra}}
+    # Preserve the original reference root for existing changes and file revisions.
+    legacy = {name: value for name, value in previous.items() if name != '$defs'}
+    return {'$defs': previous['$defs'], 'oneOf': [legacy, revision]}
+
+
+def extend_revision_prepare(resources):
+    revision, = (row['body'] for row in resources if row['id'] == REVISION_ID)
+    validation = revision['plugins']['request-validation']
+    fields = validation['body_schema']['properties']
+    fields['Arguments'] = schema_change_revision_arguments(fields['Arguments'])

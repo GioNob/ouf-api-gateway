@@ -39,10 +39,12 @@ from tests.release_bundle_fixture import (ONBOARDING_IDS, READ_OPERATIONS_IDS, S
                                           ci_profile, load_release_routes, source_api_profile)
 from tests.public_mcp_fixture import LEGACY_METADATA_PROBE, check_public_mcp_http
 from tests.test_release_family_ths_owner_api import HTTP_CASES, check_owner_http
+from tests.test_schema_change_routes import EVENTS, INCIDENT, NOTICE_ID_VALUE, event, predecessor_event
 from tools.release_family_handoff_outcomes import PATH_PREFIX as HANDOFF_PREFIX, ROUTE_ID as HANDOFF_OUTCOME_ID
 from tools.release_family_public_mcp import PUBLIC_IDS
 from tools.release_family_source_api import (
-    ADAPTER, CONTROL_PATHS, DELTA_ID, FETCH_ID, FETCH_PATH, NOTICE_ID, dispatch_declarations,
+    ADAPTER, CONTROL_PATHS, DELTA_ID, FETCH_ID, FETCH_PATH, NOTICE_ID, NOTICE_HUMAN_READ_ID,
+    NOTICE_READ_CAPABILITY, NOTICE_READ_ID, NOTICE_READ_OWNER_PATH, NOTICE_READ_PATH, REVISION_ID, dispatch_declarations,
     upstream_tls_configuration,
 )
 from tools.gateway_release_bundle import generate
@@ -259,6 +261,9 @@ def check_source_api_conversation_http(routes, request, post, token, stack, prof
     assert 'authorization' not in headers and 'x-ouf-ingestion-read-receipt' in headers
 
     notice_path = '/api/onboarding/v1/sources/source-a/schema-surveillance'
+    if NOTICE_READ_ID in endpoints:
+        check_schema_change_http(endpoints, request, post, token, profile, owner_calls, notice_path)
+        return
     notice = {'incidentKey': 'ingestion:tenant-a:source-a:observation', 'state': 'OPEN',
               'expectedSchemaRef': 'schema:approved', 'frozenCheckpointRef': 'api-position:scope-a/0',
               'observedAt': '2026-01-01T00:00:00Z', 'differences': [], 'observationPolls': 1,
@@ -290,6 +295,77 @@ def check_source_api_conversation_http(routes, request, post, token, stack, prof
         'detail': unverified, 'observedSchemaRef': 'api-schema:scope-a/' + observation,
         'observedFingerprint': 'unverified:' + observation, 'classification': 'UNKNOWN',
     }
+
+
+def check_schema_change_http(routes, request, post, token, profile, owner_calls, notice_path):
+    scope = profile['gateway.sourceApi.schemaNoticeScope']
+    workload = profile['iam.workloadClients.ingestion']
+    authorized = scope + ' ' + scope + ':tenant-a:source-a'
+    producer = token('SERVICE', azp=workload, scope=authorized)
+    for state in EVENTS:
+        payload = event(state)
+        before = len(owner_calls)
+        for unauthorized in (
+            token('SERVICE', azp=profile['iam.workloadClients.onboarding'], scope=authorized),
+            token('SERVICE', azp=workload, scope=scope),
+            token('SERVICE', azp=workload, scope=scope + ' ' + scope + ':tenant-a:source-b'),
+            token('SERVICE', azp=workload, scope=authorized, tenant_id='tenant-b'),
+            token(scope=authorized),
+        ):
+            assert request('POST', notice_path, payload, unauthorized)[0] in (401, 403), state
+        assert request('POST', notice_path, {**payload, 'incidentKey': 'ingestion:tenant-a:source-b:issue-a'},
+                       producer)[0] == 400, state
+        assert len(owner_calls) == before, state
+        for _ in range(2):
+            status, raw = request('POST', notice_path, payload, producer)
+            assert status == 200 and json.loads(raw) == {'noticeId': NOTICE_ID_VALUE}, state
+            path, wire, headers = owner_calls[-1]
+            assert path == notice_path and json.loads(wire) == payload, state
+            assert headers['x-ouf-tenant-id'] == 'tenant-a' and 'authorization' not in headers, state
+            assert headers['x-correlation-id'] == 'corr', state
+        predecessor = predecessor_event(state)
+        status, raw = request('POST', notice_path, predecessor, producer)
+        assert status == 200 and json.loads(raw) == {'noticeId': NOTICE_ID_VALUE, 'incidentKey': INCIDENT}, state
+        assert json.loads(owner_calls[-1][1]) == predecessor['detail'], state
+    legacy_resolution = predecessor_event('RESOLVED')
+    del legacy_resolution['detail']['reason']
+    assert request('POST', notice_path, legacy_resolution, producer)[0] == 200
+    assert json.loads(owner_calls[-1][1])['reason'] == 'SCHEMA_RETURNED'
+    for position_state, wire_state in (('POSITION_LOST', 'POSITION_LOST'), ('SOURCE_EPOCH_CHANGED', 'EPOCH_CHANGED')):
+        legacy_loss = predecessor_event('UPDATE')
+        legacy_loss['detail']['positionState'] = position_state
+        assert request('POST', notice_path, legacy_loss, producer)[0] == 200
+        assert json.loads(owner_calls[-1][1])['positionState'] == wire_state
+
+    assert request('POST', notice_path, event('UPDATE') | {'observationPolls': -1}, producer)[0] == 400
+    assert request('POST', notice_path, event('OPEN') | {'differences': {}}, producer)[0] == 400
+    assert request('POST', notice_path, event('RESOLVED') | {'reason': 'POSITION_LOST'}, producer)[0] == 400
+    human = token(scope=NOTICE_READ_CAPABILITY)
+    assert request('GET', NOTICE_READ_PATH, bearer=producer)[0] in (401, 403)
+    status, raw = request('GET', NOTICE_READ_PATH + '?state=OPEN', bearer=human)
+    assert status == 200 and json.loads(raw)['notices'] == [{'noticeId': NOTICE_ID_VALUE}]
+    assert not any(key.startswith('x-ouf-') for key in owner_calls[-1][2])
+    status, raw = request('GET', NOTICE_READ_PATH, bearer=token(scope=NOTICE_READ_CAPABILITY, sub='revoked'))
+    assert status == 200 and json.loads(raw) == {'notices': [], 'next': None, 'hasMore': False}
+    reader = routes[NOTICE_READ_ID]
+    before = len(owner_calls)
+    body = dispatch_body(reader['plugins']['request-validation']['body_schema'], {'state': 'OPEN', 'limit': 2})
+    mcp_bearer = token('SERVICE')
+    status, raw = post('/mcp', {}, token(scope='mcp.connect'))
+    assert status == 200
+    assert post(reader['uri'], body, mcp_bearer, json.loads(raw)['proof'])[0] == 403
+    assert len(owner_calls) == before
+    status, raw = post('/mcp', {}, token(scope='mcp.connect ' + NOTICE_READ_CAPABILITY))
+    assert status == 200
+    status, raw = post(reader['uri'], body, mcp_bearer, json.loads(raw)['proof'])
+    assert status == 200 and json.loads(raw)['notices'] == [{'noticeId': NOTICE_ID_VALUE}]
+    path, wire, headers = owner_calls[-1]
+    assert path == NOTICE_READ_OWNER_PATH and json.loads(wire) == body
+    assert 'x-ouf-source-api-receipt' in headers and 'authorization' not in headers
+    receipt, _ = headers['x-ouf-source-api-receipt'].split('.')
+    claims = json.loads(base64.urlsafe_b64decode(receipt + '=' * (-len(receipt) % 4)))
+    assert claims['capability'] == NOTICE_READ_CAPABILITY and claims['tenant'] == 'tenant-a'
+    assert claims['bodyHash'] == hashlib.sha256(wire).hexdigest()
 
 
 def check_r2b_mixed_window(request, token, installation):
@@ -440,6 +516,13 @@ def test_real_apisix_oidc_delegation_and_execute():
             if self.path=='/discovery':
                 self.reply({'issuer':issuer,'jwks_uri':f'http://127.0.0.1:{server.server_port}/jwks','token_endpoint':issuer+'/token','authorization_endpoint':issuer+'/auth','id_token_signing_alg_values_supported':['RS256']})
             elif self.path=='/jwks': self.reply({'keys':[jwk]})
+            elif self.path.split('?')[0] == NOTICE_READ_PATH:
+                source_calls.append((self.path, b'', {key.lower(): value for key, value in self.headers.items()}))
+                bearer = self.headers['Authorization'].split()[1]
+                actor = jwt.decode(bearer, key.public_key(), algorithms=['RS256'], audience=aud)
+                visible = actor['tenant_id'] == 'tenant-a' and actor['sub'] == 'human-a'
+                self.reply({'notices': [{'noticeId': NOTICE_ID_VALUE}] if visible else [],
+                            'next': None, 'hasMore': False})
             elif self.path.split('?')[0] in R2B_CASES: self.r2b()
             elif self.path.startswith(HANDOFF_PREFIX):
                 path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
@@ -469,7 +552,12 @@ def test_real_apisix_oidc_delegation_and_execute():
                 source_calls.append((self.path, body, {key.lower(): value for key, value in self.headers.items()}))
                 args = json.loads(body)
                 if self.path.endswith('/schema-surveillance'):
-                    self.reply({'detail': {'incidentKey': args['detail']['incidentKey']}}, 201)
+                    if 'detail' in args:
+                        self.reply({'detail': {'incidentKey': args['detail']['incidentKey']}}, 201)
+                    else:
+                        self.reply({'noticeId': NOTICE_ID_VALUE})
+                elif self.path == NOTICE_READ_OWNER_PATH:
+                    self.reply({'notices': [{'noticeId': NOTICE_ID_VALUE}], 'next': None, 'hasMore': False})
                 else:
                     self.reply({'accepted': True})
                 return
@@ -639,8 +727,10 @@ def test_real_apisix_oidc_delegation_and_execute():
         bundle = json.loads((bundle_path / 'bundle.json').read_bytes())
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
         includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
+        includes_schema_change = any(row['id'] == NOTICE_READ_ID for row in bundle['resources'])
         includes_handoff_outcome = any(row['id'] == HANDOFF_OUTCOME_ID for row in bundle['resources'])
-        exercise_conversation = includes_conversation or bool(bundle_dir)
+        exercise_schema_change = includes_schema_change or os.environ.get('OUF_GATEWAY_SCHEMA_CHANGE_TEST') == '1'
+        exercise_conversation = includes_conversation or bool(bundle_dir) or exercise_schema_change
         bindings_key = None
         if exercise_conversation:
             import secrets
@@ -654,14 +744,16 @@ def test_real_apisix_oidc_delegation_and_execute():
             })
         source_stack = start_source_api_fixture(folder, owners, profile, bindings_key)
         source_bundle = bundle_path
-        if not includes_fetch or not includes_handoff_outcome or (exercise_conversation and not includes_conversation):
+        if (not includes_fetch or not includes_handoff_outcome or (exercise_conversation and not includes_conversation)
+                or exercise_schema_change != includes_schema_change):
             source_bundle = Path(folder, 'source-release')
             generate(source_bundle, commit, workflow, run_id, include_source_api=True,
-                     include_source_api_conversation=exercise_conversation, include_handoff_outcome_read=True)
+                      include_source_api_conversation=exercise_conversation, include_handoff_outcome_read=True,
+                      include_schema_change=exercise_schema_change)
         candidate = load_release_routes(source_bundle, commit, workflow, run_id, profile)
         fetch, = (route for route in candidate if route['id'] == FETCH_ID)
         release = [route for route in candidate if route['id'] != FETCH_ID]
-        conversation_ids = set(dispatch_declarations()) | {NOTICE_ID} | {
+        conversation_ids = set(dispatch_declarations(schema_change=exercise_schema_change)) | {NOTICE_ID, NOTICE_HUMAN_READ_ID} | {
             'source-api-control-' + operation for operation in CONTROL_PATHS.values()}
         conversation = [route for route in release if route['id'] in conversation_ids]
         if source_bundle != bundle_path:
@@ -669,7 +761,12 @@ def test_real_apisix_oidc_delegation_and_execute():
                         and (includes_fetch or route['id'] != FETCH_ID)
                         and (includes_handoff_outcome or route['id'] != HANDOFF_OUTCOME_ID)]
             previous_profile = {item['name']: profile[item['name']] for item in bundle['placeholders']}
-            assert previous == load_release_routes(bundle_path, commit, workflow, run_id, previous_profile)
+            original = load_release_routes(bundle_path, commit, workflow, run_id, previous_profile)
+            v4_updated = {NOTICE_ID, NOTICE_READ_ID, NOTICE_HUMAN_READ_ID, REVISION_ID}
+            if exercise_schema_change != includes_schema_change:
+                previous = [r for r in previous if r['id'] not in v4_updated]
+                original = [r for r in original if r['id'] not in v4_updated]
+            assert previous == original
         reads = [r for r in release if r['id'] in READ_OPERATIONS_IDS]
         if udp_port:
             next(r for r in reads if r['id'] == 'execute-urban-object-search')['upstream']['nodes'][0]['port'] = udp_port
@@ -691,7 +788,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             doc['routes'].extend(route for route in release if route['id'] in READ_OPERATIONS_IDS or route.get('uri') in wave2_dispatch
                                  or route['id'] == RECOVERY_PAGE_ID or route['id'] in RUN_ROUTES
                                  or route['id'] in R2B_ROUTE_IDS or route['id'] in ONBOARDING_IDS
-                                 or route['id'] == HANDOFF_OUTCOME_ID
+                                 or route['id'] == HANDOFF_OUTCOME_ID or route['id'] in conversation_ids
                                  or route['id'] in PUBLIC_IDS or route['id'] in THS_OWNER_IDS + THS_RECOVERY_IDS)
         wrong_name = copy.deepcopy(fetch)
         wrong_name.update(id='source-api-fetch-tls-negative', host='wrong-adapter-name.invalid')

@@ -11,8 +11,9 @@ from tools.mcp_dispatch_contract import (
 def verify_dispatch_arguments(resources):
     """Check every released execute route against its declaration, including nested constraints."""
     from tools.release_family_read_operations_mcp import ROUTES, arguments as read_arguments
-    from tools.release_family_source_api import dispatch_declarations
-    source_api = dispatch_declarations() if any(
+    from tools.release_family_source_api import NOTICE_READ_ID, REVISION_ID, dispatch_declarations, schema_change_revision_arguments
+    schema_change = any(item['id'] == NOTICE_READ_ID for item in resources)
+    source_api = dispatch_declarations(schema_change=schema_change) if any(
         item['id'].startswith('mcp-source-api-') for item in resources) else {}
     for item in resources:
         route = item['body']
@@ -58,7 +59,10 @@ def verify_dispatch_arguments(resources):
             arguments = dispatch_input_schema(capability, capability_contracts()[capability]['inputSchema'])
         expected = inline_dispatch_schema({'properties': {'Arguments': envelope_refs(arguments)}})
         actual = schema['properties']['Arguments']
-        if json.dumps(actual, sort_keys=True) != json.dumps(expected['properties']['Arguments'], sort_keys=True):
+        expected_args = expected['properties']['Arguments']
+        if schema_change and route_id == REVISION_ID:
+            expected_args = schema_change_revision_arguments(expected_args)
+        if json.dumps(actual, sort_keys=True) != json.dumps(expected_args, sort_keys=True):
             raise ValueError(f'{route_id}: Arguments differ from {capability} contract')
 
 
