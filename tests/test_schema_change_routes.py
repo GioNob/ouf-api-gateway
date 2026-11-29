@@ -100,7 +100,8 @@ def test_v4_bundle_reuses_selectors_and_requires_explicit_enablement(tmp_path):
     assert candidate[NOTICE_ID]['upstream']['retries'] == 0
     assert candidate[DELTA_ID] == previous[DELTA_ID]
     assert candidate['trusted-human-onboarding-review'] == previous['trusted-human-onboarding-review']
-    assert candidate['r2b-handoff-write'] == previous['r2b-handoff-write']
+    handoff_id = 'r4a-udp-runtime-handoff-write'
+    assert candidate[handoff_id] == previous[handoff_id]
     reader = candidate[NOTICE_READ_ID]['plugins']['request-validation']['body_schema']['properties']
     assert candidate[NOTICE_READ_ID]['uri'] == '/internal/capabilities/v1/execute/' + NOTICE_READ_CAPABILITY
     assert reader['CapabilityID']['const'] == NOTICE_READ_CAPABILITY
@@ -114,11 +115,13 @@ def test_v4_bundle_reuses_selectors_and_requires_explicit_enablement(tmp_path):
     fixture = CONTRACTS.parent / 'tests/fixtures/value-types/source.onboarding.revision.prepare.json'
     legacy = json.loads(fixture.read_bytes())
     assert validator.is_valid(legacy)
-    args = {key: value for key, value in legacy['Arguments'].items() if key not in ('assetRef', 'newColumns')}
+    file_revision_fields = ('assetRef', 'newColumns', 'compositions')
+    args = {key: value for key, value in legacy['Arguments'].items() if key not in file_revision_fields}
     args.update(sourceId='source-a', incidentKey=INCIDENT, observedSchemaRef=EVENTS['OPEN']['observedSchemaRef'],
                 unitProfileRef={'profileId': args['parentVersionId'], 'profileVersion': 1,
                                 'unitRef': 'collection:0', 'schemaHash': 'a' * 64})
     assert validator.is_valid({**legacy, 'Arguments': args})
     for field in ('incidentKey', 'observedSchemaRef', 'unitProfileRef'):
         assert not validator.is_valid({**legacy, 'Arguments': {k: v for k, v in args.items() if k != field}})
-    assert not validator.is_valid({**legacy, 'Arguments': {**args, 'assetRef': legacy['Arguments']['assetRef']}})
+    for field in file_revision_fields:
+        assert not validator.is_valid({**legacy, 'Arguments': {**args, field: legacy['Arguments'][field]}})
