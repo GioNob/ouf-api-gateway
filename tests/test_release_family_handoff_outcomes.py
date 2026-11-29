@@ -42,7 +42,7 @@ def bundles(tmp_path_factory):
     candidate = root / 'candidate'
     generate(predecessor, *args, include_source_api=True)
     generate(candidate, *args, include_source_api=True, include_handoff_outcome_read=True)
-    installation = {'installationId': 'fixture', 'revision': '1', 'issuerUrl': 'fixture-issuer',
+    installation = {'installationId': 'fixture', 'revision': '1', 'issuerUrl': 'https://issuer.invalid',
                     'gatewayAudience': 'fixture-gateway', 'mcpServiceIdentity': 'fixture-mcp'}
     profile = {**ci_profile(installation, 18080), **source_api_profile(installation, 18080)}
     previous = load_release_routes(predecessor, *args, profile)
