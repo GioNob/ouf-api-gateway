@@ -104,6 +104,24 @@ jobs:
       - run: |
           bash tests/test_ci_maven_retry.sh
           bash scripts/verify.sh
+      - name: Measure Maven backoff against HTTP 429
+        run: node tests/test_ci_maven_http.mjs throttle
+      - name: Save partial Maven test cache
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/maven-retry-test/repository
+          key: gateway-maven-retry-test-${{ github.run_id }}-${{ github.run_attempt }}-partial-http
+      - name: Move aside the original Maven test repository
+        run: mv "$RUNNER_TEMP/maven-retry-test/repository" "$RUNNER_TEMP/maven-retry-test/before-restore"
+      - name: Restore partial Maven test cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/maven-retry-test/repository
+          key: gateway-maven-retry-test-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: gateway-maven-retry-test-${{ github.run_id }}-${{ github.run_attempt }}-partial-
+          fail-on-cache-miss: true
+      - name: Rebuild using the restored Maven repository
+        run: node tests/test_ci_maven_http.mjs restored
       - name: Generate Gateway release bundle from the tested checkout
         run: >-
           python3 -m tools.gateway_release_bundle --output "$RUNNER_TEMP/gateway-release-bundle"
