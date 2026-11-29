@@ -213,10 +213,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
-          cache-dependency-path: |
-            vendor/authorization-sdk/pom.xml
-            operational-owner/pom.xml
+      - name: Restore Maven dependencies shared with summary-stack
+        id: maven-cache
+        uses: actions/cache/restore@v4
+        with:
+          # Match setup-java's absolute path so existing caches have the same cache version.
+          path: /home/runner/.m2/repository
+          key: gateway-owner-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/authorization-sdk/pom.xml', 'operational-owner/pom.xml') }}-owner
+          restore-keys: |
+            gateway-owner-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/authorization-sdk/pom.xml', 'operational-owner/pom.xml') }}-
+            gateway-owner-maven-v1-${{ runner.os }}-${{ runner.arch }}-
+            setup-java-Linux-x64-maven-
       - uses: actions/setup-python@v5
         with: {python-version: '3.13'}
       - run: pip install -r requirements-dev.txt
@@ -225,6 +232,12 @@ jobs:
           (cd vendor/authorization-sdk && sha256sum -c SOURCE_SHA256SUMS)
           mvn -B -ntp -f vendor/authorization-sdk/pom.xml install
           mvn -B -ntp -f operational-owner/pom.xml verify
+      - name: Save Maven dependencies after successful build
+        if: steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.m2/repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
       - name: Real APISIX to real Java producer with role revocation
         run: OUF_APISIX_LIVE_TEST=1 OUF_GATEWAY_OWNER_JAR="$PWD/operational-owner/target/gateway-operational-owner-1.0.0-SNAPSHOT.jar" python -m pytest -q tests/test_execute_apisix_live.py
       - if: always()
@@ -260,17 +273,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
-          cache-dependency-path: |
-            vendor/authorization-sdk/pom.xml
-            operational-owner/pom.xml
-            .pairwise/ingestion/pom.xml
+      - name: Restore Maven dependencies shared with operational-owner
+        id: maven-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.m2/repository
+          key: gateway-owner-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/authorization-sdk/pom.xml', 'operational-owner/pom.xml') }}-summary-${{ hashFiles('.pairwise/ingestion/pom.xml') }}
+          restore-keys: |
+            gateway-owner-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/authorization-sdk/pom.xml', 'operational-owner/pom.xml') }}-
+            gateway-owner-maven-v1-${{ runner.os }}-${{ runner.arch }}-
+            setup-java-Linux-x64-maven-
       - uses: actions/setup-go@v6
         with: {go-version: '1.25.13', cache: false}
       - uses: actions/setup-python@v5
         with: {python-version: '3.13'}
       - run: pip install -r requirements-dev.txt
-      - name: Check shared receipt contract and build actual services
+      - name: Check shared receipt contract and build Java services
         run: |
           cmp operational-owner/src/main/java/it/comune/trieste/ouf/receipt/SummaryReceiptFilter.java .pairwise/ingestion/src/main/java/it/comune/trieste/ouf/receipt/SummaryReceiptFilter.java
           cmp operational-owner/src/test/resources/operational-receipts.json .pairwise/ingestion/src/test/resources/operational-receipts.json
@@ -278,6 +296,14 @@ jobs:
           mvn -B -ntp -f vendor/authorization-sdk/pom.xml install
           mvn -B -ntp -f operational-owner/pom.xml package
           mvn -B -ntp -f .pairwise/ingestion/pom.xml -DskipTests package
+      - name: Save Maven dependencies after successful build
+        if: steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.m2/repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+      - name: Build actual MCP service
+        run: |
           (cd .pairwise/mcp && go build -o build/ouf-mcp ./cmd/ouf-mcp)
       - name: Summary and paginated incidents through real stack with revoked role
         env:
