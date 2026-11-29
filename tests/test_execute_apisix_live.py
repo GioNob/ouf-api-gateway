@@ -514,14 +514,17 @@ def test_real_apisix_oidc_delegation_and_execute():
             for tool_name, (suffix, _) in dispatch_paths.items():
                 probes['/internal/capabilities/v1/execute/' + suffix] = dispatch(tool_name)
         config = {
-            'apisix': {'node_listen': port, 'enable_admin': False},
+            'apisix': {
+                'node_listen': port, 'enable_admin': False,
+                # APISIX sets the trusted certificate in the proxy server block.
+                'ssl': {'ssl_trusted_certificate': '/usr/local/apisix/conf/source-api-ca.pem'},
+            },
             'plugins': sorted({plugin for route in doc['routes'] for plugin in route.get('plugins', {})}),
             'deployment': {'role': 'data_plane', 'role_data_plane': {'config_provider': 'yaml'}},
             'nginx_config': {'envs': ['OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY', 'UDP_KEY',
                                       'DISCOVERY_KEY', 'READ_KEY', 'GATEWAY_SUMMARY_RECEIPT_KEY', 'INGESTION_SUMMARY_RECEIPT_KEY',
                                       'SOURCE_FETCH_KEY'],
-                             'http_configuration_snippet': 'proxy_ssl_verify on;\nproxy_ssl_verify_depth 2;\n'
-                             'proxy_ssl_trusted_certificate /usr/local/apisix/conf/source-api-ca.pem;',
+                             'http_configuration_snippet': 'proxy_ssl_verify on;\nproxy_ssl_verify_depth 2;',
                              'http': {'proxy_ssl_server_name': True}},
         }
         if bundle_dir:
