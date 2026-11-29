@@ -89,8 +89,6 @@ return function(conf, ctx)
         if detail.positionState == 'SOURCE_EPOCH_CHANGED' then
             notice.positionState = 'EPOCH_CHANGED'
         end
-        -- The predecessor used this default before D-110 made the reason explicit.
-        if notice.state == 'RESOLVED' and notice.reason == nil then notice.reason = 'SCHEMA_RETURNED' end
     end
     -- The APISIX schema validator accepts an empty Lua table as either JSON type.
     local observed_schema = notice.observedSchema
@@ -110,7 +108,7 @@ return function(conf, ctx)
         body = wire.encode(notice)
         if not body or #body > 65536 then return deny(400, 'SOURCE_REQUEST_INVALID') end
         ngx.req.set_body_data(body)
-        ctx.ouf_legacy_notice_key = notice.incidentKey
+        ctx.ouf_legacy_notice = true
     end
     for name in pairs(headers) do
         if name ~= 'host' and name ~= 'content-length' and name ~= 'content-type' then

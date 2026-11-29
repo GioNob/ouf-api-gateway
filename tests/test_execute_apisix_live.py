@@ -39,7 +39,7 @@ from tests.release_bundle_fixture import (ONBOARDING_IDS, READ_OPERATIONS_IDS, S
                                           ci_profile, load_release_routes, source_api_profile)
 from tests.public_mcp_fixture import LEGACY_METADATA_PROBE, check_public_mcp_http
 from tests.test_release_family_ths_owner_api import HTTP_CASES, check_owner_http
-from tests.test_schema_change_routes import EVENTS, INCIDENT, NOTICE_ID_VALUE, event, predecessor_event
+from tests.test_schema_change_routes import EVENTS, NOTICE_ID_VALUE, event, predecessor_event
 from tools.release_family_handoff_outcomes import PATH_PREFIX as HANDOFF_PREFIX, ROUTE_ID as HANDOFF_OUTCOME_ID
 from tools.release_family_public_mcp import PUBLIC_IDS
 from tools.release_family_source_api import (
@@ -325,12 +325,14 @@ def check_schema_change_http(routes, request, post, token, profile, owner_calls,
             assert headers['x-correlation-id'] == 'corr', state
         predecessor = predecessor_event(state)
         status, raw = request('POST', notice_path, predecessor, producer)
-        assert status == 200 and json.loads(raw) == {'noticeId': NOTICE_ID_VALUE, 'incidentKey': INCIDENT}, state
+        assert status == 200 and json.loads(raw) == {'noticeId': NOTICE_ID_VALUE}, state
         assert json.loads(owner_calls[-1][1]) == predecessor['detail'], state
     legacy_resolution = predecessor_event('RESOLVED')
     del legacy_resolution['detail']['reason']
-    assert request('POST', notice_path, legacy_resolution, producer)[0] == 200
-    assert json.loads(owner_calls[-1][1])['reason'] == 'SCHEMA_RETURNED'
+    before = len(owner_calls)
+    status, raw = request('POST', notice_path, legacy_resolution, producer)
+    assert status == 400 and json.loads(raw) == {'code': 'SOURCE_REQUEST_INVALID'}
+    assert len(owner_calls) == before
     for position_state, wire_state in (('POSITION_LOST', 'POSITION_LOST'), ('SOURCE_EPOCH_CHANGED', 'EPOCH_CHANGED')):
         legacy_loss = predecessor_event('UPDATE')
         legacy_loss['detail']['positionState'] = position_state
