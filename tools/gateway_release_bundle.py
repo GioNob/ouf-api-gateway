@@ -15,6 +15,7 @@ from tools.compile_config import compile_config
 from tools.delegation_functions import INSTALLATION_LABELS
 from tools.materialize_apisix_internal_m2m_routes import materialize_route as internal_m2m
 from tools.r2b_limits import ROUTE_CLASSES
+from tools.release_family_handoff_outcomes import outcome_resource
 from tools.release_family_onboarding_mcp import family_routes as onboarding_mcp
 from tools.release_family_read_operations_mcp import materialize as read_operations
 from tools.release_family_public_mcp import public_mcp_resources
@@ -325,7 +326,7 @@ def load_retired_routes(path, resources):
 
 
 def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
-             include_source_api_conversation=False):
+             include_source_api_conversation=False, include_handoff_outcome_read=False):
     if not re.fullmatch(r'[0-9a-f]{40}', source_commit):
         raise ValueError('expected full Git commit SHA')
     if not re.fullmatch(r'\.github/workflows/[^/\\\r\n]+\.yml', workflow_path):
@@ -337,6 +338,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         resources.extend(source_api_resources(installation))
     if include_source_api_conversation:
         resources.extend(list(conversation_resources(installation, resources)))
+    if include_handoff_outcome_read:
+        resources.append(outcome_resource(installation, resources))
     resources = ordered_resources(resources)
     verify_dispatch_arguments(resources)
     encoded = canonical(resources)
@@ -375,10 +378,13 @@ def main():
                         help='include fetch for a profile provisioned for the source API')
     parser.add_argument('--include-source-api-conversation', action='store_true',
                         help='include D-109 routes and fetch for a provisioned installation')
+    parser.add_argument('--include-handoff-outcome-read', action='store_true',
+                        help='include the Ingestion-only UDP handoff outcome lookup')
     args = parser.parse_args()
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     generate(args.output, commit, args.workflow_path, args.run_id, include_source_api=args.include_source_api,
-             include_source_api_conversation=args.include_source_api_conversation)
+             include_source_api_conversation=args.include_source_api_conversation,
+             include_handoff_outcome_read=args.include_handoff_outcome_read)
 
 
 if __name__ == '__main__':

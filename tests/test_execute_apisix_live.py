@@ -31,6 +31,7 @@ from tests.test_dispatch_schema_contract import (
     THS_LINK_DISPATCH_CASES, dispatch_body, dispatch_profiles, is_dispatch, wave2_dispatch_cases,
 )
 from tests.test_execute_delegation import runtime, envelope
+from tests.test_release_family_handoff_outcomes import NOT_FOUND, RATE_PROFILE, check_handoff_outcome_http
 from tests.test_release_family_onboarding_mcp import check_onboarding_http, reply_onboarding_owner
 from tests.test_release_family_semantic_mcp import check_denied_dispatch, check_owner_receipt
 from tests.release_bundle_fixture import (ONBOARDING_IDS, READ_OPERATIONS_IDS, SEMANTIC_MCP_IDS, R2B_ROUTE_IDS,
@@ -38,6 +39,7 @@ from tests.release_bundle_fixture import (ONBOARDING_IDS, READ_OPERATIONS_IDS, S
                                           ci_profile, load_release_routes, source_api_profile)
 from tests.public_mcp_fixture import LEGACY_METADATA_PROBE, check_public_mcp_http
 from tests.test_release_family_ths_owner_api import HTTP_CASES, check_owner_http
+from tools.release_family_handoff_outcomes import PATH_PREFIX as HANDOFF_PREFIX, ROUTE_ID as HANDOFF_OUTCOME_ID
 from tools.release_family_public_mcp import PUBLIC_IDS
 from tools.release_family_source_api import (
     ADAPTER, CONTROL_PATHS, DELTA_ID, FETCH_ID, FETCH_PATH, NOTICE_ID, dispatch_declarations,
@@ -429,6 +431,8 @@ def test_real_apisix_oidc_delegation_and_execute():
     }
     dispatch_calls = []
     source_calls = []
+    handoff_calls = []
+    handoff_replies = {}
     dispatch_bodies = {}
     class Fixture(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -437,6 +441,15 @@ def test_real_apisix_oidc_delegation_and_execute():
                 self.reply({'issuer':issuer,'jwks_uri':f'http://127.0.0.1:{server.server_port}/jwks','token_endpoint':issuer+'/token','authorization_endpoint':issuer+'/auth','id_token_signing_alg_values_supported':['RS256']})
             elif self.path=='/jwks': self.reply({'keys':[jwk]})
             elif self.path.split('?')[0] in R2B_CASES: self.r2b()
+            elif self.path.startswith(HANDOFF_PREFIX):
+                path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+                tenant = self.headers.get('X-OUF-Tenant-ID')
+                bearer_hash = hashlib.sha256(self.headers.get('Authorization', '').encode()).digest()
+                handoff_calls.append((path, tenant, self.headers.get('X-OUF-Service-Principal'),
+                                      bearer_hash))
+                default = 404, NOT_FOUND
+                status, body = handoff_replies.get(path, default) if tenant == 'tenant-a' else default
+                self.reply(body, status)
             elif self.path.startswith(terms_path):
                 terms_calls.append(self.path)
                 self.reply({'target': self.path})
@@ -622,10 +635,11 @@ def test_real_apisix_oidc_delegation_and_execute():
             commit, run_id = '1' * 40, '50'
             generate(bundle_path, commit, workflow, run_id)
         base_profile = ci_profile(installation, server.server_port)
-        profile = {**base_profile, **source_api_profile(installation, server.server_port)}
+        profile = {**base_profile, **source_api_profile(installation, server.server_port), **RATE_PROFILE}
         bundle = json.loads((bundle_path / 'bundle.json').read_bytes())
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
         includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
+        includes_handoff_outcome = any(row['id'] == HANDOFF_OUTCOME_ID for row in bundle['resources'])
         exercise_conversation = includes_conversation or bool(bundle_dir)
         bindings_key = None
         if exercise_conversation:
@@ -640,19 +654,20 @@ def test_real_apisix_oidc_delegation_and_execute():
             })
         source_stack = start_source_api_fixture(folder, owners, profile, bindings_key)
         source_bundle = bundle_path
-        if not includes_fetch or (exercise_conversation and not includes_conversation):
+        if not includes_fetch or not includes_handoff_outcome or (exercise_conversation and not includes_conversation):
             source_bundle = Path(folder, 'source-release')
             generate(source_bundle, commit, workflow, run_id, include_source_api=True,
-                     include_source_api_conversation=exercise_conversation)
+                     include_source_api_conversation=exercise_conversation, include_handoff_outcome_read=True)
         candidate = load_release_routes(source_bundle, commit, workflow, run_id, profile)
         fetch, = (route for route in candidate if route['id'] == FETCH_ID)
         release = [route for route in candidate if route['id'] != FETCH_ID]
         conversation_ids = set(dispatch_declarations()) | {NOTICE_ID} | {
             'source-api-control-' + operation for operation in CONTROL_PATHS.values()}
         conversation = [route for route in release if route['id'] in conversation_ids]
-        if not includes_conversation:
-            previous = [route for route in candidate if route['id'] not in conversation_ids
-                        and (includes_fetch or route['id'] != FETCH_ID)]
+        if source_bundle != bundle_path:
+            previous = [route for route in candidate if (includes_conversation or route['id'] not in conversation_ids)
+                        and (includes_fetch or route['id'] != FETCH_ID)
+                        and (includes_handoff_outcome or route['id'] != HANDOFF_OUTCOME_ID)]
             previous_profile = {item['name']: profile[item['name']] for item in bundle['placeholders']}
             assert previous == load_release_routes(bundle_path, commit, workflow, run_id, previous_profile)
         reads = [r for r in release if r['id'] in READ_OPERATIONS_IDS]
@@ -665,7 +680,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         doc['routes'] = [r for r in doc['routes'] if r.get('uri') not in read_uris]
         optional_ids = [r['id'] for r in release if r['id'] in THS_LINK_DISPATCH_CASES]
         assert [route['id'] for route in release] == sorted(RELEASE_ROUTE_IDS + optional_ids
-                                                          + [r['id'] for r in conversation])
+                                                          + [r['id'] for r in conversation] + [HANDOFF_OUTCOME_ID])
         wave2_dispatch = wave2_dispatch_cases(release)
         legacy_metadata, = (r for r in doc['routes'] if r.get('uri') == '/.well-known/oauth-protected-resource')
         doc['routes'] = [r for r in doc['routes'] if r['id'] not in ONBOARDING_IDS and r['id'] not in PUBLIC_IDS]
@@ -676,6 +691,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             doc['routes'].extend(route for route in release if route['id'] in READ_OPERATIONS_IDS or route.get('uri') in wave2_dispatch
                                  or route['id'] == RECOVERY_PAGE_ID or route['id'] in RUN_ROUTES
                                  or route['id'] in R2B_ROUTE_IDS or route['id'] in ONBOARDING_IDS
+                                 or route['id'] == HANDOFF_OUTCOME_ID
                                  or route['id'] in PUBLIC_IDS or route['id'] in THS_OWNER_IDS + THS_RECOVERY_IDS)
         wrong_name = copy.deepcopy(fetch)
         wrong_name.update(id='source-api-fetch-tls-negative', host='wrong-adapter-name.invalid')
@@ -749,6 +765,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             check_public_mcp_http(request, token, installation)
             check_owner_http(request, token)
             check_r2b_mixed_window(request, token, installation)
+            check_handoff_outcome_http(request, token, installation, handoff_replies, handoff_calls)
             for uri, (owner, accepted, rejected) in wave2_dispatch.items():
                 schema = changed_routes[uri]['plugins']['request-validation']['body_schema']
                 route_id = changed_routes[uri]['id']
