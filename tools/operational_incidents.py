@@ -5,6 +5,7 @@ import hashlib
 import json
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -40,6 +41,7 @@ class SQLiteOperationalIncidentStore:
     def __init__(self, path: Path | str, clock=None):
         self.path = str(path)
         self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self._batch_active = False
         self.db = sqlite3.connect(self.path)
         self.db.row_factory = sqlite3.Row
         self.db.execute("pragma journal_mode=WAL")
@@ -88,6 +90,20 @@ class SQLiteOperationalIncidentStore:
 
     def close(self) -> None:
         self.db.close()
+
+    @contextmanager
+    def write_batch(self):
+        """Serialize local incident changes and their observation checkpoint."""
+        self.db.execute("begin immediate")
+        self._batch_active = True
+        try:
+            yield
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
+        finally:
+            self._batch_active = False
 
     def _now(self) -> str:
         return self.clock().astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -147,7 +163,8 @@ class SQLiteOperationalIncidentStore:
                 (event_type, severity, now, correlation_id, endpoint_ref, error_code, impact_summary,
                  int(action_required), occurrences, visibility_class, dedup_key),
             )
-        self.db.commit()
+        if not self._batch_active:
+            self.db.commit()
         return self.get(incident_id)
 
     def recovering(self, dedup_key: str, impact_summary: str) -> OperationalIncident | None:
@@ -158,7 +175,8 @@ class SQLiteOperationalIncidentStore:
             "update gateway_operational_incident set lifecycle_state='RECOVERING',last_seen_at=?,impact_summary=?,action_required=0 where dedup_key=?",
             (self._now(), impact_summary, dedup_key),
         )
-        self.db.commit()
+        if not self._batch_active:
+            self.db.commit()
         return self.get(row["incident_id"])
 
     def resolve_incident(self, dedup_key: str, impact_summary: str) -> OperationalIncident | None:
@@ -171,7 +189,8 @@ class SQLiteOperationalIncidentStore:
             impact_summary=?,action_required=0 where dedup_key=?""",
             (now, now, impact_summary, dedup_key),
         )
-        self.db.commit()
+        if not self._batch_active:
+            self.db.commit()
         return self.get(row["incident_id"])
 
     def get(self, incident_id: str) -> OperationalIncident:
@@ -179,6 +198,10 @@ class SQLiteOperationalIncidentStore:
         if row is None:
             raise KeyError(incident_id)
         return self._incident(row)
+
+    def incident_for_key(self, dedup_key: str) -> OperationalIncident | None:
+        row = self.db.execute("select * from gateway_operational_incident where dedup_key=?", (dedup_key,)).fetchone()
+        return self._incident(row) if row else None
 
     def list_incidents(self, *, lifecycle_state: str | None = None, limit: int = 100) -> list[OperationalIncident]:
         if limit < 1 or limit > 200:
@@ -280,7 +303,8 @@ class SQLiteOperationalIncidentStore:
                  last_event_at=case when excluded.last_event_at is not null then excluded.last_event_at else gateway_operational_collector_state.last_event_at end""",
             (source, now, now if event else None),
         )
-        self.db.commit()
+        if not self._batch_active:
+            self.db.commit()
 
     def collector_freshness(self, max_age_seconds: int, required_sources=("APISIX", "ETCD")) -> dict[str, bool]:
         if type(max_age_seconds) is not int or not 1 <= max_age_seconds <= 3600:
