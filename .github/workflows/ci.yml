@@ -39,8 +39,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
-          cache-dependency-path: '.pairwise/udp/**/pom.xml'
+      - name: Restore Maven dependencies for UDP packaging
+        id: maven-cache
+        uses: actions/cache/restore@v4
+        with:
+          # The pairwise test cache can seed downloads but does not include packaging plugins.
+          path: /home/runner/.m2/repository
+          key: gateway-udp-package-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pairwise/udp/**/pom.xml') }}
+          restore-keys: |
+            gateway-udp-package-maven-v1-${{ runner.os }}-${{ runner.arch }}-
+            setup-java-Linux-x64-maven-${{ hashFiles('.pairwise/udp/**/pom.xml') }}
       - uses: actions/setup-python@v5
         with: {python-version: '3.13'}
       - run: pip install -r requirements-dev.txt
@@ -48,6 +56,12 @@ jobs:
         run: |
           (cd .pairwise/udp && bash scripts/install-authorization-sdk.sh)
           mvn -B -ntp -f .pairwise/udp/pom.xml -DskipTests package
+      - name: Save Maven dependencies after successful UDP packaging
+        if: steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.m2/repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
       - name: Search through APISIX to real UDP and PostgreSQL
         env:
           OUF_APISIX_LIVE_TEST: '1'
