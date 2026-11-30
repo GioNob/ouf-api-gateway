@@ -43,7 +43,13 @@ if type(length) ~= 'string' or not length:match('^[1-9][0-9]*$') or #length > 8
     or tonumber(length) > 10485760 or type(hash) ~= 'string' or not hash:match('^sha256:[0-9a-f]+$')
     or #hash ~= 71 or type(file_id) ~= 'string' or not file_id:match('^file_[A-Za-z0-9_-]+$')
     or #file_id > 133 or type(key) ~= 'string' or not key:match('^[A-Za-z0-9_.:-]+$')
-    or #key > 128 or not admitted then return fail(400) end
+    or #key > 128 or type(media_type) ~= 'string' or media_type == '' then return fail(400) end
+if not admitted then
+    ngx.status = 415
+    ngx.header.content_type = 'application/problem+json'
+    ngx.say('{"type":"urn:ouf:problem:invalid_tool_arguments","code":"INVALID_TOOL_ARGUMENTS","status":415}')
+    return ngx.exit(415)
+end
 for name, _ in pairs(headers) do
     local lower = name:lower()
     if lower:sub(1,6) == 'x-ouf-' or lower == 'authorization' or lower == 'cookie'

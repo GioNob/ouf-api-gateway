@@ -142,7 +142,7 @@ def assert_reviewed_changes(old, target, reference, profile):
             before_function, = plugins[key]['functions']
             assert sha256(before_function.encode()) == 'eb0c7f1c3daf3b20f17ab83efb74294147f14ab593555163de3bb54ed10bc82b'
             upload_function, = target['plugins'][key]['functions']
-            assert sha256(upload_function.encode()) == '327eaecf4e427ec47b9041447d65a1c4fdc2da34fbf7ea8c5758a665f64c33de'
+            assert sha256(upload_function.encode()) == '8a4006dce4e3eef4988b9ecd68044de7237adb087f43de5064d91a6dc4fee0d0'
             plugins[key]['functions'] = [upload_function]
             expected['desc'] = profile['gateway.managedUploadMediaTypes']
         if route_id in ONBOARDING_DISPATCH:
@@ -360,9 +360,10 @@ def check_onboarding_http(release, request, token, installation):
         if route_id == UPLOAD_ID:
             assert received == CSV and receipt['fileId'] == 'file_fixture'
             assert receipt['expectedLength'] == len(CSV) and receipt['expectedHash'] == 'sha256:' + sha256(CSV)
-            for field, bad in [('Content-Type', 'multipart/form-data'), ('X-Content-SHA256', 'bad')]:
+            for field, bad, expected in [('Content-Type', 'multipart/form-data', 415),
+                                         ('X-Content-SHA256', 'bad', 400)]:
                 assert request('POST', route['uri'], body, token('SERVICE'), delegation,
-                               extra_headers={**headers, field: bad})[0] == 400
+                               extra_headers={**headers, field: bad})[0] == expected
         else:
             assert json.loads(received) == body and receipt['bodyHash'] == sha256(received)
 

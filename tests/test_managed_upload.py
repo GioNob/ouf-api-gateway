@@ -60,11 +60,23 @@ def test_signed_metadata_and_exact_unmodified_stream():
     assert b'authorization' not in engine.headers and b'x-ouf-delegation' not in engine.headers
     assert b'x-ouf-file-id' not in engine.headers
 
+@pytest.mark.parametrize('media_type', ['application/json', 'multipart/form-data'])
+def test_media_type_outside_allowlist_never_reaches_owner(media_type):
+    with pytest.raises(Denied) as rejected:
+        execute({'Content-Type': media_type})
+    assert rejected.value.args == (415,)
+    assert rejected.value.response_status == 415
+    assert rejected.value.response_content_type == b'application/problem+json'
+    problem = json.loads(rejected.value.response_body)
+    assert problem['type'] == 'urn:ouf:problem:invalid_tool_arguments'
+    assert problem['code'] == 'INVALID_TOOL_ARGUMENTS'
+    assert problem['status'] == 415
+
 @pytest.mark.parametrize('change',[
-    {'Content-Type':'application/json'}, {'Content-Length':'0'},
+    {'Content-Type':None}, {'Content-Type':''}, {'Content-Length':'0'},
     {'Content-Length':'10485761'}, {'Content-Length':'100000000'},
     {'X-Content-SHA256':'sha256:'+'A'*64}, {'X-OUF-File-ID':'other'},
-    {'Idempotency-Key':'../../wrong'},
+    {'Idempotency-Key':'../../wrong'}, {'Content-Type':'application/json', 'X-Content-SHA256':'bad'},
 ])
 def test_invalid_stream_metadata_never_reaches_owner(change):
     with pytest.raises(Denied) as rejected:
@@ -117,9 +129,9 @@ def test_xlsx_signed_stream(routes):
     assert (receipt['v'], receipt['mediaType'], receipt['expectedLength']) == (2, XLSX, len(data))
     assert receipt['expectedHash'] == 'sha256:' + hashlib.sha256(data).hexdigest()
     assert receipt['path'] == PATH and receipt['idempotencyKey'] == 'upload-once'
-    with pytest.raises(Denied, match='400'):
+    with pytest.raises(Denied, match='415'):
         execute({'Content-Type': XLSX}, allowed='text/csv')
-    with pytest.raises(Denied, match='400'):
+    with pytest.raises(Denied, match='415'):
         execute(allowed=XLSX)
 
 
