@@ -545,7 +545,10 @@ def test_real_apisix_oidc_delegation_and_execute():
                     status, result = request('POST', upload_uri, payload, token('SERVICE'), upload_proof,
                                              extra_headers=headers)
                     if version is None:
-                        assert status == 400 and INVALID_TOOL_ARGUMENTS.encode() in result
+                        assert status == 415, (media_type, status, result)
+                        problem = json.loads(result)
+                        assert problem['code'] == INVALID_TOOL_ARGUMENTS
+                        assert problem['status'] == status
                         continue
                     assert status == 200, (status, result)
                     echo = json.loads(result)
