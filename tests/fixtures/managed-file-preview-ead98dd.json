@@ -1,0 +1,395 @@
+{
+  "id": "mcp-managed-file-preview",
+  "labels": {
+    "ouf-audience": {
+      "$installation": "gateway.requiredAudience"
+    },
+    "ouf-delegation-key-env": {
+      "$installation": "gateway.delegationKeyEnv"
+    },
+    "ouf-exposure": "internal",
+    "ouf-installation": {
+      "$installation": "installationId"
+    },
+    "ouf-installation-revision": {
+      "$installation": "revision"
+    },
+    "ouf-managed": "true",
+    "ouf-mcp-workload": {
+      "$installation": "iam.workloadClients.mcpServer"
+    },
+    "ouf-mediation": "managed-file-delegation-v1",
+    "ouf-owner-key-env": {
+      "$installation": "gateway.sourceRevisionOwnerKeyEnv"
+    },
+    "ouf-protocol": "MCP"
+  },
+  "methods": [
+    "POST"
+  ],
+  "plugins": {
+    "client-control": {
+      "max_body_size": 65536
+    },
+    "limit-count": {
+      "count": 60,
+      "rejected_code": 429,
+      "time_window": 60
+    },
+    "openid-connect": {
+      "bearer_only": true,
+      "claim_validator": {
+        "audience": {
+          "match_with_client_id": true,
+          "required": true
+        },
+        "issuer": {
+          "valid_issuers": [
+            {
+              "$installation": "gateway.issuerUrl"
+            }
+          ]
+        }
+      },
+      "client_id": {
+        "$installation": "gateway.requiredAudience"
+      },
+      "client_secret": {
+        "$installation": "gateway.oidcClientSecretRef"
+      },
+      "discovery": {
+        "$installation": "caddy.oidcDiscoveryUrl"
+      },
+      "set_access_token_header": false,
+      "set_id_token_header": false,
+      "set_userinfo_header": false,
+      "ssl_verify": true,
+      "unauth_action": "deny",
+      "use_jwks": true
+    },
+    "proxy-rewrite": {
+      "uri": "/api/internal/v1/onboarding/managed-file-mcp/preview"
+    },
+    "request-id": {
+      "algorithm": "uuid",
+      "header_name": "X-Correlation-ID",
+      "include_in_response": true
+    },
+    "request-validation": {
+      "body_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "Arguments": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "assetId": {
+                    "format": "uuid",
+                    "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "profileId": {
+                    "format": "uuid",
+                    "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "assetId",
+                  "profileId"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "assetId": {
+                    "format": "uuid",
+                    "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "jobId": {
+                    "format": "uuid",
+                    "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "assetId",
+                  "jobId"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "afterAssetId": {
+                    "format": "uuid",
+                    "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "limit": {
+                    "maximum": 50,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "view": {
+                    "const": "ASSETS"
+                  }
+                },
+                "required": [
+                  "view"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "assetId": {
+                    "format": "uuid",
+                    "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "limit": {
+                    "maximum": 128,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "offset": {
+                    "maximum": 1023,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "profileId": {
+                    "format": "uuid",
+                    "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "view": {
+                    "const": "COLUMNS"
+                  }
+                },
+                "required": [
+                  "view",
+                  "assetId",
+                  "profileId"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "assetId": {
+                    "format": "uuid",
+                    "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "distinctValuesCursor": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "profileId": {
+                    "format": "uuid",
+                    "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "view": {
+                    "const": "COLUMNS"
+                  }
+                },
+                "required": [
+                  "view",
+                  "assetId",
+                  "profileId",
+                  "distinctValuesCursor"
+                ],
+                "type": "object"
+              }
+            ],
+            "properties": {
+              "afterAssetId": {
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "assetId": {
+                "format": "uuid",
+                "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "distinctValuesCursor": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "jobId": {
+                "format": "uuid",
+                "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "limit": {
+                "maximum": 128,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "offset": {
+                "maximum": 1023,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "profileId": {
+                "format": "uuid",
+                "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "view": {
+                "enum": [
+                  "ASSETS",
+                  "COLUMNS"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "AttemptID": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "AuthorizationDecisionRef": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "^[ -~]+$",
+            "type": "string"
+          },
+          "CapabilityID": {
+            "const": "ouf.managed-source.preview"
+          },
+          "CorrelationID": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "^[ -~]+$",
+            "type": "string"
+          },
+          "GatewayBindingRef": {
+            "const": "capability://ouf.managed-source.preview"
+          },
+          "IdempotencyKey": {
+            "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+            "type": "string"
+          },
+          "Identity": {
+            "additionalProperties": false,
+            "properties": {
+              "ActorType": {
+                "enum": [
+                  "HUMAN"
+                ]
+              },
+              "AuthenticationContextRef": {
+                "maxLength": 4096,
+                "minLength": 1,
+                "pattern": "^[ -~]+$",
+                "type": "string"
+              },
+              "PrincipalID": {
+                "maxLength": 4096,
+                "minLength": 1,
+                "pattern": "^[ -~]+$",
+                "type": "string"
+              },
+              "ServicePrincipalID": {
+                "maxLength": 4096,
+                "minLength": 1,
+                "pattern": "^[ -~]+$",
+                "type": "string"
+              },
+              "TenantID": {
+                "maxLength": 4096,
+                "minLength": 1,
+                "pattern": "^[ -~]+$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "ServicePrincipalID",
+              "PrincipalID",
+              "TenantID",
+              "ActorType",
+              "AuthenticationContextRef"
+            ],
+            "type": "object"
+          },
+          "MaxResultBytes": {
+            "maximum": 1050624,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "OperationClass": {
+            "const": "READ"
+          },
+          "Owner": {
+            "const": "onboarding"
+          },
+          "RequestHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "GatewayBindingRef",
+          "CapabilityID",
+          "Owner",
+          "OperationClass",
+          "Arguments",
+          "Identity",
+          "AuthorizationDecisionRef",
+          "CorrelationID",
+          "IdempotencyKey",
+          "AttemptID",
+          "RequestHash",
+          "MaxResultBytes"
+        ],
+        "type": "object"
+      },
+      "max_req_body_size": 65536,
+      "rejected_msg": "INVALID_TOOL_ARGUMENTS"
+    },
+    "serverless-post-function": {
+      "functions": [
+        "return function(conf, ctx)\nlocal route = ctx.matched_route.value\nlocal labels = route.labels\nlocal oidc = route.plugins['openid-connect']\nlocal issuer = oidc and oidc.claim_validator and oidc.claim_validator.issuer\nlocal issuers = issuer and issuer.valid_issuers\nlocal ISSUER = issuers and #issuers == 1 and issuers[1]\nlocal DELEGATION_KEY_ENV = labels[\"ouf-delegation-key-env\"]\nlocal AUDIENCE = labels[\"ouf-audience\"]\nlocal MCP_WORKLOAD = labels[\"ouf-mcp-workload\"]\nlocal OWNER_KEY_ENV = labels[\"ouf-owner-key-env\"]\nif not ISSUER or not AUDIENCE or not MCP_WORKLOAD or not OWNER_KEY_ENV or not DELEGATION_KEY_ENV or OWNER_KEY_ENV == DELEGATION_KEY_ENV then return ngx.exit(503) end\n-- This code runs only after openid-connect has verified the request bearer.\nlocal cjson = require('cjson.safe')\nlocal function fail(status)\n    if status == 400 then\n        ngx.status = status\n        ngx.header.content_type = 'application/problem+json'\n        ngx.say('{\"type\":\"urn:ouf:problem:invalid_tool_arguments\",\"code\":\"INVALID_TOOL_ARGUMENTS\",\"status\":400}')\n    end\n    return ngx.exit(status)\nend\nlocal function text(v)\n    return type(v) == 'string' and #v > 0 and #v <= 4096 and not v:find('[%c]')\nend\n-- Only the canonical IAM claim is authority. No role lookup or client header.\nlocal function role_refs(values)\n    if values == nil then return '' end\n    if type(values) ~= 'table' then return nil end\n    local count, seen, roles = 0, {}, {}\n    for k,v in pairs(values) do\n        count = count + 1\n        if type(k) ~= 'number' or k < 1 or k % 1 ~= 0 or k > 32\n            or type(v) ~= 'string' or #v < 1 or #v > 128\n            or v:find('[^A-Za-z0-9_:./-]') or seen[v] then return nil end\n        seen[v] = true\n        roles[#roles+1] = v\n    end\n    if count > 32 or count ~= #values then return nil end\n    table.sort(roles)\n    local joined = table.concat(roles, ' ')\n    if #joined > 4096 then return nil end\n    return joined\nend\nlocal function role_header(value)\n    if value == nil or value == '' then return '' end\n    if type(value) ~= 'string' or #value > 4096 then return nil end\n    local roles = {}\n    for role in value:gmatch('%S+') do roles[#roles+1] = role end\n    local canonical = role_refs(roles)\n    if canonical ~= value then return nil end\n    return canonical\nend\nlocal function decode64(v)\n    if type(v) ~= 'string' or v:find('[^%w_-]') then return nil end\n    v = v:gsub('-', '+'):gsub('_', '/')\n    return ngx.decode_base64(v .. string.rep('=', (4 - #v % 4) % 4))\nend\nlocal function encode64(v)\n    return ngx.encode_base64(v):gsub('%+', '-'):gsub('/', '_'):gsub('=', '')\nend\nlocal function jwt_claims()\n    local auth = ngx.var.http_authorization\n    if type(auth) ~= 'string' then return nil end\n    local token = auth:match('^[Bb]earer%s+([^%s]+)$')\n    local payload = token and token:match('^[^.]+%.([^.]+)%.[^.]+$')\n    local raw = payload and decode64(payload)\n    return raw and cjson.decode(raw)\nend\nlocal function scope_has(scopes, wanted)\n    if type(scopes) ~= 'string' then return false end\n    for value in scopes:gmatch('%S+') do if value == wanted then return true end end\n    return false\nend\nlocal function audience_has(aud, wanted)\n    if type(aud) == 'string' then return aud == wanted end\n    if type(aud) == 'table' then\n        for _, value in ipairs(aud) do if value == wanted then return true end end\n    end\n    return false\nend\nlocal function sign(payload)\n    local key = os.getenv(DELEGATION_KEY_ENV)\n    if type(key) ~= 'string' or #key ~= 64 or key:find('[^0-9a-fA-F]') then return nil end\n    local h = require('resty.openssl.hmac').new(key, 'sha256')\n    return h and h:final('ouf-mcp-delegation-v1.' .. payload)\nend\nlocal function same(a, b)\n    if type(a) ~= 'string' or type(b) ~= 'string' or #a ~= #b then return false end\n    local bit = require('bit')\n    local diff = 0\n    for i = 1, #a do diff = bit.bor(diff, bit.bxor(a:byte(i), b:byte(i))) end\n    return diff == 0\nend\n\nlocal ths_link = nil\nlocal claims = jwt_claims()\nif type(claims) ~= 'table' or claims.iss ~= ISSUER or not audience_has(claims.aud, AUDIENCE)\n    or claims.ouf_actor_type ~= 'SERVICE' or (claims.azp or claims.client_id) ~= MCP_WORKLOAD\n    or type(claims.exp) ~= 'number' or claims.exp <= ngx.time() then return fail(403) end\nlocal proof = ngx.req.get_headers()['x-ouf-delegation']\nif type(proof) ~= 'string' or #proof > 16384 then return fail(403) end\nlocal payload, signature = proof:match('^([%w_-]+)%.([%w_-]+)$')\nif not payload or not signature then return fail(403) end\nlocal expected = sign(payload)\nif not expected then return fail(503) end\nif not same(expected, signature and decode64(signature)) then return fail(403) end\nlocal raw = decode64(payload)\nlocal p = raw and cjson.decode(raw)\nlocal now = ngx.time()\nif type(p) ~= 'table' or p.v ~= 1 or p.purpose ~= 'mcp-execute' or p.iss ~= ISSUER\n    or p.aud ~= AUDIENCE or p.workload ~= MCP_WORKLOAD or p.actor ~= 'HUMAN'\n    or type(p.iat) ~= 'number' or type(p.exp) ~= 'number' or p.iat > now or p.exp <= now\n    or p.exp-p.iat > 60 or p.tenant ~= claims.tenant_id\n     then return fail(403) end\nfor _, key in ipairs({'principal','tenant','acr','client','scope'}) do\n    if not text(p[key]) then return fail(403) end\nend\nlocal roles = role_header(p.roles)\nif roles == nil then return fail(403) end\nlocal name = ngx.var.uri:match('/([a-z-]+)$')\nlocal body_limit = (not ths_link and (name == 'create' or name == 'review-prepare')) and 3145728 or 65536\n-- APISIX reads both memory-buffered and temporary-file bodies with the same bound.\nlocal body\nif ths_link then\n    body = ctx.ouf_original_body\n    if type(body) ~= 'string' then return fail(503) end\nelse\n    body = require(\"apisix.core\").request.get_body(body_limit)\nend\nif not body or #body > body_limit then return fail(413) end\nlocal e = cjson.decode(body)\n-- request-validation enforces the closed permission envelope before this function.\nif type(e) ~= 'table' or type(e.Identity) ~= 'table' then return fail(400) end\nlocal i = e.Identity\nif i.PrincipalID ~= p.principal or i.TenantID ~= p.tenant or i.ActorType ~= p.actor\n    or i.AuthenticationContextRef ~= p.acr or i.ServicePrincipalID ~= p.client then return fail(403) end\nlocal operations = {\n    profile={'ouf.managed-source.file.profile','COMMAND'},\n    preview={'ouf.managed-source.preview','READ'},\n    create={'ouf.managed-source.onboarding.create','COMMAND'},\n    handoff={'ouf.managed-source.file.upload','COMMAND'},\n    ['review-prepare']={'ouf.managed-source.onboarding.review.prepare','COMMAND'},\n    ['review-read']={'ouf.managed-source.onboarding.read','READ'},\n}\n-- proxy-rewrite may already have changed ngx.var.uri in APISIX's rewrite phase.\n-- The exact route and request-validation schema bind the operation; both\n-- accepted URI forms have the same final segment.\nlocal operation = name and operations[name]\nlocal binding = ths_link\nif not binding and operation then\n    binding = {capability=operation[1],binding='capability://'..operation[1],operation=operation[2],\n        scope=operation[1],path='/api/internal/v1/onboarding/managed-file-mcp/'..name}\nend\nif not binding or e.CapabilityID ~= binding.capability or e.GatewayBindingRef ~= binding.binding\n    or e.Owner ~= 'onboarding' or e.OperationClass ~= binding.operation\n    or not scope_has(p.scope, binding.scope) then return fail(403) end\nif not ths_link and name == 'review-prepare' and (type(e.Arguments) ~= 'table'\n    or e.Arguments.commandKey ~= e.IdempotencyKey) then return fail(409) end\nlocal headers = ngx.req.get_headers()\nif headers['x-correlation-id'] ~= e.CorrelationID or headers['idempotency-key'] ~= e.IdempotencyKey\n    or headers['x-tool-attempt-id'] ~= e.AttemptID then return fail(409) end\n-- Do not pass arbitrary headers, workload bearer, or delegation proof to owner.\nlocal all, err = ngx.req.get_headers(0)\nif err then return fail(400) end\nfor name, _ in pairs(all) do\n    local lower = name:lower()\n    if lower:sub(1,6) == 'x-ouf-' or lower == 'authorization' or lower == 'cookie'\n        or lower == 'x-access-token' or lower == 'x-id-token' or lower == 'x-userinfo' then\n        ngx.req.clear_header(name)\n    end\nend\nlocal owner_key = os.getenv(OWNER_KEY_ENV)\nif type(owner_key) ~= 'string' or #owner_key ~= 64 or owner_key:find('[^0-9a-fA-F]') then return fail(503) end\n-- Preserve the validated original JSON, including empty arrays and objects.\nlocal args = body\nif ths_link then\n    local a = e.Arguments\n    if type(a) ~= 'table' then return fail(400) end\n    local size = 0\n    for _ in pairs(a) do size = size + 1 end\n    if size ~= #ths_link.fields then return fail(400) end\n    -- Field names are ASCII and arrive in canonical order from the materializer.\n    local parts = {}\n    local escapes = {\n        ['\"']='\\\\\"', ['\\\\']='\\\\\\\\', ['\\b']='\\\\b', ['\\t']='\\\\t',\n        ['\\n']='\\\\n', ['\\f']='\\\\f', ['\\r']='\\\\r',\n    }\n    for index, field in ipairs(ths_link.fields) do\n        local value = a[field.name]\n        local encoded\n        if field.type == 'string' and type(value) == 'string' then\n            -- Preserve UTF-8 and escape only the bytes required by JSON.\n            encoded = '\"' .. value:gsub('[%z\\1-\\31\\\\\"]', function(char)\n                return escapes[char] or string.format('\\\\u%04x', char:byte())\n            end) .. '\"'\n        elseif field.type == 'integer' and type(value) == 'number' and value % 1 == 0\n            and value >= 0 and value <= 9007199254740991 then\n            -- Lua CJSON's default precision cannot round-trip every safe integer.\n            encoded = value == 0 and '0' or string.format('%.0f', value)\n        else\n            return fail(400)\n        end\n        parts[index] = '\"' .. field.name .. '\":' .. encoded\n    end\n    args = '{' .. table.concat(parts, ',') .. '}'\nend\nlocal digest = require('resty.openssl.digest').new('sha256')\nlocal body_hash = require('resty.string').to_hex(digest:final(args))\nlocal receipt = {v=1,purpose='managed-file-owner',method='POST',\n    path=binding.path,bodyHash=body_hash,\n    capability=e.CapabilityID,iat=now,exp=math.min(p.exp,now+30),issuer=p.iss,audience=p.aud,\n    workload=MCP_WORKLOAD,subject=p.principal,tenant=p.tenant,acr=p.acr,roles=roles,scope=p.scope,idempotencyKey=e.IdempotencyKey}\nlocal encoded = encode64(cjson.encode(receipt))\nlocal hmac = require('resty.openssl.hmac').new(owner_key,'sha256')\nlocal signed = hmac and hmac:final('ouf-managed-file-owner-v1.'..encoded)\nif not signed then return fail(503) end\nngx.req.set_header('X-OUF-Managed-File-Receipt',encoded..'.'..encode64(signed))\nngx.req.set_header('Content-Type','application/json')\nngx.req.set_body_data(args)\n\nend"
+      ],
+      "phase": "access"
+    },
+    "serverless-pre-function": {
+      "functions": [
+        "return function(conf, ctx) for name,_ in pairs(ngx.req.get_headers(0)) do if name:lower():sub(1,6)=='x-ouf-' and name:lower()~='x-ouf-delegation' then ngx.req.clear_header(name) end end end"
+      ],
+      "phase": "rewrite"
+    }
+  },
+  "upstream": {
+    "nodes": [
+      {
+        "host": {
+          "$installation": "services.bindings.ouf-onboarding"
+        },
+        "port": {
+          "$installation": "services.ports.ouf-onboarding"
+        },
+        "weight": 1
+      }
+    ],
+    "retries": 0,
+    "scheme": "http",
+    "timeout": {
+      "connect": 3,
+      "read": 10,
+      "send": 10
+    },
+    "type": "roundrobin"
+  },
+  "uri": "/internal/capabilities/v1/execute/managed.file/preview"
+}

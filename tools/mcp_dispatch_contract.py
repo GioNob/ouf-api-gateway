@@ -86,11 +86,31 @@ def capability_contracts():
     updated = {row['capabilityId']: row for row in subset}
     if len(updated) != len(subset) or updated.keys() != DISCOVERY_REVIEW_SCHEMAS.keys():
         raise ValueError('expected the five distinct discovery and review MCP declarations')
+    # 59f supplies the historical proposal and the optional MCP-local context.
+    # The extraction-unit snapshot adds one selector and a tagged proposal.
+    review = 'ouf.managed-source.onboarding.review.prepare'
+    unit_schema = by_id[review]['inputSchema']
+    schema = updated[review]['inputSchema']
+    fields = schema['properties']
+    legacy = fields['executionProposal']
+    _, managed = unit_schema['properties']['executionProposal']['oneOf']
+    managed['properties']['limits'] = legacy['properties']['limits']
+    managed['required'].remove('limits')
+    fields['executionProposal'] = {'oneOf': [legacy, managed]}
+    fields['unitProfileRef'] = unit_schema['properties']['unitProfileRef']
+    schema['$defs'] = unit_schema['$defs']
     by_id.update(updated)
     rows = json.loads(ONBOARDING_MANIFEST.read_bytes())['capabilities']
     onboard = {row['capabilityId']: row for row in rows}
     if len(rows) != len(onboard) or onboard.keys() != set(ONBOARDING_DISPATCH.values()) | {PICKER_CAPABILITY}:
         raise ValueError('expected six distinct Onboarding MCP declarations')
+    # Keep the R-050 declarations and extend only their extraction-unit inputs.
+    profile = ONBOARDING_DISPATCH['mcp-managed-file-profile']
+    for cap, field in ((profile, 'readOptions'), (PICKER_CAPABILITY, 'file')):
+        unit_schema = by_id[cap]['inputSchema']
+        schema = onboard[cap]['inputSchema']
+        schema['properties'][field] = unit_schema['properties'][field]
+        schema['$defs'] = unit_schema['$defs']
     by_id.update(onboard)
     by_id.update(semantic_mcp.declarations())
     if SEARCH_BATCH not in by_id:
@@ -221,7 +241,7 @@ def envelope_refs(node):
                                  .replace(VALUE_MAP_CONTROL_CLASS, VALUE_MAP_CONTROL_ALTERNATIVES))
         # The installation's Lua validator handles boolean propertyNames only.
         # Express MCP's closed name lists using its supported object keywords.
-        if 'propertyNames' in result:
+        if 'propertyNames' in result and set(result['propertyNames']) != {'pattern'}:
             names = result.pop('propertyNames')
             properties = result.get('properties', {})
             if (set(names) != {'enum'} or set(properties) - set(names['enum'])

@@ -2,6 +2,9 @@
 import hashlib
 import json
 import re
+from pathlib import Path
+
+import yaml
 
 from tests.public_mcp_fixture import public_mcp_profile
 
@@ -297,6 +300,11 @@ def load_release_routes(directory, commit, workflow_path, run_id, profile):
     return routes
 
 
+def development_upload_media_types():
+    path = Path(__file__).resolve().parents[1] / 'config/environments/dev.yaml'
+    return yaml.safe_load(path.read_bytes())['values']['gateway.managedUploadMediaTypes']
+
+
 def ci_profile(installation, port):
     return {
         'gateway.rateLimits.semanticMcp.count': 12, 'gateway.rateLimits.semanticMcp.timeWindowSeconds': 60,
@@ -313,6 +321,7 @@ def ci_profile(installation, port):
         **{f'gateway.rateLimits.{group}.{field}': value for group in ('onboardingMcp', 'authorizationPolicyRead')
            for field, value in [('count', 60), ('timeWindowSeconds', 60)]},
         'gateway.requiredAudience': installation['gatewayAudience'],
+        'gateway.managedUploadMediaTypes': development_upload_media_types(),
         'gateway.publicApiHost': '127.0.0.1',
         'gateway.issuerUrl': installation['issuerUrl'],
         'iam.workloadClients.mcpServer': installation['mcpServiceIdentity'],

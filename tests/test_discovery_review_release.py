@@ -14,7 +14,8 @@ from tests.test_onboarding_review import request as review_request
 from tests.test_semantic_discovery_execute import request as discovery_request
 from tests.test_value_type_schemas import matched_route_context, routes, run_dispatch_rewrite
 from tools.apisix_request_schema import inline_dispatch_schema
-from tools.mcp_dispatch_contract import DISCOVERY_REVIEW_MANIFEST, DISCOVERY_SCOPE, dispatch_input_schema, envelope_refs
+from tools.materialize_onboarding_review import review_schema
+from tools.mcp_dispatch_contract import DISCOVERY_REVIEW_MANIFEST, DISCOVERY_SCOPE, capability_contracts, dispatch_input_schema, envelope_refs
 
 
 def test_snapshot_provenance():
@@ -33,9 +34,15 @@ def test_release_schema_matches_manifest(routes, route_id):
     fields = schema['properties']
     capability = fields['CapabilityID']['const']
     rows = json.loads(DISCOVERY_REVIEW_MANIFEST.read_bytes())
+    if route_id == 'mcp-managed-file-review-prepare':
+        rows = capability_contracts().values()
     row, = (r for r in rows if r['capabilityId'] == capability)
     args = dispatch_input_schema(capability, row['inputSchema'])
     assert not {'analysisId', 'draftAssetRef', 'revisionAssetRef'} & args['properties'].keys()
+    if route_id == 'mcp-managed-file-review-prepare':
+        snapshot = review_schema('review-prepare')
+        assert snapshot['properties']['Arguments'] == envelope_refs(args)
+        assert inline_dispatch_schema(snapshot)['properties']['Arguments'] == fields['Arguments']
     expected = inline_dispatch_schema({'properties': {'Arguments': envelope_refs(args)}})
     assert fields['Arguments'] == expected['properties']['Arguments'], f'{route_id}: MCP Arguments drift'
     maximum = 1048576 if route_id.endswith(('adopt', 'prepare')) else 264192

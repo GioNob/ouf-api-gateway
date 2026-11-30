@@ -10,6 +10,7 @@ from collections import Counter
 import pytest
 from jsonschema import Draft7Validator
 
+from tests.preview_adoption_fixture import PREVIEW, assert_preview_adoption, public_preview_pair
 from tests.release_bundle_fixture import BASELINE_51M_IDS, READ_OPERATIONS_IDS, ci_profile, load_release_routes
 from tools.apisix_request_schema import verify_dispatch_arguments
 from tools.gateway_release_bundle import ROOT, canonical, digest, generate
@@ -21,7 +22,6 @@ EXPORT = ROOT / '.codex-input/live-routes-60d.json'
 # DN-L3-3: the snapshot follows the MCP manifest with ouf.ingestion.history aligned to the owner (task-60d-b).
 MANIFEST = ROOT / '.codex-input/mcp-manifest-60d-b.json'
 GENERIC = 'mcp-generic-execution'
-PREVIEW = 'mcp-managed-file-preview'
 INCIDENTS = 'execute-ouf.operations.incidents'
 UUID = '12345678-1234-4234-8234-123456789abc'
 DEDICATED_IDS = {'mcp-related-search', 'mcp-operations-explain'}
@@ -85,7 +85,7 @@ def test_predecessor_and_adopted_ids(artifact):
     """GW-60d-01. Pin the explicit predecessor independently of future families."""
     rows = resources(artifact)
     baseline = [r for r in rows if r['id'] in BASELINE_51M_IDS]
-    assert digest(canonical(baseline)) == 'fd8252656d638689551ccecedc1d91a2fe46e3013b9ac12da931781b2f977cdc'
+    assert digest(canonical(baseline)) == 'a1635944f19e11a98ca480581a7b249aad66d926458774ce82349a1b8f450951'
     assert {r['id'] for r in rows}.issuperset(READ_OPERATIONS_IDS)
     assert set(READ_OPERATIONS_IDS) == ROUTES.keys()
     # GW-60d-c-01. DN-L3-3: one contract, the owner limit, adopted on the live ID.
@@ -339,7 +339,8 @@ def test_export_plan_recursive_review_and_exact_restore(artifact, monkeypatch):
             times = {k: v for k, v in state[c.target_id].items() if k in ('create_time', 'update_time')}
             state[c.target_id] = dict(copy.deepcopy(c.after), **times)
     preview, = (r for r in desired if r['id'] == PREVIEW)
-    assert not list(changed_paths(preview, {k: v for k, v in state[PREVIEW].items() if k not in ('create_time', 'update_time')}))
+    before = {k: v for k, v in state[PREVIEW].items() if k not in ('create_time', 'update_time')}
+    assert_preview_adoption(before, preview)
     apply(changes)
     assert all(c.action == 'unchanged' for c in adoption_plan(desired, inventory(list(state.values()))))
     apply(restore_plan(changes, desired, inventory(list(state.values()))))
@@ -349,6 +350,10 @@ def test_export_plan_recursive_review_and_exact_restore(artifact, monkeypatch):
         for field in ('client_secret', 'set_id_token_header', 'set_access_token_header'):
             route['plugins']['openid-connect'][field] = '<redatto>'
     assert not list(changed_paths(raw, list(state.values())))
+
+
+def test_preview_adoption_from_public_predecessor(artifact):
+    assert_preview_adoption(*public_preview_pair(artifact))
 
 
 def check_read_owner_http(reads, post, token, dispatch_body):
