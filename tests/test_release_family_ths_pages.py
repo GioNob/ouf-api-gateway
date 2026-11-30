@@ -11,6 +11,7 @@ from ops.apisix import deploy_trusted_human_onboarding as onboarding, repair_man
 from tests.release_bundle_fixture import (
     BASELINE_3D69CB4_IDS, THS_PAGES_IDS, canonical_json, ci_profile, inventory_after_60u, load_release_routes, sha256,
 )
+from tests.release_bundle_fixture import pre_geopackage_resources
 from tests.test_execute_delegation import Denied, Engine, human, workload
 from tools.gateway_release_bundle import ROOT, generate
 from tools.plan_semantic_search import Change, changed_paths, inventory_routes
@@ -105,7 +106,7 @@ def test_baseline(artifact):
     resources = json.loads((artifact / 'bundle.json').read_bytes())['resources']
     baseline = [r for r in resources if r['id'] in BASELINE_3D69CB4_IDS]
     assert len(baseline) == len(BASELINE_3D69CB4_IDS) == 31
-    assert sha256(canonical_json(baseline)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
+    assert sha256(canonical_json(pre_geopackage_resources(baseline))) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
 
 
 def test_portable_family_contract(artifact):

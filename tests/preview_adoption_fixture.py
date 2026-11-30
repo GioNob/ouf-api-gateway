@@ -37,6 +37,8 @@ def assert_preview_adoption(before, after):
     args['properties']['unitRef'] = extension['properties']['unitRef']
     args['properties']['view']['enum'].extend(['UNITS', 'UNIT', 'GEOMETRY'])
     inventory, page, cursor, geometry = extension['oneOf'][len(historical['oneOf']):]
+    default_limit = geometry['properties']['limit'].pop('default')
+    assert default_limit == 1
     args['oneOf'].extend([inventory, page, cursor, geometry])
     route_diff = list(changed_paths(expected, after))
     assert not route_diff, f'preview route differs at {route_diff}'

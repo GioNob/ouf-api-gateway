@@ -18,9 +18,16 @@ CSV=b'\xef\xbb\xbfcinema,indirizzo\r\nA,Trieste\r\n'
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 GPKG = 'application/geopackage+sqlite3'
 
-def execute(changes=None,delegation=None,uri=URI, *, data=CSV, allowed='text/csv,' + XLSX, route=None, stable_json=False):
+def execute(changes=None, delegation=None, uri=URI, *, data=CSV, allowed='text/csv,' + XLSX,
+            route=None, stable_json=False, installation=INSTALL):
+    identity = {'iss': installation['issuerUrl'], 'aud': installation['gatewayAudience']}
+    if delegation is None:
+        issuer = Engine(dict(human(), **identity, scope='mcp.connect ' + CAP))
+        issue = function('issue_delegation', installation, 'TEST_KEY')
+        issuer.lua.execute(issue.encode())(None, None)
+        delegation = issuer.headers[b'x-ouf-delegation'].decode()
     headers={
-        'X-OUF-Delegation':delegation or proof(dict(human(),scope='mcp.connect '+CAP)),
+        'X-OUF-Delegation':delegation,
         'Content-Type':'text/csv','Content-Length':str(len(data)),
         'X-Content-SHA256':'sha256:'+hashlib.sha256(data).hexdigest(),
         'X-OUF-File-ID':'file_123','Idempotency-Key':'upload-once',
@@ -28,7 +35,8 @@ def execute(changes=None,delegation=None,uri=URI, *, data=CSV, allowed='text/csv
     }
     headers.update(changes or {})
     headers = {name: value for name, value in headers.items() if value is not None}
-    engine=Engine(workload(),headers,uri=uri)
+    claims = dict(workload(), **identity, azp=installation['mcpServiceIdentity'])
+    engine=Engine(claims,headers,uri=uri)
     if stable_json:
         # Lua table iteration order varies by VM. Pin the encoder for the wire vector.
         module = engine.modules[b'cjson.safe']
@@ -39,7 +47,7 @@ def execute(changes=None,delegation=None,uri=URI, *, data=CSV, allowed='text/csv
     engine.lua.globals()[b'ngx'][b'req'][b'get_body_data']=lambda:pytest.fail('Gateway read the upload')
     if route is None:
         route = {'desc': allowed}
-        post = function('execute_managed_upload', INSTALL, 'TEST_KEY', 'OWNER_KEY')
+        post = function('execute_managed_upload', installation, 'TEST_KEY', 'OWNER_KEY')
     else:
         post, = route['plugins']['serverless-post-function']['functions']
     engine.lua.execute(post.encode())(None, matched_route_context(engine, route))
@@ -145,7 +153,7 @@ def test_geopackage_signed_stream_requires_installation_allowlist(routes):
     rt['x-ouf-installation']['managedUploadMediaTypes'] = 'text/csv,' + XLSX
     disabled = materialize(rt, '$ENV://OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY')
     with pytest.raises(Denied, match='415'):
-        execute(headers, data=data, route=disabled)
+        execute(headers, data=data, route=disabled, installation=rt['x-ouf-installation'])
 
     engine = execute(headers, data=data, route=routes['mcp-managed-file-upload'])
     assert engine.body == data and engine.headers[b'content-type'] == GPKG.encode()

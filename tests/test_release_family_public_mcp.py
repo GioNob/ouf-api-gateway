@@ -14,6 +14,7 @@ from tests.test_value_type_schemas import matched_route_context
 from tests.release_bundle_fixture import (
     REMOVED_BY_60U, canonical_json, ci_profile, inventory_after_60u, load_release_routes, sha256,
 )
+from tests.release_bundle_fixture import pre_geopackage_resources
 from tools.gateway_release_bundle import generate
 from tools.plan_semantic_search import Change, changed_paths
 from tools.release_family_public_mcp import ENDPOINT_ID, PROTECTED_RESOURCE_ROUTE_ID, PUBLIC_IDS, oauth_profile_values
@@ -39,7 +40,7 @@ def test_frozen_predecessor(artifact):
     resources = json.loads((artifact / 'bundle.json').read_bytes())['resources']
     retained = [item for item in resources if item['id'] in BASELINE_3D69CB4_IDS]
     assert len(retained) == 31
-    assert sha256(canonical_json(retained)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
+    assert sha256(canonical_json(pre_geopackage_resources(retained))) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
 
 
 def check_delegation_lua(installed, released):
