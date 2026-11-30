@@ -53,16 +53,22 @@ def test_local_plan_and_upload_manifest():
     upload = Draft202012Validator(schemas['source.file.upload'])
     file = {'file_id': 'file_1', 'download_url': 'https://example.org/attachment'}
     for mime, valid in [('text/csv', True), ('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', True),
-                        ('application/json', False)]:
+                        ('application/geopackage+sqlite3', True), ('application/json', False)]:
         assert upload.is_valid({'file': dict(file, mime_type=mime)}) == valid
     assert upload.is_valid({'file': file})
+
+
+def test_geometry_is_never_requested_automatically():
+    manifest = json.loads(MANIFEST.read_bytes())
+    assert all(rule.get('args', {}).get('view') != '=GEOMETRY'
+               for policy in manifest['nextPolicies'].values() for rule in policy['rules'])
 
 
 def test_historical_preview_and_proposal_fragments():
     """GW-62D-PREDECESSOR. Preserve the historical preview and the exact 59f proposal."""
     rows = capability_contracts()
     preview = rows['ouf.managed-source.preview']['inputSchema']
-    assert digest(canonical(preview['oneOf'][:-3])) == '6e237f6562fe96099883e4102c4a5b6994e7378feac31de58c684ea1aa31b717'
+    assert digest(canonical(preview['oneOf'][:-4])) == '6e237f6562fe96099883e4102c4a5b6994e7378feac31de58c684ea1aa31b717'
     review = rows['ouf.managed-source.onboarding.review.prepare']['inputSchema']
     legacy, managed = review['properties']['executionProposal']['oneOf']
     historical, = (row['inputSchema'] for row in json.loads(DISCOVERY_REVIEW_MANIFEST.read_bytes())

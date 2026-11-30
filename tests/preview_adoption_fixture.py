@@ -35,8 +35,8 @@ def assert_preview_adoption(before, after):
     extension = preview_arguments(MANIFEST)
     args['$defs'] = {name: extension['$defs'][name] for name in ('uuid', 'unitRef')}
     args['properties']['unitRef'] = extension['properties']['unitRef']
-    args['properties']['view']['enum'].extend(['UNITS', 'UNIT'])
-    inventory, page, cursor = extension['oneOf'][len(historical['oneOf']):]
-    args['oneOf'].extend([inventory, page, cursor])
+    args['properties']['view']['enum'].extend(['UNITS', 'UNIT', 'GEOMETRY'])
+    inventory, page, cursor, geometry = extension['oneOf'][len(historical['oneOf']):]
+    args['oneOf'].extend([inventory, page, cursor, geometry])
     route_diff = list(changed_paths(expected, after))
     assert not route_diff, f'preview route differs at {route_diff}'

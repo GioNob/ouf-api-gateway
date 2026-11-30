@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 from tests.release_bundle_fixture import ci_profile, load_release_routes
 from tests.extraction_unit_cases import unit_cases
+from tests.test_geopackage_gateway import spatial_review_cases
 from tools.release_family_read_operations_mcp import ROUTES as READ_IDS, arguments as read_arguments
 from tests.schema_corpus import corpus
 from tests.test_dispatch_schema_contract import (
@@ -148,6 +149,7 @@ def cases(routes):
     """(uri, body, expected, kind): expected is the verdict of the pinned MCP schema."""
     contracts, previous = capability_contracts(), predecessor_schemas()
     units = dict(unit_cases())
+    units['source.onboarding.review.prepare'].extend((arguments, valid) for _, arguments, valid in spatial_review_cases())
     review_batch = semantic_review_batch_cases()
     result = []
     for uri, route in sorted(routes.items()):

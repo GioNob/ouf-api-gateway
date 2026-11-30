@@ -16,6 +16,7 @@ PATH='/api/internal/v1/onboarding/managed-file-mcp/upload'
 CSV=b'\xef\xbb\xbfcinema,indirizzo\r\nA,Trieste\r\n'
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+GPKG = 'application/geopackage+sqlite3'
 
 def execute(changes=None,delegation=None,uri=URI, *, data=CSV, allowed='text/csv,' + XLSX, route=None, stable_json=False):
     headers={
@@ -34,8 +35,8 @@ def execute(changes=None,delegation=None,uri=URI, *, data=CSV, allowed='text/csv
         encode = module[b'encode']
         module[b'encode'] = lambda v: json.dumps(json.loads(encode(v)), sort_keys=True, separators=(',', ':')).encode()
     engine.body=data
-    engine.lua.globals()[b'ngx'][b'req'][b'read_body']=lambda:pytest.fail('Gateway buffered the CSV')
-    engine.lua.globals()[b'ngx'][b'req'][b'get_body_data']=lambda:pytest.fail('Gateway read the CSV')
+    engine.lua.globals()[b'ngx'][b'req'][b'read_body']=lambda:pytest.fail('Gateway buffered the upload')
+    engine.lua.globals()[b'ngx'][b'req'][b'get_body_data']=lambda:pytest.fail('Gateway read the upload')
     if route is None:
         route = {'desc': allowed}
         post = function('execute_managed_upload', INSTALL, 'TEST_KEY', 'OWNER_KEY')
@@ -84,9 +85,11 @@ def test_invalid_stream_metadata_never_reaches_owner(change):
     assert rejected.value.args == (400,)
     assert json.loads(rejected.value.response_body)['code'] == 'INVALID_TOOL_ARGUMENTS'
 
-def test_csv_receipt_bytes_from_3d69cb4():
-    receipt = execute(stable_json=True).headers[b'x-ouf-managed-file-receipt']
+@pytest.mark.parametrize('allowed', ['text/csv,' + XLSX, 'text/csv,' + XLSX + ',' + GPKG])
+def test_csv_receipt_bytes_from_3d69cb4(allowed):
+    receipt = execute(stable_json=True, allowed=allowed).headers[b'x-ouf-managed-file-receipt']
     assert hashlib.sha256(receipt).hexdigest() == 'cf7ef0b383f123216f39e196ccb2777e0d1ca670f5cc817ee5217b4125a54302'
+    assert execute(stable_json=True, allowed=allowed).headers[b'x-ouf-managed-file-receipt'] == receipt
 
 
 def test_wrong_scope_or_path_is_denied():
@@ -133,6 +136,27 @@ def test_xlsx_signed_stream(routes):
         execute({'Content-Type': XLSX}, allowed='text/csv')
     with pytest.raises(Denied, match='415'):
         execute(allowed=XLSX)
+
+
+def test_geopackage_signed_stream_requires_installation_allowlist(routes):
+    data = b'SQLite format 3\x00' + bytes(52) + b'GPKG'
+    headers = {'Content-Type': GPKG}
+    rt = runtime()
+    rt['x-ouf-installation']['managedUploadMediaTypes'] = 'text/csv,' + XLSX
+    disabled = materialize(rt, '$ENV://OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY')
+    with pytest.raises(Denied, match='415'):
+        execute(headers, data=data, route=disabled)
+
+    engine = execute(headers, data=data, route=routes['mcp-managed-file-upload'])
+    assert engine.body == data and engine.headers[b'content-type'] == GPKG.encode()
+    encoded, signature = engine.headers[b'x-ouf-managed-file-receipt'].split(b'.')
+    expected = hmac.digest(KEY.encode(), b'ouf-managed-file-upload-v2.' + encoded, 'sha256')
+    assert base64.urlsafe_b64encode(expected).rstrip(b'=') == signature
+    receipt = json.loads(base64.urlsafe_b64decode(encoded + b'=='))
+    assert (receipt['v'], receipt['mediaType']) == (2, GPKG)
+    assert receipt['expectedLength'] == len(data)
+    assert receipt['expectedHash'] == 'sha256:' + hashlib.sha256(data).hexdigest()
+    assert receipt['path'] == PATH and receipt['idempotencyKey'] == 'upload-once'
 
 
 @pytest.mark.parametrize('value', [None, '', [], 'text/csv,', '*/*', 'text/csv, text/plain'])

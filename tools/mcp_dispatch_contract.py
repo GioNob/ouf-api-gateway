@@ -37,6 +37,7 @@ DISCOVERY_REVIEW_SCHEMAS = {
 DISCOVERY_REVIEW_SCHEMAS['ouf.managed-source.onboarding.review.prepare'] = 'onboarding-review-prepare'
 # Arguments that guide the MCP decision and never reach the owner.
 MCP_LOCAL_CONTEXT = {'ouf.managed-source.onboarding.review.prepare': ('draftAssetRef', 'revisionAssetRef')}
+MANAGED_UNIT_SPATIAL_SCHEMA = 'urn:ouf:managed-unit-spatial:v1'
 PICKER_CAPABILITY = 'ouf.managed-source.file.upload'
 PICKER_ISSUE = 'ouf.managed-source.file.handoff-issue'
 PICKER_MANIFEST = MANIFEST.with_name('mcp-picker-capabilities.json')
@@ -101,6 +102,7 @@ def capability_contracts():
     fields['executionProposal'] = {'oneOf': [legacy, managed]}
     fields['unitProfileRef'] = unit_schema['properties']['unitProfileRef']
     schema['$defs'] = unit_schema['$defs']
+    schema['allOf'] = unit_schema['allOf']
     by_id.update(updated)
     rows = json.loads(ONBOARDING_MANIFEST.read_bytes())['capabilities']
     onboard = {row['capabilityId']: row for row in rows}
@@ -233,26 +235,30 @@ DATE_TIME_WIRE_PATTERN = (
 )
 
 
-def envelope_refs(node):
+def envelope_refs(node, root='#/properties/Arguments/'):
     """The root seen by APISIX is the HTTP envelope, one level above Arguments."""
     if isinstance(node, list):
-        return [envelope_refs(child) for child in node]
+        return [envelope_refs(child, root) for child in node]
     if isinstance(node, dict):
+        if node.get('$id') == MANAGED_UNIT_SPATIAL_SCHEMA:
+            # Flatten this embedded resource for APISIX's single reference root.
+            spatial = {key: value for key, value in node.items() if key != '$id'}
+            return envelope_refs(spatial, root + '$defs/managedUnitSpatial/')
         if '$ref' in node:
             ref = node['$ref']
             if not ref.startswith('#/'):
                 raise ValueError('expected a local MCP schema reference')
-            projected = {'$ref': '#/properties/Arguments/' + ref[2:]}
+            projected = {'$ref': root + ref[2:]}
             siblings = {key: value for key, value in node.items() if key != '$ref'}
             if not siblings:
                 return projected
             # Draft 7 validators ignore siblings of $ref.
-            result = envelope_refs(siblings)
+            result = envelope_refs(siblings, root)
             if ref == '#/$defs/valueMapIri' and set(siblings) == {'maxLength'}:
                 result['type'] = 'string'
             result.setdefault('allOf', []).append(projected)
             return result
-        result = {key: envelope_refs(value) for key, value in node.items()}
+        result = {key: envelope_refs(value, root) for key, value in node.items()}
         if result.get('format') == 'date-time' and 'pattern' not in result:
             result['pattern'] = DATE_TIME_WIRE_PATTERN
         if result.get('format') == 'uuid' and 'pattern' not in result:
