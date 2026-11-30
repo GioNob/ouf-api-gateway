@@ -591,6 +591,25 @@ def test_success_responses_must_declare_a_consistent_schema_version(env, reply, 
 
 # --- limits -------------------------------------------------------------------------------
 
+def test_rate_store_password_rejection_denies_admission(env):
+    from psycopg import connect
+
+    dsn = os.environ.get('OUF_SOURCE_API_TEST_RATE_DSN')
+    if not dsn:
+        pytest.skip('requires a disposable PostgreSQL database')
+    connector = partial(connect, dsn, password='rejected-fixture-' + uuid.uuid4().hex)
+    rates = sa.PostgresBindingRates(ADMISSION.installation, connector)
+    env.limiter = sa.BindingLimiter(env.config.state_directory, rates.charge)
+
+    failure = env.failure({'resource': 'COLLECTIONS'})
+
+    assert failure.status == 403
+    assert failure.body() == b'{"code":"SOURCE_ADMISSION_DENIED"}'
+    assert failure.headers() == {}
+    assert failure.log == 'ADAPTER_CONFIGURATION_INVALID'
+    assert env.network.lookups == []
+
+
 def test_shared_rate_limit_across_replicas_and_restart(env):
     from psycopg import OperationalError, connect
 

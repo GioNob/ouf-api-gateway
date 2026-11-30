@@ -501,7 +501,12 @@ class PostgresBindingRates:
                               options='-c statement_timeout=1500 -c lock_timeout=1000 -c synchronous_commit=on') as conn:
                 result = conn.execute('select ouf_source_api.charge(%s, %s)',
                                       (key, binding.limits.max_requests_per_minute)).fetchone()
-        except OperationalError:
+        except OperationalError as error:
+            # Psycopg can surface a startup failure as libpq text without a SQLSTATE.
+            if error.sqlstate == '28P01' or (
+                    error.sqlstate is None and re.search(r'\bFATAL:[ \t]+password authentication failed for user "',
+                                                         str(error))):
+                raise ConfigurationDenied('BINDING_RATE_STORE_CONFIGURATION_INVALID') from None
             # A lost reply may have charged the request. Never replay it or contact the source.
             raise SourceFailure('SOURCE_UNAVAILABLE', log='BINDING_RATE_STORE_UNAVAILABLE') from None
         except Error:
