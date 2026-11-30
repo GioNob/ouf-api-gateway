@@ -5543,7 +5543,6 @@
               },
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "$id": "urn:ouf:managed-unit-execution-proposal:v1",
                 "description": "Preparation for a managed extraction unit. The owner checks the mappings and exact semantic references before review.",
                 "type": "object",
                 "additionalProperties": false,
@@ -5974,7 +5973,6 @@
             }
           },
           "managedUnitSpatial": {
-            "$id": "urn:ouf:managed-unit-spatial:v1",
             "type": "object",
             "additionalProperties": false,
             "required": [
@@ -6060,7 +6058,7 @@
                             "type": "null"
                           },
                           {
-                            "$ref": "#/$defs/managedUnitSpatialOperation"
+                            "$ref": "#/$defs/managedUnitSpatial/$defs/managedUnitSpatialOperation"
                           }
                         ]
                       },
@@ -6070,7 +6068,7 @@
                             "type": "null"
                           },
                           {
-                            "$ref": "#/$defs/managedUnitSpatialOperation"
+                            "$ref": "#/$defs/managedUnitSpatial/$defs/managedUnitSpatialOperation"
                           }
                         ]
                       }

@@ -412,7 +412,6 @@
             },
             {
               "$schema": "https://json-schema.org/draft/2020-12/schema",
-              "$id": "urn:ouf:managed-unit-execution-proposal:v1",
               "description": "Preparation for a managed extraction unit. The owner checks the mappings and exact semantic references before review.",
               "type": "object",
               "additionalProperties": false,
