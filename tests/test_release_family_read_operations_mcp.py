@@ -48,12 +48,13 @@ def synthetic_profile():
 
 
 def test_train_predecessor_and_dedicated_dispatch():
-    """GW-60m-b-01/02. Preserve the train baseline at 5fcb9b7 and verify the dedicated wire policy."""
+    """GW-60m-b-01/02. Pin the 97 existing train resources and verify the dedicated wire policy."""
     from tools.gateway_release_bundle import ordered_resources, placeholder_names, release_resources
     rows = ordered_resources(release_resources())
     predecessor = [r for r in rows if r['id'] not in DEDICATED_IDS]
     assert len(predecessor) == 97
-    assert digest(canonical(predecessor)) == 'c97edb8799c965755b3071f7ddb54745db4ac5882d2ec7a85a64042b18664d65'
+    # Baseline 5fcb9b7 plus the extraction/upload, review batch and discovery changes through f0ed442.
+    assert digest(canonical(predecessor)) == '699b2483c4facd0169c94865c0dfb09397070591d86ebc6de9cbfb7dba56b1f3'
     routes = {r['id']: r['body'] for r in rows if r['id'] in DEDICATED_IDS}
     assert routes.keys() == DEDICATED_IDS
     assert set(placeholder_names(rows)) == set(placeholder_names(predecessor))

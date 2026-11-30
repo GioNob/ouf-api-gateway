@@ -99,7 +99,7 @@ def test_predecessor_schemas():
 
 
 def test_predecessor_compiled_config():
-    """GW-59J-BUNDLE. Restore just the two old Arguments to reproduce the a1fd81c train digest."""
+    """GW-59J-BUNDLE. Restore just the two predecessor Arguments in the integrated train."""
     compiled = compile_config(ROOT / 'ouf-config')
     routes = {r['id']: r for r in compiled['routes']}
     for cap, arguments in predecessor_arguments().items():
@@ -107,4 +107,5 @@ def test_predecessor_compiled_config():
         fields = routes[route_id]['plugins']['request-validation']['body_schema']['properties']
         fields['Arguments'] = arguments
     del compiled['configurationSha256']
-    assert digest(canonical(compiled)) == 'ecb92bf9b8e16ec0e07a2cb3cdf6d8e18735ddaa2b7e2955a4f0de139dc8aebc'
+    # Baseline a1fd81c with the discovery candidates Arguments from f0ed442.
+    assert digest(canonical(compiled)) == '0a257ec471b59a38c6792eb4217e6c148bd0038aeea50bcbe4b94ad3734b4afe'
