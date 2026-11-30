@@ -48,9 +48,10 @@ def publisher(tmp_path, plane):
     return Publisher(plane, FilePublicationStore(tmp_path), fixed)
 
 
-def test_activation_requires_all_verification_and_records_manifest(tmp_path):
+@pytest.mark.parametrize("environment", ["test", "dev"])
+def test_activation_requires_all_verification_and_records_manifest(tmp_path, environment):
     plane = FakeControlPlane()
-    result = publisher(tmp_path, plane).publish(ROOT / "ouf-config", "test", "git:abc123", "publication-1")
+    result = publisher(tmp_path, plane).publish(ROOT / "ouf-config", environment, "git:abc123", "publication-1")
     assert result["status"] == "ACTIVE"
     assert result["controlPlaneRevision"] == "apisix-revision-42"
     assert result["artifactSetHash"]
