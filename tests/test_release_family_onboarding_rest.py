@@ -32,8 +32,8 @@ def test_portable_bodies_and_predecessors(artifact):
     resources = json.loads((artifact / 'bundle.json').read_bytes())['resources']
     base_60u = BASE_5ED88C8
     for ids, expected_size, expected_digest in (
-        (BASE_3D69CB4, 31, 'fd8252656d638689551ccecedc1d91a2fe46e3013b9ac12da931781b2f977cdc'),
-        (base_60u, 74, 'a2988606696bb0e556105bf3dcacfd3814f9f9884076cfb42fec5e7eb631a1e5'),
+        (BASE_3D69CB4, 31, '63cf108a0e5fad09d6ca0800d4462ed7017908b4edf708104025930076147810'),
+        (base_60u, 74, '679fd6245f0d1b0286f48dc3e798594dbe3ea7e5b0cf4e4dc979c36a8a6f1a23'),
         (ONBOARDING_REST_IDS, 10, '6965ddabd5f19a5517d36e1db6eb0d96c08903c5333cb76f1c93c79a4430511a'),
     ):
         subset = [route for route in resources if route['id'] in ids]

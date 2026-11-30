@@ -105,7 +105,7 @@ def test_baseline(artifact):
     resources = json.loads((artifact / 'bundle.json').read_bytes())['resources']
     baseline = [r for r in resources if r['id'] in BASELINE_3D69CB4_IDS]
     assert len(baseline) == len(BASELINE_3D69CB4_IDS) == 31
-    assert sha256(canonical_json(baseline)) == 'a1635944f19e11a98ca480581a7b249aad66d926458774ce82349a1b8f450951'
+    assert sha256(canonical_json(baseline)) == '63cf108a0e5fad09d6ca0800d4462ed7017908b4edf708104025930076147810'
 
 
 def test_portable_family_contract(artifact):

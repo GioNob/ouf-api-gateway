@@ -6,7 +6,8 @@ from collections import defaultdict
 import pytest
 import yaml
 
-from tests.release_bundle_fixture import BASE_3D69CB4, BASELINE_3D69CB4_IDS, BASELINE_51M_IDS, DISCOVERY_REVIEW_IDS, REMOVED_BY_60U, SEARCH_IDS, canonical_json, sha256
+from tests.dispatch_schema_parity import predecessor_arguments
+from tests.release_bundle_fixture import BASELINE_3D69CB4_IDS, DISCOVERY_REVIEW_IDS, REMOVED_BY_60U, SEARCH_IDS, canonical_json, sha256
 from tools.gateway_release_bundle import ROOT, canonical, digest, generate, ordered_resources, placeholder_names
 from tools.r2b_limits import limit_count
 from tools.materialize_apisix_internal_m2m_routes import MaterializationError, materialize
@@ -55,9 +56,24 @@ def resources(bundle):
     return {item['id']: item['body'] for item in bundle['resources']}
 
 
-def test_release_additions_preserve_predecessor_resources_and_placeholders(bundle):
+@pytest.fixture(scope='module')
+def pre_review_batch_bundle(bundle):
+    """GW-59J-BUNDLE. Restore the two installed Arguments and their derived checksum."""
+    restored = copy.deepcopy(bundle)
+    old = predecessor_arguments()
+    for row in restored['resources']:
+        if row['id'] in ('semantic-proposal-read', 'semantic-proposal-review'):
+            fields = row['body']['plugins']['request-validation']['body_schema']['properties']
+            fields['Arguments'] = old[fields['CapabilityID']['const']]
+    restored['resourcesSha256'] = digest(canonical(restored['resources']))
+    # Complete train artifact at a1fd81c with the same fixture identity.
+    assert digest(canonical(restored)) == '28bc570ef3fdf8aa6fb92051a3b50a8fe23d13139ab6a00245b0bea31597592d'
+    return restored
+
+
+def test_release_additions_preserve_predecessor_resources_and_placeholders(pre_review_batch_bundle):
     """GW-51J-PARITY / GW-51I-BUNDLE-PARITY / GW-51D3-BASELINE-PARITY."""
-    task_51j = [row for row in bundle['resources'] if row['id'] in BASELINE_3D69CB4_IDS - set(SEARCH_IDS)]
+    task_51j = [row for row in pre_review_batch_bundle['resources'] if row['id'] in BASELINE_3D69CB4_IDS - set(SEARCH_IDS)]
     assert len(task_51j) == 29 and sha256(canonical_json(task_51j)) == (
         'c63d31d2d39319c78a863ea4b96292d2e0b86e9ea22782da8ce1c1b9d52d1155')
     predecessor = [row for row in task_51j if row['id'] not in DISCOVERY_REVIEW_IDS]
@@ -65,24 +81,24 @@ def test_release_additions_preserve_predecessor_resources_and_placeholders(bundl
     retained = [item for item in predecessor if item['id'] not in PICKER_IDS]
     assert sha256(canonical_json(retained)) == TASK_51D2_RESOURCES_SHA256
     retained_names = set(placeholder_names(retained))
-    assert sha256(canonical_json([p for p in bundle['placeholders']
+    assert sha256(canonical_json([p for p in pre_review_batch_bundle['placeholders']
                                   if p['name'] in retained_names])) == TASK_51D2_PLACEHOLDERS_SHA256
 
 
 def test_v3_preserves_baseline_resources_and_placeholders(bundle):
-    """GW-60J-01. Pin the 3d69cb4 projection independently of subsequent route families."""
+    """GW-60J-01. Pin the updated schemas on the 31 IDs of 3d69cb4 independently of subsequent families."""
     baseline = [row for row in bundle['resources'] if row['id'] in BASELINE_3D69CB4_IDS]
     assert {row['id'] for row in baseline} == BASELINE_3D69CB4_IDS
-    assert sha256(canonical_json(baseline)) == 'a1635944f19e11a98ca480581a7b249aad66d926458774ce82349a1b8f450951'
+    assert sha256(canonical_json(baseline)) == '63cf108a0e5fad09d6ca0800d4462ed7017908b4edf708104025930076147810'
     assert bundle['resourcesSha256'] == sha256(canonical_json(bundle['resources']))
     names = set(placeholder_names(baseline))
     placeholders = [p for p in bundle['placeholders'] if p['name'] in names]
     assert sha256(canonical_json(placeholders)) == '7970011c8370f3286cabcbf07b87de750391be60c8760c708b7de9e9946b214c'
 
 
-def test_unit_changes_preserve_other_baseline_fields(bundle):
+def test_unit_changes_preserve_other_baseline_fields(pre_review_batch_bundle):
     """GW-62D-BUNDLE. Same 31 IDs and unaffected fields as the reviewed 62d release."""
-    baseline = [copy.deepcopy(r) for r in bundle['resources'] if r['id'] in BASELINE_3D69CB4_IDS]
+    baseline = [copy.deepcopy(r) for r in pre_review_batch_bundle['resources'] if r['id'] in BASELINE_3D69CB4_IDS]
     for row in baseline:
         if row['id'] in ('mcp-managed-file-preview', 'mcp-managed-file-create',
                          'mcp-managed-file-review-prepare', 'mcp-source-revision-prepare'):
@@ -169,12 +185,12 @@ def test_adopted_route_ids_and_unique_selectors(resources):
             selectors[uri].append((route_id, methods, hosts))
 
 
-def test_release_resources_match_6ae4886_with_original_ids(bundle):
+def test_release_resources_match_6ae4886_with_original_ids(pre_review_batch_bundle):
     """GW-51D2-RESOURCE-PARITY."""
     original_ids = {adopted: original for original, adopted in ADOPTED_ROUTE_IDS.items()}
     retained_ids = BASELINE_3D69CB4_IDS.difference(PICKER_IDS, DISCOVERY_REVIEW_IDS, SEARCH_IDS)
     restored = [dict(item, id=original_ids.get(item['id'], item['id']))
-                for item in bundle['resources'] if item['id'] in retained_ids]
+                for item in pre_review_batch_bundle['resources'] if item['id'] in retained_ids]
     assert digest(canonical(ordered_resources(restored))) == BASELINE_RESOURCES_SHA256
 
 
