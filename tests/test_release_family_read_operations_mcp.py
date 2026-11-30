@@ -85,7 +85,7 @@ def test_predecessor_and_adopted_ids(artifact):
     """GW-60d-01. Pin the explicit predecessor independently of future families."""
     rows = resources(artifact)
     baseline = [r for r in rows if r['id'] in BASELINE_51M_IDS]
-    assert digest(canonical(baseline)) == '63cf108a0e5fad09d6ca0800d4462ed7017908b4edf708104025930076147810'
+    assert digest(canonical(baseline)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
     assert {r['id'] for r in rows}.issuperset(READ_OPERATIONS_IDS)
     assert set(READ_OPERATIONS_IDS) == ROUTES.keys()
     # GW-60d-c-01. DN-L3-3: one contract, the owner limit, adopted on the live ID.

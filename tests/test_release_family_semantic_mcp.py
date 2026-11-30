@@ -118,7 +118,7 @@ class ReleaseTests(unittest.TestCase):
         rows = [r for r in self.bundle['resources'] if r['id'] in BASE_3D69CB4]
         self.assertEqual({r['id'] for r in rows}, BASE_3D69CB4)
         self.assertEqual(hashlib.sha256(canonical_json(rows)).hexdigest(),
-                         '63cf108a0e5fad09d6ca0800d4462ed7017908b4edf708104025930076147810')
+                         'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c')
 
     @unittest.skipUnless(MANIFEST.is_file(), 'private source manifest unavailable')
     def test_snapshot_source(self):

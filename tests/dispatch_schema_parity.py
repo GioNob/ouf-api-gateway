@@ -14,7 +14,9 @@ from tests.release_bundle_fixture import ci_profile, load_release_routes
 from tests.extraction_unit_cases import unit_cases
 from tools.release_family_read_operations_mcp import ROUTES as READ_IDS, arguments as read_arguments
 from tests.schema_corpus import corpus
-from tests.test_dispatch_schema_contract import dispatch_body, dispatch_profiles, semantic_review_batch_cases
+from tests.test_dispatch_schema_contract import (
+    dispatch_body, dispatch_profiles, semantic_candidate_cases, semantic_review_batch_cases,
+)
 from tests.test_execute_delegation import runtime
 from tests.test_onboarding_review import request as review_request
 from tests.test_permission_role_contract import cases as permission_cases
@@ -88,6 +90,9 @@ def fixtures(capability):
     if capability == 'ouf.managed-source.onboarding.read':
         args = review_request('review-read')['Arguments']
         extra += [args, {'sourceId': args['sourceId'], 'view': 'LATEST'}]
+    if capability == 'ouf.semantic.discovery.candidates':
+        accepted, rejected = semantic_candidate_cases()
+        extra += accepted + rejected
     return extra
 
 
@@ -130,9 +135,13 @@ def predecessor_arguments():
     return {cap: envelope_refs(schema) for cap, schema in arguments.items()}
 
 
-def predecessor_schemas():
+def predecessor_contracts():
     rows = json.loads(PREDECESSOR_MANIFEST.read_bytes())['capabilities']
-    return {row['capabilityId']: row['inputSchema'] for row in rows} | review_predecessor_schemas()
+    return {row['capabilityId']: row for row in rows}
+
+
+def predecessor_schemas():
+    return {cap: row['inputSchema'] for cap, row in predecessor_contracts().items()} | review_predecessor_schemas()
 
 
 def cases(routes):

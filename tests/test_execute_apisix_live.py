@@ -511,6 +511,11 @@ def test_real_apisix_oidc_delegation_and_execute():
                     expected_error = 'SEM_BATCH_ARGUMENTS_INVALID' if route_id == 'mcp-semantic-search-batch' else INVALID_TOOL_ARGUMENTS
                     assert status == 400 and expected_error.encode() in result, (uri, status, result)
                     assert b'private-source-value' not in result
+                if route_id == 'mcp-semantic-discovery-candidates':
+                    arguments = next(args for args in accepted if args.get('limit') == 1)
+                    body = dispatch_body(schema, dict(arguments, limit=1.0))
+                    status, result = post(uri, body, token('SERVICE'), delegation)
+                    assert status == 400 and INVALID_TOOL_ARGUMENTS.encode() in result, (uri, status, result)
                 assert dispatch_calls[before:] == [owner] * len(accepted)
 
             for uri, (method, scope) in human_runs.items():

@@ -123,10 +123,13 @@ def function(kind, installation, key_env, owner_key_env=None, operational_bindin
     if kind == 'execute_semantic_discovery':
         from tools.mcp_dispatch_contract import DISCOVERY_SCOPE, capability_contracts, dispatch_input_schema
         original = ''
+        limit_check = ''
         if discovery_mode == 'candidates':
             original = ("body = ctx.ouf_original_body\n"
                         "if type(body) ~= 'string' or #body > 65536 then return fail(413) end")
+            limit_check = (ROOT / 'semantic_candidate_limit.lua').read_text().rstrip()
         source = source.replace('-- MATERIALIZE DISCOVERY ORIGINAL BODY', original)
+        source = source.replace('-- MATERIALIZE CANDIDATE LIMIT CHECK\n', limit_check + '\n' if limit_check else '')
         modes = []
         for mode in ('request', 'status', 'candidates'):
             capability = DISCOVERY_SCOPE if mode == 'request' else DISCOVERY_SCOPE + '.' + mode

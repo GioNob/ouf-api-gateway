@@ -66,8 +66,8 @@ def pre_review_batch_bundle(bundle):
             fields = row['body']['plugins']['request-validation']['body_schema']['properties']
             fields['Arguments'] = old[fields['CapabilityID']['const']]
     restored['resourcesSha256'] = digest(canonical(restored['resources']))
-    # Complete train artifact at a1fd81c with the same fixture identity.
-    assert digest(canonical(restored)) == '28bc570ef3fdf8aa6fb92051a3b50a8fe23d13139ab6a00245b0bea31597592d'
+    # Complete train artifact with D-103 discovery and the pre-59j review Arguments.
+    assert digest(canonical(restored)) == 'b1e711b118de4343d5ea27c296e6c0de2ca85fc0a73b8faa8580eef475b82253'
     return restored
 
 
@@ -75,7 +75,7 @@ def test_release_additions_preserve_predecessor_resources_and_placeholders(pre_r
     """GW-51J-PARITY / GW-51I-BUNDLE-PARITY / GW-51D3-BASELINE-PARITY."""
     task_51j = [row for row in pre_review_batch_bundle['resources'] if row['id'] in BASELINE_3D69CB4_IDS - set(SEARCH_IDS)]
     assert len(task_51j) == 29 and sha256(canonical_json(task_51j)) == (
-        'c63d31d2d39319c78a863ea4b96292d2e0b86e9ea22782da8ce1c1b9d52d1155')
+        '856638ca24b26dd7ea5b8186a96e686b3e09c26fca27e2eb9db91c9788299cdb')
     predecessor = [row for row in task_51j if row['id'] not in DISCOVERY_REVIEW_IDS]
     assert len(predecessor) == 24 and sha256(canonical_json(predecessor)) == TASK_51I_RESOURCES_SHA256
     retained = [item for item in predecessor if item['id'] not in PICKER_IDS]
@@ -86,10 +86,10 @@ def test_release_additions_preserve_predecessor_resources_and_placeholders(pre_r
 
 
 def test_v3_preserves_baseline_resources_and_placeholders(bundle):
-    """GW-60J-01. Pin the updated schemas on the 31 IDs of 3d69cb4 independently of subsequent families."""
+    """GW-60J-01. Pin the 31 IDs of 3d69cb4 with extraction-unit, review batch and D-103 changes."""
     baseline = [row for row in bundle['resources'] if row['id'] in BASELINE_3D69CB4_IDS]
     assert {row['id'] for row in baseline} == BASELINE_3D69CB4_IDS
-    assert sha256(canonical_json(baseline)) == '63cf108a0e5fad09d6ca0800d4462ed7017908b4edf708104025930076147810'
+    assert sha256(canonical_json(baseline)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
     assert bundle['resourcesSha256'] == sha256(canonical_json(bundle['resources']))
     names = set(placeholder_names(baseline))
     placeholders = [p for p in bundle['placeholders'] if p['name'] in names]
@@ -107,7 +107,7 @@ def test_unit_changes_preserve_other_baseline_fields(pre_review_batch_bundle):
             if row['id'] == 'mcp-source-revision-prepare':
                 del plugins['serverless-post-function']['functions']
     assert len(baseline) == 31
-    assert sha256(canonical_json(baseline)) == '6fafa87eed9b8c6166edcad0d314b6954df0ecc84d34881c3df1b7568b4dd87e'
+    assert sha256(canonical_json(baseline)) == '055cb3a100c5803e33d074dd674319ed9dfd910e3bc5de474eb18720b0b0b761'
 
 
 def test_retired_routes_are_declared_as_v2_metadata(bundle, resources):
