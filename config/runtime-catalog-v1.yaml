@@ -49,6 +49,8 @@ entries:
   gateway.rateLimits.semanticSearchBatch.count: *r2bCount
   gateway.rateLimits.semanticSearchBatch.timeWindowSeconds: *r2bTimeWindowSeconds
   gateway.rateLimits.semanticSearchBatch.key: *r2bKey
+  gateway.rateLimits.semanticProvider.count: {type: integer, unit: requests, default: null, minimum: 1, maximum: 1000, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
+  gateway.rateLimits.semanticProvider.timeWindowSeconds: {type: integer, unit: seconds, default: null, minimum: 1, maximum: 3600, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
   gateway.rateLimits.semanticMcp.count: *r2bCount
   gateway.rateLimits.semanticMcp.timeWindowSeconds: *r2bTimeWindowSeconds
   gateway.rateLimits.readOperationsMcp.count: *r2bCount
