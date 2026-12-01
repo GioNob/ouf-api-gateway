@@ -136,7 +136,8 @@ Corpo chiuso `{"code","reason"?,"schemaVersion"?,"epoch"?,"retryAfter"?}`.
 | Ricevuta assente, non valida, scaduta o `Authorization` del chiamante | `SOURCE_ADMISSION_DENIED` (aggiunta) | 403 |
 | Grammatica | `SOURCE_REQUEST_INVALID` (aggiunta) | 400 |
 | Limite condiviso di frequenza | `SOURCE_RATE_LIMITED`, `retryAfter` | 429 |
-| Coordinatore della frequenza indisponibile | `SOURCE_UNAVAILABLE` | 503 |
+| Diniego di autenticazione del coordinatore PostgreSQL identificato | `SOURCE_ADMISSION_DENIED`, senza `Retry-After` | 403 |
+| Coordinatore della frequenza indisponibile o avvio con esito indeterminato | `SOURCE_UNAVAILABLE` | 503 |
 | Limite locale di concorrenza | `SOURCE_UNAVAILABLE`, `retryAfter: 1` | 503 |
 
 Il client Ingestion 61g conserva `X-Ouf-Source-Schema-Version`, `X-Ouf-Source-Epoch` e i codici
@@ -177,6 +178,15 @@ Installare `psycopg[binary]` e applicare `ops/source-api-rate-quota.sql` come pr
 Al ruolo dell'adattatore concedere `USAGE` sullo schema `ouf_source_api` ed `EXECUTE` su
 `ouf_source_api.charge(text, integer)`. `rateDatabaseFile` è un file privato con una singola
 conninfo libpq che identifica il primario e il database. La connessione usa TLS `verify-full`.
+
+L'adattatore classifica il primo errore di connessione dai campi strutturati esposti da Psycopg.
+Gli SQLSTATE `28P01` e `28000` o, in assenza di SQLSTATE, la routine PostgreSQL `auth_failed`
+nell'`ErrorResponse` identificano un diniego e producono `403 SOURCE_ADMISSION_DENIED` senza
+`Retry-After`. Quando Psycopg perde quei campi durante l'avvio, un rifiuto può ricadere nel
+`503 SOURCE_UNAVAILABLE` indeterminato. I retry di avvio spettano al chiamante entro il budget
+esistente. L'adattatore usa solo i campi strutturati e interrompe l'ammissione in entrambi i casi
+prima di contattare la fonte.
+
 Se sono già attive repliche con quota locale, fermarle e lasciare scadere la finestra di 60 secondi
 prima di ammettere traffico con il coordinatore condiviso.
 
@@ -193,6 +203,7 @@ CA effimera generata nel test):
 | GW-01 (PULL `fetch`), tabella errori riga per riga, un solo tentativo | `test_source_errors_map_to_the_typed_table`, `test_items_cursor_reaches_registered_origin_with_bearer_and_bytes_unchanged` |
 | Limiti: scadenza, pagina al limite e oltre (anche chunked), risposta incompleta | `test_deadline_bounds_a_slow_source`, `test_page_at_the_limit_passes_and_limit_plus_one_fails_without_partial_body`, `test_incomplete_response_is_unavailable` |
 | Frequenza e concorrenza per binding | `test_shared_rate_limit_across_replicas_and_restart`, `test_concurrency_limit_is_shared_across_workers` |
+| Autenticazione del coordinatore durante l'avvio, campi esposti e classificazione registrati in CI con Psycopg 3.2.13 | `test_rate_store_startup_authentication_with_pinned_psycopg` |
 | Rotazione e revoca | `test_registry_rotation_and_revocation_apply_to_the_next_request` |
 | Segreti e log | `test_forked_server_serves_and_logs_only_code_duration_bytes_and_correlation`, `test_sentinel_bearer_never_appears_in_errors` |
 
