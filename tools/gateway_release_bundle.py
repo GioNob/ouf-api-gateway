@@ -15,6 +15,7 @@ from tools.compile_config import compile_config
 from tools.delegation_functions import INSTALLATION_LABELS
 from tools.materialize_apisix_internal_m2m_routes import materialize_route as internal_m2m
 from tools.r2b_limits import ROUTE_CLASSES
+from tools.release_family_handoff_outcomes import outcome_resource
 from tools.release_family_onboarding_mcp import family_routes as onboarding_mcp
 from tools.release_family_onboarding_rest import materialize as onboarding_rest
 from tools.release_family_module_api import module_api_routes
@@ -30,6 +31,7 @@ from tools.materialize_source_revision import materialize as revision_prepare
 from tools.materialize_resolution_ths import UDP, materialize as resolution
 from tools.materialize_semantic_human_runtime import materialize
 from tools.release_family_ths_owner_api import owner_routes, recovery_resources
+from tools.release_family_source_api import conversation_resources, extend_revision_prepare, resources as source_api_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
 from tools import release_family_semantic_mcp as semantic_mcp
 from tools.mcp_dispatch_contract import SEARCH_BINDINGS, THS_LINK_ROUTE_KEYS
@@ -75,7 +77,7 @@ def placeholder_names(value):
 
 
 def placeholder_type(name):
-    if (name.startswith('services.ports.') or
+    if (name.startswith('services.ports.') or name == 'gateway.sourceApi.readTimeoutSeconds' or
             name.startswith('gateway.rateLimits.') and name.endswith(('.count', '.timeWindowSeconds'))):
         return 'integer'
     # References and environment bindings for signing keys are sensitive too.
@@ -329,14 +331,24 @@ def load_retired_routes(path, resources):
     return retired
 
 
-def generate(output, source_commit, workflow_path, run_id):
+def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
+             include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False):
     if not re.fullmatch(r'[0-9a-f]{40}', source_commit):
         raise ValueError('expected full Git commit SHA')
     if not re.fullmatch(r'\.github/workflows/[^/\\\r\n]+\.yml', workflow_path):
         raise ValueError('expected workflow path .github/workflows/<file>.yml')
     if not re.fullmatch(r'[0-9]+', run_id):
         raise ValueError('expected numeric workflow run ID')
-    resources = ordered_resources(release_resources())
+    resources = release_resources()
+    if include_source_api or include_source_api_conversation or include_schema_change:
+        resources.extend(source_api_resources(installation))
+    if include_source_api_conversation or include_schema_change:
+        resources.extend(list(conversation_resources(installation, resources, schema_change=include_schema_change)))
+    if include_schema_change:
+        extend_revision_prepare(resources)
+    if include_handoff_outcome_read:
+        resources.append(outcome_resource(installation, resources))
+    resources = ordered_resources(resources)
     verify_dispatch_arguments(resources)
     encoded = canonical(resources)
     if b'bundle-input-' in encoded or b'BUNDLE_INPUT_' in encoded or b'installation://' in encoded:
@@ -370,9 +382,20 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--workflow-path', required=True)
     parser.add_argument('--run-id', required=True)
+    parser.add_argument('--include-source-api', action='store_true',
+                        help='include fetch for a profile provisioned for the source API')
+    parser.add_argument('--include-source-api-conversation', action='store_true',
+                        help='include D-109 routes and fetch for a provisioned installation')
+    parser.add_argument('--include-handoff-outcome-read', action='store_true',
+                        help='include the Ingestion-only UDP handoff outcome lookup')
+    parser.add_argument('--include-schema-change', action='store_true',
+                        help='include D-110 routes after the owners and scoped IAM grants are ready')
     args = parser.parse_args()
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    generate(args.output, commit, args.workflow_path, args.run_id)
+    generate(args.output, commit, args.workflow_path, args.run_id, include_source_api=args.include_source_api,
+             include_source_api_conversation=args.include_source_api_conversation,
+             include_handoff_outcome_read=args.include_handoff_outcome_read,
+             include_schema_change=args.include_schema_change)
 
 
 if __name__ == '__main__':

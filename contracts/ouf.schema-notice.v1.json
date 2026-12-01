@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ouf:schema-notice:v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["incidentKey", "state", "observedAt"],
+  "properties": {
+    "incidentKey": {"type": "string", "minLength": 1, "maxLength": 428},
+    "state": {"enum": ["OPEN", "UPDATE", "RESOLVED"]},
+    "collection": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,62}$"},
+    "publicationRef": {"$ref": "#/definitions/ref"},
+    "parentVersionId": {"type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},
+    "unitProfileRef": {"type": "object"},
+    "expectedSchemaRef": {"$ref": "#/definitions/ref"},
+    "observedSchemaRef": {"$ref": "#/definitions/ref"},
+    "previousFingerprint": {"type": ["string", "null"], "maxLength": 128},
+    "observedFingerprint": {"type": "string", "minLength": 1, "maxLength": 128},
+    "classification": {"enum": ["UNCHANGED", "ADDITIVE", "BREAKING", "UNKNOWN"]},
+    "observedSchema": {
+      "type": "object",
+      "required": ["schemaVersion"],
+      "properties": {
+        "schemaVersion": {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"},
+        "collection": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,62}$"},
+        "fieldsSha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "fields": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "differences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["field", "change"],
+        "properties": {
+          "field": {"type": "string", "minLength": 1, "maxLength": 256},
+          "change": {"enum": ["ADDED", "REMOVED", "TYPE_CHANGED", "NULLABILITY_CHANGED", "KEY_CHANGED", "GEOMETRY_CHANGED"]}
+        }
+      }
+    },
+    "frozenCheckpointRef": {"$ref": "#/definitions/ref"},
+    "gapFromCheckpointRef": {"$ref": "#/definitions/ref"},
+    "positionState": {"enum": ["POSITION_LOST", "EPOCH_CHANGED"]},
+    "positionExpiresAt": {"$ref": "#/definitions/instant"},
+    "observationPolls": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "observedAt": {"$ref": "#/definitions/instant"},
+    "reason": {"enum": ["SCHEMA_RETURNED", "REVISION_ACTIVATED"]}
+  },
+  "oneOf": [
+    {
+      "properties": {"state": {"enum": ["OPEN"]}},
+      "required": ["collection", "expectedSchemaRef", "observedSchema", "observedSchemaRef", "differences", "frozenCheckpointRef", "observationPolls"],
+      "not": {"required": ["reason"]}
+    },
+    {
+      "properties": {"state": {"enum": ["UPDATE"]}},
+      "required": ["observationPolls"],
+      "not": {"required": ["reason"]}
+    },
+    {
+      "properties": {"state": {"enum": ["RESOLVED"]}, "reason": {"enum": ["SCHEMA_RETURNED", "REVISION_ACTIVATED"]}},
+      "required": ["reason"]
+    }
+  ],
+  "definitions": {
+    "ref": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/%+~-]{0,511}$"},
+    "instant": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"}
+  }
+}

@@ -342,6 +342,15 @@ def development_upload_media_types():
     return yaml.safe_load(path.read_bytes())['values']['gateway.managedUploadMediaTypes']
 
 
+def source_api_profile(port):
+    return {
+        'gateway.sourceApi.internalHost': '127.0.0.1', 'gateway.sourceApi.fetchScope': 'ouf.source.api.fetch',
+        'gateway.sourceApi.receiptKeyEnv': 'SOURCE_FETCH_KEY', 'gateway.sourceApi.readTimeoutSeconds': 25,
+        'gateway.rateLimits.sourceApiFetch.count': 12, 'gateway.rateLimits.sourceApiFetch.timeWindowSeconds': 60,
+        'services.bindings.ouf-source-api-adapter': '127.0.0.1', 'services.ports.ouf-source-api-adapter': port,
+    }
+
+
 def ci_profile(installation, port):
     return {
         'gateway.rateLimits.semanticMcp.count': 12, 'gateway.rateLimits.semanticMcp.timeWindowSeconds': 60,

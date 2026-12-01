@@ -1,0 +1,15 @@
+{
+  "capabilityId": "ouf.onboarding.schema-notices.read",
+  "gatewayBindingRef": "capability://ouf.onboarding.schema-notices.read",
+  "owner": "onboarding",
+  "operationClass": "READ",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "state": {"const": "OPEN"},
+      "limit": {"type": "integer", "minimum": 1, "maximum": 3},
+      "after": {"type": "string", "pattern": "^[A-Za-z0-9._~-]{1,512}$"}
+    }
+  }
+}
