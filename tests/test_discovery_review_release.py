@@ -9,21 +9,20 @@ from jsonschema import Draft7Validator, FormatChecker
 
 from ops.apisix.deploy_internal_m2m_routes import apply, restore
 from tests.release_bundle_fixture import DISCOVERY_REVIEW_IDS
+from tests.test_dispatch_schema_contract import semantic_candidate_cases
 from tests.test_execute_delegation import Denied, Engine, KEY, human, proof, workload
 from tests.test_onboarding_review import request as review_request
 from tests.test_semantic_discovery_execute import request as discovery_request
 from tests.test_value_type_schemas import matched_route_context, routes, run_dispatch_rewrite
 from tools.apisix_request_schema import inline_dispatch_schema
-from tools.mcp_dispatch_contract import DISCOVERY_REVIEW_MANIFEST, DISCOVERY_SCOPE, dispatch_input_schema, envelope_refs
+from tools.materialize_onboarding_review import review_schema
+from tools.mcp_dispatch_contract import DISCOVERY_REVIEW_MANIFEST, DISCOVERY_SCOPE, capability_contracts, dispatch_input_schema, envelope_refs
 
 
 def test_snapshot_provenance():
-    """GW-51J-MANIFEST / GW-59F-MANIFEST. Canonical five-row extraction from MCP cefa37c (task-59c).
-
-    json.dumps(rows, indent=2) + newline, rows in the order of the previous extraction (868daf3).
-    """
+    """MCP cefa37c extraction with the Semantic candidate-page contract from PR 71 (ee541f8)."""
     assert hashlib.sha256(DISCOVERY_REVIEW_MANIFEST.read_bytes()).hexdigest() == (
-        'fec1ea84d71464efe7bb85e618c10fae4a92dad903846b9879d04ae8a28c593d')
+        '64db66cd9d4db991faeee0dcff4649eb04f85c5795c252558edb589bec595dfe')
 
 
 @pytest.mark.parametrize('route_id', DISCOVERY_REVIEW_IDS)
@@ -33,16 +32,22 @@ def test_release_schema_matches_manifest(routes, route_id):
     fields = schema['properties']
     capability = fields['CapabilityID']['const']
     rows = json.loads(DISCOVERY_REVIEW_MANIFEST.read_bytes())
+    if route_id == 'mcp-managed-file-review-prepare':
+        rows = capability_contracts().values()
     row, = (r for r in rows if r['capabilityId'] == capability)
     args = dispatch_input_schema(capability, row['inputSchema'])
     assert not {'analysisId', 'draftAssetRef', 'revisionAssetRef'} & args['properties'].keys()
+    if route_id == 'mcp-managed-file-review-prepare':
+        snapshot = review_schema('review-prepare')
+        assert snapshot['properties']['Arguments'] == envelope_refs(args)
+        assert inline_dispatch_schema(snapshot)['properties']['Arguments'] == fields['Arguments']
     expected = inline_dispatch_schema({'properties': {'Arguments': envelope_refs(args)}})
     assert fields['Arguments'] == expected['properties']['Arguments'], f'{route_id}: MCP Arguments drift'
     maximum = 1048576 if route_id.endswith(('adopt', 'prepare')) else 264192
     assert fields['MaxResultBytes']['maximum'] == maximum
 
 
-def dispatch(routes, mode, *, scopes=None, actor='HUMAN', arguments=None):
+def dispatch(routes, mode, *, scopes=None, actor='HUMAN', arguments=None, limit_member=None):
     review = mode == 'review-prepare'
     route = routes[('mcp-managed-file-' if review else 'mcp-semantic-discovery-') + mode]
     body = review_request() if review else discovery_request(mode)
@@ -57,6 +62,8 @@ def dispatch(routes, mode, *, scopes=None, actor='HUMAN', arguments=None):
                'X-Correlation-ID': body['CorrelationID'], 'Idempotency-Key': body['IdempotencyKey'],
                'X-Tool-Attempt-ID': body['AttemptID']}
     engine = Engine(workload(), headers, body, uri=route['uri'])
+    if limit_member is not None:
+        engine.body = engine.body.replace(b'"limit": 1', limit_member)
     keys = {b'DELEGATION_KEY': KEY.encode(), b'DISCOVERY_KEY': b'45' * 32, b'OWNER_KEY': b'cd' * 32}
     engine.lua.globals()[b'os'][b'getenv'] = keys.get
     ctx = matched_route_context(engine, route)
@@ -64,7 +71,7 @@ def dispatch(routes, mode, *, scopes=None, actor='HUMAN', arguments=None):
     run_dispatch_rewrite(engine, route, ctx)
     schema = route['plugins']['request-validation']['body_schema']
     if actor == 'HUMAN':
-        Draft7Validator(schema, format_checker=FormatChecker()).validate(body)
+        Draft7Validator(schema, format_checker=FormatChecker()).validate(json.loads(original))
     if mode in ('candidates', 'adopt'):
         # Simulate a validator that rewrites JSON whitespace after the rewrite phase.
         engine.body = json.dumps(body, separators=(',', ':')).encode()
@@ -93,6 +100,23 @@ def test_discovery_common_scope_and_signed_body(routes, mode):
         dispatch(routes, mode, arguments=arguments, scopes=specific)
     with pytest.raises(Denied, match='403'):
         dispatch(routes, mode, arguments=arguments, actor='AI_AGENT')
+
+
+def test_compact_candidate_page_forwards_the_signed_original_body(routes):
+    accepted, _ = semantic_candidate_cases()
+    page = next(arguments for arguments in accepted if {'cursor', 'limit', 'projection'} <= arguments.keys())
+    dispatch(routes, 'candidates', arguments=page)
+
+
+@pytest.mark.parametrize('member', [b'"limit": 1.0', b'"limit": 1e0', br'"l\u0069mit": 1.0'])
+def test_candidate_limit_rejects_floating_point_tokens_in_original_body(routes, member):
+    with pytest.raises(Denied, match='400') as error:
+        dispatch(routes, 'candidates', arguments={'limit': 1}, limit_member=member)
+    assert json.loads(error.value.response_body)['code'] == 'INVALID_TOOL_ARGUMENTS'
+
+
+def test_candidate_limit_preserves_escaped_integer_member(routes):
+    dispatch(routes, 'candidates', arguments={'limit': 1}, limit_member=br'"l\u0069mit": 1')
 
 
 @pytest.mark.parametrize('mode', ['adopt', 'review-prepare'])

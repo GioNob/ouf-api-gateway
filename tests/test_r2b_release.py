@@ -6,7 +6,8 @@ from collections import defaultdict
 import pytest
 import yaml
 
-from tests.release_bundle_fixture import BASE_3D69CB4, BASELINE_3D69CB4_IDS, BASELINE_51M_IDS, DISCOVERY_REVIEW_IDS, SEARCH_IDS, canonical_json, sha256
+from tests.dispatch_schema_parity import predecessor_arguments
+from tests.release_bundle_fixture import BASELINE_3D69CB4_IDS, DISCOVERY_REVIEW_IDS, REMOVED_BY_60U, SEARCH_IDS, canonical_json, sha256
 from tools.gateway_release_bundle import ROOT, canonical, digest, generate, ordered_resources, placeholder_names
 from tools.r2b_limits import limit_count
 from tools.materialize_apisix_internal_m2m_routes import MaterializationError, materialize
@@ -19,13 +20,13 @@ ADOPTED_ROUTE_IDS = {
     'r2b-handoff-write': 'r4a-udp-runtime-handoff-write',
     'r2b-publication-feed': 'r4a-onboarding-runtime-publications-list',
 }
-# resourcesSha256 emitted by the unmodified 6ae4886 release generator.
-BASELINE_RESOURCES_SHA256 = 'e7d669a1552f87c10cbefae3ed5013eb3a368e693fe14963795081760ed7cf30'
-# Digests of the canonical arrays emitted by the unmodified 9064a5f release generator.
-TASK_51D2_RESOURCES_SHA256 = 'ecb8a08122854dbc54dd7d592ea1ceca33e97a481bb2ab3ffa8cc9e6380cb550'
+# Original R2B IDs, with extraction-unit dispatch bodies from the merged release.
+BASELINE_RESOURCES_SHA256 = '2ebb3ddb5202df8f5c6f08cc72fcbe4a18bfd67310c134d7cb88dd2e6165063a'
+# Canonical 51d2/51i resource projections after the extraction-unit extension.
+TASK_51D2_RESOURCES_SHA256 = '43ddc0eadb8d2a03031cd61bbb50bc08515bdd9ae8d823751233bd1d0ebac970'
 TASK_51D2_PLACEHOLDERS_SHA256 = '90a9dbc7f6d05d7f26f79a799cd24eac6e38ba50a7e51168db367617d68c5695'
 PICKER_IDS = {'mcp-managed-file-handoff', 'mcp-managed-file-handoff-issue'}
-TASK_51I_RESOURCES_SHA256 = 'c0beb3b5e2bc2282b7205f30ef586e302cfcfbafe6ef4f1755ed859ed1acaac4'
+TASK_51I_RESOURCES_SHA256 = 'bbc43a995badfbfc3e4eb8febffe62b02b371306727673fab3c20da86b3d9cb0'
 
 # Frozen reconstruction, not a snapshot of the installation. Keep the hashes
 # independent of the materializer, including selectors, plugins, Lua and nodes.
@@ -55,29 +56,58 @@ def resources(bundle):
     return {item['id']: item['body'] for item in bundle['resources']}
 
 
-def test_release_additions_preserve_predecessor_resources_and_placeholders(bundle):
+@pytest.fixture(scope='module')
+def pre_review_batch_bundle(bundle):
+    """GW-59J-BUNDLE. Restore the two installed Arguments and their derived checksum."""
+    restored = copy.deepcopy(bundle)
+    old = predecessor_arguments()
+    for row in restored['resources']:
+        if row['id'] in ('semantic-proposal-read', 'semantic-proposal-review'):
+            fields = row['body']['plugins']['request-validation']['body_schema']['properties']
+            fields['Arguments'] = old[fields['CapabilityID']['const']]
+    restored['resourcesSha256'] = digest(canonical(restored['resources']))
+    # Complete train artifact with D-103 discovery and the pre-59j review Arguments.
+    assert digest(canonical(restored)) == 'b1e711b118de4343d5ea27c296e6c0de2ca85fc0a73b8faa8580eef475b82253'
+    return restored
+
+
+def test_release_additions_preserve_predecessor_resources_and_placeholders(pre_review_batch_bundle):
     """GW-51J-PARITY / GW-51I-BUNDLE-PARITY / GW-51D3-BASELINE-PARITY."""
-    task_51j = [row for row in bundle['resources'] if row['id'] in BASELINE_3D69CB4_IDS - set(SEARCH_IDS)]
+    task_51j = [row for row in pre_review_batch_bundle['resources'] if row['id'] in BASELINE_3D69CB4_IDS - set(SEARCH_IDS)]
     assert len(task_51j) == 29 and sha256(canonical_json(task_51j)) == (
-        'f7754f3b385b7b94eab360b0b3dcf1fe164aa1cf25df4e89c1650f70256593f3')
+        '856638ca24b26dd7ea5b8186a96e686b3e09c26fca27e2eb9db91c9788299cdb')
     predecessor = [row for row in task_51j if row['id'] not in DISCOVERY_REVIEW_IDS]
     assert len(predecessor) == 24 and sha256(canonical_json(predecessor)) == TASK_51I_RESOURCES_SHA256
     retained = [item for item in predecessor if item['id'] not in PICKER_IDS]
     assert sha256(canonical_json(retained)) == TASK_51D2_RESOURCES_SHA256
     retained_names = set(placeholder_names(retained))
-    assert sha256(canonical_json([p for p in bundle['placeholders']
+    assert sha256(canonical_json([p for p in pre_review_batch_bundle['placeholders']
                                   if p['name'] in retained_names])) == TASK_51D2_PLACEHOLDERS_SHA256
 
 
 def test_v3_preserves_baseline_resources_and_placeholders(bundle):
-    """GW-60J-01. Pin the 3d69cb4 projection independently of subsequent route families."""
+    """GW-60J-01. Pin the 31 IDs of 3d69cb4 with extraction-unit, review batch and D-103 changes."""
     baseline = [row for row in bundle['resources'] if row['id'] in BASELINE_3D69CB4_IDS]
     assert {row['id'] for row in baseline} == BASELINE_3D69CB4_IDS
-    assert sha256(canonical_json(baseline)) == 'fd8252656d638689551ccecedc1d91a2fe46e3013b9ac12da931781b2f977cdc'
+    assert sha256(canonical_json(baseline)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
     assert bundle['resourcesSha256'] == sha256(canonical_json(bundle['resources']))
     names = set(placeholder_names(baseline))
     placeholders = [p for p in bundle['placeholders'] if p['name'] in names]
     assert sha256(canonical_json(placeholders)) == '7970011c8370f3286cabcbf07b87de750391be60c8760c708b7de9e9946b214c'
+
+
+def test_unit_changes_preserve_other_baseline_fields(pre_review_batch_bundle):
+    """GW-62D-BUNDLE. Same 31 IDs and unaffected fields as the reviewed 62d release."""
+    baseline = [copy.deepcopy(r) for r in pre_review_batch_bundle['resources'] if r['id'] in BASELINE_3D69CB4_IDS]
+    for row in baseline:
+        if row['id'] in ('mcp-managed-file-preview', 'mcp-managed-file-create',
+                         'mcp-managed-file-review-prepare', 'mcp-source-revision-prepare'):
+            plugins = row['body']['plugins']
+            del plugins['request-validation']['body_schema']['properties']['Arguments']
+            if row['id'] == 'mcp-source-revision-prepare':
+                del plugins['serverless-post-function']['functions']
+    assert len(baseline) == 31
+    assert sha256(canonical_json(baseline)) == '055cb3a100c5803e33d074dd674319ed9dfd910e3bc5de474eb18720b0b0b761'
 
 
 def test_retired_routes_are_declared_as_v2_metadata(bundle, resources):
@@ -97,27 +127,20 @@ def test_retired_routes_are_declared_as_v2_metadata(bundle, resources):
     assert {entry['supersededBy'] for entry in replacements} <= resources.keys()
 
 
-def test_obsolete_routes_pin_the_sanitized_export(bundle):
-    """GW-60J-03. Each historical ID has its own provenance and exact public match."""
+def test_obsolete_routes_pin_the_sanitized_export(bundle, resources):
+    """GW-60J-03 / GW-60m-b-05. The two obsolete related-search routes are retired by the 60u release.
+
+    After it the selector belongs to the governed mcp-related-search route, so this bundle no longer
+    lists them: if they were still installed, the executor's conflict check would stop the plan
+    (GATEWAY_ROUTE_CONFLICT) instead of overwriting or ignoring them.
+    """
     obsolete = [entry for entry in bundle['retired'] if entry['supersededBy'] is None]
-    revisions = {
-        'ouf-5708b3900d0f-001': '5708b3900d0f43d89801926d3f9554e110f4481f2a1cb08897cd2ec613dfa570',
-        'ouf-6f5155e48422-001': '6f5155e484228d958fd36b2c21b3538608cddc4d8ad2bb16fcacab860f86b01b',
-    }
-    assert [e['id'] for e in obsolete] == list(revisions)
+    assert obsolete == []
+    assert REMOVED_BY_60U.isdisjoint(e['id'] for e in bundle['retired'])
+    route = resources['mcp-related-search']
+    assert route['uri'] == '/internal/capabilities/v1/execute/urban.object.related_search'
+    assert route['methods'] == ['POST']
     assert [e['id'] for e in bundle['retired']] == sorted({e['id'] for e in bundle['retired']})
-    for entry in obsolete:
-        expected = {
-            'kind': 'routes', 'id': entry['id'], 'supersededBy': None,
-            'reason': 'Rotta disattivata, duplicata e senza consumatori. Il MCP non chiama questa URI.',
-            'match': {
-                'uri': '/internal/capabilities/v1/execute/urban.object.related_search', 'methods': ['POST'],
-                'uris': None, 'host': None, 'hosts': None, 'vars': None, 'priority': None,
-                'remote_addrs': None, 'filter_func': None, 'status': 0,
-                'labels': {'ouf_index': '001', 'ouf_managed': 'true', 'ouf_revision': revisions[entry['id']]},
-            },
-        }
-        assert canonical_json(entry) == canonical_json(expected)
     assert bundle['retiredSha256'] == sha256(canonical_json(bundle['retired']))
 
 
@@ -162,13 +185,12 @@ def test_adopted_route_ids_and_unique_selectors(resources):
             selectors[uri].append((route_id, methods, hosts))
 
 
-def test_release_resources_match_6ae4886_with_original_ids(bundle):
+def test_release_resources_match_6ae4886_with_original_ids(pre_review_batch_bundle):
     """GW-51D2-RESOURCE-PARITY."""
     original_ids = {adopted: original for original, adopted in ADOPTED_ROUTE_IDS.items()}
     retained_ids = BASELINE_3D69CB4_IDS.difference(PICKER_IDS, DISCOVERY_REVIEW_IDS, SEARCH_IDS)
     restored = [dict(item, id=original_ids.get(item['id'], item['id']))
-                for item in bundle['resources'] if item['id'] in BASELINE_3D69CB4_IDS
-                and item['id'] not in PICKER_IDS | set(DISCOVERY_REVIEW_IDS) | set(SEARCH_IDS)]
+                for item in pre_review_batch_bundle['resources'] if item['id'] in retained_ids]
     assert digest(canonical(ordered_resources(restored))) == BASELINE_RESOURCES_SHA256
 
 

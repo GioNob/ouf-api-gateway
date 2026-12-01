@@ -54,6 +54,7 @@ def family_routes(runtime, managed, secret_ref, delegation, owner, installation)
     metadata = runtime['x-ouf-installation']
     existing = {r['id']: r for r in managed['routes']}
     existing[UPLOAD_ID] = streaming_upload(runtime, secret_ref, delegation, owner)
+    existing[UPLOAD_ID]['desc'] = installation('gateway.managedUploadMediaTypes')
     routes = [policy_bundle(bindings[POLICY_BUNDLE_ID], metadata, secret_ref, installation)]
     settings = {'AUDIENCE': 'gateway.requiredAudience', 'MCP_WORKLOAD': 'iam.workloadClients.mcpServer',
                 'DELEGATION_KEY_ENV': 'gateway.delegationKeyEnv', 'OWNER_KEY_ENV': 'gateway.sourceRevisionOwnerKeyEnv'}

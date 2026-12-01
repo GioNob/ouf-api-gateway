@@ -19,6 +19,8 @@ from tools.release_family_semantic_mcp import CAPABILITIES, GET, SNAPSHOT, adopt
 
 INPUT = Path(__file__).resolve().parents[1] / '.codex-input'
 EXPORT = INPUT / 'live-routes-60c.json'
+# Frozen before-images with CI installation values, 4b39568 Arguments and 3d69cb4 Lua.
+FIXTURE = Path(__file__).with_name('fixtures') / 'semantic-mcp-before-60c.json'
 MANIFEST = INPUT / 'mcp-manifest-4b39568.json'
 CREATE = 'semantic-proposal-create'
 COMMIT, WORKFLOW = '1' * 40, '.github/workflows/ci.yml'
@@ -116,7 +118,7 @@ class ReleaseTests(unittest.TestCase):
         rows = [r for r in self.bundle['resources'] if r['id'] in BASE_3D69CB4]
         self.assertEqual({r['id'] for r in rows}, BASE_3D69CB4)
         self.assertEqual(hashlib.sha256(canonical_json(rows)).hexdigest(),
-                         'fd8252656d638689551ccecedc1d91a2fe46e3013b9ac12da931781b2f977cdc')
+                         'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c')
 
     @unittest.skipUnless(MANIFEST.is_file(), 'private source manifest unavailable')
     def test_snapshot_source(self):
@@ -203,10 +205,22 @@ class ReleaseTests(unittest.TestCase):
         replay(restore_plan(changes, self.desired, inventory(list(images.values()))), images)
         self.assertEqual(canonical_json(images), original)
 
-    @unittest.skipUnless(EXPORT.is_file(), 'private route export unavailable')
     def test_installed_plan_and_exact_return(self):
         """GW-60c-05. Recursive field audit and serialized PUT/readback of every before-image."""
-        raw = json.loads(EXPORT.read_bytes())
+        sources = (FIXTURE, EXPORT) if EXPORT.is_file() else (FIXTURE,)
+        for source in sources:
+            with self.subTest(source=source.name):
+                self.check_installed_plan_and_exact_return(json.loads(source.read_bytes()))
+
+    def test_review_rejects_unexpected_argument_drift(self):
+        raw = json.loads(FIXTURE.read_bytes())
+        review = next(route for route in raw if route['id'] == 'semantic-proposal-review')
+        args = review['plugins']['request-validation']['body_schema']['properties']['Arguments']
+        args['properties']['expectedRowVersion']['minimum'] = -1
+        with self.assertRaisesRegex(AssertionError, 'Arguments/properties/expectedRowVersion/minimum'):
+            self.check_installed_plan_and_exact_return(raw)
+
+    def check_installed_plan_and_exact_return(self, raw):
         installed = inventory_routes(inventory(copy.deepcopy(raw)))
         profile = export_profile(self.profile, installed)
         desired = load_release_routes(self.directory, COMMIT, WORKFLOW, '60', profile)
@@ -220,7 +234,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(list(changed_paths(installed[CREATE], reference)), [])
         changes = adoption_plan(desired, inventory(list(installed.values())))
         self.assertEqual({c.target_id: c.action for c in changes}, dict.fromkeys(SEMANTIC_MCP_IDS, 'update'))
-        arg = '/plugins/request-validation/body_schema/properties/Arguments/properties/'
+        arguments = '/plugins/request-validation/body_schema/properties/Arguments/'
+        arg = arguments + 'properties/'
         common = {'/labels/ouf-exposure', '/plugins/request-id', '/plugins/openid-connect/claim_validator/issuer',
                   '/plugins/request-validation/rejected_msg', '/plugins/serverless-post-function/functions/0',
                   arg + 'revisionId/pattern'}
@@ -245,7 +260,9 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(change.before['labels']['ouf-issuer'], issuer)
                 extra = {'/labels/ouf-issuer', '/plugins/serverless-pre-function/functions/1'}
                 if key == 'semantic-proposal-review':
-                    extra.add(arg + 'validationRunId/pattern')
+                    extra.update({arguments + 'oneOf', arguments + 'required', arg + 'batchAction',
+                                  arg + 'commandKey/pattern', arg + 'item', arg + 'reviewBatchId',
+                                  arg + 'reviewContextRef', arg + 'validationRunId/pattern'})
             self.assertEqual(set(changed_paths(change.before, change.after)), common | extra, key)
         images = copy.deepcopy(installed)
         replay(changes, images)

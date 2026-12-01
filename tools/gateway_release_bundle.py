@@ -96,7 +96,7 @@ def release_resources():
         'mcp': {'environment': {'MCP_OIDC_CLIENT_ID': clients['mcpServer']}},
         'gateway': {'issuerUrl': 'https://bundle-input-issuer.invalid',
                     'publicApiBaseUrl': 'https://bundle-input-api.invalid',
-                    'requiredAudience': 'bundle-input-audience'},
+                    'requiredAudience': 'bundle-input-audience', 'managedUploadMediaTypes': 'text/csv'},
     }
     runtime = apply_projection(compile_config(ROOT / 'ouf-config'), projection)
     secret_ref = '$ENV://BUNDLE_INPUT_OIDC'

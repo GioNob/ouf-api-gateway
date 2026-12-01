@@ -68,7 +68,7 @@ def test_published_terms_release(tmp_path):
         **{f'gateway.rateLimits.{group}.{field}': 'integer' for group in ('onboardingMcp', 'authorizationPolicyRead')
            for field in ('count', 'timeWindowSeconds')},
         **{f'gateway.rateLimits.{group}.{field}': 'integer' for group in THS_QUOTAS for field in ('count', 'timeWindowSeconds')},
-        'gateway.sourceRevisionOwnerKeyEnv': 'secret',
+        'gateway.sourceRevisionOwnerKeyEnv': 'secret', 'gateway.managedUploadMediaTypes': 'string',
         'gateway.semanticReadOwnerKeyEnv': 'secret',
         'gateway.semanticDiscoveryOwnerKeyEnv': 'secret', 'gateway.semanticProposalOwnerKeyEnv': 'secret', 'gateway.delegationKeyEnv': 'secret',
         'installationId': 'string', 'revision': 'string', 'gateway.requiredAudience': 'string',

@@ -93,6 +93,9 @@ def test_mcp_local_context_is_not_part_of_the_owner_command():
     required['required'] = required.get('required', []) + ['draftAssetRef']
     with pytest.raises(ValueError, match='optional MCP context'):
         dispatch_input_schema(row['capabilityId'], required)
+    del required['properties']['draftAssetRef']
+    with pytest.raises(ValueError, match='optional MCP context'):
+        dispatch_input_schema(row['capabilityId'], required)
 
 
 def test_release_rejects_mcp_local_context_on_the_wire(routes):

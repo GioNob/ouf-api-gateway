@@ -9,7 +9,7 @@ from ops.apisix import deploy_internal_m2m_routes as bulk, deploy_managed_file_t
 from ops.apisix import deploy_trusted_human_authorization as admin_api
 from ops.apisix import deploy_trusted_human_onboarding as onboarding, repair_managed_file_picker_login
 from tests.release_bundle_fixture import (
-    BASELINE_3D69CB4_IDS, THS_PAGES_IDS, canonical_json, ci_profile, load_release_routes, sha256,
+    BASELINE_3D69CB4_IDS, THS_PAGES_IDS, canonical_json, ci_profile, inventory_after_60u, load_release_routes, sha256,
 )
 from tests.test_execute_delegation import Denied, Engine, human, workload
 from tools.gateway_release_bundle import ROOT, generate
@@ -105,7 +105,7 @@ def test_baseline(artifact):
     resources = json.loads((artifact / 'bundle.json').read_bytes())['resources']
     baseline = [r for r in resources if r['id'] in BASELINE_3D69CB4_IDS]
     assert len(baseline) == len(BASELINE_3D69CB4_IDS) == 31
-    assert sha256(canonical_json(baseline)) == 'fd8252656d638689551ccecedc1d91a2fe46e3013b9ac12da931781b2f977cdc'
+    assert sha256(canonical_json(baseline)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
 
 
 def test_portable_family_contract(artifact):
@@ -175,7 +175,7 @@ def test_export_parity_plan_and_exact_return(artifact, ids, family_export):
         pytest.skip('supply the sanitized 98-route export to replay the installation')
     full_rows = json.loads(inventory_file.read_bytes())
     assert len(full_rows) == 98
-    live = by_id(full_rows)
+    live = inventory_after_60u(by_id(full_rows))
     if family_export:
         family_file = inputs / family_export
         if not family_file.exists():

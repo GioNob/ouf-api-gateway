@@ -1,5 +1,50 @@
 # Rilascio Gateway D-081
 
+## Unità di estrazione e upload XLSX (F1–F2, task-62d)
+
+La famiglia Onboarding MCP del bundle v3 pubblica le rotte POST esistenti `mcp-managed-file-profile` e
+`mcp-managed-file-upload`. Entrambe raggiungono l’owner Onboarding attraverso
+`/internal/capabilities/v1/execute/managed.file/{profile,upload}`.
+
+| Rotta | Argomenti inoltrati all’owner |
+| --- | --- |
+| `mcp-managed-file-preview` | `UNITS` richiede `profileId` e accetta `assetId`, `offset` e `limit`. `UNIT` richiede anche `unitRef` e ammette la paginazione per intervallo oppure per `distinctValuesCursor`. |
+| `mcp-managed-file-profile` | `readOptions.xlsx.headerRows` associa da 1 a 64 chiavi `sheet:<n>` a righe di intestazione numerate da 1. |
+| `mcp-managed-file-create` | `unitProfileRef` identifica l’unità. L’owner verifica la concordanza degli eventuali identificativi storici. |
+| `mcp-managed-file-review-prepare` | `unitProfileRef` e proposta `ouf.managed-unit-execution-proposal.v1`. Entrambi i rami ammettono `limits` assente o parziale e respingono campi sconosciuti. Il ramo storico conserva la forma senza `contract`. |
+| `mcp-source-revision-prepare` | La sostituzione accetta uno fra `unitProfileRef` e `assetRef`, conserva le regole per `newColumns` e inoltra `If-Match` da `expectedVersion`. Il ramo `changes` esclude la selezione dell’unità entrante. |
+
+Il Gateway firma e inoltra l’envelope JSON attraverso il binding esistente.
+`source.analysis.plan` è locale al MCP. Il controllo della disponibilità del
+profilo e della corrispondenza degli hash spetta all’owner. Per la review il
+compilatore combina la proposta storica di 59f in
+`contracts/mcp-discovery-review-capabilities.json` con i frammenti unità di
+`contracts/mcp-capabilities.json`. Per il profilo estende gli argomenti del
+manifest Onboarding R-050 con `readOptions`.
+
+**Registro D-065.** `gateway.managedUploadMediaTypes` è una stringa pubblica
+del profilo d’installazione. Contiene media type MIME minuscoli, separati da
+virgole, senza spazi o parametri. Il catalogo registra la pubblicazione come
+modalità di aggiornamento. Il profilo dev dichiara
+`text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`.
+Il profilo privato fornisce il proprio valore, coerente con MCP e Onboarding.
+La risoluzione del segnaposto mancante produce `GATEWAY_INSTALLATION_VALUE`.
+
+Il bundle colloca la stringa nel campo APISIX `desc` di
+`mcp-managed-file-upload`. Il Lua legge il valore dalla rotta selezionata,
+confronta l’intero `Content-Type` e inoltra l’header originale. Per il CSV
+firma con il dominio `ouf-managed-file-upload-v1.`. Per gli altri tipi
+ammessi firma anche `mediaType`, imposta `v=2` e usa il dominio
+`ouf-managed-file-upload-v2.`. Il Gateway risponde 400 per un tipo escluso.
+Restano attivi il limite di 10 MiB e `proxy-control.request_buffering=false`.
+La verifica del contenuto binario e la custodia spettano a Onboarding.
+
+Il contratto §3.3 prevede prima l’owner con entrambe le versioni
+della ricevuta, poi il Gateway, infine il MCP che imposta il media type del
+file. Al plan confrontare gli ID già in esercizio e il riferimento alla chiave
+owner con il profilo autorizzato. La prova di streaming sul runtime installato
+è descritta nel [gate degli upload](R4A_MANAGED_FILE_STREAMING_GATE.md).
+
 ## Discovery semantica e revisione onboarding (D-087, 51j)
 
 Il bundle v2 adotta gli ID APISIX `mcp-semantic-discovery-request`,
@@ -78,6 +123,40 @@ materializzatore, il bearer verso Onboarding e la quota `thsAuthorization` di GE
 I PET `GW-60f-b-01`, `GW-60f-b-02` e `GW-60f-b-03` verificano rispettivamente i corpi
 generati, la parità e il ritorno sull’inventario completo, e il rifiuto delle scritture legacy.
 
+### Lotto di revisione semantica (DN-L2-2, 59j)
+
+Il compilatore applica per ultime le due dichiarazioni di
+`contracts/mcp-semantic-review-batch-capabilities.json`, estratte in ordine
+dal manifest MCP 59i `1.19.0-semantic-review-batch-v1`. Il materializzatore
+usa gli stessi `Arguments` del catalogo `schemas/mcp-gateway-semantic-proposals-v1.json`.
+Il kernel MCP consuma `analysisId` prima del dispatch. Il Gateway lo esclude
+dalle proprietà comuni e da ciascun ramo chiuso di `oneOf`. Un campo locale
+in `required` fa fallire la compilazione anche se manca da `properties`.
+`reviewContextRef` e `expectedVersion` richiedono esattamente 64 cifre
+esadecimali minuscole. I pattern di `commandKey` e degli UUID richiedono
+la fine effettiva della stringa anche nel validatore PCRE di APISIX.
+
+| Capability | Forme accettate dal dispatch |
+| --- | --- |
+| `ouf.semantic.approval.request` | Singola con `revisionId`, oppure `ADD`, `REMOVE`, `SUBMIT`, `RESUBMIT` con `reviewContextRef`. Ogni comando richiede `commandKey`. |
+| `ouf.semantic.proposal.read` | Un solo selettore fra `commandKey`, `reviewContextRef` e `reviewBatchId`. Ogni forma ammette `expectedVersion`. Solo la lettura per lotto ammette `itemsOffset` intero da 0 a 4095. |
+
+Rispetto a `ead98dd` cambiano gli `Arguments` di `request-validation` su
+`semantic-proposal-review` e `mcp-semantic-read` nella configurazione compilata.
+Il bundle D-081 v3 adotta le due rotte materializzate con gli ID
+`semantic-proposal-review` e `semantic-proposal-read`. Il dispatch mantiene
+3 s e 64 KiB per la richiesta. La THS mantiene 10 s e 64 KiB. La forma
+singola e la lettura per comando restano valide durante il rilascio,
+senza migrazione (D-080). Il registro della configurazione conserva gli
+archivi esistenti (D-065). L'installazione usa i valori già previsti.
+
+| PET | Riscontro |
+| --- | --- |
+| `GW-59J-MANIFEST`, `GW-59J-LOCAL`, `GW-59J-SCHEMA`, `GW-59J-FORMS` | Impronta delle due righe, errore su contesto locale obbligatorio, parità dei due produttori e verdetti sulle forme e sui limiti. [Test degli schemi](../tests/test_semantic_review_batch_schemas.py) |
+| `GW-59J-PREDECESSOR`, `GW-59J-BUNDLE` | I primi rami 59i coincidono, prima della proiezione, con gli schemi MCP di `16c5228` e `cefa37c`. Ripristinando i soli `Arguments` precedenti si ritrovano le impronte della configurazione compilata e del bundle v3 del treno a `a1fd81c`. [Configurazione compilata](../tests/test_semantic_review_batch_schemas.py) e [bundle D-081](../tests/test_r2b_release.py) |
+| `GW-59J-LUA` | Il gate CI valuta lo stesso corpus, comprese le forme miste, i discriminanti `const`, la paginazione e le richieste del predecessore, con il validatore dell'immagine APISIX 3.18.0. [Gate Lua](../tests/test_apisix_lua_schema_parity.py) |
+| `GW-59J-PAGE` | Il gate HTTP verifica gli offset ricevuti dall'owner, il rifiuto prima dell'inoltro e l'integrità byte per byte di una risposta JSON da 100 KiB. [Gate HTTP](../tests/test_execute_apisix_live.py) |
+
 ## Rotte del rilascio
 
 | ID rotta | Metodo e percorso | Capability | Backend logico |
@@ -119,15 +198,20 @@ semantica, e l’esecutore rimuove solo una rotta con quei `vars` esatti. Bundle
 | `r4a-ingestion-human-run-read` | `trusted-human-ingestion-run-read` |
 | `r4a-ingestion-human-run-resume` | `trusted-human-ingestion-run-resume` |
 
-Le due copie disattivate della ricerca correlata hanno `supersededBy: null`.
+Una voce «obsoleta» ha `supersededBy: null`.
 Per ciascun ID il digest copre anche il motivo pubblico e il `match` letterale
 di selettori, stato ed etichette. Un campo assente nell’export vale `null`.
+Il rilascio 60u ha rimosso così le due copie disattivate della ricerca correlata
+(`ouf-5708b3900d0f-001`, `ouf-6f5155e48422-001`). Dal task 60m-b quel selettore
+appartiene alla rotta governata `mcp-related-search`, quindi le due voci escono
+dall’elenco: il bundle si rilascia dopo il 60u, e se le copie fossero ancora
+installate il controllo dei conflitti dell’esecutore fermerebbe il plan.
 Prima del rilascio v3 va attivato l’esecutore aggiornato di `ouf-deploy` (task-60k).
 Il plan HUMAN mostra l’ID e «da rimuovere (obsoleta: motivo)» oppure «già assente».
 L’apply verifica il corpo approvato e conferma ogni assenza. Al ritorno l’esecutore
 ripristina e rilegge il corpo del primo snapshot se l’ID è libero. Un corpo diverso
 richiede riconciliazione. Un ID già assente al primo plan resta assente.
-I PET `GW-60J-01`–`03` verificano la parità con `3d69cb4` e le quattro identità
+I PET `GW-60J-01`–`03` verificano i 31 ID di `3d69cb4` con i corpi aggiornati al 62d-b e al 59j e le quattro identità
 in `tests/test_r2b_release.py`. I PET `GW-60J-04`–`06` coprono gli errori statici,
 il caricamento in CI e i valori JSON letterali in `tests/test_gateway_release_bundle.py`.
 

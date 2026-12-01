@@ -44,6 +44,7 @@ def materialize_tls(route_binding, transport, *, certificate_pem, private_key_pe
     if transport['serverHostname'] == route_binding['upstream']['upstream_host']:
         raise TLSBootstrapDenied('DISTINCT_TLS_ROLE_IDENTITIES_REQUIRED')
     tls = plan['providerTLSRequirement']
+    rate_plugins = ['limit-count'] if any('limit-count' in route['plugins'] for route in plan['routes']) else []
     runtime = {'apisix': {
         'node_listen': [], 'enable_admin': False, 'enable_control': False,
         'enable_ipv6': address.version == 6, 'enable_http2': False,
@@ -51,7 +52,8 @@ def materialize_tls(route_binding, transport, *, certificate_pem, private_key_pe
                 'ssl_protocols': 'TLSv1.2 TLSv1.3', 'ssl_session_tickets': False,
                 'ssl_trusted_certificate': tls['apisixSSLTrustedCertificate']}},
         'deployment': {'role': 'data_plane', 'role_data_plane': {'config_provider': 'yaml'}},
-        'plugins': ['client-control', 'limit-count', 'openid-connect', 'serverless-pre-function', 'serverless-post-function'],
+        'plugins': ['client-control', *rate_plugins,
+                    'openid-connect', 'serverless-pre-function', 'serverless-post-function'],
         'nginx_config': {'envs': [route_binding['oidcSecretRef'].removeprefix('$ENV://'),
                                   route_binding['receiptKeyEnvironment']],
             'http_configuration_snippet': tls['nginxHTTPConfigurationSnippet']}}

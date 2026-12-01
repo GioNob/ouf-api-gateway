@@ -18,6 +18,8 @@ are recorded in `contracts/mcp-onboarding_mcp-capabilities.json`.
 * With an upload handle the MCP client sends the raw reader as `text/csv`.
   The upload route checks delegated authority, file ID, idempotency key,
   content type, length (1 byte to 10 MiB) and the syntax of the declared SHA-256.
+  A media type outside the upload allowlist receives HTTP 415 Unsupported Media
+  Type. Missing content type and other invalid upload metadata receive HTTP 400.
   Its signed receipt carries the expected hash and length for the owner.
   Request buffering is disabled. The APISIX installation must load
   `proxy-control`. The handoff dispatch remains separately governed.
@@ -46,7 +48,7 @@ receipt-key environment binding. Add the following fields before release.
 | GW-60b-04 | Removing CAPABILITIES, changing nested alternatives or reintroducing the profile key stops release generation |
 | GW-60b-05 | Standalone install and restore cannot write a family route |
 | GW-60b-06 | Both published upload Lua phases handle a CSV stream with body readers disabled |
-| GW-60b-07 | APISIX HTTP owner receives the validated envelopes or CSV and matching signed receipts. Policy reads require an allowed SERVICE |
+| GW-60b-07 | APISIX HTTP owner receives the validated envelopes or CSV and matching signed receipts. Upload returns 415 for unsupported media types and 400 for an invalid SHA-256 header. Policy reads require an allowed SERVICE |
 
 The tests are in `tests/test_release_family_onboarding_mcp.py`. GW-60b-02 uses
 the read-only export when supplied in the worktree. GW-60b-07 runs through

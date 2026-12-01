@@ -8,18 +8,18 @@ from pathlib import Path
 
 import pytest
 
+from tests.preview_adoption_fixture import PREVIEW, assert_preview_adoption, public_preview_pair
 from tests.release_bundle_fixture import (
     BASELINE_3D69CB4_IDS, ONBOARDING_IDS, canonical_json, ci_profile, load_release_routes, sha256,
 )
 from tools.apisix_request_schema import inline_dispatch_schema, verify_dispatch_arguments
 from tools.gateway_release_bundle import generate
-from tools.mcp_dispatch_contract import ONBOARDING_DISPATCH, ONBOARDING_MANIFEST, POLICY_BUNDLE_ID, UPLOAD_ID, envelope_refs
+from tools.mcp_dispatch_contract import MANIFEST, ONBOARDING_DISPATCH, ONBOARDING_MANIFEST, POLICY_BUNDLE_ID, UPLOAD_ID, envelope_refs
 from tools.plan_semantic_search import changed_paths
 from tools.release_family_onboarding_mcp import adoption_plan, restore_adoption
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPORT = ROOT / '.codex-input/live-routes-60b.json'
-PREVIEW = 'mcp-managed-file-preview'
 WORKFLOW = '.github/workflows/ci.yml'
 COMMIT = '1' * 40
 PROFILE_ID = 'mcp-managed-file-profile'
@@ -43,7 +43,7 @@ def test_baseline_and_snapshot(artifact):
     resources = json.loads((artifact / 'bundle.json').read_bytes())['resources']
     baseline = [r for r in resources if r['id'] in BASELINE_3D69CB4_IDS]
     assert {r['id'] for r in baseline} == BASELINE_3D69CB4_IDS
-    assert sha256(canonical_json(baseline)) == 'fd8252656d638689551ccecedc1d91a2fe46e3013b9ac12da931781b2f977cdc'
+    assert sha256(canonical_json(baseline)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
     snapshot = json.loads(ONBOARDING_MANIFEST.read_bytes())
     assert sha256(canonical_json(snapshot['capabilities'])) == '79b0639a09acd77deca7e463842d040b1447aeecfc22d61b55a2d3c4a8e4e0d6'
     assert snapshot['provenance']['commit'] == '4b395686ab1dccb80e37e63d26a8228b472d05ac'
@@ -85,11 +85,15 @@ def expected_wire(capability):
     rows = json.loads(ONBOARDING_MANIFEST.read_bytes())['capabilities']
     args, = (c['inputSchema'] for c in rows if c['capabilityId'] == capability)
     if capability == ONBOARDING_DISPATCH[PROFILE_ID]:
+        units = json.loads(MANIFEST.read_bytes())['capabilities']
+        extended, = (c['inputSchema'] for c in units if c['capabilityId'] == capability)
+        args['properties']['readOptions'] = extended['properties']['readOptions']
+        args['$defs'] = extended['$defs']
         del args['properties']['commandKey']
     return inline_dispatch_schema(envelope_refs(args))
 
 
-def assert_reviewed_changes(old, target, reference):
+def assert_reviewed_changes(old, target, reference, profile):
     # Construct the expected after-image independently from the installed configuration.
     expected = copy.deepcopy(old)
     route_id = old['id']
@@ -133,6 +137,14 @@ def assert_reviewed_changes(old, target, reference):
         fail = re.search(r'local function fail\(status\).*?\nend', diagnostic, re.S)[0]
         suffix = old_access.split(start)[1].replace('local function fail(status)\n    return ngx.exit(status)\nend', fail)
         plugins[key]['functions'] = [prefix + start + suffix]
+        if route_id == UPLOAD_ID:
+            # The extraction-unit release also replaces the streaming receipt function.
+            before_function, = plugins[key]['functions']
+            assert sha256(before_function.encode()) == 'eb0c7f1c3daf3b20f17ab83efb74294147f14ab593555163de3bb54ed10bc82b'
+            upload_function, = target['plugins'][key]['functions']
+            assert sha256(upload_function.encode()) == '8a4006dce4e3eef4988b9ecd68044de7237adb087f43de5064d91a6dc4fee0d0'
+            plugins[key]['functions'] = [upload_function]
+            expected['desc'] = profile['gateway.managedUploadMediaTypes']
         if route_id in ONBOARDING_DISPATCH:
             validation = plugins['request-validation']
             validation['rejected_msg'] = 'INVALID_TOOL_ARGUMENTS'
@@ -160,11 +172,11 @@ def exercise_export(directory, rows):
                 assert oidc[field] == '<redatto>'
                 oidc[field] = reference['plugins']['openid-connect'][field]
         if route_id == PREVIEW:
-            assert list(changed_paths(clean, reference)) == []
+            assert_preview_adoption(clean, reference)
         else:
             change, = (c for c in changes if c.target_id == route_id)
             assert next(changed_paths(clean, change.after), None) is not None
-            assert_reviewed_changes(clean, change.after, reference)
+            assert_reviewed_changes(clean, change.after, reference, profile)
             after[route_id] = change.after
     assert all(c.action == 'unchanged' for c in adoption_plan(desired, inventory(after.values())))
     for change in restore_adoption(changes, desired, inventory(after.values())):
@@ -176,8 +188,15 @@ def exercise_export(directory, rows):
 
 @pytest.mark.skipif(not EXPORT.exists(), reason='requires the private sanitized task-60b export')
 def test_export_plan_readback_restore(artifact):
-    """GW-60b-02. Recursive diff, seven updates, preview unchanged, exact before-images."""
+    """GW-60b-02. Recursive diff, seven updates, preview unit schema and exact before-images."""
     exercise_export(artifact, json.loads(EXPORT.read_bytes()))
+
+
+def test_preview_rejects_corrupt_export_arguments(artifact):
+    before, after = public_preview_pair(artifact)
+    before['plugins']['request-validation']['body_schema']['properties']['Arguments'] = {'type': 'null'}
+    with pytest.raises(AssertionError, match='historical preview Arguments differ'):
+        assert_preview_adoption(before, after)
 
 
 def test_conflict_and_concurrent_readback(artifact):
@@ -288,9 +307,16 @@ WIRE_CASES = {
 }
 
 
+PROFILE_ERROR = {'code': 'ONB_PROFILE_OPERATION_LIMIT', 'detail': 'synthetic owner detail'}
+
+
 def reply_onboarding_owner(handler, body):
     if not handler.headers.get('X-Test-Onboarding'):
         return False
+    if (handler.path == '/api/internal/v1/onboarding/managed-file-mcp/profile'
+            and 'readOptions' in json.loads(body)['Arguments']):
+        handler.reply(PROFILE_ERROR, status=422)
+        return True
     handler.reply({'path': handler.path, 'body': base64.b64encode(body).decode(),
                    'headers': {k.lower(): v for k, v in handler.headers.items()}})
     return True
@@ -334,11 +360,19 @@ def check_onboarding_http(release, request, token, installation):
         if route_id == UPLOAD_ID:
             assert received == CSV and receipt['fileId'] == 'file_fixture'
             assert receipt['expectedLength'] == len(CSV) and receipt['expectedHash'] == 'sha256:' + sha256(CSV)
-            for field, bad in [('Content-Type', 'multipart/form-data'), ('X-Content-SHA256', 'bad')]:
+            for field, bad, expected in [('Content-Type', 'multipart/form-data', 415),
+                                         ('X-Content-SHA256', 'bad', 400)]:
                 assert request('POST', route['uri'], body, token('SERVICE'), delegation,
-                               extra_headers={**headers, field: bad})[0] == 400
+                               extra_headers={**headers, field: bad})[0] == expected
         else:
             assert json.loads(received) == body and receipt['bodyHash'] == sha256(received)
+
+    profile = routes[PROFILE_ID]
+    arguments = dict(WIRE_CASES[PROFILE_ID][1], readOptions={'xlsx': {'headerRows': {'sheet:0': 2}}})
+    body = dispatch_body(profile['plugins']['request-validation']['body_schema'], arguments)
+    status, raw = request('POST', profile['uri'], body, token('SERVICE'), delegation,
+                          extra_headers={'X-Test-Onboarding': '1'})
+    assert status == 422 and raw == json.dumps(PROFILE_ERROR).encode()
 
     route = routes[POLICY_BUNDLE_ID]
     headers = {'X-Test-Onboarding': '1', 'X-OUF-Gateway-Verified': 'forged'}

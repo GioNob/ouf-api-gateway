@@ -11,7 +11,8 @@ from ops.apisix.deploy_semantic_human import ROUTES, install, validate_snapshot
 from ops.apisix.deploy_status_execute import apply_routes
 from tests.test_execute_delegation import Denied, Engine
 from tests.release_bundle_fixture import (
-    BASE_3D69CB4_IDS, THS_OWNER_IDS, THS_RECOVERY_IDS, canonical_json, ci_profile, load_release_routes, sha256,
+    BASE_3D69CB4_IDS, THS_OWNER_IDS, THS_RECOVERY_IDS, canonical_json, ci_profile, inventory_after_60u,
+    load_release_routes, sha256,
 )
 from tools.gateway_release_bundle import ROOT, generate
 from tools.plan_semantic_search import Change, changed_paths
@@ -71,10 +72,10 @@ def test_predecessor_and_adopted_ids(release):
     """GW-60h-01 / GW-60h-08. Freeze both explicit predecessors independently of other families."""
     resources = json.loads((release / 'bundle.json').read_bytes())['resources']
     old = [r for r in resources if r['id'] in BASE_3D69CB4_IDS]
-    assert sha256(canonical_json(old)) == 'fd8252656d638689551ccecedc1d91a2fe46e3013b9ac12da931781b2f977cdc'
+    assert sha256(canonical_json(old)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
     first_pass = BASE_3D69CB4_IDS.union(THS_OWNER_IDS)
     previous = [r for r in resources if r['id'] in first_pass]
-    assert sha256(canonical_json(previous)) == 'd23523057a28383f678b09bc262fcda058742ef5ef2c96724c72c3f3fce3bb0f'
+    assert sha256(canonical_json(previous)) == '169f20ac68e7cdd3040349b0dcc39981bd216762bfa4c49643f31835ecddec0a'
     ids = {r['id'] for r in resources}
     assert first_pass.union(THS_RECOVERY_IDS) <= ids
 
@@ -250,6 +251,7 @@ def test_full_export_selector_conflicts(release):
     """GW-60h-03 / GW-60h-07. Apply 51h to every desired route and every foreign inventory ID."""
     live = export('live-routes-all-98.json')
     assert len(live) == 98
+    live = inventory_after_60u(live)
     profile = export_profile(export('live-routes-60h.json') | export('live-routes-60h-b.json'))
     bundle = json.loads((release / 'bundle.json').read_bytes())
     desired = {r['id']: r for r in load_release_routes(
