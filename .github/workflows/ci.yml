@@ -70,10 +70,20 @@ jobs:
   config-contract:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      source-api-rate:
+        image: postgres:17-alpine
+        env: {POSTGRES_DB: source_api, POSTGRES_USER: source_api, POSTGRES_PASSWORD: ci-only-password}
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U source_api -d source_api" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      OUF_SOURCE_API_TEST_RATE_DSN: postgresql://source_api:ci-only-password@127.0.0.1:5432/source_api
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0  # The adapter rollback test loads the exact predecessor.
       - uses: actions/checkout@v4
         with:
           repository: GioNob/ouf-source-onboarding
@@ -85,14 +95,26 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
+      - name: Record pinned Psycopg startup authentication classification
+        run: python -m pytest -q -rP tests/test_source_api_adapter.py::test_rate_store_startup_authentication_with_pinned_psycopg
       - run: PYTHONPATH="$PWD" AUTHORIZATION_PAIRWISE_ROOT="$PWD/.pairwise/authorization" pytest -q tests/test_authorization_gateway_pairwise.py
       - name: Install ripgrep (no longer preinstalled on GitHub-hosted runners)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - run: bash scripts/verify.sh
       - name: Generate Gateway release bundle from the tested checkout
-        run: >-
-          python3 -m tools.gateway_release_bundle --output "$RUNNER_TEMP/gateway-release-bundle"
-          --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID"
+        env:
+          OUF_GATEWAY_INCLUDE_SOURCE_API: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API }}
+          OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION }}
+          OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE }}
+          OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ: ${{ vars.OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ }}
+        run: |
+          options=()
+          if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API" == 'true' ]]; then options+=(--include-source-api); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION" == 'true' ]]; then options+=(--include-source-api-conversation); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE" == 'true' ]]; then options+=(--include-schema-change); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ" == 'true' ]]; then options+=(--include-handoff-outcome-read); fi
+          python3 -m tools.gateway_release_bundle --output "$RUNNER_TEMP/gateway-release-bundle" \
+            --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID" "${options[@]}"
       - name: Real APISIX OIDC, delegation and dispatch contract gate
         env:
           OUF_GATEWAY_RELEASE_BUNDLE: ${{ runner.temp }}/gateway-release-bundle
@@ -103,6 +125,11 @@ jobs:
             echo "APISIX cold start $run/3"
             python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute || exit $?
           done
+      - name: D-110 schema change routes through APISIX
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+          OUF_GATEWAY_SCHEMA_CHANGE_TEST: '1'
+        run: python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
       - name: APISIX Lua validator parity on every dispatch schema (current and in-service MCP)
         env:
           OUF_APISIX_LIVE_TEST: '1'

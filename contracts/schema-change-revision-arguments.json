@@ -1,0 +1,15 @@
+{
+  "incidentKey": {"type": "string", "pattern": "^ingestion:[A-Za-z0-9._:-]{1,419}$"},
+  "observedSchemaRef": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/%+~-]{0,511}$"},
+  "unitProfileRef": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["profileId", "profileVersion", "unitRef", "schemaHash"],
+    "properties": {
+      "profileId": {"type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},
+      "profileVersion": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+      "unitRef": {"enum": ["collection:0"]},
+      "schemaHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+    }
+  }
+}
