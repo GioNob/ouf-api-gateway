@@ -595,13 +595,83 @@ def test_success_responses_must_declare_a_consistent_schema_version(env, reply, 
 
 # --- limits -------------------------------------------------------------------------------
 
+def test_rate_store_rejects_italian_startup_error_without_sqlstate(monkeypatch):
+    with socket.socket() as listener:
+        listener.bind(('127.0.0.1', 0))
+        listener.listen()
+        listener.settimeout(6)
+        endpoint = listener.getsockname()
+        lookups = []
+
+        def resolve(host, port, *args, **kwargs):
+            lookups.append((host, int(port)))
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', endpoint)]
+
+        def reject():
+            client, _ = listener.accept()
+            with client, client.makefile('rb') as startup:
+                client.settimeout(3)
+                size = int.from_bytes(startup.read(4), 'big')
+                assert startup.read(size - 4).startswith(b'\x00\x03')
+                fields = b"SFATAL\x00MAutenticazione rifiutata per l'utente di prova\x00\x00"
+                client.sendall(b'E' + (len(fields) + 4).to_bytes(4, 'big') + fields)
+            probe, _ = listener.accept()
+            with probe:
+                probe.settimeout(3)
+                assert probe.recv(1) == b''
+
+        monkeypatch.delenv('PGHOSTADDR', raising=False)
+        monkeypatch.setattr(socket, 'getaddrinfo', resolve)
+        connector = partial(sa._connect_rate_database, '', host='quota.example.invalid', port=endpoint[1],
+                            dbname='fixture', user='fixture', sslmode='disable', gssencmode='disable')
+        rates = sa.PostgresBindingRates(ADMISSION.installation, connector)
+        record = sa.load_registry(json.dumps(registry()).encode())[1][REF]
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            server = pool.submit(reject)
+            with pytest.raises(sa.SourceFailure) as caught:
+                rates.charge(record)
+            server.result()
+
+    failure = caught.value
+    assert failure.status == 403 and failure.body() == b'{"code":"SOURCE_ADMISSION_DENIED"}'
+    assert failure.headers() == {}
+    assert failure.log == 'BINDING_RATE_STORE_SERVER_REJECTED_NO_SQLSTATE'
+    assert lookups == [('quota.example.invalid', endpoint[1])]
+
+
+def test_rate_store_closed_tcp_port_is_unavailable(monkeypatch):
+    connect = socket.socket.connect
+    probes = []
+
+    def observe_probe(sock, endpoint):
+        probes.append((endpoint, sock.gettimeout()))
+        return connect(sock, endpoint)
+
+    monkeypatch.setattr(socket.socket, 'connect', observe_probe)
+    # Bind without listening to reserve the port while both connection attempts fail.
+    with socket.socket() as closed:
+        host = '127.0.0.1'
+        closed.bind((host, 0))
+        port = closed.getsockname()[1]
+        connector = partial(sa._connect_rate_database, '', host=host, hostaddr=host, port=port,
+                            dbname='fixture', user='fixture', sslmode='disable', gssencmode='disable')
+        rates = sa.PostgresBindingRates(ADMISSION.installation, connector)
+        record = sa.load_registry(json.dumps(registry()).encode())[1][REF]
+        with pytest.raises(sa.SourceFailure) as caught:
+            rates.charge(record)
+
+    failure = caught.value
+    assert failure.status == 503 and failure.body() == b'{"code":"SOURCE_UNAVAILABLE"}'
+    assert failure.log == 'BINDING_RATE_STORE_UNAVAILABLE'
+    assert probes == [((host, port), 2)]
+
+
 def test_rate_store_password_rejection_denies_admission(env):
-    from psycopg import connect
 
     dsn = os.environ.get('OUF_SOURCE_API_TEST_RATE_DSN')
     if not dsn:
         pytest.skip('requires a disposable PostgreSQL database')
-    connector = partial(connect, dsn, password='rejected-fixture-' + uuid.uuid4().hex)
+    connector = partial(sa._connect_rate_database, dsn, password='rejected-fixture-' + uuid.uuid4().hex)
     rates = sa.PostgresBindingRates(ADMISSION.installation, connector)
     env.limiter = sa.BindingLimiter(env.config.state_directory, rates.charge)
 
@@ -610,7 +680,7 @@ def test_rate_store_password_rejection_denies_admission(env):
     assert failure.status == 403
     assert failure.body() == b'{"code":"SOURCE_ADMISSION_DENIED"}'
     assert failure.headers() == {}
-    assert failure.log == 'ADAPTER_CONFIGURATION_INVALID'
+    assert failure.log in ('ADAPTER_CONFIGURATION_INVALID', 'BINDING_RATE_STORE_SERVER_REJECTED_NO_SQLSTATE')
     assert env.network.lookups == []
 
 
@@ -629,7 +699,7 @@ def test_shared_rate_limit_across_replicas_and_restart(env):
     first_state = env.config.state_directory
     second_state = env.tmp / 'replica-state'
     second_state.mkdir(mode=0o700)
-    charge = partial(connect, dsn)
+    charge = partial(sa._connect_rate_database, dsn)
 
     def replica(state, connector=charge):
         return sa.BindingLimiter(state, sa.PostgresBindingRates(installation, connector).charge)

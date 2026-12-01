@@ -561,6 +561,58 @@ def target_of(request):
 
 # --- limits -----------------------------------------------------------------------------
 
+def _rate_store_tcp_reachable(pgconn, attempt, timeout):
+    from psycopg import pq
+    from psycopg.conninfo import conninfo_to_dict
+
+    try:
+        if pgconn is not None and pgconn.hostaddr and pgconn.port:
+            address, port = pgconn.hostaddr.decode('ascii'), pgconn.port
+        elif attempt is not None:
+            params = conninfo_to_dict(attempt)
+            address = params.get('hostaddr') or os.environ.get('PGHOSTADDR') or params.get('host')
+            port = params.get('port')
+            if not port:
+                if params.get('service') or os.environ.get('PGSERVICE'):
+                    return False  # The effective port is unavailable without the libpq snapshot.
+                port = next(option.val or option.compiled for option in pq.Conninfo.get_defaults()
+                            if option.keyword == b'port')
+        else:
+            return False  # DNS failed before the driver had an address to try.
+        address = ipaddress.ip_address(address)
+        port = int(port)
+        if not 1 <= port <= 65535:
+            return False
+        family = socket.AF_INET if address.version == 4 else socket.AF_INET6
+        with socket.socket(family, socket.SOCK_STREAM) as probe:
+            probe.settimeout(timeout)
+            probe.connect((str(address), port))
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _connect_rate_database(conninfo, *, connect_timeout, **options):
+    from psycopg import Connection, OperationalError
+
+    attempt = None
+
+    class RateConnection(Connection):
+        @classmethod
+        def _connect_gen(cls, resolved_conninfo, **kwargs):
+            # Psycopg can raise a connect timeout without attaching its libpq snapshot.
+            nonlocal attempt
+            attempt = resolved_conninfo
+            return super()._connect_gen(resolved_conninfo, **kwargs)
+
+    try:
+        return RateConnection.connect(conninfo, connect_timeout=connect_timeout, **options)
+    except OperationalError as error:
+        if error.sqlstate is None and _rate_store_tcp_reachable(error.pgconn, attempt, connect_timeout):
+            raise SourceFailure('SOURCE_ADMISSION_DENIED', log='BINDING_RATE_STORE_SERVER_REJECTED_NO_SQLSTATE') from None
+        raise
+
+
 class PostgresBindingRates:
     """Charge the shared sliding window before a worker can contact the source."""
 
@@ -577,10 +629,7 @@ class PostgresBindingRates:
                 result = conn.execute('select ouf_source_api.charge(%s, %s)',
                                       (key, binding.limits.max_requests_per_minute)).fetchone()
         except OperationalError as error:
-            # Psycopg can surface a startup failure as libpq text without a SQLSTATE.
-            if error.sqlstate == '28P01' or (
-                    error.sqlstate is None and re.search(r'\bFATAL:[ \t]+password authentication failed for user "',
-                                                         str(error))):
+            if error.sqlstate == '28P01':
                 raise ConfigurationDenied('BINDING_RATE_STORE_CONFIGURATION_INVALID') from None
             # A lost reply may have charged the request. Never replay it or contact the source.
             raise SourceFailure('SOURCE_UNAVAILABLE', log='BINDING_RATE_STORE_UNAVAILABLE') from None
@@ -971,9 +1020,9 @@ def dispatch(config, method, target, headers, body, *, trace=None, resolver=sock
         if limiter is None:
             if config.rate_database is None:
                 raise ConfigurationDenied('BINDING_RATE_STORE_REQUIRED')
-            from psycopg import connect
             rates = PostgresBindingRates(config.admission.installation,
-                                         partial(connect, config.rate_database, sslmode='verify-full', gssencmode='disable'))
+                                         partial(_connect_rate_database, config.rate_database,
+                                                 sslmode='verify-full', gssencmode='disable'))
             limiter = BindingLimiter(config.state_directory, rates.charge)
         with limiter.admit(binding):
             token = config.credential(binding)
