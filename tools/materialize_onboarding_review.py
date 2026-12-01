@@ -157,7 +157,7 @@ def materialize(existing, runtime, delegation_key_env, owner_key_env, *, use_rou
         # The November 8 apply left this route's installed function intact.
         source = 'execute_managed_file_retained' if mode == 'review-read' else 'execute_managed_file'
         post = function(source, installation, delegation_key_env, owner_key_env,
-                        use_route_labels=use_route_labels)
+                        use_route_labels=use_route_labels, spatial_review=mode == 'review-prepare')
         route['plugins']['serverless-post-function'] = {'phase': 'access', 'functions': [post]}
         route['plugins']['proxy-rewrite'] = {'uri': path}
         if mode == 'review-prepare':

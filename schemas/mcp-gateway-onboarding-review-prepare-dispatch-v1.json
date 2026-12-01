@@ -71,141 +71,247 @@
           "description": "Use the current lock version and a fresh commandKey. WITHDRAW retires an unpublished DRAFT, IN_REVIEW or APPROVED candidate. RESTART_DRAFT creates a draft from the latest eligible REJECTED initial candidate before first publication. Onboarding checks ownership, state and lineage."
         },
         "executionProposal": {
-          "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "$id": "urn:ouf:managed-file-execution-proposal:typed-csv:v2",
-          "description": "Preparation only. CSV cells remain lexical in RAW; explicitly configured string, decimal and date mappings determine materialization types. Owner checks property/access/source/tenant and exact semantic references. No approval, publication, compatibility attestation or runtime authority is issued.",
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "semanticBindings",
-            "semanticPublicationSetRef",
-            "udp",
-            "limits"
-          ],
-          "properties": {
-            "semanticBindings": {
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "semanticId",
-                  "semanticVersion",
-                  "revisionId",
-                  "publicationSetId"
-                ],
-                "properties": {
-                  "semanticId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 2048,
-                    "pattern": "^[^@\\s]+$"
-                  },
-                  "semanticVersion": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 2048,
-                    "pattern": "^[^@\\s]+$"
-                  },
-                  "revisionId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-                  },
-                  "publicationSetId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-                  }
-                }
-              }
-            },
-            "semanticPublicationSetRef": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-            },
-            "udp": {
+          "oneOf": [
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "$id": "urn:ouf:managed-file-execution-proposal:typed-csv:v2",
+              "description": "Preparation only. CSV cells remain lexical in RAW; explicitly configured string, decimal and date mappings determine materialization types. Owner checks property/access/source/tenant and exact semantic references. No approval, publication, compatibility attestation or runtime authority is issued.",
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "resolution",
-                "materialization"
+                "semanticBindings",
+                "semanticPublicationSetRef",
+                "udp"
               ],
               "properties": {
-                "resolution": {
+                "semanticBindings": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "semanticId",
+                      "semanticVersion",
+                      "revisionId",
+                      "publicationSetId"
+                    ],
+                    "properties": {
+                      "semanticId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048,
+                        "pattern": "^[^@\\s]+$"
+                      },
+                      "semanticVersion": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048,
+                        "pattern": "^[^@\\s]+$"
+                      },
+                      "revisionId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "publicationSetId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      }
+                    }
+                  }
+                },
+                "semanticPublicationSetRef": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "udp": {
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "strategyId",
-                    "strategyVersion",
-                    "policyRef",
-                    "governedIdentity"
+                    "resolution",
+                    "materialization"
                   ],
                   "properties": {
-                    "strategyId": {
-                      "const": "GOVERNED_IDENTITY"
-                    },
-                    "strategyVersion": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 2048
-                    },
-                    "policyRef": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 2048
-                    },
-                    "governedIdentity": {
+                    "resolution": {
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "ref",
-                        "version",
-                        "tenantId",
-                        "canonicalClass",
-                        "sourceId",
-                        "maxCandidates",
-                        "allowAutoNew",
-                        "signals",
-                        "sufficientRules"
+                        "strategyId",
+                        "strategyVersion",
+                        "policyRef",
+                        "governedIdentity"
                       ],
                       "properties": {
-                        "ref": {
+                        "strategyId": {
+                          "const": "GOVERNED_IDENTITY"
+                        },
+                        "strategyVersion": {
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 2048
                         },
-                        "version": {
+                        "policyRef": {
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 2048
                         },
-                        "tenantId": {
+                        "governedIdentity": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "ref",
+                            "version",
+                            "tenantId",
+                            "canonicalClass",
+                            "sourceId",
+                            "maxCandidates",
+                            "allowAutoNew",
+                            "signals",
+                            "sufficientRules"
+                          ],
+                          "properties": {
+                            "ref": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "version": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "tenantId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "canonicalClass": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "sourceId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "maxCandidates": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000
+                            },
+                            "allowAutoNew": {
+                              "type": "boolean"
+                            },
+                            "signals": {
+                              "type": "array",
+                              "minItems": 1,
+                              "maxItems": 1024,
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "id",
+                                  "semanticRef",
+                                  "comparator",
+                                  "excludesOnDisagreement",
+                                  "uniqueWithinScope",
+                                  "assertionRef"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2048
+                                  },
+                                  "semanticRef": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2048
+                                  },
+                                  "comparator": {
+                                    "type": "string",
+                                    "enum": [
+                                      "CONCEPT",
+                                      "TEXT_V1",
+                                      "DECIMAL_V1",
+                                      "JSON_V1"
+                                    ]
+                                  },
+                                  "excludesOnDisagreement": {
+                                    "const": false
+                                  },
+                                  "uniqueWithinScope": {
+                                    "const": false
+                                  },
+                                  "assertionRef": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2048
+                                  }
+                                }
+                              }
+                            },
+                            "sufficientRules": {
+                              "type": "array",
+                              "minItems": 1,
+                              "maxItems": 32,
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "id",
+                                  "signalIds",
+                                  "assertionRef"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2048
+                                  },
+                                  "signalIds": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "maxItems": 32,
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 2048
+                                    },
+                                    "uniqueItems": true
+                                  },
+                                  "assertionRef": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2048
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "materialization": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "policyRef",
+                        "properties",
+                        "bitemporalProperties",
+                        "checkpointInterval"
+                      ],
+                      "properties": {
+                        "policyRef": {
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 2048
                         },
-                        "canonicalClass": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 2048
-                        },
-                        "sourceId": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 2048
-                        },
-                        "maxCandidates": {
-                          "type": "integer",
-                          "minimum": 1,
-                          "maximum": 1000
-                        },
-                        "allowAutoNew": {
-                          "type": "boolean"
-                        },
-                        "signals": {
+                        "properties": {
                           "type": "array",
                           "minItems": 1,
                           "maxItems": 1024,
@@ -213,68 +319,43 @@
                             "type": "object",
                             "additionalProperties": false,
                             "required": [
-                              "id",
-                              "semanticRef",
-                              "comparator",
-                              "excludesOnDisagreement",
-                              "uniqueWithinScope",
-                              "assertionRef"
+                              "sourceField",
+                              "propertyIri",
+                              "datatype",
+                              "accessLabel",
+                              "authorityOrder"
                             ],
                             "properties": {
-                              "id": {
+                              "sourceField": {
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 2048
                               },
-                              "semanticRef": {
+                              "propertyIri": {
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 2048
                               },
-                              "comparator": {
-                                "type": "string",
+                              "datatype": {
                                 "enum": [
-                                  "CONCEPT",
-                                  "TEXT_V1",
-                                  "DECIMAL_V1",
-                                  "JSON_V1"
+                                  "http://www.w3.org/2001/XMLSchema#string",
+                                  "http://www.w3.org/2001/XMLSchema#decimal",
+                                  "http://www.w3.org/2001/XMLSchema#date"
                                 ]
                               },
-                              "excludesOnDisagreement": {
-                                "const": false
-                              },
-                              "uniqueWithinScope": {
-                                "const": false
-                              },
-                              "assertionRef": {
+                              "accessLabel": {
                                 "type": "string",
-                                "minLength": 1,
-                                "maxLength": 2048
-                              }
-                            }
-                          }
-                        },
-                        "sufficientRules": {
-                          "type": "array",
-                          "minItems": 1,
-                          "maxItems": 32,
-                          "items": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "required": [
-                              "id",
-                              "signalIds",
-                              "assertionRef"
-                            ],
-                            "properties": {
-                              "id": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 2048
+                                "enum": [
+                                  "OPEN",
+                                  "ANONYMOUS",
+                                  "PERSONAL",
+                                  "SENSITIVE",
+                                  "RESTRICTED"
+                                ]
                               },
-                              "signalIds": {
+                              "authorityOrder": {
                                 "type": "array",
-                                "minItems": 1,
+                                "minItems": 0,
                                 "maxItems": 32,
                                 "items": {
                                   "type": "string",
@@ -282,101 +363,45 @@
                                   "maxLength": 2048
                                 },
                                 "uniqueItems": true
-                              },
-                              "assertionRef": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 2048
                               }
                             }
                           }
+                        },
+                        "bitemporalProperties": {
+                          "type": "array",
+                          "minItems": 0,
+                          "maxItems": 0,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2048
+                          }
+                        },
+                        "checkpointInterval": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
                         }
                       }
                     }
                   }
                 },
-                "materialization": {
+                "limits": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": [
-                    "policyRef",
-                    "properties",
-                    "bitemporalProperties",
-                    "checkpointInterval"
-                  ],
+                  "description": "Onboarding derives ceilings from the file profile. Supply only tighter limits at or above the observed file values.",
                   "properties": {
-                    "policyRef": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 2048
+                    "maxRows": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000000
                     },
-                    "properties": {
-                      "type": "array",
-                      "minItems": 1,
-                      "maxItems": 1024,
-                      "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": [
-                          "sourceField",
-                          "propertyIri",
-                          "datatype",
-                          "accessLabel",
-                          "authorityOrder"
-                        ],
-                        "properties": {
-                          "sourceField": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 2048
-                          },
-                          "propertyIri": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 2048
-                          },
-                          "datatype": {
-                            "enum": [
-                              "http://www.w3.org/2001/XMLSchema#string",
-                              "http://www.w3.org/2001/XMLSchema#decimal",
-                              "http://www.w3.org/2001/XMLSchema#date"
-                            ]
-                          },
-                          "accessLabel": {
-                            "type": "string",
-                            "enum": [
-                              "OPEN",
-                              "ANONYMOUS",
-                              "PERSONAL",
-                              "SENSITIVE",
-                              "RESTRICTED"
-                            ]
-                          },
-                          "authorityOrder": {
-                            "type": "array",
-                            "minItems": 0,
-                            "maxItems": 32,
-                            "items": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2048
-                            },
-                            "uniqueItems": true
-                          }
-                        }
-                      }
+                    "maxColumns": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10000
                     },
-                    "bitemporalProperties": {
-                      "type": "array",
-                      "minItems": 0,
-                      "maxItems": 0,
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 2048
-                      }
-                    },
-                    "checkpointInterval": {
+                    "maxCellChars": {
                       "type": "integer",
                       "minimum": 1,
                       "maximum": 1000000
@@ -385,35 +410,717 @@
                 }
               }
             },
-            "limits": {
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "description": "Preparation for a managed extraction unit. The owner checks the mappings and exact semantic references before review.",
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "maxRows",
-                "maxColumns",
-                "maxCellChars"
+                "semanticBindings",
+                "semanticPublicationSetRef",
+                "udp",
+                "contract"
               ],
               "properties": {
-                "maxRows": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 1000000
+                "semanticBindings": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "semanticId",
+                      "semanticVersion",
+                      "revisionId",
+                      "publicationSetId"
+                    ],
+                    "properties": {
+                      "semanticId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048,
+                        "pattern": "^[^@\\s]+$"
+                      },
+                      "semanticVersion": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048,
+                        "pattern": "^[^@\\s]+$"
+                      },
+                      "revisionId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "publicationSetId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      }
+                    }
+                  }
                 },
-                "maxColumns": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 10000
+                "semanticPublicationSetRef": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                 },
-                "maxCellChars": {
+                "udp": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "resolution",
+                    "materialization"
+                  ],
+                  "properties": {
+                    "resolution": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "strategyId",
+                        "strategyVersion",
+                        "policyRef",
+                        "governedIdentity"
+                      ],
+                      "properties": {
+                        "strategyId": {
+                          "const": "GOVERNED_IDENTITY"
+                        },
+                        "strategyVersion": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2048
+                        },
+                        "policyRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2048
+                        },
+                        "governedIdentity": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "ref",
+                            "version",
+                            "tenantId",
+                            "canonicalClass",
+                            "sourceId",
+                            "maxCandidates",
+                            "allowAutoNew",
+                            "signals",
+                            "sufficientRules"
+                          ],
+                          "properties": {
+                            "ref": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "version": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "tenantId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "canonicalClass": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "sourceId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            },
+                            "maxCandidates": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000
+                            },
+                            "allowAutoNew": {
+                              "type": "boolean"
+                            },
+                            "signals": {
+                              "type": "array",
+                              "minItems": 1,
+                              "maxItems": 1024,
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "id",
+                                  "semanticRef",
+                                  "comparator",
+                                  "excludesOnDisagreement",
+                                  "uniqueWithinScope",
+                                  "assertionRef"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2048
+                                  },
+                                  "semanticRef": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2048
+                                  },
+                                  "comparator": {
+                                    "type": "string",
+                                    "enum": [
+                                      "CONCEPT",
+                                      "TEXT_V1",
+                                      "DECIMAL_V1",
+                                      "JSON_V1"
+                                    ]
+                                  },
+                                  "excludesOnDisagreement": {
+                                    "const": false
+                                  },
+                                  "uniqueWithinScope": {
+                                    "const": false
+                                  },
+                                  "assertionRef": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2048
+                                  }
+                                }
+                              }
+                            },
+                            "sufficientRules": {
+                              "type": "array",
+                              "minItems": 1,
+                              "maxItems": 32,
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "id",
+                                  "signalIds",
+                                  "assertionRef"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2048
+                                  },
+                                  "signalIds": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "maxItems": 32,
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 2048
+                                    },
+                                    "uniqueItems": true
+                                  },
+                                  "assertionRef": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2048
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "materialization": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "policyRef",
+                        "properties",
+                        "bitemporalProperties",
+                        "checkpointInterval"
+                      ],
+                      "properties": {
+                        "policyRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2048
+                        },
+                        "properties": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 1024,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "sourceField",
+                              "propertyIri",
+                              "datatype",
+                              "accessLabel",
+                              "authorityOrder"
+                            ],
+                            "properties": {
+                              "sourceField": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2048
+                              },
+                              "propertyIri": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2048
+                              },
+                              "datatype": {
+                                "enum": [
+                                  "http://www.w3.org/2001/XMLSchema#string",
+                                  "http://www.w3.org/2001/XMLSchema#decimal",
+                                  "http://www.w3.org/2001/XMLSchema#date",
+                                  "http://www.opengis.net/ont/geosparql#geoJSONLiteral"
+                                ]
+                              },
+                              "accessLabel": {
+                                "type": "string",
+                                "enum": [
+                                  "OPEN",
+                                  "ANONYMOUS",
+                                  "PERSONAL",
+                                  "SENSITIVE",
+                                  "RESTRICTED"
+                                ]
+                              },
+                              "authorityOrder": {
+                                "type": "array",
+                                "minItems": 0,
+                                "maxItems": 32,
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 2048
+                                },
+                                "uniqueItems": true
+                              }
+                            }
+                          }
+                        },
+                        "bitemporalProperties": {
+                          "type": "array",
+                          "minItems": 0,
+                          "maxItems": 0,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2048
+                          }
+                        },
+                        "checkpointInterval": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        }
+                      }
+                    },
+                    "spatial": {
+                      "$ref": "#/properties/Arguments/$defs/managedUnitSpatial"
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "if": {
+                        "not": {
+                          "required": [
+                            "spatial"
+                          ]
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "materialization": {
+                            "properties": {
+                              "properties": {
+                                "items": {
+                                  "properties": {
+                                    "datatype": {
+                                      "enum": [
+                                        "http://www.w3.org/2001/XMLSchema#string",
+                                        "http://www.w3.org/2001/XMLSchema#decimal",
+                                        "http://www.w3.org/2001/XMLSchema#date"
+                                      ]
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "limits": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Onboarding derives ceilings from the file profile. Supply only tighter limits at or above the observed file values.",
+                  "properties": {
+                    "maxRows": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000000
+                    },
+                    "maxColumns": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10000
+                    },
+                    "maxCellChars": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000000
+                    }
+                  }
+                },
+                "contract": {
+                  "const": "ouf.managed-unit-execution-proposal.v1"
+                }
+              }
+            }
+          ]
+        },
+        "unitProfileRef": {
+          "$ref": "#/properties/Arguments/$defs/unitProfileRef"
+        }
+      },
+      "$defs": {
+        "uuid": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "unitRef": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^(table|sheet|layer|collection):(0|[1-9][0-9]{0,3})$"
+        },
+        "unitProfileRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "profileId",
+            "profileVersion",
+            "unitRef",
+            "schemaHash"
+          ],
+          "properties": {
+            "profileId": {
+              "$ref": "#/properties/Arguments/$defs/uuid"
+            },
+            "profileVersion": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "unitRef": {
+              "$ref": "#/properties/Arguments/$defs/unitRef"
+            },
+            "schemaHash": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        "managedUnitSpatial": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "policyRef",
+            "geometry",
+            "relationships"
+          ],
+          "properties": {
+            "policyRef": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "relationships": {
+              "const": []
+            },
+            "geometry": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "sourceField",
+                "expectedSourceCrs",
+                "canonicalSrid",
+                "normalizationVersion",
+                "accessLabel",
+                "crsPolicy"
+              ],
+              "properties": {
+                "sourceField": {
+                  "type": "string",
+                  "format": "uri",
+                  "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+                },
+                "expectedSourceCrs": {
+                  "type": "string",
+                  "pattern": "^EPSG:[1-9][0-9]{0,5}$"
+                },
+                "canonicalSrid": {
                   "type": "integer",
                   "minimum": 1,
-                  "maximum": 1000000
+                  "maximum": 999999
+                },
+                "normalizationVersion": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "accessLabel": {
+                  "enum": [
+                    "OPEN",
+                    "ANONYMOUS",
+                    "PERSONAL",
+                    "SENSITIVE",
+                    "RESTRICTED"
+                  ]
+                },
+                "geometryRole": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                  "default": "PRIMARY"
+                },
+                "crsPolicy": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "sourceAxisOrder",
+                    "mismatchAction"
+                  ],
+                  "properties": {
+                    "sourceAxisOrder": {
+                      "enum": [
+                        "XY",
+                        "YX"
+                      ]
+                    },
+                    "mismatchAction": {
+                      "enum": [
+                        "CONVERT",
+                        "REJECT"
+                      ]
+                    },
+                    "sourceOperation": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/properties/Arguments/$defs/managedUnitSpatial/$defs/managedUnitSpatialOperation"
+                        }
+                      ]
+                    },
+                    "servingOperation": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/properties/Arguments/$defs/managedUnitSpatial/$defs/managedUnitSpatialOperation"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "$defs": {
+            "managedUnitSpatialOperation": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "operationId",
+                "sourceSrid",
+                "targetSrid",
+                "pipeline",
+                "projVersion",
+                "accuracyMeters",
+                "accuracyStatement",
+                "sourceBounds",
+                "controlPoints",
+                "requiredGrids"
+              ],
+              "properties": {
+                "operationId": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "sourceSrid": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 999999
+                },
+                "targetSrid": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 999999
+                },
+                "pipeline": {
+                  "type": "string",
+                  "pattern": "^\\+proj=pipeline ",
+                  "maxLength": 4096
+                },
+                "projVersion": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "accuracyMeters": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "accuracyStatement": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "sourceBounds": {
+                  "type": "array",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "controlPoints": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "sourceX",
+                      "sourceY",
+                      "targetX",
+                      "targetY",
+                      "tolerance"
+                    ],
+                    "properties": {
+                      "sourceX": {
+                        "type": "number"
+                      },
+                      "sourceY": {
+                        "type": "number"
+                      },
+                      "targetX": {
+                        "type": "number"
+                      },
+                      "targetY": {
+                        "type": "number"
+                      },
+                      "tolerance": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    }
+                  }
+                },
+                "requiredGrids": {
+                  "type": "object",
+                  "patternProperties": {
+                    "^[A-Za-z0-9_-]+\\.(tif|gsb|gtx)$": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "resourceVersion": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^sha256:[a-f0-9]{64}$"
+                }
+              },
+              "if": {
+                "properties": {
+                  "requiredGrids": {
+                    "minProperties": 1
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "resourceVersion"
+                ],
+                "properties": {
+                  "resourceVersion": {
+                    "type": "string"
+                  }
                 }
               }
             }
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "unitProfileRef"
+            ],
+            "properties": {
+              "unitProfileRef": {
+                "required": [
+                  "unitRef"
+                ],
+                "properties": {
+                  "unitRef": {
+                    "pattern": "^layer:"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "executionProposal": {
+                "required": [
+                  "contract",
+                  "udp"
+                ],
+                "properties": {
+                  "udp": {
+                    "required": [
+                      "spatial"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "executionProposal": {
+                "properties": {
+                  "udp": {
+                    "not": {
+                      "required": [
+                        "spatial"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     "Identity": {
       "type": "object",

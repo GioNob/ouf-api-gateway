@@ -4,6 +4,8 @@ import json
 
 from jsonschema import Draft7Validator, FormatChecker
 
+from tests.test_release_family_semantic_mcp import dispatch_case as semantic_mcp_case
+from tests.release_bundle_fixture import SEMANTIC_MCP_IDS
 from tests.test_execute_delegation import envelope
 from tests.test_file_loop_coherence import retained_installation
 from tests.test_onboarding_review import request as review_request
@@ -23,7 +25,7 @@ HANDOFF_URI = EXECUTE_PATH + '/managed.file/handoff'
 REVIEW_READ_URI = EXECUTE_PATH + '/managed.file/review-read'
 PREVIEW_URI = EXECUTE_PATH + '/managed.file/preview'
 SEMANTIC_READ_URI = EXECUTE_PATH + '/semantic/read'
-MANIFEST_SHA256 = '2d0a096c7bdfde0bbd31d57ed97f559858bf42a5058e1651982f9a92faab7326'
+MANIFEST_SHA256 = '9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee'
 THS_LINK_DISPATCH_CASES = {
     'mcp-ingestion-run-recovery-link': (
         '/api/internal/v1/onboarding/ths-links/ingestion-run-recovery',
@@ -64,12 +66,15 @@ def dispatch_body(schema, arguments):
         field_schema = fields[field]
         body[field] = field_schema['const'] if 'const' in field_schema else field_schema['enum'][0]
     body['Arguments'] = arguments
+    if body['CapabilityID'] == 'ouf.operations.explain':
+        body['MaxResultBytes'] = 131072
     if body['CapabilityID'] == 'ouf.managed-source.file.handoff-issue' and isinstance(arguments, dict):
         body['IdempotencyKey'] = arguments.get('commandKey', body['IdempotencyKey'])
     return body
 
 
 def test_manifest_is_exact_snapshot():
+    """The two D-103 MCP analysis rows are pinned from owner commit 85a61d5."""
     assert hashlib.sha256(MANIFEST.read_bytes()).hexdigest() == MANIFEST_SHA256
 
 
@@ -116,13 +121,17 @@ def test_dispatch_profiles_match_pinned_manifest():
         assert fields['Arguments'] == expected['properties']['Arguments'], (uri, capability)
         budget = max(contract.get('operationalLimits', {}).get('maxResultBytes', 0),
                      contract['baseCostEnvelope']['hardMaxResultBytes'])
-        assert fields['MaxResultBytes']['maximum'] >= budget + NEXT_RESULT_HEADROOM_BYTES, uri
+        if route['id'] == 'mcp-semantic-get':
+            assert fields['MaxResultBytes']['maximum'] == contract['operationalLimits']['maxResultBytes']
+        else:
+            assert fields['MaxResultBytes']['maximum'] >= budget + NEXT_RESULT_HEADROOM_BYTES, uri
         (declared if compiled else materialized).add(capability)
 
     # The legacy materializer set omits these bindings. The release test covers discovery/adopt.
     assert declared - materialized == {
         'urban.object.related_search', 'ouf.ingestion.status', 'ouf.ingestion.history',
-        'ouf.operations.explain', 'ouf.semantic.discovery.adopt', 'ouf.semantic.search.batch',
+        'urban.acquisition.read', 'ouf.ingestion.acquisition.read',
+        'ouf.operations.explain', 'ouf.onboarding.revision.read', 'ouf.semantic.discovery.adopt', 'ouf.semantic.search.batch',
     }
 
 
@@ -147,6 +156,61 @@ def test_review_read_forms_in_manifest_and_inline():
         assert gateway.is_valid(dict(body, Arguments=args)) == tool.is_valid(args) == allowed
 
 
+def semantic_review_batch_cases():
+    """59j wire arguments shared by the contract, Lua and HTTP gates."""
+    key = {'commandKey': 'idem'}
+    context = {'reviewContextRef': 'a' * 64}
+    batch = {'reviewBatchId': '11111111-1111-4111-8111-111111111111'}
+    revision = {'revisionId': '22222222-2222-4222-8222-222222222222'}
+    item = dict(revision, expectedRowVersion=0, validationRunId='33333333-3333-4333-8333-333333333333')
+    single = key | item
+    add = dict(key | context, batchAction='ADD', item=item)
+    remove = dict(key | context, batchAction='REMOVE', item=revision)
+    submit = dict(key | context | batch, batchAction='SUBMIT')
+    approval = [single, add, remove, submit, dict(submit, batchAction='RESUBMIT')]
+    selectors = [key, context, batch]
+    read = selectors + [dict(s, expectedVersion='b' * 64) for s in selectors]
+    return {
+        'ouf.semantic.approval.request': (approval, [
+            dict(submit, batchAction='UNKNOWN'), dict(add, item=dict(revision, expectedRowVersion=0)),
+            add | revision, submit | revision, {k: v for k, v in submit.items() if k != 'reviewBatchId'},
+            dict(remove, item=dict(revision, expectedRowVersion=0)), dict(add, batchAction='SUBMIT'),
+            dict(submit, reviewBatchId='bad'), dict(add, item=dict(item, validationRunId='bad')),
+            dict(add, reviewContextRef='a' * 64 + '\n'), dict(single, commandKey='idem\n'),
+            dict(add, item=dict(item, revisionId=item['revisionId'] + '\n')),
+            dict(single, revisionId='bad'), dict(add, reviewContextRef='g' * 64),
+            dict(add, reviewContextRef='a' * 63), dict(submit, expectedVersion='b' * 64),
+            *[dict(a, analysisId='c' * 64) for a in approval],
+        ]),
+        'ouf.semantic.proposal.read': (read + [
+            dict(key, includeState=True), dict(batch, itemsOffset=0), dict(batch, itemsOffset=4095),
+            dict(batch, expectedVersion='b' * 64, itemsOffset=10),
+        ], [
+            dict(key, expectedVersion='b' * 64 + '\n'), {'commandKey': 'idem\n'},
+            {'reviewBatchId': batch['reviewBatchId'] + '\n'},
+            key | context, batch | context, batch | key, dict(batch, includeState=True),
+            dict(key, expectedVersion='private-source-value'), dict(batch, reviewBatchId='bad'),
+            *[{'reviewContextRef': ref} for ref in ('g' * 64, 'a' * 63, 'a' * 65, 'a' * 64 + '\n')],
+            *[dict(batch, itemsOffset=value) for value in (-1, 4096, 1.5, '0')],
+            dict(key, itemsOffset=0), dict(context, itemsOffset=0),
+            *[dict(s, analysisId='c' * 64) for s in selectors],
+        ]),
+    }
+
+
+def semantic_candidate_cases():
+    legacy = {'requestId': '11111111-1111-4111-8111-111111111111'}
+    page = dict(legacy, projection='COMPACT', limit=64, cursor='A' * 88, includeState=True)
+    return (
+        [legacy, dict(legacy, includeState=True), dict(legacy, projection='COMPACT'),
+         dict(legacy, cursor=page['cursor']), dict(legacy, limit=1), page],
+        [dict(legacy, includeState='true'), {'includeState': True}, {'projection': 'COMPACT'},
+         dict(page, analysisId='a' * 64), dict(page, limit=0), dict(page, limit=65),
+         dict(page, limit=1.5), dict(page, projection='FULL'), dict(page, cursor='A' * 87),
+         dict(page, cursor='A' * 87 + '\n')],
+    )
+
+
 def wave2_dispatch_cases(routes=()):
     exact = review_request('review-read')['Arguments']
     latest = {'sourceId': exact['sourceId'], 'view': 'LATEST'}
@@ -156,10 +220,7 @@ def wave2_dispatch_cases(routes=()):
     other = '22222222-2222-4222-8222-222222222222'
     cases = {
         EXECUTE_PATH + '/semantic/discovery/candidates': (
-            '/api/internal/v1/semantic/discovery/candidates',
-            [{'requestId': asset, 'includeState': True}],
-            [{'requestId': asset, 'includeState': 'true'}, {'includeState': True},
-             {'requestId': asset, 'analysisId': checksum}],
+            '/api/internal/v1/semantic/discovery/candidates', *semantic_candidate_cases(),
         ),
         HANDOFF_URI: (
             '/api/internal/v1/onboarding/managed-file-mcp/handoff',
@@ -171,7 +232,10 @@ def wave2_dispatch_cases(routes=()):
         ),
         PREVIEW_URI: (
             '/api/internal/v1/onboarding/managed-file-mcp/preview',
-            [{'assetId': asset, 'profileId': other}, {'assetId': asset, 'jobId': other}],
+            [{'assetId': asset, 'profileId': other}, {'assetId': asset, 'jobId': other},
+             {'view': 'UNITS', 'profileId': asset, 'offset': 1, 'limit': 2},
+             {'view': 'UNIT', 'profileId': asset, 'unitRef': 'sheet:0', 'offset': 2, 'limit': 3},
+             {'view': 'UNIT', 'profileId': asset, 'unitRef': 'sheet:0', 'distinctValuesCursor': 'page2'}],
             [{'assetId': asset, 'profileId': other, 'jobId': other}],
         ),
         REVIEW_READ_URI: (
@@ -183,8 +247,7 @@ def wave2_dispatch_cases(routes=()):
         ),
         SEMANTIC_READ_URI: (
             '/api/semantic/v1/proposal-commands/read',
-            [{'commandKey': 'idem'}, {'commandKey': 'idem', 'expectedVersion': checksum}],
-            [{'commandKey': 'idem', 'expectedVersion': 'private-source-value'}],
+            *semantic_review_batch_cases()['ouf.semantic.proposal.read'],
         ),
     }
     contracts = capability_contracts()
@@ -196,6 +259,11 @@ def wave2_dispatch_cases(routes=()):
             _, accepted, rejected = cases[uri]
             rejected.append(dict(accepted[0], **{argument: 'private-source-value'}))
     for route in routes:
+        if route['id'] == 'semantic-proposal-review':
+            cases[route['uri']] = ('/api/semantic/v1/proposal-commands/review',
+                                   *semantic_review_batch_cases()['ouf.semantic.approval.request'])
+        elif route['id'] in SEMANTIC_MCP_IDS:
+            cases[route['uri']] = semantic_mcp_case(route['id'])
         if route['id'] in THS_LINK_DISPATCH_CASES:
             cases[route['uri']] = THS_LINK_DISPATCH_CASES[route['id']]
         if route['id'] == 'mcp-semantic-search':

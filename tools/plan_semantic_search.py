@@ -152,6 +152,8 @@ def restore_plan(plan, readback):
 def provider_plan(desired, inventory, binding, previous=None):
     """Check the two resolved private routes and recognize only exact before-images."""
     resolved = provider_routes({'routes': []}, binding)
+    if 'providerQuotaPlan' not in resolved:
+        raise ValueError('complete provider quota inventory required')
     old = {}
     if previous is not None:
         if previous['installation'] != binding['installation']:

@@ -140,6 +140,11 @@ class Provider429Test(unittest.TestCase):
             provider_quota(profile, rates | {'search': dict(rates['search'], time_window=59)})
         with self.assertRaises(ValueError):
             materialize({'routes': []}, {k: v for k, v in binding.items() if k != 'quotaInventory'})
+        legacy = provider_binding()
+        del legacy['quotaInventory']
+        desired = materialize({'routes': []}, legacy)
+        with self.assertRaisesRegex(ValueError, 'quota inventory'):
+            provider_plan(desired['routes'], inventory([]), legacy)
 
     def test_key_separation(self):
         binding = provider_binding()

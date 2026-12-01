@@ -263,7 +263,8 @@ def test_idempotent_bundle_and_fenced_restore(routes, tmp_path):
         return {'total': len(entries), 'list': [{'value': r} for r in entries]}
 
     plan = search_plan(desired, inventory(predecessor), rev, renewals=True)
-    assert len(predecessor) == 35 and {c.logical_id for c in plan} == RENEWAL_IDS
+    assert len(predecessor) == len(desired) - len(RENEWAL_IDS)
+    assert {c.logical_id for c in plan} == RENEWAL_IDS
     assert all(c.action == 'create' for c in plan)
     assert all(c.action == 'unchanged' for c in search_plan(desired, inventory(desired), rev, renewals=True))
     restored = dict(routes)
@@ -287,7 +288,8 @@ def test_idempotent_bundle_and_fenced_restore(routes, tmp_path):
         'trusted-human-analysis-renewal-read': old_path + f'(?:/(?:{segment}/)*{segment}' + r'\.(?:js|css))?$',
         'trusted-human-analysis-renewal-decide': old_path + '/decision$',
     }
-    original = json.loads((tmp_path / 'bundle.json').read_bytes())['resources']
+    original = [row for row in json.loads((tmp_path / 'bundle.json').read_bytes())['resources']
+                if row['id'] in RENEWAL_IDS]
     installed = {key: pre_58f_body(key, route) for key, route in routes.items()}
     for row in original:
         key = row['id']
@@ -296,7 +298,7 @@ def test_idempotent_bundle_and_fenced_restore(routes, tmp_path):
             selector = [['uri', '~~', old_regex[key]]]
             row['body']['vars'] = selector
             installed[key] = dict(routes[key], vars=selector)
-    assert sha256(canonical_json(original)) == 'c2ca2af819386870eb6138308c2acf3b0b35187ffc5657cec074a93b4640dbb0'
+    assert sha256(canonical_json(original)) == '9c3512e5dd886d30913f29dc98d441f4f8fd3a6473a5ef45e0e55e72298e333b'
     updates = search_plan(desired, inventory(installed.values()), rev, renewals=True)
     assert {c.logical_id: c.action for c in updates} == {k: 'update' for k in RENEWAL_IDS}
     assert all(c.after == installed[c.logical_id] for c in restore_plan(updates, inventory(desired)))

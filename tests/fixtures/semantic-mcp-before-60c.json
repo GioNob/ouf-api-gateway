@@ -1,0 +1,1514 @@
+[
+  {
+    "id": "mcp-semantic-get",
+    "labels": {
+      "ouf-installation": "fixture",
+      "ouf-installation-revision": "0",
+      "ouf-managed": "true",
+      "ouf-mediation": "semantic-read-v1",
+      "ouf-protocol": "MCP"
+    },
+    "methods": [
+      "POST"
+    ],
+    "plugins": {
+      "limit-count": {
+        "count": 60,
+        "rejected_code": 429,
+        "time_window": 60
+      },
+      "openid-connect": {
+        "bearer_only": true,
+        "claim_validator": {
+          "audience": {
+            "match_with_client_id": true,
+            "required": true
+          }
+        },
+        "client_id": "test-audience",
+        "client_secret": "<redatto>",
+        "discovery": "http://127.0.0.1:18080/discovery",
+        "set_access_token_header": "<redatto>",
+        "set_id_token_header": "<redatto>",
+        "set_userinfo_header": false,
+        "ssl_verify": true,
+        "unauth_action": "deny",
+        "use_jwks": true
+      },
+      "proxy-rewrite": {
+        "uri": "/api/internal/v1/semantic/consultation/get"
+      },
+      "request-validation": {
+        "body_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "Arguments": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "additionalProperties": false,
+              "properties": {
+                "publicationSetId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "revisionId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "semanticId": {
+                  "maxLength": 2048,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "semanticId",
+                "revisionId",
+                "publicationSetId"
+              ],
+              "type": "object"
+            },
+            "AttemptID": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "AuthorizationDecisionRef": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[ -~]+$",
+              "type": "string"
+            },
+            "CapabilityID": {
+              "const": "ouf.semantic.consultation.read"
+            },
+            "CorrelationID": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[ -~]+$",
+              "type": "string"
+            },
+            "GatewayBindingRef": {
+              "const": "capability://ouf.semantic.consultation.read"
+            },
+            "IdempotencyKey": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[ -~]+$",
+              "type": "string"
+            },
+            "Identity": {
+              "additionalProperties": false,
+              "properties": {
+                "ActorType": {
+                  "enum": [
+                    "HUMAN"
+                  ]
+                },
+                "AuthenticationContextRef": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                },
+                "PrincipalID": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                },
+                "ServicePrincipalID": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                },
+                "TenantID": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ServicePrincipalID",
+                "PrincipalID",
+                "TenantID",
+                "ActorType",
+                "AuthenticationContextRef"
+              ],
+              "type": "object"
+            },
+            "MaxResultBytes": {
+              "maximum": 262144,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "OperationClass": {
+              "const": "READ"
+            },
+            "Owner": {
+              "const": "semantic"
+            },
+            "RequestHash": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "GatewayBindingRef",
+            "CapabilityID",
+            "Owner",
+            "OperationClass",
+            "Arguments",
+            "Identity",
+            "AuthorizationDecisionRef",
+            "CorrelationID",
+            "IdempotencyKey",
+            "AttemptID",
+            "RequestHash",
+            "MaxResultBytes"
+          ],
+          "type": "object"
+        },
+        "max_req_body_size": 65536
+      },
+      "serverless-post-function": {
+        "functions": [
+          "return function(conf, ctx)\nlocal DELEGATION_KEY_ENV = \"DELEGATION_KEY\"\nlocal ISSUER = \"https://issuer.invalid\"\nlocal AUDIENCE = \"test-audience\"\nlocal MCP_WORKLOAD = \"test-mcp\"\nlocal OWNER_KEY_ENV = \"READ_KEY\"\nlocal READ_MODE = nil\n-- This code runs only after openid-connect has verified the request bearer.\nlocal cjson = require('cjson.safe')\nlocal function fail(status)\n    if status == 400 then\n        ngx.status = status\n        ngx.header.content_type = 'application/problem+json'\n        ngx.say('{\"type\":\"urn:ouf:problem:invalid_tool_arguments\",\"code\":\"INVALID_TOOL_ARGUMENTS\",\"status\":400}')\n    end\n    return ngx.exit(status)\nend\nlocal function text(v)\n    return type(v) == 'string' and #v > 0 and #v <= 4096 and not v:find('[%c]')\nend\n-- Only the canonical IAM claim is authority. No role lookup or client header.\nlocal function role_refs(values)\n    if values == nil then return '' end\n    if type(values) ~= 'table' then return nil end\n    local count, seen, roles = 0, {}, {}\n    for k,v in pairs(values) do\n        count = count + 1\n        if type(k) ~= 'number' or k < 1 or k % 1 ~= 0 or k > 32\n            or type(v) ~= 'string' or #v < 1 or #v > 128\n            or v:find('[^A-Za-z0-9_:./-]') or seen[v] then return nil end\n        seen[v] = true\n        roles[#roles+1] = v\n    end\n    if count > 32 or count ~= #values then return nil end\n    table.sort(roles)\n    local joined = table.concat(roles, ' ')\n    if #joined > 4096 then return nil end\n    return joined\nend\nlocal function role_header(value)\n    if value == nil or value == '' then return '' end\n    if type(value) ~= 'string' or #value > 4096 then return nil end\n    local roles = {}\n    for role in value:gmatch('%S+') do roles[#roles+1] = role end\n    local canonical = role_refs(roles)\n    if canonical ~= value then return nil end\n    return canonical\nend\nlocal function decode64(v)\n    if type(v) ~= 'string' or v:find('[^%w_-]') then return nil end\n    v = v:gsub('-', '+'):gsub('_', '/')\n    return ngx.decode_base64(v .. string.rep('=', (4 - #v % 4) % 4))\nend\nlocal function encode64(v)\n    return ngx.encode_base64(v):gsub('%+', '-'):gsub('/', '_'):gsub('=', '')\nend\nlocal function jwt_claims()\n    local auth = ngx.var.http_authorization\n    if type(auth) ~= 'string' then return nil end\n    local token = auth:match('^[Bb]earer%s+([^%s]+)$')\n    local payload = token and token:match('^[^.]+%.([^.]+)%.[^.]+$')\n    local raw = payload and decode64(payload)\n    return raw and cjson.decode(raw)\nend\nlocal function scope_has(scopes, wanted)\n    if type(scopes) ~= 'string' then return false end\n    for value in scopes:gmatch('%S+') do if value == wanted then return true end end\n    return false\nend\nlocal function audience_has(aud, wanted)\n    if type(aud) == 'string' then return aud == wanted end\n    if type(aud) == 'table' then\n        for _, value in ipairs(aud) do if value == wanted then return true end end\n    end\n    return false\nend\nlocal function sign(payload)\n    local key = os.getenv(DELEGATION_KEY_ENV)\n    if type(key) ~= 'string' or #key ~= 64 or key:find('[^0-9a-fA-F]') then return nil end\n    local h = require('resty.openssl.hmac').new(key, 'sha256')\n    return h and h:final('ouf-mcp-delegation-v1.' .. payload)\nend\nlocal function same(a, b)\n    if type(a) ~= 'string' or type(b) ~= 'string' or #a ~= #b then return false end\n    local bit = require('bit')\n    local diff = 0\n    for i = 1, #a do diff = bit.bor(diff, bit.bxor(a:byte(i), b:byte(i))) end\n    return diff == 0\nend\n\nlocal claims = jwt_claims()\nif type(claims) ~= 'table' or claims.iss ~= ISSUER or not audience_has(claims.aud, AUDIENCE)\n    or claims.ouf_actor_type ~= 'SERVICE' or (claims.azp or claims.client_id) ~= MCP_WORKLOAD\n    or type(claims.exp) ~= 'number' or claims.exp <= ngx.time() then return fail(403) end\nlocal proof = ngx.req.get_headers()['x-ouf-delegation']\nif type(proof) ~= 'string' or #proof > 16384 then return fail(403) end\nlocal payload, signature = proof:match('^([%w_-]+)%.([%w_-]+)$')\nif not payload or not signature then return fail(403) end\nlocal expected = sign(payload)\nif not expected then return fail(503) end\nif not same(expected, signature and decode64(signature)) then return fail(403) end\nlocal raw = decode64(payload)\nlocal p = raw and cjson.decode(raw)\nlocal now = ngx.time()\nif type(p) ~= 'table' or p.v ~= 1 or p.purpose ~= 'mcp-execute' or p.iss ~= ISSUER\n    or p.aud ~= AUDIENCE or p.workload ~= MCP_WORKLOAD or p.actor ~= 'HUMAN'\n    or type(p.iat) ~= 'number' or type(p.exp) ~= 'number' or p.iat > now or p.exp <= now\n    or p.exp-p.iat > 60 or p.tenant ~= claims.tenant_id\n     then return fail(403) end\nfor _, key in ipairs({'principal','tenant','acr','client','scope'}) do\n    if not text(p[key]) then return fail(403) end\nend\nlocal roles = role_header(p.roles)\nif roles == nil then return fail(403) end\nlocal body\nif READ_MODE then\n    body = ctx.ouf_original_body\nelse\n    ngx.req.read_body()\n    body = ngx.req.get_body_data()\nend\nif not body or #body > 65536 then return fail(413) end\nlocal e = cjson.decode(body)\n-- request-validation enforces the closed permission envelope before this function.\nif type(e) ~= 'table' or type(e.Identity) ~= 'table' then return fail(400) end\nlocal i = e.Identity\nif i.PrincipalID ~= p.principal or i.TenantID ~= p.tenant or i.ActorType ~= p.actor\n    or i.AuthenticationContextRef ~= p.acr or i.ServicePrincipalID ~= p.client then return fail(403) end\nlocal operations = {search={'ouf.semantic.search','READ'},get={'ouf.semantic.consultation.read','READ','ouf.semantic.read'}}\nif READ_MODE == 'search-batch' then operations['search-batch'] = {'ouf.semantic.search.batch','READ','ouf.semantic.search'} end\nlocal name = ngx.var.uri:match('/([a-z-]+)$')\nif READ_MODE and name ~= READ_MODE then return fail(403) end\nlocal operation = name and operations[name]\nif not operation or e.CapabilityID ~= operation[1]\n    or e.GatewayBindingRef ~= 'capability://' .. e.CapabilityID or e.Owner ~= 'semantic'\n    or e.OperationClass ~= operation[2] or not scope_has(p.scope, operation[3] or e.CapabilityID) then return fail(403) end\nlocal a=e.Arguments\nif type(a)~='table' then return fail(400) end\nif name=='search-batch' then\n    -- request-validation checks the closed schema; these two identities span array items.\n    local function invalid_batch()\n        ngx.status = 400\n        ngx.header.content_type = 'application/json'\n        ngx.say('{\"code\":\"SEM_BATCH_ARGUMENTS_INVALID\"}')\n        return ngx.exit(400)\n    end\n    local ids = {}\n    for _, intent in ipairs(a.intents) do\n        if ids[intent.intentId] then return invalid_batch() end\n        ids[intent.intentId] = true\n        local languages = {}\n        for _, language in ipairs(intent.preferredLanguages) do\n            local key = language:lower()\n            if languages[key] then return invalid_batch() end\n            languages[key] = true\n        end\n    end\nelseif name=='search' and not READ_MODE then\n    if type(a.q)~='string' or #a.q<1 or #a.q>256 then return fail(400) end\n    if a.limit~=nil and (type(a.limit)~='number' or a.limit%1~=0 or a.limit<1 or a.limit>100) then return fail(400) end\n    local kinds = {[\"CLASS\"]=true,[\"PROPERTY\"]=true,[\"RELATIONSHIP\"]=true,[\"VOCABULARY\"]=true,[\"CONCEPT\"]=true,[\"ONTOLOGY\"]=true,[\"DATATYPE\"]=true}\n    if a.type~=nil and (type(a.type)~='string' or not kinds[a.type]) then return fail(400) end\n    local allowed={q=true,limit=true,type=true,namespace=512,domain=2048,range=2048}\n    for k,v in pairs(a) do\n        if not allowed[k] then return fail(400) end\n        if type(allowed[k])=='number' and (type(v)~='string' or #v<1 or #v>allowed[k]) then return fail(400) end\n    end\nelseif name=='get' then\n    local function uuid(v)\n        return type(v)=='string' and #v==36 and v:match('^[%x-]+$')\n            and v:sub(9,9)=='-' and v:sub(14,14)=='-' and v:sub(19,19)=='-' and v:sub(24,24)=='-'\n    end\n    if type(a.semanticId)~='string' or #a.semanticId<1 or #a.semanticId>2048\n        or not uuid(a.revisionId) or not uuid(a.publicationSetId) then return fail(400) end\n    for k,_ in pairs(a) do if k~='semanticId' and k~='revisionId' and k~='publicationSetId' then return fail(400) end end\nend\nlocal headers = ngx.req.get_headers()\nif headers['x-correlation-id'] ~= e.CorrelationID or headers['idempotency-key'] ~= e.IdempotencyKey\n    or headers['x-tool-attempt-id'] ~= e.AttemptID then return fail(409) end\n-- Do not pass arbitrary headers, workload bearer, or delegation proof to owner.\nlocal all, err = ngx.req.get_headers(0)\nif err then return fail(400) end\nfor name, _ in pairs(all) do\n    local lower = name:lower()\n    if lower:sub(1,6) == 'x-ouf-' or lower == 'authorization' or lower == 'cookie'\n        or lower == 'x-access-token' or lower == 'x-id-token' or lower == 'x-userinfo' then\n        ngx.req.clear_header(name)\n    end\nend\nlocal owner_key = os.getenv(OWNER_KEY_ENV)\nif type(owner_key) ~= 'string' or #owner_key ~= 64 or owner_key:find('[^0-9a-fA-F]') then return fail(503) end\n-- Preserve the validated original JSON, including empty arrays and objects.\nlocal args = body\nlocal digest = require('resty.openssl.digest').new('sha256')\nlocal body_hash = require('resty.string').to_hex(digest:final(args))\nlocal receipt = {v=1,purpose='semantic-read-owner',method='POST',\n    path='/api/internal/v1/semantic/consultation/'..name,bodyHash=body_hash,\n    capability=e.CapabilityID,iat=now,exp=math.min(p.exp,now+30),issuer=p.iss,audience=p.aud,\n    workload=MCP_WORKLOAD,subject=p.principal,tenant=p.tenant,acr=p.acr,roles=roles,scope=p.scope}\nlocal encoded = encode64(cjson.encode(receipt))\nlocal hmac = require('resty.openssl.hmac').new(owner_key,'sha256')\nlocal signed = hmac and hmac:final('ouf-semantic-read-owner-v1.'..encoded)\nif not signed then return fail(503) end\nngx.req.set_header('X-OUF-Semantic-Read-Receipt',encoded..'.'..encode64(signed))\nngx.req.set_header('Content-Type','application/json')\nngx.req.set_body_data(args)\n\nend"
+        ],
+        "phase": "access"
+      },
+      "serverless-pre-function": {
+        "functions": [
+          "return function(conf, ctx) for name,_ in pairs(ngx.req.get_headers(0)) do if name:lower():sub(1,6)=='x-ouf-' and name:lower()~='x-ouf-delegation' then ngx.req.clear_header(name) end end end"
+        ],
+        "phase": "rewrite"
+      }
+    },
+    "priority": 0,
+    "status": 1,
+    "upstream": {
+      "nodes": {
+        "127.0.0.1:18080": 1
+      },
+      "retries": 0,
+      "scheme": "http",
+      "timeout": {
+        "connect": 3,
+        "read": 3,
+        "send": 3
+      }
+    },
+    "uri": "/internal/capabilities/v1/execute/semantic/get"
+  },
+  {
+    "id": "semantic-proposal-create",
+    "labels": {
+      "ouf-audience": "test-audience",
+      "ouf-delegation-key-env": "DELEGATION_KEY",
+      "ouf-installation": "fixture",
+      "ouf-installation-revision": "1",
+      "ouf-managed": "true",
+      "ouf-mcp-workload": "test-mcp",
+      "ouf-mediation": "semantic-proposal-v1",
+      "ouf-owner-key-env": "OWNER_KEY",
+      "ouf-protocol": "MCP"
+    },
+    "methods": [
+      "POST"
+    ],
+    "plugins": {
+      "client-control": {
+        "max_body_size": 1048576
+      },
+      "limit-count": {
+        "count": 60,
+        "rejected_code": 429,
+        "time_window": 60
+      },
+      "openid-connect": {
+        "bearer_only": true,
+        "claim_validator": {
+          "audience": {
+            "match_with_client_id": true,
+            "required": true
+          },
+          "issuer": {
+            "valid_issuers": [
+              "https://issuer.invalid"
+            ]
+          }
+        },
+        "client_id": "test-audience",
+        "client_secret": "<redatto>",
+        "discovery": "http://127.0.0.1:18080/discovery",
+        "set_access_token_header": "<redatto>",
+        "set_id_token_header": "<redatto>",
+        "set_userinfo_header": false,
+        "ssl_verify": true,
+        "unauth_action": "deny",
+        "use_jwks": true
+      },
+      "proxy-rewrite": {
+        "uri": "/api/semantic/v1/proposal-commands/create"
+      },
+      "request-validation": {
+        "body_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "Arguments": {
+              "$defs": {
+                "datatypeComponents": {
+                  "description": "Use unique component names. The Semantic Registry resolves published pins and checks cycles, depth (4) and total leaf components (256).",
+                  "items": {
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "string"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "constraints": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "maxLength": {}
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "concept"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "constraints": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "vocabularyRef": {}
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "integer"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "constraints": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "maxInclusive": {
+                                  "pattern": "^(0|-?[1-9][0-9]*)$"
+                                },
+                                "minInclusive": {
+                                  "pattern": "^(0|-?[1-9][0-9]*)$"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "decimal"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "constraints": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "maxInclusive": {
+                                  "pattern": "^(0|-?[1-9][0-9]*|-?(0|[1-9][0-9]*)\\.[0-9]*[1-9])$"
+                                },
+                                "minInclusive": {
+                                  "pattern": "^(0|-?[1-9][0-9]*|-?(0|[1-9][0-9]*)\\.[0-9]*[1-9])$"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "date"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "constraints": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "maxInclusive": {
+                                  "format": "date",
+                                  "pattern": "^([0-9]{4}-((0[1-9]|1[0-2])-(0[1-9]|1[0-9]|2[0-8])|(0[13-9]|1[0-2])-(29|30)|(0[13578]|1[02])-31)|([0-9]{2}(0[48]|[2468][048]|[13579][26])|(0[048]|[2468][048]|[13579][26])00)-02-29)$"
+                                },
+                                "minInclusive": {
+                                  "format": "date",
+                                  "pattern": "^([0-9]{4}-((0[1-9]|1[0-2])-(0[1-9]|1[0-9]|2[0-8])|(0[13-9]|1[0-2])-(29|30)|(0[13578]|1[02])-31)|([0-9]{2}(0[48]|[2468][048]|[13579][26])|(0[048]|[2468][048]|[13579][26])00)-02-29)$"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "datetime"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "constraints": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "maxInclusive": {
+                                  "format": "date-time",
+                                  "pattern": "^([0-9]{4}-((0[1-9]|1[0-2])-(0[1-9]|1[0-9]|2[0-8])|(0[13-9]|1[0-2])-(29|30)|(0[13578]|1[02])-31)|([0-9]{2}(0[48]|[2468][048]|[13579][26])|(0[048]|[2468][048]|[13579][26])00)-02-29)T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+                                },
+                                "minInclusive": {
+                                  "format": "date-time",
+                                  "pattern": "^([0-9]{4}-((0[1-9]|1[0-2])-(0[1-9]|1[0-9]|2[0-8])|(0[13-9]|1[0-2])-(29|30)|(0[13578]|1[02])-31)|([0-9]{2}(0[48]|[2468][048]|[13579][26])|(0[048]|[2468][048]|[13579][26])00)-02-29)T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "type": {
+                              "anyOf": [
+                                {
+                                  "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s@]+@[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$",
+                                  "type": "string"
+                                },
+                                {
+                                  "enum": [
+                                    "boolean",
+                                    "geometry"
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "constraints": {
+                              "maxProperties": 0
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "cardinality": {
+                        "enum": [
+                          "ONE",
+                          "MANY"
+                        ]
+                      },
+                      "constraints": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "maxInclusive": {
+                            "maxLength": 1024,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxLength": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "minInclusive": {
+                            "maxLength": 1024,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "vocabularyRef": {
+                            "format": "iri",
+                            "maxLength": 1024,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:([^\\s\\x00-\\x1F\\x7F<>\\\"{}`|\\\\^%]|%[A-Fa-f0-9]{2})+$",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "labels": {
+                        "$ref": "#/properties/Arguments/properties/labels"
+                      },
+                      "name": {
+                        "pattern": "^[a-z][A-Za-z0-9]{0,63}$",
+                        "type": "string"
+                      },
+                      "required": {
+                        "type": "boolean"
+                      },
+                      "type": {
+                        "oneOf": [
+                          {
+                            "enum": [
+                              "string",
+                              "integer",
+                              "decimal",
+                              "boolean",
+                              "date",
+                              "datetime",
+                              "geometry",
+                              "concept"
+                            ]
+                          },
+                          {
+                            "maxLength": 1024,
+                            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s@]+@[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "type",
+                      "cardinality",
+                      "required"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 32,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "valueMapDefinition": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "entries": {
+                      "description": "Codes must be unique and are case sensitive. Concepts may repeat.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "not": {
+                              "pattern": "(?:[\\x00-\\x1F\\x7F]|\u0080|\u0081|\u0082|\u0083|\u0084|\u0085|\u0086|\u0087|\u0088|\u0089|\u008a|\u008b|\u008c|\u008d|\u008e|\u008f|\u0090|\u0091|\u0092|\u0093|\u0094|\u0095|\u0096|\u0097|\u0098|\u0099|\u009a|\u009b|\u009c|\u009d|\u009e|\u009f)|^(?:[\\x09-\\x0D ]|\u0085|\u00a0|\u1680|\u2000|\u2001|\u2002|\u2003|\u2004|\u2005|\u2006|\u2007|\u2008|\u2009|\u200a|\u2028|\u2029|\u202f|\u205f|\u3000)|(?:[\\x09-\\x0D ]|\u0085|\u00a0|\u1680|\u2000|\u2001|\u2002|\u2003|\u2004|\u2005|\u2006|\u2007|\u2008|\u2009|\u200a|\u2028|\u2029|\u202f|\u205f|\u3000)$"
+                            },
+                            "type": "string"
+                          },
+                          "concept": {
+                            "allOf": [
+                              {
+                                "$ref": "#/properties/Arguments/$defs/valueMapIri"
+                              }
+                            ],
+                            "maxLength": 512,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "concept"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 2000,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "labels": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "en": {
+                          "maxLength": 4000,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "it": {
+                          "maxLength": 4000,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "targetVocabulary": {
+                      "not": {
+                        "pattern": "[\\x00-\\x1F\\x7F]|(?:[\\x09-\\x0D ]|\u0085|\u00a0|\u1680|\u2000|\u2001|\u2002|\u2003|\u2004|\u2005|\u2006|\u2007|\u2008|\u2009|\u200a|\u2028|\u2029|\u202f|\u205f|\u3000)"
+                      },
+                      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:([^\\s\\x00-\\x1F\\x7F<>\\\"{}`|\\\\^%]|%[A-Fa-f0-9]{2})+@[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "targetVocabulary",
+                    "entries"
+                  ],
+                  "type": "object"
+                },
+                "valueMapIri": {
+                  "format": "iri",
+                  "not": {
+                    "pattern": "[\\x00-\\x1F\\x7F]|(?:[\\x09-\\x0D ]|\u0085|\u00a0|\u1680|\u2000|\u2001|\u2002|\u2003|\u2004|\u2005|\u2006|\u2007|\u2008|\u2009|\u200a|\u2028|\u2029|\u202f|\u205f|\u3000)"
+                  },
+                  "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:([^\\s\\x00-\\x1F\\x7F<>\\\"{}`|\\\\^%]|%[A-Fa-f0-9]{2})+$",
+                  "type": "string"
+                },
+                "valueMapRationale": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "sourceColumn": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "fieldName": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "sourceId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "fieldName"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "sourceColumn"
+                  ],
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false,
+              "else": {
+                "else": {
+                  "not": {
+                    "required": [
+                      "rationale"
+                    ]
+                  },
+                  "properties": {
+                    "definition": {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "components"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "entries"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "artifactType": {
+                      "const": "VALUE_MAP"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "definition": {
+                      "required": [
+                        "entries"
+                      ]
+                    },
+                    "semanticId": {
+                      "$ref": "#/properties/Arguments/$defs/valueMapIri"
+                    }
+                  }
+                }
+              },
+              "if": {
+                "properties": {
+                  "artifactType": {
+                    "const": "DATATYPE"
+                  }
+                }
+              },
+              "oneOf": [
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "rdfTurtle"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "mediaType"
+                        ]
+                      }
+                    ]
+                  },
+                  "required": [
+                    "definition"
+                  ]
+                },
+                {
+                  "properties": {
+                    "artifactType": {
+                      "const": "ONTOLOGY"
+                    },
+                    "definition": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "rdfTurtle",
+                    "mediaType"
+                  ]
+                }
+              ],
+              "properties": {
+                "artifactType": {
+                  "enum": [
+                    "CLASS",
+                    "PROPERTY",
+                    "RELATIONSHIP",
+                    "VOCABULARY",
+                    "CONCEPT",
+                    "ONTOLOGY",
+                    "DATATYPE",
+                    "VALUE_MAP"
+                  ]
+                },
+                "authorityRef": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "commandKey": {
+                  "pattern": "^[A-Za-z0-9_:.-]{1,128}$",
+                  "type": "string"
+                },
+                "definition": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/properties/Arguments/$defs/valueMapDefinition"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "components": {
+                          "$ref": "#/properties/Arguments/$defs/datatypeComponents"
+                        },
+                        "datatype": {
+                          "maxLength": 1024,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "description": {
+                          "additionalProperties": false,
+                          "maxProperties": 4,
+                          "properties": {
+                            "de": {
+                              "maxLength": 4000,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "en": {
+                              "maxLength": 4000,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "it": {
+                              "maxLength": 4000,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sl": {
+                              "maxLength": 4000,
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "domainRefs": {
+                          "items": {
+                            "maxLength": 1024,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 32,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "inverseRef": {
+                          "maxLength": 1024,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "maxCardinality": {
+                          "maximum": 1000000,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "minCardinality": {
+                          "maximum": 1000000,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rangeRefs": {
+                          "items": {
+                            "maxLength": 1024,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 32,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "vocabularyRef": {
+                          "maxLength": 1024,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ],
+                  "type": "object"
+                },
+                "labels": {
+                  "additionalProperties": false,
+                  "maxProperties": 4,
+                  "properties": {
+                    "de": {
+                      "maxLength": 4000,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "en": {
+                      "maxLength": 4000,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "it": {
+                      "maxLength": 4000,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "sl": {
+                      "maxLength": 4000,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "localName": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "mediaType": {
+                  "const": "text/turtle",
+                  "type": "string"
+                },
+                "namespace": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "ownerRef": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "rationale": {
+                  "$ref": "#/properties/Arguments/$defs/valueMapRationale"
+                },
+                "rdfTurtle": {
+                  "maxLength": 49152,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "semanticId": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "semanticVersion": {
+                  "maxLength": 128,
+                  "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[A-Za-z0-9.-]+)?(?:\\+[A-Za-z0-9.-]+)?$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "semanticId",
+                "artifactType",
+                "namespace",
+                "localName",
+                "ownerRef",
+                "authorityRef",
+                "semanticVersion",
+                "labels",
+                "commandKey"
+              ],
+              "then": {
+                "not": {
+                  "required": [
+                    "rationale"
+                  ]
+                },
+                "properties": {
+                  "definition": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "components": {},
+                      "description": {}
+                    },
+                    "required": [
+                      "components"
+                    ]
+                  },
+                  "semanticId": {
+                    "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "definition"
+                ]
+              },
+              "type": "object"
+            },
+            "AttemptID": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "AuthorizationDecisionRef": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[ -~]+$",
+              "type": "string"
+            },
+            "CapabilityID": {
+              "const": "ouf.semantic.propose"
+            },
+            "CorrelationID": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[ -~]+$",
+              "type": "string"
+            },
+            "GatewayBindingRef": {
+              "const": "capability://ouf.semantic.propose"
+            },
+            "IdempotencyKey": {
+              "pattern": "^[A-Za-z0-9_:.-]{1,128}$",
+              "type": "string"
+            },
+            "Identity": {
+              "additionalProperties": false,
+              "properties": {
+                "ActorType": {
+                  "enum": [
+                    "HUMAN",
+                    "AI_AGENT",
+                    "SERVICE"
+                  ]
+                },
+                "AuthenticationContextRef": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                },
+                "PrincipalID": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                },
+                "ServicePrincipalID": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                },
+                "TenantID": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ServicePrincipalID",
+                "PrincipalID",
+                "TenantID",
+                "ActorType",
+                "AuthenticationContextRef"
+              ],
+              "type": "object"
+            },
+            "MaxResultBytes": {
+              "maximum": 1048576,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "OperationClass": {
+              "const": "COMMAND"
+            },
+            "Owner": {
+              "const": "semantic"
+            },
+            "RequestHash": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "GatewayBindingRef",
+            "CapabilityID",
+            "Owner",
+            "OperationClass",
+            "Arguments",
+            "Identity",
+            "AuthorizationDecisionRef",
+            "CorrelationID",
+            "IdempotencyKey",
+            "AttemptID",
+            "RequestHash",
+            "MaxResultBytes"
+          ],
+          "type": "object"
+        },
+        "max_req_body_size": 1048576,
+        "rejected_msg": "INVALID_TOOL_ARGUMENTS"
+      },
+      "serverless-post-function": {
+        "functions": [
+          "return function(conf, ctx)\nlocal route = ctx.matched_route.value\nlocal labels = route.labels\nlocal oidc = route.plugins['openid-connect']\nlocal issuer = oidc and oidc.claim_validator and oidc.claim_validator.issuer\nlocal issuers = issuer and issuer.valid_issuers\nlocal ISSUER = issuers and #issuers == 1 and issuers[1]\nlocal DELEGATION_KEY_ENV = labels[\"ouf-delegation-key-env\"]\nlocal AUDIENCE = labels[\"ouf-audience\"]\nlocal MCP_WORKLOAD = labels[\"ouf-mcp-workload\"]\nlocal OWNER_KEY_ENV = labels[\"ouf-owner-key-env\"]\nlocal CAPABILITY = \"ouf.semantic.propose\"\nlocal REQUIRED_SCOPE = \"ouf.semantic.propose\"\nlocal OPERATION = \"COMMAND\"\nlocal OWNER_PATH = \"/api/semantic/v1/proposal-commands/create\"\nif not ISSUER or not AUDIENCE or not MCP_WORKLOAD or not OWNER_KEY_ENV or not DELEGATION_KEY_ENV or OWNER_KEY_ENV == DELEGATION_KEY_ENV then return ngx.exit(503) end\n-- This code runs only after openid-connect has verified the request bearer.\nlocal cjson = require('cjson.safe')\nlocal function fail(status)\n    if status == 400 then\n        ngx.status = status\n        ngx.header.content_type = 'application/problem+json'\n        ngx.say('{\"type\":\"urn:ouf:problem:invalid_tool_arguments\",\"code\":\"INVALID_TOOL_ARGUMENTS\",\"status\":400}')\n    end\n    return ngx.exit(status)\nend\nlocal function text(v)\n    return type(v) == 'string' and #v > 0 and #v <= 4096 and not v:find('[%c]')\nend\n-- Only the canonical IAM claim is authority. No role lookup or client header.\nlocal function role_refs(values)\n    if values == nil then return '' end\n    if type(values) ~= 'table' then return nil end\n    local count, seen, roles = 0, {}, {}\n    for k,v in pairs(values) do\n        count = count + 1\n        if type(k) ~= 'number' or k < 1 or k % 1 ~= 0 or k > 32\n            or type(v) ~= 'string' or #v < 1 or #v > 128\n            or v:find('[^A-Za-z0-9_:./-]') or seen[v] then return nil end\n        seen[v] = true\n        roles[#roles+1] = v\n    end\n    if count > 32 or count ~= #values then return nil end\n    table.sort(roles)\n    local joined = table.concat(roles, ' ')\n    if #joined > 4096 then return nil end\n    return joined\nend\nlocal function role_header(value)\n    if value == nil or value == '' then return '' end\n    if type(value) ~= 'string' or #value > 4096 then return nil end\n    local roles = {}\n    for role in value:gmatch('%S+') do roles[#roles+1] = role end\n    local canonical = role_refs(roles)\n    if canonical ~= value then return nil end\n    return canonical\nend\nlocal function decode64(v)\n    if type(v) ~= 'string' or v:find('[^%w_-]') then return nil end\n    v = v:gsub('-', '+'):gsub('_', '/')\n    return ngx.decode_base64(v .. string.rep('=', (4 - #v % 4) % 4))\nend\nlocal function encode64(v)\n    return ngx.encode_base64(v):gsub('%+', '-'):gsub('/', '_'):gsub('=', '')\nend\nlocal function jwt_claims()\n    local auth = ngx.var.http_authorization\n    if type(auth) ~= 'string' then return nil end\n    local token = auth:match('^[Bb]earer%s+([^%s]+)$')\n    local payload = token and token:match('^[^.]+%.([^.]+)%.[^.]+$')\n    local raw = payload and decode64(payload)\n    return raw and cjson.decode(raw)\nend\nlocal function scope_has(scopes, wanted)\n    if type(scopes) ~= 'string' then return false end\n    for value in scopes:gmatch('%S+') do if value == wanted then return true end end\n    return false\nend\nlocal function audience_has(aud, wanted)\n    if type(aud) == 'string' then return aud == wanted end\n    if type(aud) == 'table' then\n        for _, value in ipairs(aud) do if value == wanted then return true end end\n    end\n    return false\nend\nlocal function sign(payload)\n    local key = os.getenv(DELEGATION_KEY_ENV)\n    if type(key) ~= 'string' or #key ~= 64 or key:find('[^0-9a-fA-F]') then return nil end\n    local h = require('resty.openssl.hmac').new(key, 'sha256')\n    return h and h:final('ouf-mcp-delegation-v1.' .. payload)\nend\nlocal function same(a, b)\n    if type(a) ~= 'string' or type(b) ~= 'string' or #a ~= #b then return false end\n    local bit = require('bit')\n    local diff = 0\n    for i = 1, #a do diff = bit.bor(diff, bit.bxor(a:byte(i), b:byte(i))) end\n    return diff == 0\nend\n\nlocal claims = jwt_claims()\nif type(claims) ~= 'table' or claims.iss ~= ISSUER or not audience_has(claims.aud, AUDIENCE)\n    or claims.ouf_actor_type ~= 'SERVICE' or (claims.azp or claims.client_id) ~= MCP_WORKLOAD\n    or type(claims.exp) ~= 'number' or claims.exp <= ngx.time() then return fail(403) end\nlocal proof = ngx.req.get_headers()['x-ouf-delegation']\nif type(proof) ~= 'string' or #proof > 16384 then return fail(403) end\nlocal payload, signature = proof:match('^([%w_-]+)%.([%w_-]+)$')\nif not payload or not signature then return fail(403) end\nlocal expected = sign(payload)\nif not expected then return fail(503) end\nif not same(expected, decode64(signature)) then return fail(403) end\nlocal raw = decode64(payload)\nlocal p = raw and cjson.decode(raw)\nlocal now = ngx.time()\nif type(p) ~= 'table' or p.v ~= 1 or p.purpose ~= 'mcp-execute' or p.iss ~= ISSUER\n    or p.aud ~= AUDIENCE or p.workload ~= MCP_WORKLOAD\n    or (p.actor ~= 'HUMAN' and p.actor ~= 'AI_AGENT' and p.actor ~= 'SERVICE')\n    or type(p.iat) ~= 'number' or type(p.exp) ~= 'number' or p.iat > now or p.exp <= now\n    or p.exp <= p.iat or p.exp-p.iat > 60 or p.tenant ~= claims.tenant_id\n    or not scope_has(p.scope, REQUIRED_SCOPE) then return fail(403) end\nif CAPABILITY == 'ouf.semantic.proposal.read' and p.actor ~= 'HUMAN' then return fail(403) end\nfor _, key in ipairs({'principal','tenant','acr','client','scope'}) do\n    if not text(p[key]) then return fail(403) end\nend\nlocal roles = role_header(p.roles)\nif roles == nil then return fail(403) end\nlocal body = ctx.ouf_original_body\nif type(body) ~= 'string' then return fail(503) end\nif not body or #body > 1048576 then return fail(413) end\nlocal e = cjson.decode(body)\nif type(e) ~= 'table' or type(e.Identity) ~= 'table' or type(e.Arguments) ~= 'table' then return fail(400) end\nlocal is_value_map = CAPABILITY == 'ouf.semantic.propose' and e.Arguments.artifactType == 'VALUE_MAP'\nif #body > 65536 and not is_value_map then return fail(413) end\nlocal i = e.Identity\nif i.PrincipalID ~= p.principal or i.TenantID ~= p.tenant or i.ActorType ~= p.actor\n    or i.AuthenticationContextRef ~= p.acr\n    or (i.ServicePrincipalID ~= p.client and i.ServicePrincipalID ~= MCP_WORKLOAD) then return fail(403) end\nif e.CapabilityID ~= CAPABILITY or e.GatewayBindingRef ~= 'capability://'..CAPABILITY\n    or e.Owner ~= 'semantic' or e.OperationClass ~= OPERATION then return fail(403) end\nif OPERATION == 'COMMAND' and e.Arguments.commandKey ~= e.IdempotencyKey then return fail(409) end\nlocal headers = ngx.req.get_headers()\nif headers['x-correlation-id'] ~= e.CorrelationID or headers['idempotency-key'] ~= e.IdempotencyKey\n    or headers['x-tool-attempt-id'] ~= e.AttemptID then return fail(409) end\nif is_value_map then\n    -- request-validation checks the entry shape. JSON Schema uniqueItems only\n    -- compares entire entries, so enforce uniqueness of the code before signing.\n    local seen = {}\n    for _, entry in ipairs(e.Arguments.definition.entries) do\n        if seen[entry.code] then\n            return require('apisix.core').response.exit(400, {message='INVALID_TOOL_ARGUMENTS'})\n        end\n        seen[entry.code] = true\n    end\nend\nlocal all, err = ngx.req.get_headers(0)\nif err then return fail(400) end\nfor name, _ in pairs(all) do\n    local lower = name:lower()\n    if lower:sub(1,6) == 'x-ouf-' or lower == 'authorization' or lower == 'cookie'\n        or lower == 'x-access-token' or lower == 'x-id-token' or lower == 'x-userinfo' then ngx.req.clear_header(name) end\nend\nlocal owner_key = os.getenv(OWNER_KEY_ENV)\nif type(owner_key) ~= 'string' or #owner_key ~= 64 or owner_key:find('[^0-9a-fA-F]') then return fail(503) end\nlocal digest = require('resty.openssl.digest').new('sha256')\nlocal body_hash = require('resty.string').to_hex(digest:final(body))\nlocal receipt = {v=1,purpose='semantic-proposal-owner',method='POST',path=OWNER_PATH,bodyHash=body_hash,\n    capability=REQUIRED_SCOPE,iat=now,exp=math.min(p.exp,now+30),issuer=p.iss,audience=p.aud,\n    workload=MCP_WORKLOAD,subject=p.principal,tenant=p.tenant,actor=p.actor,acr=p.acr,roles=roles,\n    scope=p.scope,idempotencyKey=e.IdempotencyKey}\nlocal encoded = encode64(cjson.encode(receipt))\nlocal hmac = require('resty.openssl.hmac').new(owner_key,'sha256')\nlocal signed = hmac and hmac:final('ouf-semantic-proposal-owner-v1.'..encoded)\nif not signed then return fail(503) end\nngx.req.set_header('X-OUF-Semantic-Proposal-Receipt',encoded..'.'..encode64(signed))\nngx.req.set_header('Content-Type','application/json')\n-- Keep exact original envelope bytes; never turn empty arrays into objects.\nngx.req.set_body_data(body)\n\nend"
+        ],
+        "phase": "access"
+      },
+      "serverless-pre-function": {
+        "functions": [
+          "return function(conf, ctx) for name,_ in pairs(ngx.req.get_headers(0)) do if name:lower():sub(1,6)=='x-ouf-' and name:lower()~='x-ouf-delegation' then ngx.req.clear_header(name) end end end",
+          "return function(conf, ctx)\n    local body = require('apisix.core').request.get_body(1048576)\n    if not body or #body == 0 or #body > 1048576 then return ngx.exit(413) end\n    ctx.ouf_original_body = body\nend"
+        ],
+        "phase": "rewrite"
+      }
+    },
+    "upstream": {
+      "nodes": [
+        {
+          "host": "127.0.0.1",
+          "port": 18080,
+          "weight": 1
+        }
+      ],
+      "retries": 0,
+      "scheme": "http",
+      "timeout": {
+        "connect": 3,
+        "read": 3,
+        "send": 3
+      },
+      "type": "roundrobin"
+    },
+    "uri": "/internal/capabilities/v1/execute/semantic/create"
+  },
+  {
+    "id": "semantic-proposal-review",
+    "labels": {
+      "ouf-audience": "test-audience",
+      "ouf-delegation-key-env": "DELEGATION_KEY",
+      "ouf-installation": "fixture",
+      "ouf-installation-revision": "1",
+      "ouf-issuer": "https://issuer.invalid",
+      "ouf-managed": "true",
+      "ouf-mcp-workload": "test-mcp",
+      "ouf-mediation": "semantic-proposal-v1",
+      "ouf-owner-key-env": "OWNER_KEY",
+      "ouf-protocol": "MCP"
+    },
+    "methods": [
+      "POST"
+    ],
+    "plugins": {
+      "limit-count": {
+        "count": 60,
+        "rejected_code": 429,
+        "time_window": 60
+      },
+      "openid-connect": {
+        "bearer_only": true,
+        "claim_validator": {
+          "audience": {
+            "match_with_client_id": true,
+            "required": true
+          }
+        },
+        "client_id": "test-audience",
+        "client_secret": "<redatto>",
+        "discovery": "http://127.0.0.1:18080/discovery",
+        "set_access_token_header": "<redatto>",
+        "set_id_token_header": "<redatto>",
+        "set_userinfo_header": false,
+        "ssl_verify": true,
+        "unauth_action": "deny",
+        "use_jwks": true
+      },
+      "proxy-rewrite": {
+        "uri": "/api/semantic/v1/proposal-commands/review"
+      },
+      "request-validation": {
+        "body_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "Arguments": {
+              "additionalProperties": false,
+              "properties": {
+                "commandKey": {
+                  "pattern": "^[A-Za-z0-9_:.-]{1,128}$",
+                  "type": "string"
+                },
+                "expectedRowVersion": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "revisionId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "validationRunId": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "revisionId",
+                "expectedRowVersion",
+                "commandKey",
+                "validationRunId"
+              ],
+              "type": "object"
+            },
+            "AttemptID": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "AuthorizationDecisionRef": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[ -~]+$",
+              "type": "string"
+            },
+            "CapabilityID": {
+              "const": "ouf.semantic.approval.request"
+            },
+            "CorrelationID": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[ -~]+$",
+              "type": "string"
+            },
+            "GatewayBindingRef": {
+              "const": "capability://ouf.semantic.approval.request"
+            },
+            "IdempotencyKey": {
+              "pattern": "^[A-Za-z0-9_:.-]{1,128}$",
+              "type": "string"
+            },
+            "Identity": {
+              "additionalProperties": false,
+              "properties": {
+                "ActorType": {
+                  "enum": [
+                    "HUMAN",
+                    "AI_AGENT",
+                    "SERVICE"
+                  ]
+                },
+                "AuthenticationContextRef": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                },
+                "PrincipalID": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                },
+                "ServicePrincipalID": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                },
+                "TenantID": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ServicePrincipalID",
+                "PrincipalID",
+                "TenantID",
+                "ActorType",
+                "AuthenticationContextRef"
+              ],
+              "type": "object"
+            },
+            "MaxResultBytes": {
+              "maximum": 1048576,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "OperationClass": {
+              "const": "COMMAND"
+            },
+            "Owner": {
+              "const": "semantic"
+            },
+            "RequestHash": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "GatewayBindingRef",
+            "CapabilityID",
+            "Owner",
+            "OperationClass",
+            "Arguments",
+            "Identity",
+            "AuthorizationDecisionRef",
+            "CorrelationID",
+            "IdempotencyKey",
+            "AttemptID",
+            "RequestHash",
+            "MaxResultBytes"
+          ],
+          "type": "object"
+        },
+        "max_req_body_size": 65536
+      },
+      "serverless-post-function": {
+        "functions": [
+          "return function(conf, ctx)\nlocal DELEGATION_KEY_ENV = \"DELEGATION_KEY\"\nlocal ISSUER = \"https://issuer.invalid\"\nlocal AUDIENCE = \"test-audience\"\nlocal MCP_WORKLOAD = \"test-mcp\"\nlocal OWNER_KEY_ENV = \"OWNER_KEY\"\nlocal CAPABILITY = \"ouf.semantic.approval.request\"\nlocal REQUIRED_SCOPE = \"ouf.semantic.approval.request\"\nlocal OPERATION = \"COMMAND\"\nlocal OWNER_PATH = \"/api/semantic/v1/proposal-commands/review\"\n-- This code runs only after openid-connect has verified the request bearer.\nlocal cjson = require('cjson.safe')\nlocal function fail(status)\n    if status == 400 then\n        ngx.status = status\n        ngx.header.content_type = 'application/problem+json'\n        ngx.say('{\"type\":\"urn:ouf:problem:invalid_tool_arguments\",\"code\":\"INVALID_TOOL_ARGUMENTS\",\"status\":400}')\n    end\n    return ngx.exit(status)\nend\nlocal function text(v)\n    return type(v) == 'string' and #v > 0 and #v <= 4096 and not v:find('[%c]')\nend\n-- Only the canonical IAM claim is authority. No role lookup or client header.\nlocal function role_refs(values)\n    if values == nil then return '' end\n    if type(values) ~= 'table' then return nil end\n    local count, seen, roles = 0, {}, {}\n    for k,v in pairs(values) do\n        count = count + 1\n        if type(k) ~= 'number' or k < 1 or k % 1 ~= 0 or k > 32\n            or type(v) ~= 'string' or #v < 1 or #v > 128\n            or v:find('[^A-Za-z0-9_:./-]') or seen[v] then return nil end\n        seen[v] = true\n        roles[#roles+1] = v\n    end\n    if count > 32 or count ~= #values then return nil end\n    table.sort(roles)\n    local joined = table.concat(roles, ' ')\n    if #joined > 4096 then return nil end\n    return joined\nend\nlocal function role_header(value)\n    if value == nil or value == '' then return '' end\n    if type(value) ~= 'string' or #value > 4096 then return nil end\n    local roles = {}\n    for role in value:gmatch('%S+') do roles[#roles+1] = role end\n    local canonical = role_refs(roles)\n    if canonical ~= value then return nil end\n    return canonical\nend\nlocal function decode64(v)\n    if type(v) ~= 'string' or v:find('[^%w_-]') then return nil end\n    v = v:gsub('-', '+'):gsub('_', '/')\n    return ngx.decode_base64(v .. string.rep('=', (4 - #v % 4) % 4))\nend\nlocal function encode64(v)\n    return ngx.encode_base64(v):gsub('%+', '-'):gsub('/', '_'):gsub('=', '')\nend\nlocal function jwt_claims()\n    local auth = ngx.var.http_authorization\n    if type(auth) ~= 'string' then return nil end\n    local token = auth:match('^[Bb]earer%s+([^%s]+)$')\n    local payload = token and token:match('^[^.]+%.([^.]+)%.[^.]+$')\n    local raw = payload and decode64(payload)\n    return raw and cjson.decode(raw)\nend\nlocal function scope_has(scopes, wanted)\n    if type(scopes) ~= 'string' then return false end\n    for value in scopes:gmatch('%S+') do if value == wanted then return true end end\n    return false\nend\nlocal function audience_has(aud, wanted)\n    if type(aud) == 'string' then return aud == wanted end\n    if type(aud) == 'table' then\n        for _, value in ipairs(aud) do if value == wanted then return true end end\n    end\n    return false\nend\nlocal function sign(payload)\n    local key = os.getenv(DELEGATION_KEY_ENV)\n    if type(key) ~= 'string' or #key ~= 64 or key:find('[^0-9a-fA-F]') then return nil end\n    local h = require('resty.openssl.hmac').new(key, 'sha256')\n    return h and h:final('ouf-mcp-delegation-v1.' .. payload)\nend\nlocal function same(a, b)\n    if type(a) ~= 'string' or type(b) ~= 'string' or #a ~= #b then return false end\n    local bit = require('bit')\n    local diff = 0\n    for i = 1, #a do diff = bit.bor(diff, bit.bxor(a:byte(i), b:byte(i))) end\n    return diff == 0\nend\n\nlocal claims = jwt_claims()\nif type(claims) ~= 'table' or claims.iss ~= ISSUER or not audience_has(claims.aud, AUDIENCE)\n    or claims.ouf_actor_type ~= 'SERVICE' or (claims.azp or claims.client_id) ~= MCP_WORKLOAD\n    or type(claims.exp) ~= 'number' or claims.exp <= ngx.time() then return fail(403) end\nlocal proof = ngx.req.get_headers()['x-ouf-delegation']\nif type(proof) ~= 'string' or #proof > 16384 then return fail(403) end\nlocal payload, signature = proof:match('^([%w_-]+)%.([%w_-]+)$')\nif not payload or not signature then return fail(403) end\nlocal expected = sign(payload)\nif not expected then return fail(503) end\nif not same(expected, decode64(signature)) then return fail(403) end\nlocal raw = decode64(payload)\nlocal p = raw and cjson.decode(raw)\nlocal now = ngx.time()\nif type(p) ~= 'table' or p.v ~= 1 or p.purpose ~= 'mcp-execute' or p.iss ~= ISSUER\n    or p.aud ~= AUDIENCE or p.workload ~= MCP_WORKLOAD\n    or (p.actor ~= 'HUMAN' and p.actor ~= 'AI_AGENT' and p.actor ~= 'SERVICE')\n    or type(p.iat) ~= 'number' or type(p.exp) ~= 'number' or p.iat > now or p.exp <= now\n    or p.exp <= p.iat or p.exp-p.iat > 60 or p.tenant ~= claims.tenant_id\n    or not scope_has(p.scope, REQUIRED_SCOPE) then return fail(403) end\nif CAPABILITY == 'ouf.semantic.proposal.read' and p.actor ~= 'HUMAN' then return fail(403) end\nfor _, key in ipairs({'principal','tenant','acr','client','scope'}) do\n    if not text(p[key]) then return fail(403) end\nend\nlocal roles = role_header(p.roles)\nif roles == nil then return fail(403) end\nngx.req.read_body()\nlocal body = ngx.req.get_body_data()\nif not body or #body > 65536 then return fail(413) end\nlocal e = cjson.decode(body)\nif type(e) ~= 'table' or type(e.Identity) ~= 'table' or type(e.Arguments) ~= 'table' then return fail(400) end\nlocal is_value_map = CAPABILITY == 'ouf.semantic.propose' and e.Arguments.artifactType == 'VALUE_MAP'\nif #body > 65536 and not is_value_map then return fail(413) end\nlocal i = e.Identity\nif i.PrincipalID ~= p.principal or i.TenantID ~= p.tenant or i.ActorType ~= p.actor\n    or i.AuthenticationContextRef ~= p.acr\n    or (i.ServicePrincipalID ~= p.client and i.ServicePrincipalID ~= MCP_WORKLOAD) then return fail(403) end\nif e.CapabilityID ~= CAPABILITY or e.GatewayBindingRef ~= 'capability://'..CAPABILITY\n    or e.Owner ~= 'semantic' or e.OperationClass ~= OPERATION then return fail(403) end\nif OPERATION == 'COMMAND' and e.Arguments.commandKey ~= e.IdempotencyKey then return fail(409) end\nlocal headers = ngx.req.get_headers()\nif headers['x-correlation-id'] ~= e.CorrelationID or headers['idempotency-key'] ~= e.IdempotencyKey\n    or headers['x-tool-attempt-id'] ~= e.AttemptID then return fail(409) end\nif is_value_map then\n    -- request-validation checks the entry shape. JSON Schema uniqueItems only\n    -- compares entire entries, so enforce uniqueness of the code before signing.\n    local seen = {}\n    for _, entry in ipairs(e.Arguments.definition.entries) do\n        if seen[entry.code] then\n            return require('apisix.core').response.exit(400, {message='INVALID_TOOL_ARGUMENTS'})\n        end\n        seen[entry.code] = true\n    end\nend\nlocal all, err = ngx.req.get_headers(0)\nif err then return fail(400) end\nfor name, _ in pairs(all) do\n    local lower = name:lower()\n    if lower:sub(1,6) == 'x-ouf-' or lower == 'authorization' or lower == 'cookie'\n        or lower == 'x-access-token' or lower == 'x-id-token' or lower == 'x-userinfo' then ngx.req.clear_header(name) end\nend\nlocal owner_key = os.getenv(OWNER_KEY_ENV)\nif type(owner_key) ~= 'string' or #owner_key ~= 64 or owner_key:find('[^0-9a-fA-F]') then return fail(503) end\nlocal digest = require('resty.openssl.digest').new('sha256')\nlocal body_hash = require('resty.string').to_hex(digest:final(body))\nlocal receipt = {v=1,purpose='semantic-proposal-owner',method='POST',path=OWNER_PATH,bodyHash=body_hash,\n    capability=REQUIRED_SCOPE,iat=now,exp=math.min(p.exp,now+30),issuer=p.iss,audience=p.aud,\n    workload=MCP_WORKLOAD,subject=p.principal,tenant=p.tenant,actor=p.actor,acr=p.acr,roles=roles,\n    scope=p.scope,idempotencyKey=e.IdempotencyKey}\nlocal encoded = encode64(cjson.encode(receipt))\nlocal hmac = require('resty.openssl.hmac').new(owner_key,'sha256')\nlocal signed = hmac and hmac:final('ouf-semantic-proposal-owner-v1.'..encoded)\nif not signed then return fail(503) end\nngx.req.set_header('X-OUF-Semantic-Proposal-Receipt',encoded..'.'..encode64(signed))\nngx.req.set_header('Content-Type','application/json')\n-- Keep exact original envelope bytes; never turn empty arrays into objects.\nngx.req.set_body_data(body)\n\nend"
+        ],
+        "phase": "access"
+      },
+      "serverless-pre-function": {
+        "functions": [
+          "return function(conf, ctx) for name,_ in pairs(ngx.req.get_headers(0)) do if name:lower():sub(1,6)=='x-ouf-' and name:lower()~='x-ouf-delegation' then ngx.req.clear_header(name) end end end",
+          "return function(conf, ctx)\n    local body = require('apisix.core').request.get_body(65536)\n    if not body or #body > 65536 then return ngx.exit(413) end\n    ctx.ouf_semantic_envelope = body\nend"
+        ],
+        "phase": "rewrite"
+      }
+    },
+    "priority": 0,
+    "status": 1,
+    "upstream": {
+      "nodes": [
+        {
+          "host": "127.0.0.1",
+          "port": 18080,
+          "weight": 1
+        }
+      ],
+      "retries": 0,
+      "scheme": "http",
+      "timeout": {
+        "connect": 3,
+        "read": 3,
+        "send": 3
+      },
+      "type": "roundrobin"
+    },
+    "uri": "/internal/capabilities/v1/execute/semantic/review"
+  },
+  {
+    "id": "semantic-proposal-validate",
+    "labels": {
+      "ouf-audience": "test-audience",
+      "ouf-delegation-key-env": "DELEGATION_KEY",
+      "ouf-installation": "fixture",
+      "ouf-installation-revision": "1",
+      "ouf-issuer": "https://issuer.invalid",
+      "ouf-managed": "true",
+      "ouf-mcp-workload": "test-mcp",
+      "ouf-mediation": "semantic-proposal-v1",
+      "ouf-owner-key-env": "OWNER_KEY",
+      "ouf-protocol": "MCP"
+    },
+    "methods": [
+      "POST"
+    ],
+    "plugins": {
+      "limit-count": {
+        "count": 60,
+        "rejected_code": 429,
+        "time_window": 60
+      },
+      "openid-connect": {
+        "bearer_only": true,
+        "claim_validator": {
+          "audience": {
+            "match_with_client_id": true,
+            "required": true
+          }
+        },
+        "client_id": "test-audience",
+        "client_secret": "<redatto>",
+        "discovery": "http://127.0.0.1:18080/discovery",
+        "set_access_token_header": "<redatto>",
+        "set_id_token_header": "<redatto>",
+        "set_userinfo_header": false,
+        "ssl_verify": true,
+        "unauth_action": "deny",
+        "use_jwks": true
+      },
+      "proxy-rewrite": {
+        "uri": "/api/semantic/v1/proposal-commands/validate"
+      },
+      "request-validation": {
+        "body_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "Arguments": {
+              "additionalProperties": false,
+              "properties": {
+                "commandKey": {
+                  "pattern": "^[A-Za-z0-9_:.-]{1,128}$",
+                  "type": "string"
+                },
+                "expectedRowVersion": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "revisionId": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "revisionId",
+                "expectedRowVersion",
+                "commandKey"
+              ],
+              "type": "object"
+            },
+            "AttemptID": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "AuthorizationDecisionRef": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[ -~]+$",
+              "type": "string"
+            },
+            "CapabilityID": {
+              "const": "ouf.semantic.review.prepare"
+            },
+            "CorrelationID": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[ -~]+$",
+              "type": "string"
+            },
+            "GatewayBindingRef": {
+              "const": "capability://ouf.semantic.review.prepare"
+            },
+            "IdempotencyKey": {
+              "pattern": "^[A-Za-z0-9_:.-]{1,128}$",
+              "type": "string"
+            },
+            "Identity": {
+              "additionalProperties": false,
+              "properties": {
+                "ActorType": {
+                  "enum": [
+                    "HUMAN",
+                    "AI_AGENT",
+                    "SERVICE"
+                  ]
+                },
+                "AuthenticationContextRef": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                },
+                "PrincipalID": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                },
+                "ServicePrincipalID": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                },
+                "TenantID": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[ -~]+$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ServicePrincipalID",
+                "PrincipalID",
+                "TenantID",
+                "ActorType",
+                "AuthenticationContextRef"
+              ],
+              "type": "object"
+            },
+            "MaxResultBytes": {
+              "maximum": 1048576,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "OperationClass": {
+              "const": "COMMAND"
+            },
+            "Owner": {
+              "const": "semantic"
+            },
+            "RequestHash": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "GatewayBindingRef",
+            "CapabilityID",
+            "Owner",
+            "OperationClass",
+            "Arguments",
+            "Identity",
+            "AuthorizationDecisionRef",
+            "CorrelationID",
+            "IdempotencyKey",
+            "AttemptID",
+            "RequestHash",
+            "MaxResultBytes"
+          ],
+          "type": "object"
+        },
+        "max_req_body_size": 65536
+      },
+      "serverless-post-function": {
+        "functions": [
+          "return function(conf, ctx)\nlocal DELEGATION_KEY_ENV = \"DELEGATION_KEY\"\nlocal ISSUER = \"https://issuer.invalid\"\nlocal AUDIENCE = \"test-audience\"\nlocal MCP_WORKLOAD = \"test-mcp\"\nlocal OWNER_KEY_ENV = \"OWNER_KEY\"\nlocal CAPABILITY = \"ouf.semantic.review.prepare\"\nlocal REQUIRED_SCOPE = \"ouf.semantic.review.prepare\"\nlocal OPERATION = \"COMMAND\"\nlocal OWNER_PATH = \"/api/semantic/v1/proposal-commands/validate\"\n-- This code runs only after openid-connect has verified the request bearer.\nlocal cjson = require('cjson.safe')\nlocal function fail(status)\n    if status == 400 then\n        ngx.status = status\n        ngx.header.content_type = 'application/problem+json'\n        ngx.say('{\"type\":\"urn:ouf:problem:invalid_tool_arguments\",\"code\":\"INVALID_TOOL_ARGUMENTS\",\"status\":400}')\n    end\n    return ngx.exit(status)\nend\nlocal function text(v)\n    return type(v) == 'string' and #v > 0 and #v <= 4096 and not v:find('[%c]')\nend\n-- Only the canonical IAM claim is authority. No role lookup or client header.\nlocal function role_refs(values)\n    if values == nil then return '' end\n    if type(values) ~= 'table' then return nil end\n    local count, seen, roles = 0, {}, {}\n    for k,v in pairs(values) do\n        count = count + 1\n        if type(k) ~= 'number' or k < 1 or k % 1 ~= 0 or k > 32\n            or type(v) ~= 'string' or #v < 1 or #v > 128\n            or v:find('[^A-Za-z0-9_:./-]') or seen[v] then return nil end\n        seen[v] = true\n        roles[#roles+1] = v\n    end\n    if count > 32 or count ~= #values then return nil end\n    table.sort(roles)\n    local joined = table.concat(roles, ' ')\n    if #joined > 4096 then return nil end\n    return joined\nend\nlocal function role_header(value)\n    if value == nil or value == '' then return '' end\n    if type(value) ~= 'string' or #value > 4096 then return nil end\n    local roles = {}\n    for role in value:gmatch('%S+') do roles[#roles+1] = role end\n    local canonical = role_refs(roles)\n    if canonical ~= value then return nil end\n    return canonical\nend\nlocal function decode64(v)\n    if type(v) ~= 'string' or v:find('[^%w_-]') then return nil end\n    v = v:gsub('-', '+'):gsub('_', '/')\n    return ngx.decode_base64(v .. string.rep('=', (4 - #v % 4) % 4))\nend\nlocal function encode64(v)\n    return ngx.encode_base64(v):gsub('%+', '-'):gsub('/', '_'):gsub('=', '')\nend\nlocal function jwt_claims()\n    local auth = ngx.var.http_authorization\n    if type(auth) ~= 'string' then return nil end\n    local token = auth:match('^[Bb]earer%s+([^%s]+)$')\n    local payload = token and token:match('^[^.]+%.([^.]+)%.[^.]+$')\n    local raw = payload and decode64(payload)\n    return raw and cjson.decode(raw)\nend\nlocal function scope_has(scopes, wanted)\n    if type(scopes) ~= 'string' then return false end\n    for value in scopes:gmatch('%S+') do if value == wanted then return true end end\n    return false\nend\nlocal function audience_has(aud, wanted)\n    if type(aud) == 'string' then return aud == wanted end\n    if type(aud) == 'table' then\n        for _, value in ipairs(aud) do if value == wanted then return true end end\n    end\n    return false\nend\nlocal function sign(payload)\n    local key = os.getenv(DELEGATION_KEY_ENV)\n    if type(key) ~= 'string' or #key ~= 64 or key:find('[^0-9a-fA-F]') then return nil end\n    local h = require('resty.openssl.hmac').new(key, 'sha256')\n    return h and h:final('ouf-mcp-delegation-v1.' .. payload)\nend\nlocal function same(a, b)\n    if type(a) ~= 'string' or type(b) ~= 'string' or #a ~= #b then return false end\n    local bit = require('bit')\n    local diff = 0\n    for i = 1, #a do diff = bit.bor(diff, bit.bxor(a:byte(i), b:byte(i))) end\n    return diff == 0\nend\n\nlocal claims = jwt_claims()\nif type(claims) ~= 'table' or claims.iss ~= ISSUER or not audience_has(claims.aud, AUDIENCE)\n    or claims.ouf_actor_type ~= 'SERVICE' or (claims.azp or claims.client_id) ~= MCP_WORKLOAD\n    or type(claims.exp) ~= 'number' or claims.exp <= ngx.time() then return fail(403) end\nlocal proof = ngx.req.get_headers()['x-ouf-delegation']\nif type(proof) ~= 'string' or #proof > 16384 then return fail(403) end\nlocal payload, signature = proof:match('^([%w_-]+)%.([%w_-]+)$')\nif not payload or not signature then return fail(403) end\nlocal expected = sign(payload)\nif not expected then return fail(503) end\nif not same(expected, decode64(signature)) then return fail(403) end\nlocal raw = decode64(payload)\nlocal p = raw and cjson.decode(raw)\nlocal now = ngx.time()\nif type(p) ~= 'table' or p.v ~= 1 or p.purpose ~= 'mcp-execute' or p.iss ~= ISSUER\n    or p.aud ~= AUDIENCE or p.workload ~= MCP_WORKLOAD\n    or (p.actor ~= 'HUMAN' and p.actor ~= 'AI_AGENT' and p.actor ~= 'SERVICE')\n    or type(p.iat) ~= 'number' or type(p.exp) ~= 'number' or p.iat > now or p.exp <= now\n    or p.exp <= p.iat or p.exp-p.iat > 60 or p.tenant ~= claims.tenant_id\n    or not scope_has(p.scope, REQUIRED_SCOPE) then return fail(403) end\nif CAPABILITY == 'ouf.semantic.proposal.read' and p.actor ~= 'HUMAN' then return fail(403) end\nfor _, key in ipairs({'principal','tenant','acr','client','scope'}) do\n    if not text(p[key]) then return fail(403) end\nend\nlocal roles = role_header(p.roles)\nif roles == nil then return fail(403) end\nngx.req.read_body()\nlocal body = ngx.req.get_body_data()\nif not body or #body > 65536 then return fail(413) end\nlocal e = cjson.decode(body)\nif type(e) ~= 'table' or type(e.Identity) ~= 'table' or type(e.Arguments) ~= 'table' then return fail(400) end\nlocal is_value_map = CAPABILITY == 'ouf.semantic.propose' and e.Arguments.artifactType == 'VALUE_MAP'\nif #body > 65536 and not is_value_map then return fail(413) end\nlocal i = e.Identity\nif i.PrincipalID ~= p.principal or i.TenantID ~= p.tenant or i.ActorType ~= p.actor\n    or i.AuthenticationContextRef ~= p.acr\n    or (i.ServicePrincipalID ~= p.client and i.ServicePrincipalID ~= MCP_WORKLOAD) then return fail(403) end\nif e.CapabilityID ~= CAPABILITY or e.GatewayBindingRef ~= 'capability://'..CAPABILITY\n    or e.Owner ~= 'semantic' or e.OperationClass ~= OPERATION then return fail(403) end\nif OPERATION == 'COMMAND' and e.Arguments.commandKey ~= e.IdempotencyKey then return fail(409) end\nlocal headers = ngx.req.get_headers()\nif headers['x-correlation-id'] ~= e.CorrelationID or headers['idempotency-key'] ~= e.IdempotencyKey\n    or headers['x-tool-attempt-id'] ~= e.AttemptID then return fail(409) end\nif is_value_map then\n    -- request-validation checks the entry shape. JSON Schema uniqueItems only\n    -- compares entire entries, so enforce uniqueness of the code before signing.\n    local seen = {}\n    for _, entry in ipairs(e.Arguments.definition.entries) do\n        if seen[entry.code] then\n            return require('apisix.core').response.exit(400, {message='INVALID_TOOL_ARGUMENTS'})\n        end\n        seen[entry.code] = true\n    end\nend\nlocal all, err = ngx.req.get_headers(0)\nif err then return fail(400) end\nfor name, _ in pairs(all) do\n    local lower = name:lower()\n    if lower:sub(1,6) == 'x-ouf-' or lower == 'authorization' or lower == 'cookie'\n        or lower == 'x-access-token' or lower == 'x-id-token' or lower == 'x-userinfo' then ngx.req.clear_header(name) end\nend\nlocal owner_key = os.getenv(OWNER_KEY_ENV)\nif type(owner_key) ~= 'string' or #owner_key ~= 64 or owner_key:find('[^0-9a-fA-F]') then return fail(503) end\nlocal digest = require('resty.openssl.digest').new('sha256')\nlocal body_hash = require('resty.string').to_hex(digest:final(body))\nlocal receipt = {v=1,purpose='semantic-proposal-owner',method='POST',path=OWNER_PATH,bodyHash=body_hash,\n    capability=REQUIRED_SCOPE,iat=now,exp=math.min(p.exp,now+30),issuer=p.iss,audience=p.aud,\n    workload=MCP_WORKLOAD,subject=p.principal,tenant=p.tenant,actor=p.actor,acr=p.acr,roles=roles,\n    scope=p.scope,idempotencyKey=e.IdempotencyKey}\nlocal encoded = encode64(cjson.encode(receipt))\nlocal hmac = require('resty.openssl.hmac').new(owner_key,'sha256')\nlocal signed = hmac and hmac:final('ouf-semantic-proposal-owner-v1.'..encoded)\nif not signed then return fail(503) end\nngx.req.set_header('X-OUF-Semantic-Proposal-Receipt',encoded..'.'..encode64(signed))\nngx.req.set_header('Content-Type','application/json')\n-- Keep exact original envelope bytes; never turn empty arrays into objects.\nngx.req.set_body_data(body)\n\nend"
+        ],
+        "phase": "access"
+      },
+      "serverless-pre-function": {
+        "functions": [
+          "return function(conf, ctx) for name,_ in pairs(ngx.req.get_headers(0)) do if name:lower():sub(1,6)=='x-ouf-' and name:lower()~='x-ouf-delegation' then ngx.req.clear_header(name) end end end",
+          "return function(conf, ctx)\n    local body = require('apisix.core').request.get_body(65536)\n    if not body or #body > 65536 then return ngx.exit(413) end\n    ctx.ouf_semantic_envelope = body\nend"
+        ],
+        "phase": "rewrite"
+      }
+    },
+    "priority": 0,
+    "status": 1,
+    "upstream": {
+      "nodes": [
+        {
+          "host": "127.0.0.1",
+          "port": 18080,
+          "weight": 1
+        }
+      ],
+      "retries": 0,
+      "scheme": "http",
+      "timeout": {
+        "connect": 3,
+        "read": 3,
+        "send": 3
+      },
+      "type": "roundrobin"
+    },
+    "uri": "/internal/capabilities/v1/execute/semantic/validate"
+  }
+]

@@ -87,11 +87,11 @@ def _route(existing, template, mode, route_id, installation, delegation_key, own
     plugins['client-control'] = {'max_body_size': LIMIT}
     plugins['request-validation'] = validation
     plugins['proxy-rewrite'] = {'uri': _path(mode)}
-    if adopt or (mode == 'candidates' and use_route_labels):
+    if adopt or mode == 'candidates':
         plugins['serverless-pre-function']['functions'].append(capture_original_body(LIMIT))
     kind = 'execute_discovery_adopt' if adopt else 'execute_semantic_discovery'
     post = function(kind, installation, delegation_key, owner_key, use_route_labels=use_route_labels,
-                    discovery_mode=mode if use_route_labels else None)
+                    discovery_mode=mode)
     plugins['serverless-post-function'] = {'phase': 'access', 'functions': [post]}
     route['upstream'] = {**copy.deepcopy(upstream), 'retries': 0, 'timeout': dict(connect=3, send=3, read=3)}
     return route

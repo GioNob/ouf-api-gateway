@@ -30,10 +30,18 @@ from tools.materialize_object_search import materialize
 from tools.materialize_semantic_provider import DEFAULT_ORIGIN_ENV, materialize as provider_routes
 from tests.test_semantic_provider_429 import PROOF, VECTOR, provider_binding, verified_origin
 from tests.test_dispatch_schema_contract import (
-    THS_LINK_DISPATCH_CASES, dispatch_body, dispatch_profiles, is_dispatch, wave2_dispatch_cases,
+    THS_LINK_DISPATCH_CASES, dispatch_body, dispatch_profiles, is_dispatch,
+    wave2_dispatch_cases,
 )
 from tests.test_execute_delegation import runtime, envelope
-from tests.release_bundle_fixture import R2B_ROUTE_IDS, RELEASE_ROUTE_IDS, SEARCH_IDS, ci_profile, load_release_routes
+from tests.test_release_family_onboarding_mcp import check_onboarding_http, reply_onboarding_owner
+from tests.test_release_family_semantic_mcp import check_denied_dispatch, check_owner_receipt
+from tests.release_bundle_fixture import (ONBOARDING_IDS, READ_OPERATIONS_IDS, SEMANTIC_MCP_IDS, R2B_ROUTE_IDS,
+                                          RELEASE_ROUTE_IDS, SEARCH_IDS, THS_OWNER_IDS, THS_RECOVERY_IDS,
+                                          ci_profile, load_release_routes)
+from tests.public_mcp_fixture import LEGACY_METADATA_PROBE, check_public_mcp_http
+from tests.test_release_family_ths_owner_api import HTTP_CASES, check_owner_http
+from tools.release_family_public_mcp import PUBLIC_IDS
 from tools.analysis_protocol import ACTIONS, BASE as MANDATE_BASE
 from tools.gateway_release_bundle import generate
 from tools.materialize_onboarding_review import RECOVERY_PAGE_ID, RUN_ROUTES
@@ -158,7 +166,7 @@ def check_provider_origin(request, token, binding, forwarded):
             nonce = str(uuid.uuid4()) if index != 3 else 'malformed'
             before = len(forwarded)
             status, _, headers = request(method, target, {} if method == 'POST' else None, bearer,
-                                         with_headers=True, extra={'X-OUF-Exchange-Id': nonce, PROOF: 'forged'})
+                                         with_headers=True, extra_headers={'X-OUF-Exchange-Id': nonce, PROOF: 'forged'})
             assert status == 429 and headers.get('X-RateLimit-Origin') is None
             fields = headers.get_all(PROOF, [])
             origin = verified_origin(fields, method=method, target=target, nonce=nonce, now=int(time.time()))
@@ -203,7 +211,17 @@ def test_real_apisix_oidc_delegation_and_execute():
     calls=[]
     terms_path = '/api/trusted-human/v1/semantic-published-terms'
     wave2_dispatch = wave2_dispatch_cases()
+    # GW-59J-PAGE: exercise the response boundary with an exactly 100 KiB JSON page.
+    page = {'itemsOffset': 0, 'items': [
+        {'semanticId': f'https://example.org/{i}?' + '&' * 990,
+         'reviewFeedback': {'decision': 'REJECTED', 'comment': '&' * 500}} for i in range(10)
+    ]}
+    # Go JSON escapes ampersands on the wire. Pad the JSON whitespace to the upper boundary.
+    page_bytes = json.dumps(page).replace('&', r'\u0026').encode()
+    assert 64 * 1024 < len(page_bytes) <= 100 * 1024
+    page_bytes = page_bytes.ljust(100 * 1024)
     search_receipts = {}
+    proposal_receipts = {}
     recovery_page = '/trusted-human/ingestion-run-recovery/'
     recovery_run = '/api/trusted-human/v1/ingestion/runs/11111111-1111-4111-8111-111111111111'
     human_runs = {
@@ -224,8 +242,11 @@ def test_real_apisix_oidc_delegation_and_execute():
     provider.update(issuer=issuer, audience=aud, workload=workload, tenants=['tenant-a'])
     provider['rateLimit']['count'] = 4
     forwarded = []
+    upload_calls = []
+    xlsx_media_type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     class Fixture(BaseHTTPRequestHandler):
         def do_GET(self):
+            if reply_onboarding_owner(self, b''): return
             if self.path.split('?')[0] == provider['fetchPath']:
                 self.provider_limited()
             elif self.path=='/discovery':
@@ -237,11 +258,14 @@ def test_real_apisix_oidc_delegation_and_execute():
                 self.reply({'target': self.path})
             elif self.path in human_runs:
                 self.human_run()
+            elif (self.command, self.path) in HTTP_CASES:
+                self.reply([self.command, self.path, '', bool(self.headers.get('Authorization'))])
             elif self.path == recovery_page:
                 self.reply({'sessionRequired': True, 'authorization': self.headers.get('Authorization')}, 401)
             else:self.send_error(404)
         def do_POST(self):
             body=self.rfile.read(int(self.headers.get('Content-Length','0')))
+            if reply_onboarding_owner(self, body): return
             if self.path == provider['searchPath']:
                 self.provider_limited()
             elif self.path in R2B_CASES:
@@ -251,30 +275,48 @@ def test_real_apisix_oidc_delegation_and_execute():
                 self.reply({'unexpected_method': 'POST'})
             elif self.path in human_runs:
                 self.human_run()
+            elif self.path == '/api/internal/v1/onboarding/managed-file-mcp/upload':
+                upload_calls.append(self.path)
+                self.reply({'hash': 'sha256:' + hashlib.sha256(body).hexdigest(),
+                            'mediaType': self.headers.get('Content-Type'),
+                            'receipt': self.headers.get('X-OUF-Managed-File-Receipt')})
+            elif (self.command, self.path) in HTTP_CASES:
+                self.reply([self.command, self.path, body.decode(), bool(self.headers.get('Authorization'))])
             elif self.path in ({owner for owner, _, _ in wave2_dispatch.values()} |
                                {owner for _, owner in dispatch_paths.values()}):
                 dispatch_calls.append(self.path)
                 dispatch_bodies[self.path] = body
                 if self.path.startswith('/api/internal/v1/semantic/consultation/'):
                     search_receipts[self.path] = self.headers.get('X-OUF-Semantic-Read-Receipt')
+                if self.path.startswith('/api/semantic/v1/proposal-commands/'):
+                    proposal_receipts[self.path] = self.headers.get('X-OUF-Semantic-Proposal-Receipt')
                 if self.path == dispatch_paths['semantic.propose'][1] and len(body) > 65536:
                     self.reply({
                         'bodyBytes': len(body), 'bodyHash': hashlib.sha256(body).hexdigest(),
                         'receipt': self.headers.get('X-OUF-Semantic-Proposal-Receipt'),
                     })
+                elif (self.path == '/api/semantic/v1/proposal-commands/read'
+                      and json.loads(body)['Arguments'].get('itemsOffset') == 0):
+                    self.reply(page_bytes)
                 else:
                     self.reply({'body': json.loads(body), 'authorization': self.headers.get('Authorization'),
                                 'delegation': self.headers.get('X-OUF-Delegation')})
             elif self.path=='/mcp':
                 # Test-only MCP stub returns opaque proof to the test driver.
                 assert not self.headers.get('Authorization')
-                self.reply({'proof':self.headers.get('X-OUF-Delegation'),'roles':self.headers.get('X-OUF-External-Role-Refs')})
+                self.reply({'proof':self.headers.get('X-OUF-Delegation'),'roles':self.headers.get('X-OUF-External-Role-Refs'),
+                            'request': json.loads(body), 'principal': self.headers.get('X-OUF-Principal-ID'),
+                            'tokenHeaders': [h for h in ('X-Access-Token', 'X-ID-Token', 'X-Userinfo') if h in self.headers]})
             elif self.path=='/api/internal/v1/mcp/operations/status':
                 calls.append((dict(self.headers),body));self.reply({'module':'MCP','status':'HEALTHY','actionRequired':False,'partial':False,'visibilityClass':'PUBLIC_OPERATIONAL','redacted':True})
             elif self.path in ('/api/internal/v1/mcp/operations/summary', '/api/internal/v1/mcp/operations/incidents',
                                '/api/internal/v1/ingestion/operations/summary', '/api/internal/v1/ingestion/operations/incidents',
                                '/api/internal/v1/gateway/operations/summary', '/api/internal/v1/gateway/operations/incidents'):
                 self.reply({'headers': {k.lower():v for k,v in self.headers.items()}, 'body': json.loads(body)})
+            elif self.path in ('/api/internal/v1/ingestion/operations/status', '/api/internal/v1/ingestion/operations/history',
+                               '/api/internal/v1/ingestion/operations/incidents/explain', '/api/udp/v1/objects/related-search',
+                               '/api/internal/v1/ingestion/operations/acquisition', '/api/udp/v1/operations/acquisition'):
+                self.reply({'headers': {k.lower(): v for k, v in self.headers.items()}, 'wire': body.decode()})
             elif self.path.startswith('/api/internal/v1/authorization/permissions/'):
                 self.reply({'receipt':self.headers.get('X-OUF-Authorization-Receipt'),'body':body.decode(),'authorization':self.headers.get('Authorization')})
             elif self.path=='/api/udp/v1/objects/search':
@@ -294,7 +336,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             self.reply({'path': self.path, 'bearerPresent': bool(self.headers.get('Authorization')),
                         'headers': {k.lower(): v for k, v in self.headers.items() if k.lower().startswith('x-ouf-')}})
         def reply(self,value,status=200):
-            data=json.dumps(value).encode();self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+            data = value if isinstance(value, bytes) else json.dumps(value).encode()
+            self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
         def human_run(self):
             human_run_calls.append((self.command, self.path))
             self.reply({'authorization': self.headers.get('Authorization'),
@@ -305,7 +348,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         now=int(time.time());c=dict(iss=issuer,aud=aud,iat=now,exp=now+300,sub='human-a',tenant_id='tenant-a',acr='1',azp='chatgpt',scope='mcp.connect operations.status.read',ouf_actor_type=actor)
         if actor=='SERVICE':c.update(azp=workload,sub='service',scope='authorization.bundle.read')
         c.update(updates);return jwt.encode(c,key,algorithm='RS256',headers={'kid':'fixture'})
-    def request(method,path,body=None,bearer=None,proof=None,*,with_headers=False,extra=None):
+    def request(method,path,body=None,bearer=None,proof=None,*,with_headers=False,extra_headers=None):
         headers={'Content-Type':'application/json','X-Correlation-ID':'corr','Idempotency-Key':'idem','X-Tool-Attempt-ID':envelope()['AttemptID'],'X-OUF-External-Role-Refs':'ouf:forged-admin', 'X-OUF-Unknown':'forged'}
         if path.endswith('/managed.file/handoff-issue') and body and 'IdempotencyKey' in body:
             headers['Idempotency-Key'] = body['IdempotencyKey']
@@ -313,8 +356,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             headers.update({'X-OUF-Gateway-Verified': 'true', 'X-OUF-Tenant-ID': 'forged-tenant',
                             'X-OUF-Service-Principal': installation['ingestionServiceIdentity']})
         if bearer:headers['Authorization']='Bearer '+bearer
+        headers.update(extra_headers or {})
         if proof:headers['X-OUF-Delegation']=proof
-        if extra:headers.update(extra)
         data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
         req=urllib.request.Request(f'http://127.0.0.1:{port}'+path,data=data,headers=headers,method=method)
         try:res=urllib.request.urlopen(req,timeout=5)
@@ -409,22 +452,31 @@ def test_real_apisix_oidc_delegation_and_execute():
             bundle_path = Path(folder, 'release')
             commit, run_id = '1' * 40, '50'
             generate(bundle_path, commit, workflow, run_id)
-        release = load_release_routes(bundle_path, commit, workflow, run_id,
-                                      ci_profile(installation, server.server_port))
+        profile = ci_profile(installation, server.server_port)
+        release = load_release_routes(bundle_path, commit, workflow, run_id, profile)
+        reads = [r for r in release if r['id'] in READ_OPERATIONS_IDS]
+        if udp_port:
+            next(r for r in reads if r['id'] == 'execute-urban-object-search')['upstream']['nodes'][0]['port'] = udp_port
+        if owner_port:
+            # Only summary is backed by the Java owner in this test.
+            next(r for r in reads if r['uri'] == summary_uri)['upstream']['nodes'][0]['port'] = owner_port
+        read_uris = {r['uri'] for r in reads}
+        doc['routes'] = [r for r in doc['routes'] if r.get('uri') not in read_uris]
         optional_ids = [r['id'] for r in release if r['id'] in THS_LINK_DISPATCH_CASES]
         assert [route['id'] for route in release] == sorted(RELEASE_ROUTE_IDS + optional_ids)
         wave2_dispatch = wave2_dispatch_cases(release)
+        legacy_metadata, = (r for r in doc['routes'] if r.get('uri') == '/.well-known/oauth-protected-resource')
+        doc['routes'] = [r for r in doc['routes'] if r['id'] not in ONBOARDING_IDS and r['id'] not in PUBLIC_IDS]
+        doc['routes'].append(dict(legacy_metadata, id='fixture-legacy-metadata', uri=LEGACY_METADATA_PROBE))
         if bundle_dir:
             doc['routes'].extend(release)
         else:
-            doc['routes'].extend(route for route in release if route.get('uri') in wave2_dispatch
+            doc['routes'].extend(route for route in release if route['id'] in READ_OPERATIONS_IDS or route.get('uri') in wave2_dispatch
                                  or route['id'] == RECOVERY_PAGE_ID or route['id'] in RUN_ROUTES
-                                 or route['id'] in R2B_ROUTE_IDS)
+                                 or route['id'] in R2B_ROUTE_IDS or route['id'] in ONBOARDING_IDS
+                                 or route['id'] in PUBLIC_IDS or route['id'] in THS_OWNER_IDS + THS_RECOVERY_IDS)
         changed_routes = {route['uri']: route for route in release if route.get('uri') in wave2_dispatch}
         assert changed_routes.keys() == wave2_dispatch.keys()
-        for uri, (_, accepted, _) in wave2_dispatch.items():
-            schema = changed_routes[uri]['plugins']['request-validation']['body_schema']
-            probes[uri] = dispatch_body(schema, accepted[0])
         if bundle_dir:
             # Qualify the rest of the JSON dispatch materializers alongside the release artifact.
             loaded = {r.get('uri') for r in doc['routes']}
@@ -437,12 +489,15 @@ def test_real_apisix_oidc_delegation_and_execute():
             from tests.test_value_type_schemas import dispatch
             for tool_name, (suffix, _) in dispatch_paths.items():
                 probes['/internal/capabilities/v1/execute/' + suffix] = dispatch(tool_name)
+        for uri, (_, accepted, _) in wave2_dispatch.items():
+            schema = changed_routes[uri]['plugins']['request-validation']['body_schema']
+            probes[uri] = dispatch_body(schema, accepted[0])
         config = {
             'apisix': {'node_listen': port, 'enable_admin': False},
+            'plugins': sorted({plugin for route in doc['routes'] for plugin in route.get('plugins', {})}),
             'deployment': {'role': 'data_plane', 'role_data_plane': {'config_provider': 'yaml'}},
             'nginx_config': {'envs': ['OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY', 'UDP_KEY',
-                                      'DISCOVERY_KEY', 'READ_KEY', 'GATEWAY_SUMMARY_RECEIPT_KEY',
-                                      DEFAULT_ORIGIN_ENV, provider['receiptKeyEnvironment']]},
+                                      'DISCOVERY_KEY', 'READ_KEY', 'GATEWAY_SUMMARY_RECEIPT_KEY', 'INGESTION_SUMMARY_RECEIPT_KEY']},
         }
         if bundle_dir:
             # Route readiness and the bundle assertions must observe the same worker.
@@ -450,6 +505,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             # Keep route-load errors visible in the failure log during readiness.
             config['nginx_config']['http'] = {'enable_access_log': False}
         Path(folder,'config.yaml').write_text(yaml.safe_dump(config))
+        retired = json.loads((bundle_path / 'bundle.json').read_bytes())['retired']
+        assert {e['id'] for e in retired}.isdisjoint(r.get('id') for r in doc['routes'])
         Path(folder,'apisix.yaml').write_text(yaml.safe_dump({'routes':doc['routes']})+'\n#END\n')
         container_id = subprocess.check_output([
             'docker', 'run', '-d', '--network', 'host', '-e', 'OIDC_SECRET=fixture-only',
@@ -457,12 +514,16 @@ def test_real_apisix_oidc_delegation_and_execute():
             '-e', 'READ_KEY=' + '56' * 32,
             '-e', DEFAULT_ORIGIN_ENV + '=' + VECTOR['seedHex'], '-e', 'FIXTURE_RECEIPT=' + '97' * 32,
             '-e', 'DISCOVERY_KEY=' + '45' * 32, '-e', 'UDP_KEY=' + '34' * 32, '-e', 'GATEWAY_SUMMARY_RECEIPT_KEY=' + '12' * 32,
+            '-e', 'INGESTION_SUMMARY_RECEIPT_KEY=' + 'ef' * 32,
             '-v', folder + '/config.yaml:/usr/local/apisix/conf/config.yaml:ro',
             '-v', folder + '/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro',
             'apache/apisix:3.18.0-debian',
         ], text=True).strip()
         try:
             wait_for_protected_routes(post, probes)
+            check_onboarding_http(release, request, token, installation)
+            check_public_mcp_http(request, token, installation)
+            check_owner_http(request, token)
             if bundle_dir:
                 check_mandate_action_scopes(post, token)
             check_provider_origin(request, token, provider, forwarded)
@@ -474,6 +535,8 @@ def test_real_apisix_oidc_delegation_and_execute():
                             else capability_contracts()[bound_capability(schema)])
                 scope = ('ouf.semantic.discovery' if route_id == 'mcp-semantic-discovery-candidates'
                          else contract['requiredAuthorizationCapability'])
+                if route_id == 'mcp-semantic-get':
+                    scope = 'ouf.semantic.read'
                 status, result = post('/mcp', {}, token(scope='mcp.connect ' + scope))
                 assert status == 200
                 delegation = json.loads(result)['proof']
@@ -484,9 +547,17 @@ def test_real_apisix_oidc_delegation_and_execute():
                     status, result = post(uri, body, token('SERVICE'), delegation)
                     assert status == 200, (uri, status, result)
                     forwarded = arguments if is_ths_link else body
-                    assert json.loads(result) == {'body': forwarded, 'authorization': None, 'delegation': None}
+                    if route_id == 'semantic-proposal-read' and arguments.get('itemsOffset') == 0:
+                        assert json.loads(dispatch_bodies[owner]) == body
+                        assert len(result) == 100 * 1024 and result == page_bytes
+                    else:
+                        assert json.loads(result) == {'body': forwarded, 'authorization': None, 'delegation': None}
                     if route_id == 'mcp-semantic-discovery-candidates' or route_id in SEARCH_IDS:
                         assert dispatch_bodies[owner] == json.dumps(body).encode()
+                    if route_id in SEMANTIC_MCP_IDS:
+                        receipts = search_receipts if route_id == 'mcp-semantic-get' else proposal_receipts
+                        check_owner_receipt(route_id, receipts[owner], dispatch_bodies[owner], body)
+                        check_denied_dispatch(route_id, uri, body, post, token, delegation)
                     if route_id in SEARCH_IDS:
                         encoded, signed = search_receipts[owner].encode().split(b'.')
                         expected = hmac.digest(b'56' * 32, b'ouf-semantic-read-owner-v1.' + encoded, 'sha256')
@@ -503,6 +574,11 @@ def test_real_apisix_oidc_delegation_and_execute():
                     expected_error = 'SEM_BATCH_ARGUMENTS_INVALID' if route_id == 'mcp-semantic-search-batch' else INVALID_TOOL_ARGUMENTS
                     assert status == 400 and expected_error.encode() in result, (uri, status, result)
                     assert b'private-source-value' not in result
+                if route_id == 'mcp-semantic-discovery-candidates':
+                    arguments = next(args for args in accepted if args.get('limit') == 1)
+                    body = dispatch_body(schema, dict(arguments, limit=1.0))
+                    status, result = post(uri, body, token('SERVICE'), delegation)
+                    assert status == 400 and INVALID_TOOL_ARGUMENTS.encode() in result, (uri, status, result)
                 assert dispatch_calls[before:] == [owner] * len(accepted)
 
             for uri, (method, scope) in human_runs.items():
@@ -520,8 +596,36 @@ def test_real_apisix_oidc_delegation_and_execute():
             assert json.loads(result) == {'sessionRequired': True, 'authorization': None}
 
             if bundle_dir:
+                upload_uri = '/internal/capabilities/v1/execute/managed.file/upload'
+                scope = 'ouf.managed-source.file.upload'
+                status, result = post('/mcp', {}, token(scope='mcp.connect ' + scope))
+                assert status == 200
+                upload_proof = json.loads(result)['proof']
+                for media_type, version in [('text/csv', 1), (xlsx_media_type, 2), ('application/json', None)]:
+                    payload = b'column\nvalue\n' if version == 1 else b'PK\x03\x04synthetic-binary\x00'
+                    checksum = 'sha256:' + hashlib.sha256(payload).hexdigest()
+                    headers = {'Content-Type': media_type, 'X-Content-SHA256': checksum, 'X-OUF-File-ID': 'file_ci'}
+                    status, result = request('POST', upload_uri, payload, token('SERVICE'), upload_proof,
+                                             extra_headers=headers)
+                    if version is None:
+                        assert status == 415, (media_type, status, result)
+                        problem = json.loads(result)
+                        assert problem['code'] == INVALID_TOOL_ARGUMENTS
+                        assert problem['status'] == status
+                        continue
+                    assert status == 200, (status, result)
+                    echo = json.loads(result)
+                    assert echo['hash'] == checksum and echo['mediaType'] == media_type
+                    encoded, sig = echo['receipt'].encode().split(b'.')
+                    domain = f'ouf-managed-file-upload-v{version}.'.encode()
+                    assert hmac.compare_digest(base64.urlsafe_b64decode(sig + b'=='),
+                                               hmac.digest(b'cd' * 32, domain + encoded, 'sha256'))
+                    claims = json.loads(base64.urlsafe_b64decode(encoded + b'=='))
+                    assert claims['v'] == version and claims['expectedHash'] == checksum
+                    assert claims.get('mediaType') == (media_type if version == 2 else None)
+                assert len(upload_calls) == 2
                 for route in doc['routes']:
-                    if not is_dispatch(route):
+                    if not is_dispatch(route) or route['id'] == 'mcp-managed-file-upload':
                         continue
                     schema = route['plugins']['request-validation']['body_schema']
                     invalid = dispatch_body(schema, ['private-source-value'])
@@ -645,6 +749,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             assert code==200, (code,raw)
             proof=json.loads(raw)['proof'];assert proof and proof!='forged'
             assert json.loads(raw)['roles']=='ouf:viewer'
+            from tests.test_release_family_read_operations_mcp import check_read_owner_http
+            check_read_owner_http(reads, post, token, dispatch_body)
             path='/internal/capabilities/v1/execute'
             code,raw=post(path,envelope(),token('SERVICE'),proof)
             assert code==200,(code,raw)
@@ -849,6 +955,8 @@ def test_real_apisix_oidc_delegation_and_execute():
                 encoded,signature=forwarded['receipt'].split('.')
                 assert hmac.compare_digest(base64.urlsafe_b64decode(pad(signature)),hmac.new(('34'*32).encode(),('ouf-udp-search-owner-v1.'+encoded).encode(),hashlib.sha256).digest())
                 receipt=json.loads(base64.urlsafe_b64decode(pad(encoded)))
+                assert receipt['path'] == '/api/udp/v1/objects/search'
+                assert receipt['capability'] == 'urban.object.search'
                 assert receipt['bodyHash']==hashlib.sha256(forwarded['body'].encode()).hexdigest()
                 assert receipt['tenant']=='tenant-a' and receipt['roles']=='ente:viewer' and receipt['client']=='chatgpt'
             for bad_args in ({'type':'*'},{'type':'ouf:Asset','pageSize':101},{'type':'ouf:Asset','sql':'select *'}):
