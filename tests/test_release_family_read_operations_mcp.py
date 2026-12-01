@@ -12,6 +12,7 @@ from jsonschema import Draft7Validator
 
 from tests.preview_adoption_fixture import PREVIEW, assert_preview_adoption, public_preview_pair
 from tests.release_bundle_fixture import BASELINE_51M_IDS, READ_OPERATIONS_IDS, ci_profile, load_release_routes
+from tests.release_bundle_fixture import pre_geopackage_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
 from tools.gateway_release_bundle import ROOT, canonical, digest, generate
 from tools.plan_read_operations_mcp import adoption_plan, restore_plan, selectors_overlap
@@ -54,7 +55,8 @@ def test_train_predecessor_and_dedicated_dispatch():
     predecessor = [r for r in rows if r['id'] not in DEDICATED_IDS]
     assert len(predecessor) == 97
     # Baseline 5fcb9b7 plus the extraction/upload, review batch and discovery changes through f0ed442.
-    assert digest(canonical(predecessor)) == '699b2483c4facd0169c94865c0dfb09397070591d86ebc6de9cbfb7dba56b1f3'
+    restored = pre_geopackage_resources(predecessor)
+    assert digest(canonical(restored)) == '699b2483c4facd0169c94865c0dfb09397070591d86ebc6de9cbfb7dba56b1f3'
     routes = {r['id']: r['body'] for r in rows if r['id'] in DEDICATED_IDS}
     assert routes.keys() == DEDICATED_IDS
     assert set(placeholder_names(rows)) == set(placeholder_names(predecessor))
@@ -86,7 +88,7 @@ def test_predecessor_and_adopted_ids(artifact):
     """GW-60d-01. Pin the explicit predecessor independently of future families."""
     rows = resources(artifact)
     baseline = [r for r in rows if r['id'] in BASELINE_51M_IDS]
-    assert digest(canonical(baseline)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
+    assert digest(canonical(pre_geopackage_resources(baseline))) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
     assert {r['id'] for r in rows}.issuperset(READ_OPERATIONS_IDS)
     assert set(READ_OPERATIONS_IDS) == ROUTES.keys()
     # GW-60d-c-01. DN-L3-3: one contract, the owner limit, adopted on the live ID.

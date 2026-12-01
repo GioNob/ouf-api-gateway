@@ -412,7 +412,6 @@
             },
             {
               "$schema": "https://json-schema.org/draft/2020-12/schema",
-              "$id": "urn:ouf:managed-unit-execution-proposal:v1",
               "description": "Preparation for a managed extraction unit. The owner checks the mappings and exact semantic references before review.",
               "type": "object",
               "additionalProperties": false,
@@ -679,7 +678,8 @@
                                 "enum": [
                                   "http://www.w3.org/2001/XMLSchema#string",
                                   "http://www.w3.org/2001/XMLSchema#decimal",
-                                  "http://www.w3.org/2001/XMLSchema#date"
+                                  "http://www.w3.org/2001/XMLSchema#date",
+                                  "http://www.opengis.net/ont/geosparql#geoJSONLiteral"
                                 ]
                               },
                               "accessLabel": {
@@ -722,8 +722,43 @@
                           "maximum": 1000000
                         }
                       }
+                    },
+                    "spatial": {
+                      "$ref": "#/properties/Arguments/$defs/managedUnitSpatial"
                     }
-                  }
+                  },
+                  "allOf": [
+                    {
+                      "if": {
+                        "not": {
+                          "required": [
+                            "spatial"
+                          ]
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "materialization": {
+                            "properties": {
+                              "properties": {
+                                "items": {
+                                  "properties": {
+                                    "datatype": {
+                                      "enum": [
+                                        "http://www.w3.org/2001/XMLSchema#string",
+                                        "http://www.w3.org/2001/XMLSchema#decimal",
+                                        "http://www.w3.org/2001/XMLSchema#date"
+                                      ]
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
                 },
                 "limits": {
                   "type": "object",
@@ -795,8 +830,297 @@
               "pattern": "^sha256:[0-9a-f]{64}$"
             }
           }
+        },
+        "managedUnitSpatial": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "policyRef",
+            "geometry",
+            "relationships"
+          ],
+          "properties": {
+            "policyRef": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "relationships": {
+              "const": []
+            },
+            "geometry": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "sourceField",
+                "expectedSourceCrs",
+                "canonicalSrid",
+                "normalizationVersion",
+                "accessLabel",
+                "crsPolicy"
+              ],
+              "properties": {
+                "sourceField": {
+                  "type": "string",
+                  "format": "uri",
+                  "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+                },
+                "expectedSourceCrs": {
+                  "type": "string",
+                  "pattern": "^EPSG:[1-9][0-9]{0,5}$"
+                },
+                "canonicalSrid": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 999999
+                },
+                "normalizationVersion": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "accessLabel": {
+                  "enum": [
+                    "OPEN",
+                    "ANONYMOUS",
+                    "PERSONAL",
+                    "SENSITIVE",
+                    "RESTRICTED"
+                  ]
+                },
+                "geometryRole": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                  "default": "PRIMARY"
+                },
+                "crsPolicy": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "sourceAxisOrder",
+                    "mismatchAction"
+                  ],
+                  "properties": {
+                    "sourceAxisOrder": {
+                      "enum": [
+                        "XY",
+                        "YX"
+                      ]
+                    },
+                    "mismatchAction": {
+                      "enum": [
+                        "CONVERT",
+                        "REJECT"
+                      ]
+                    },
+                    "sourceOperation": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/properties/Arguments/$defs/managedUnitSpatial/$defs/managedUnitSpatialOperation"
+                        }
+                      ]
+                    },
+                    "servingOperation": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/properties/Arguments/$defs/managedUnitSpatial/$defs/managedUnitSpatialOperation"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "$defs": {
+            "managedUnitSpatialOperation": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "operationId",
+                "sourceSrid",
+                "targetSrid",
+                "pipeline",
+                "projVersion",
+                "accuracyMeters",
+                "accuracyStatement",
+                "sourceBounds",
+                "controlPoints",
+                "requiredGrids"
+              ],
+              "properties": {
+                "operationId": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "sourceSrid": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 999999
+                },
+                "targetSrid": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 999999
+                },
+                "pipeline": {
+                  "type": "string",
+                  "pattern": "^\\+proj=pipeline ",
+                  "maxLength": 4096
+                },
+                "projVersion": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "accuracyMeters": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "accuracyStatement": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "sourceBounds": {
+                  "type": "array",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "controlPoints": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "sourceX",
+                      "sourceY",
+                      "targetX",
+                      "targetY",
+                      "tolerance"
+                    ],
+                    "properties": {
+                      "sourceX": {
+                        "type": "number"
+                      },
+                      "sourceY": {
+                        "type": "number"
+                      },
+                      "targetX": {
+                        "type": "number"
+                      },
+                      "targetY": {
+                        "type": "number"
+                      },
+                      "tolerance": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    }
+                  }
+                },
+                "requiredGrids": {
+                  "type": "object",
+                  "patternProperties": {
+                    "^[A-Za-z0-9_-]+\\.(tif|gsb|gtx)$": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "resourceVersion": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^sha256:[a-f0-9]{64}$"
+                }
+              },
+              "if": {
+                "properties": {
+                  "requiredGrids": {
+                    "minProperties": 1
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "resourceVersion"
+                ],
+                "properties": {
+                  "resourceVersion": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "unitProfileRef"
+            ],
+            "properties": {
+              "unitProfileRef": {
+                "required": [
+                  "unitRef"
+                ],
+                "properties": {
+                  "unitRef": {
+                    "pattern": "^layer:"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "executionProposal": {
+                "required": [
+                  "contract",
+                  "udp"
+                ],
+                "properties": {
+                  "udp": {
+                    "required": [
+                      "spatial"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "executionProposal": {
+                "properties": {
+                  "udp": {
+                    "not": {
+                      "required": [
+                        "spatial"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     "Identity": {
       "type": "object",

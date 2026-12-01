@@ -12,6 +12,7 @@ from tests.preview_adoption_fixture import PREVIEW, assert_preview_adoption, pub
 from tests.release_bundle_fixture import (
     BASELINE_3D69CB4_IDS, ONBOARDING_IDS, canonical_json, ci_profile, load_release_routes, sha256,
 )
+from tests.release_bundle_fixture import pre_geopackage_resources
 from tools.apisix_request_schema import inline_dispatch_schema, verify_dispatch_arguments
 from tools.gateway_release_bundle import generate
 from tools.mcp_dispatch_contract import MANIFEST, ONBOARDING_DISPATCH, ONBOARDING_MANIFEST, POLICY_BUNDLE_ID, UPLOAD_ID, envelope_refs
@@ -43,7 +44,7 @@ def test_baseline_and_snapshot(artifact):
     resources = json.loads((artifact / 'bundle.json').read_bytes())['resources']
     baseline = [r for r in resources if r['id'] in BASELINE_3D69CB4_IDS]
     assert {r['id'] for r in baseline} == BASELINE_3D69CB4_IDS
-    assert sha256(canonical_json(baseline)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
+    assert sha256(canonical_json(pre_geopackage_resources(baseline))) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
     snapshot = json.loads(ONBOARDING_MANIFEST.read_bytes())
     assert sha256(canonical_json(snapshot['capabilities'])) == '79b0639a09acd77deca7e463842d040b1447aeecfc22d61b55a2d3c4a8e4e0d6'
     assert snapshot['provenance']['commit'] == '4b395686ab1dccb80e37e63d26a8228b472d05ac'

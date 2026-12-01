@@ -25,7 +25,7 @@ HANDOFF_URI = EXECUTE_PATH + '/managed.file/handoff'
 REVIEW_READ_URI = EXECUTE_PATH + '/managed.file/review-read'
 PREVIEW_URI = EXECUTE_PATH + '/managed.file/preview'
 SEMANTIC_READ_URI = EXECUTE_PATH + '/semantic/read'
-MANIFEST_SHA256 = '39e7b2b98aaad3608bdb2097eeb994d1679e4dd31ba29cc43d231403bfd72344'
+MANIFEST_SHA256 = '9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee'
 THS_LINK_DISPATCH_CASES = {
     'mcp-ingestion-run-recovery-link': (
         '/api/internal/v1/onboarding/ths-links/ingestion-run-recovery',

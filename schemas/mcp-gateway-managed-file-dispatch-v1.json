@@ -211,7 +211,8 @@
                 "ASSETS",
                 "COLUMNS",
                 "UNITS",
-                "UNIT"
+                "UNIT",
+                "GEOMETRY"
               ]
             },
             "limit": {
@@ -450,6 +451,35 @@
                 "distinctValuesCursor": {
                   "type": "string",
                   "minLength": 1
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "view",
+                "profileId",
+                "unitRef"
+              ],
+              "properties": {
+                "view": {
+                  "const": "GEOMETRY"
+                },
+                "profileId": {
+                  "$ref": "#/properties/Arguments/$defs/uuid"
+                },
+                "unitRef": {
+                  "type": "string",
+                  "pattern": "^layer:(0|[1-9]|[1-5][0-9]|6[0-3])(?![\\s\\S])"
+                },
+                "assetId": {
+                  "$ref": "#/properties/Arguments/$defs/uuid"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3
                 }
               }
             }

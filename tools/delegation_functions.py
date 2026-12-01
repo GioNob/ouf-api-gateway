@@ -31,7 +31,8 @@ def operational_source(with_receipt):
 
 
 def function(kind, installation, key_env, owner_key_env=None, operational_binding=None, *,
-             use_route_labels=False, ths_link=None, issue_handoff=False, discovery_mode=None, read_mode=None):
+             use_route_labels=False, ths_link=None, issue_handoff=False, discovery_mode=None, read_mode=None,
+             spatial_review=False):
     if use_route_labels and kind not in ('issue_delegation', 'execute_semantic_proposals', 'execute_source_revision', 'execute_managed_file',
                                          'execute_managed_file_retained', 'execute_semantic_discovery', 'execute_discovery_adopt',
                                          'execute_semantic_read', 'execute_managed_upload', 'execute_permissions',
@@ -139,6 +140,8 @@ def function(kind, installation, key_env, owner_key_env=None, operational_bindin
         source = source.replace('-- MATERIALIZE DISCOVERY KEYS', 'local keys = {' + ','.join(modes) + '}')
 
     if kind == 'execute_managed_file':
+        spatial_guard = (ROOT / 'managed_file_spatial_review.lua').read_text() if spatial_review else ''
+        source = source.replace('-- MATERIALIZE SPATIAL REVIEW\n', spatial_guard)
         file_binding = 'local binding = ths_link'
         receipt_capability = 'e.CapabilityID'
         if issue_handoff:

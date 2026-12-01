@@ -63,12 +63,14 @@ class Engine:
             if isinstance(v,bytes): return v.decode()
             if hasattr(v,'items'): return {primitive(k):primitive(val) for k,val in v.items()}
             return v
+        array_mt = self.lua.table()
+        setmetatable = self.lua.globals()[b'setmetatable']
         def lua_value(v):
             if isinstance(v,str):return v.encode()
             if isinstance(v,dict):return self.lua.table_from({lua_value(k):lua_value(val) for k,val in v.items()})
-            if isinstance(v,list):return self.lua.table_from([lua_value(val) for val in v])
+            if isinstance(v,list):return setmetatable(self.lua.table_from([lua_value(val) for val in v]), array_mt)
             return v
-        self.modules[b'cjson.safe']=self.lua.table_from({b'encode':lambda v:json.dumps(primitive(v),separators=(',',':')).encode(),b'decode':lambda v:lua_value(json.loads(v))})
+        self.modules[b'cjson.safe']=self.lua.table_from({b'encode':lambda v:json.dumps(primitive(v),separators=(',',':')).encode(),b'decode':lambda v:lua_value(json.loads(v)),b'array_mt':array_mt})
         def new(key,algorithm):
             return self.lua.table_from({b'final':lambda _,data:hmac.new(key,data,hashlib.sha256).digest()})
         self.modules[b'resty.openssl.hmac']=self.lua.table_from({b'new':new})

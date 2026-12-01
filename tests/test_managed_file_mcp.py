@@ -45,7 +45,8 @@ def execute(mode='profile',body=None,delegation=None,uri=None):
     engine.modules[b'resty.openssl.digest']=engine.lua.table_from({b'new':lambda algorithm:engine.lua.table_from({b'final':lambda _,data:hashlib.sha256(data).digest()})})
     engine.modules[b'resty.string']=engine.lua.table_from({b'to_hex':lambda data:data.hex().encode()})
     source = (owner_function('execute_managed_file_retained', INSTALL, 'TEST_KEY', 'OWNER_KEY')
-              if mode in ('handoff', 'review-read') else function('execute_managed_file', INSTALL, 'TEST_KEY', 'OWNER_KEY'))
+              if mode in ('handoff', 'review-read') else function(
+                  'execute_managed_file', INSTALL, 'TEST_KEY', 'OWNER_KEY', spatial_review=mode == 'review-prepare'))
     engine.lua.execute(source.encode())(None,None)
     return engine
 

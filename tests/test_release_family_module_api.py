@@ -13,6 +13,7 @@ from tests.release_bundle_fixture import (
     BASE_3D69CB4, BASE_5ED88C8, MODULE_API_IDS, ONBOARDING_IDS, READ_OPERATIONS_IDS, SEMANTIC_MCP_IDS,
     THS_OWNER_IDS, THS_PAGES_IDS, THS_RECOVERY_IDS, canonical_json, ci_profile, load_release_routes, sha256,
 )
+from tests.release_bundle_fixture import pre_geopackage_resources
 from tools.gateway_release_bundle import ROOT, generate
 from tools.plan_semantic_search import Change, changed_paths
 from tools.release_family_onboarding_mcp import check_selectors
@@ -119,7 +120,7 @@ class ModuleApiRelease(unittest.TestCase):
         base = BASE_5ED88C8
         for ids, digest in [(BASE_3D69CB4, 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'),
                             (base, 'aea36cbfcf8f846fe19bedbdc5357c5cac0189770d5b0621e597b999f3473468')]:
-            self.assertEqual(sha256(canonical_json([r for r in self.resources if r['id'] in ids])), digest)
+            self.assertEqual(sha256(canonical_json(pre_geopackage_resources([r for r in self.resources if r['id'] in ids]))), digest)
         adopted = [r for r in self.resources if r['id'] in MODULE_API_IDS]
         self.assertEqual(sha256(canonical_json(adopted)), '6e0d76b9c9c6a8d113b285c0cc237b1358e1f92ed51e6a15264c215c0ba8bb2b')
         family = {r['id']: r['body'] for r in adopted}

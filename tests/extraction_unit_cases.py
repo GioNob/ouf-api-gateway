@@ -11,6 +11,7 @@ def unit_cases():
     inventory = {'view': 'UNITS', 'profileId': OTHER}
     unit = dict(inventory, view='UNIT', unitRef='sheet:0')
     cursor = dict(unit, distinctValuesCursor='next-1')
+    geometry = dict(unit, view='GEOMETRY', unitRef='layer:0')
     yield 'source.file.preview', [
         (inventory, True), (dict(inventory, assetId=ASSET, offset=63, limit=64), True),
         (dict(inventory, offset=64), False), (dict(inventory, limit=65), False),
@@ -19,6 +20,16 @@ def unit_cases():
         (dict(unit, unitRef='sheet:01'), False), (dict(unit, profileId=OTHER.replace('0', 'F')), False),
         (cursor, True), (dict(cursor, offset=0), False), (dict(cursor, limit=1), False),
         (dict(cursor, distinctValuesCursor=''), False), (dict(unit, layer='hidden'), False),
+        (geometry, True), (dict(geometry, assetId=ASSET, limit=1), True),
+        (dict(geometry, unitRef='layer:63', limit=3), True),
+        (dict(geometry, limit=0), False), (dict(geometry, limit=4), False),
+        (dict(geometry, limit=True), False), (dict(geometry, limit=1.5), False),
+        (dict(geometry, offset=0), False), (dict(geometry, distinctValuesCursor='next'), False),
+        (dict(geometry, unitRef='sheet:0'), False), (dict(geometry, unitRef='layer:00'), False),
+        (dict(geometry, unitRef='layer:64'), False), (dict(geometry, unitRef='layer:0\n'), False),
+        ({'view': 'GEOMETRY', 'profileId': OTHER}, False),
+        ({'view': 'GEOMETRY', 'unitRef': 'layer:0'}, False),
+        (dict(geometry, jobId=OTHER), False), (dict(geometry, assetId='invalid'), False),
     ]
 
     def profile(rows):

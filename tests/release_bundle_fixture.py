@@ -1,4 +1,5 @@
 """Independent consumer of the on-disk artifact in the APISIX CI gate."""
+import copy
 import hashlib
 import json
 import re
@@ -7,6 +8,42 @@ from pathlib import Path
 import yaml
 
 from tests.public_mcp_fixture import public_mcp_profile
+
+
+def pre_geopackage_route(route_id, body):
+    """Undo the F3 additions for comparisons against frozen predecessor digests."""
+    if route_id not in ('mcp-managed-file-preview', 'mcp-managed-file-review-prepare'):
+        return body
+
+    restored = copy.deepcopy(body)
+    plugins = restored['plugins']
+    args = plugins['request-validation']['body_schema']['properties']['Arguments']
+    if route_id == 'mcp-managed-file-preview':
+        args['properties']['view']['enum'].remove('GEOMETRY')
+        geometry, = (branch for branch in args['oneOf']
+                     if branch['properties'].get('view', {}).get('const') == 'GEOMETRY')
+        args['oneOf'].remove(geometry)
+    else:
+        del args['allOf']
+        del args['$defs']['managedUnitSpatial']
+        _, managed = args['properties']['executionProposal']['oneOf']
+        udp = managed['properties']['udp']
+        del udp['allOf']
+        del udp['properties']['spatial']
+        materialization = udp['properties']['materialization']['properties']
+        mapping = materialization['properties']['items']['properties']
+        mapping['datatype']['enum'].remove('http://www.opengis.net/ont/geosparql#geoJSONLiteral')
+
+        if 'serverless-post-function' in plugins:
+            functions = plugins['serverless-post-function']['functions']
+            guard = (Path(__file__).resolve().parents[1] / 'tools/lua/managed_file_spatial_review.lua').read_text()
+            assert functions[0].count(guard) == 1
+            functions[0] = functions[0].replace(guard, '', 1)
+    return restored
+
+
+def pre_geopackage_resources(resources):
+    return [dict(row, body=pre_geopackage_route(row['id'], row['body'])) for row in resources]
 
 
 # Closed inventory of release 3d69cb4, independent of future families.

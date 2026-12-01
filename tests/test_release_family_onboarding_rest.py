@@ -12,6 +12,7 @@ from tests.release_bundle_fixture import (
     BASE_3D69CB4, BASE_5ED88C8, ONBOARDING_IDS, ONBOARDING_REST_IDS, READ_OPERATIONS_IDS, SEMANTIC_MCP_IDS,
     THS_OWNER_IDS, THS_PAGES_IDS, THS_RECOVERY_IDS, canonical_json, sha256,
 )
+from tests.release_bundle_fixture import pre_geopackage_resources
 from tests.test_execute_delegation import Denied, Engine
 from tests.test_release_family_ths_pages import (
     by_id, check_conflicts, fixture_profile, resolved, return_plan, selectors_overlap,
@@ -38,7 +39,7 @@ def test_portable_bodies_and_predecessors(artifact):
     ):
         subset = [route for route in resources if route['id'] in ids]
         assert len(subset) == len(ids) == expected_size
-        assert sha256(canonical_json(subset)) == expected_digest
+        assert sha256(canonical_json(pre_geopackage_resources(subset))) == expected_digest
 
 
 def check_family_selectors(desired, inventory):

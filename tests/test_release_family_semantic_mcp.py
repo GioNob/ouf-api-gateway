@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ops.apisix.deploy_internal_m2m_routes import restore, validate_routes
 from tests.release_bundle_fixture import BASE_3D69CB4, SEMANTIC_MCP_IDS, canonical_json, ci_profile, load_release_routes
+from tests.release_bundle_fixture import pre_geopackage_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
 from tools.gateway_release_bundle import generate
 from tools.plan_semantic_search import changed_paths, inventory_routes
@@ -117,7 +118,7 @@ class ReleaseTests(unittest.TestCase):
         """GW-60c-01. Only the explicit predecessor inventory contributes to this digest."""
         rows = [r for r in self.bundle['resources'] if r['id'] in BASE_3D69CB4]
         self.assertEqual({r['id'] for r in rows}, BASE_3D69CB4)
-        self.assertEqual(hashlib.sha256(canonical_json(rows)).hexdigest(),
+        self.assertEqual(hashlib.sha256(canonical_json(pre_geopackage_resources(rows))).hexdigest(),
                          'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c')
 
     @unittest.skipUnless(MANIFEST.is_file(), 'private source manifest unavailable')

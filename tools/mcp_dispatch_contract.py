@@ -101,6 +101,7 @@ def capability_contracts():
     fields['executionProposal'] = {'oneOf': [legacy, managed]}
     fields['unitProfileRef'] = unit_schema['properties']['unitProfileRef']
     schema['$defs'] = unit_schema['$defs']
+    schema['allOf'] = unit_schema['allOf']
     by_id.update(updated)
     rows = json.loads(ONBOARDING_MANIFEST.read_bytes())['capabilities']
     onboard = {row['capabilityId']: row for row in rows}
@@ -143,7 +144,8 @@ def dispatch_input_schema(capability, schema):
     if capability == 'ouf.managed-source.file.profile':
         local.add('commandKey')
     local.update(MCP_LOCAL_CONTEXT.get(capability, ()))
-    if not local:
+    preview = capability == 'ouf.managed-source.preview'
+    if not local and not preview:
         return schema
     # Check required independently of properties, including in each alternative.
     for field in sorted(local):
@@ -152,6 +154,10 @@ def dispatch_input_schema(capability, schema):
     projected = schema.copy()
     if 'properties' in schema:
         properties = {k: v for k, v in schema['properties'].items() if k not in local}
+        if preview and properties.get('view', {}).get('const') == 'GEOMETRY':
+            # APISIX may apply defaults while testing a nonmatching oneOf branch.
+            # Leave the geometry sample default to the preview owner.
+            properties['limit'] = {k: v for k, v in properties['limit'].items() if k != 'default'}
         if capability in REVIEW_BATCH_CAPABILITIES:
             # PCRE's $ also matches before a final LF. Bind hashes to their exact
             # width and require absolute end-of-string for variable-length keys.

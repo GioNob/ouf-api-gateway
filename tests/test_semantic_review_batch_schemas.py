@@ -7,6 +7,7 @@ import pytest
 from jsonschema import Draft7Validator, FormatChecker
 
 from tests.dispatch_schema_parity import predecessor_arguments, review_predecessor_schemas
+from tests.release_bundle_fixture import pre_geopackage_route
 from tests.test_dispatch_schema_contract import dispatch_body, dispatch_profiles, semantic_review_batch_cases
 from tools.compile_config import ROOT, compile_config
 from tools.gateway_release_bundle import canonical, digest
@@ -99,8 +100,9 @@ def test_predecessor_schemas():
 
 
 def test_predecessor_compiled_config():
-    """GW-59J-BUNDLE. Restore just the two predecessor Arguments in the integrated train."""
+    """GW-59J-BUNDLE. Restore the pre-F3 routes and the two predecessor Arguments."""
     compiled = compile_config(ROOT / 'ouf-config')
+    compiled['routes'] = [pre_geopackage_route(route['id'], route) for route in compiled['routes']]
     routes = {r['id']: r for r in compiled['routes']}
     for cap, arguments in predecessor_arguments().items():
         route_id, _ = ROUTES[cap]

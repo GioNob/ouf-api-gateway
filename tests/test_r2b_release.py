@@ -8,6 +8,7 @@ import yaml
 
 from tests.dispatch_schema_parity import predecessor_arguments
 from tests.release_bundle_fixture import BASELINE_3D69CB4_IDS, DISCOVERY_REVIEW_IDS, REMOVED_BY_60U, SEARCH_IDS, canonical_json, sha256
+from tests.release_bundle_fixture import pre_geopackage_resources
 from tools.gateway_release_bundle import ROOT, canonical, digest, generate, ordered_resources, placeholder_names
 from tools.r2b_limits import limit_count
 from tools.materialize_apisix_internal_m2m_routes import MaterializationError, materialize
@@ -58,8 +59,9 @@ def resources(bundle):
 
 @pytest.fixture(scope='module')
 def pre_review_batch_bundle(bundle):
-    """GW-59J-BUNDLE. Restore the two installed Arguments and their derived checksum."""
+    """GW-59J-BUNDLE. Restore the pre-F3 routes and the two installed Arguments."""
     restored = copy.deepcopy(bundle)
+    restored['resources'] = pre_geopackage_resources(restored['resources'])
     old = predecessor_arguments()
     for row in restored['resources']:
         if row['id'] in ('semantic-proposal-read', 'semantic-proposal-review'):
@@ -86,10 +88,12 @@ def test_release_additions_preserve_predecessor_resources_and_placeholders(pre_r
 
 
 def test_v3_preserves_baseline_resources_and_placeholders(bundle):
-    """GW-60J-01. Pin the 31 IDs of 3d69cb4 with extraction-unit, review batch and D-103 changes."""
+    """GW-60J-01. Pin the 31 retained resources before and after the F3 extension."""
     baseline = [row for row in bundle['resources'] if row['id'] in BASELINE_3D69CB4_IDS]
     assert {row['id'] for row in baseline} == BASELINE_3D69CB4_IDS
-    assert sha256(canonical_json(baseline)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
+    restored = pre_geopackage_resources(baseline)
+    assert sha256(canonical_json(restored)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
+    assert sha256(canonical_json(baseline)) == 'a4836242f4ccb5c74037215abf59f0b36a6fec2f208fdbb257ada8d83d00cce2'
     assert bundle['resourcesSha256'] == sha256(canonical_json(bundle['resources']))
     names = set(placeholder_names(baseline))
     placeholders = [p for p in bundle['placeholders'] if p['name'] in names]
