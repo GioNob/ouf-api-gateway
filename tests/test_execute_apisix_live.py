@@ -492,12 +492,23 @@ def test_real_apisix_oidc_delegation_and_execute():
         for uri, (_, accepted, _) in wave2_dispatch.items():
             schema = changed_routes[uri]['plugins']['request-validation']['body_schema']
             probes[uri] = dispatch_body(schema, accepted[0])
+        fixture_env = {
+            'OIDC_SECRET': 'fixture-only',
+            'DELEGATION_KEY': 'ab' * 32,
+            'OWNER_KEY': 'cd' * 32,
+            'READ_KEY': '56' * 32,
+            DEFAULT_ORIGIN_ENV: VECTOR['seedHex'],
+            provider['receiptKeyEnvironment']: '97' * 32,
+            'DISCOVERY_KEY': '45' * 32,
+            'UDP_KEY': '34' * 32,
+            'GATEWAY_SUMMARY_RECEIPT_KEY': '12' * 32,
+            'INGESTION_SUMMARY_RECEIPT_KEY': 'ef' * 32,
+        }
         config = {
             'apisix': {'node_listen': port, 'enable_admin': False},
             'plugins': sorted({plugin for route in doc['routes'] for plugin in route.get('plugins', {})}),
             'deployment': {'role': 'data_plane', 'role_data_plane': {'config_provider': 'yaml'}},
-            'nginx_config': {'envs': ['OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY', 'UDP_KEY',
-                                      'DISCOVERY_KEY', 'READ_KEY', 'GATEWAY_SUMMARY_RECEIPT_KEY', 'INGESTION_SUMMARY_RECEIPT_KEY']},
+            'nginx_config': {'envs': list(fixture_env)},
         }
         if bundle_dir:
             # Route readiness and the bundle assertions must observe the same worker.
@@ -509,12 +520,8 @@ def test_real_apisix_oidc_delegation_and_execute():
         assert {e['id'] for e in retired}.isdisjoint(r.get('id') for r in doc['routes'])
         Path(folder,'apisix.yaml').write_text(yaml.safe_dump({'routes':doc['routes']})+'\n#END\n')
         container_id = subprocess.check_output([
-            'docker', 'run', '-d', '--network', 'host', '-e', 'OIDC_SECRET=fixture-only',
-            '-e', 'DELEGATION_KEY=' + 'ab' * 32, '-e', 'OWNER_KEY=' + 'cd' * 32,
-            '-e', 'READ_KEY=' + '56' * 32,
-            '-e', DEFAULT_ORIGIN_ENV + '=' + VECTOR['seedHex'], '-e', 'FIXTURE_RECEIPT=' + '97' * 32,
-            '-e', 'DISCOVERY_KEY=' + '45' * 32, '-e', 'UDP_KEY=' + '34' * 32, '-e', 'GATEWAY_SUMMARY_RECEIPT_KEY=' + '12' * 32,
-            '-e', 'INGESTION_SUMMARY_RECEIPT_KEY=' + 'ef' * 32,
+            'docker', 'run', '-d', '--network', 'host',
+            *[arg for name, value in fixture_env.items() for arg in ('-e', f'{name}={value}')],
             '-v', folder + '/config.yaml:/usr/local/apisix/conf/config.yaml:ro',
             '-v', folder + '/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro',
             'apache/apisix:3.18.0-debian',

@@ -294,8 +294,15 @@ jobs:
           base=$(awk '$1 == "FROM" {print $2; exit}' deploy/authority/Dockerfile)
           wheels="$RUNNER_TEMP/authority-test-wheels"
           python -m pip download --only-binary=:all: -d "$wheels" -r requirements-dev.txt
+          docker build --build-arg "BASE=$base" -t gateway-authority-tests - <<'DOCKERFILE'
+          ARG BASE
+          FROM $BASE
+          RUN apt-get update && apt-get install -y --no-install-recommends git \
+              && rm -rf /var/lib/apt/lists/*
+          DOCKERFILE
           docker run --rm --network none -v "$PWD:/workspace:ro" -w /workspace -v "$wheels:/wheels:ro" \
-            -e PYTHONDONTWRITEBYTECODE=1 "$base" sh -ec '
+            -e PYTHONDONTWRITEBYTECODE=1 gateway-authority-tests sh -ec '
+              git config --global --add safe.directory /workspace
               python -m pip install --no-index --find-links=/wheels -r requirements-dev.txt
               python -m pytest -p no:cacheprovider -q
             '
