@@ -9,10 +9,11 @@ import json
 import random
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 PROFILE = 'ouf.alert-delivery.finite.v1'
 BACKOFF = (5, 15, 60, 300, 900)
+SEVERITIES = ('INFO', 'WARNING', 'ERROR', 'CRITICAL')
 
 
 class AlertBlocked(ValueError): pass
@@ -61,38 +62,67 @@ class AlertOutbox:
         if self.authorize is None: raise AlertBlocked('ALERT_OWNER_AUTHORIZATION_UNAVAILABLE')
         resource={'module':'GATEWAY','scope':'PLATFORM','destinationRef':destination,'deliveryRef':delivery_id,
                   'detailLevel':'RESTRICTED_OPERATIONAL'}
-        grant=self.authorize(action,resource)
+        try:
+            grant=self.authorize(action,resource)
+        except Exception:
+            raise AlertBlocked('ALERT_OWNER_AUTHORIZATION_UNAVAILABLE') from None
         if not isinstance(grant,dict) or grant.get('allowed') is not True or grant.get('resource') != resource or not grant.get('decisionRef') or not grant.get('principal') or not grant.get('policyRef') or grant.get('actor') not in {'HUMAN','SERVICE'}:
             raise AlertBlocked('ALERT_OWNER_AUTHORIZATION_DENIED')
         if not isinstance(grant.get('tenant'),str) or not 1<=len(grant['tenant'])<=200 or any(not isinstance(grant.get(key),str) or not 1<=len(grant[key])<=200 for key in ('principal','decisionRef','policyRef')):
             raise AlertBlocked('ALERT_VERIFIED_IDENTITY_UNPROVEN')
-        existing=self.store.db.execute('select authority_tenant from gateway_alert_destination where destination_ref=?',(destination,)).fetchone()
+        existing=self.store.db.execute('select authority_tenant,config from gateway_alert_destination where destination_ref=?',(destination,)).fetchone()
         if existing is not None and existing[0]!=grant['tenant']: raise AlertBlocked('ALERT_TENANT_CONTEXT_MISMATCH')
+        if existing is not None and json.loads(existing['config'])['policy_ref']!=grant['policyRef']:
+            raise AlertBlocked('ALERT_DESTINATION_POLICY_UNPROVEN')
         if human and grant['actor'] != 'HUMAN': raise AlertBlocked('ALERT_HUMAN_REQUIRED')
         return grant
 
-    def configure(self, destination: AlertDestination):
-        from dataclasses import asdict
+    @staticmethod
+    def _destination_config(destination):
         if not isinstance(destination,AlertDestination) or any(not isinstance(value,str) or not 1<=len(value)<=200 for value in asdict(destination).values()) or destination.minimum_severity not in {'WARNING','ERROR','CRITICAL'}:
             raise AlertBlocked('ALERT_DESTINATION_INVALID')
         refs=(destination.destination_ref,destination.recipient_ref,destination.transport_ref,destination.transport_secret_ref)
         if any(re.fullmatch(r'[a-z][a-z0-9+.-]*://[A-Za-z0-9/_:.~-]+',value) is None for value in refs):
             raise AlertBlocked('ALERT_REFERENCE_REQUIRED')
-        grant=self._authorize('CONFIGURE',destination.destination_ref,human=True)
-        if grant['policyRef'] != destination.policy_ref: raise AlertBlocked('ALERT_DESTINATION_POLICY_UNPROVEN')
         config=json.dumps(asdict(destination),sort_keys=True,separators=(',',':'))
-        fingerprint=hashlib.sha256(config.encode()).hexdigest();db=self.store.db
+        return config, hashlib.sha256(config.encode()).hexdigest()
+
+    def configure(self, destination: AlertDestination):
+        self.configure_destinations((destination,))
+
+    def configure_destinations(self, destinations):
+        if not 1 <= len(destinations) <= 32:
+            raise AlertBlocked('ALERT_DESTINATION_CAPACITY')
+        prepared = []
+        for destination in destinations:
+            config, fingerprint = self._destination_config(destination)
+            grant = self._authorize('CONFIGURE', destination.destination_ref, human=True)
+            if grant['policyRef'] != destination.policy_ref:
+                raise AlertBlocked('ALERT_DESTINATION_POLICY_UNPROVEN')
+            prepared.append((destination.destination_ref, config, fingerprint, grant))
+        db = self.store.db
         db.execute('begin immediate')
         try:
-            old=db.execute('select config_hash from gateway_alert_destination where destination_ref=?',(destination.destination_ref,)).fetchone()
-            if old:
-                if old[0] != fingerprint: raise AlertBlocked('ALERT_DESTINATION_INTENT_CONFLICT')
-            else:
+            for ref, config, fingerprint, grant in prepared:
+                old = db.execute('select config_hash,authority_tenant from gateway_alert_destination where destination_ref=?', (ref,)).fetchone()
+                if old:
+                    if old['config_hash'] != fingerprint or old['authority_tenant'] != grant['tenant']:
+                        raise AlertBlocked('ALERT_DESTINATION_INTENT_CONFLICT')
+                    continue
                 if db.execute('select count(*) from gateway_alert_destination').fetchone()[0]>=32: raise AlertBlocked('ALERT_DESTINATION_CAPACITY')
-                db.execute('insert into gateway_alert_destination values(?,?,?,?)',(destination.destination_ref,config,fingerprint,grant['tenant']))
-                db.execute('insert into gateway_alert_config_audit values(?,?,?,?,?,?,?)',(str(uuid.uuid4()),destination.destination_ref,grant['principal'],grant['decisionRef'],grant['policyRef'],grant['tenant'],self._now()))
+                db.execute('insert into gateway_alert_destination values(?,?,?,?)',(ref,config,fingerprint,grant['tenant']))
+                db.execute('insert into gateway_alert_config_audit values(?,?,?,?,?,?,?)',(str(uuid.uuid4()),ref,grant['principal'],grant['decisionRef'],grant['policyRef'],grant['tenant'],self._now()))
             db.commit()
         except Exception: db.rollback();raise
+
+    def require_configured(self, destination):
+        _, fingerprint = self._destination_config(destination)
+        row = self.store.db.execute('select config_hash from gateway_alert_destination where destination_ref=?',
+                                    (destination.destination_ref,)).fetchone()
+        if row is None:
+            raise AlertBlocked('ALERT_DESTINATION_UNCONFIGURED')
+        if row['config_hash'] != fingerprint:
+            raise AlertBlocked('ALERT_DESTINATION_INTENT_CONFLICT')
 
     def reconcile_owner_transitions(self, destination_ref, limit=64):
         """Durable reconciliation from owner history; never calls a transport.
@@ -121,19 +151,88 @@ class AlertOutbox:
             return {'processedTransitions':len(rows),'deliveryAttempted':False,'historyReceiptIsOperatorConsultation':False,'ownerTransitionsPending':bool(pending),'partial':bool(pending)}
         except Exception: db.rollback();raise
 
+    def reconcile_collector_incidents(self, destination_ref, incident_keys):
+        """Reconcile scoped collector episodes against the owner's sequence_id ledger."""
+        if not 1 <= len(incident_keys) <= 16:
+            raise AlertBlocked('ALERT_RECONCILE_LIMIT')
+        grant = self._authorize('ENQUEUE', destination_ref)
+        db = self.store.db
+        placeholders = ','.join('?' for _ in incident_keys)
+        capacity_blocked = None
+        db.execute('begin immediate')
+        try:
+            config = db.execute('select * from gateway_alert_destination where destination_ref=?', (destination_ref,)).fetchone()
+            if config is None:
+                raise AlertBlocked('ALERT_DESTINATION_UNCONFIGURED')
+            current = db.execute(f'''select * from gateway_operational_incident
+                where dedup_key in ({placeholders}) and lifecycle_state != 'RESOLVED'
+                order by case severity when 'CRITICAL' then 0 when 'ERROR' then 1 else 2 end,dedup_key''', incident_keys)
+            for item in current:
+                # Collector IDs already identify episodes, and are replaced after recovery.
+                self._enqueue(item, 1, config, grant)
+            minimum = json.loads(config['config'])['minimum_severity']
+            eligible = SEVERITIES[SEVERITIES.index(minimum):]
+            severity_slots = ','.join('?' for _ in eligible)
+            closed = db.execute(f'''select t.projection,
+                    case when d.delivery_id is null then problem.projection end as problem
+                from gateway_incident_transition t
+                left join gateway_alert_delivery d on d.delivery_id=(
+                    select delivery_id from gateway_alert_delivery where incident_id=t.incident_id
+                    and destination_ref=? and episode=1 and phase!='RECOVERY' limit 1)
+                left join gateway_incident_transition problem on d.delivery_id is null and problem.sequence_id=(
+                    select p.sequence_id from gateway_incident_transition p where p.incident_id=t.incident_id
+                    and p.sequence_id<t.sequence_id and json_extract(p.projection,'$.lifecycle_state')!='RESOLVED'
+                    and json_extract(p.projection,'$.severity') in ({severity_slots})
+                    order by case json_extract(p.projection,'$.severity')
+                        when 'CRITICAL' then 0 when 'ERROR' then 1 else 2 end,p.sequence_id desc limit 1)
+                where json_extract(t.projection,'$.dedup_key') in ({placeholders})
+                and json_extract(t.projection,'$.lifecycle_state')='RESOLVED'
+                and t.sequence_id=(select max(sequence_id) from gateway_incident_transition where incident_id=t.incident_id)
+                and (d.delivery_id is not null or problem.sequence_id is not null)
+                and not exists(select 1 from gateway_alert_delivery r where r.incident_id=t.incident_id
+                    and r.destination_ref=? and r.episode=1 and r.phase='RECOVERY')
+                order by t.sequence_id limit 65''', (destination_ref, *eligible, *incident_keys, destination_ref)).fetchall()
+            for row in closed[:64]:
+                # Admit the historical pair together and retain prior work if the batch fills the outbox.
+                db.execute('savepoint closed_episode')
+                try:
+                    if row['problem'] is not None:
+                        self._enqueue(json.loads(row['problem']), 1, config, grant)
+                    self._enqueue(json.loads(row['projection']), 1, config, grant)
+                except AlertBlocked as error:
+                    if str(error) != 'ALERT_OUTBOX_CAPACITY':
+                        raise
+                    db.execute('rollback to closed_episode')
+                    capacity_blocked = error
+                db.execute('release closed_episode')
+                if capacity_blocked is not None:
+                    break
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        if capacity_blocked is not None:
+            raise capacity_blocked
+        return {'ownerTransitionsPending': len(closed) > 64}
+
     def _enqueue_current(self, incident_id, config, grant):
         db=self.store.db
         item=db.execute('select * from gateway_operational_incident where incident_id=?',(incident_id,)).fetchone()
-        settings=json.loads(config['config']);rank={'INFO':1,'WARNING':2,'ERROR':3,'CRITICAL':4}
         # Count actual owner lifecycle crossings, not repeated RESOLVED metadata.
         closures=db.execute('''select count(*) from (select json_extract(body,'$.lifecycle_state') state,
             lag(json_extract(body,'$.lifecycle_state')) over(order by revision) previous from gateway_incident_transition where incident_id=?)
             where state='RESOLVED' and (previous is null or previous!='RESOLVED')''',(incident_id,)).fetchone()[0]
         episode=closures if item['lifecycle_state']=='RESOLVED' else closures+1
+        self._enqueue(item, episode, config, grant)
+
+    def _enqueue(self, item, episode, config, grant):
+        db = self.store.db
+        incident_id = item['incident_id']
+        settings=json.loads(config['config'])
         phase='RECOVERY' if item['lifecycle_state']=='RESOLVED' else ('CRITICAL' if item['severity']=='CRITICAL' else 'PROBLEM')
         if phase=='RECOVERY':
             if not db.execute("select 1 from gateway_alert_delivery where incident_id=? and destination_ref=? and episode=? and phase!='RECOVERY'",(incident_id,config['destination_ref'],episode)).fetchone(): return
-        elif rank[item['severity']]<rank[settings['minimum_severity']]: return
+        elif SEVERITIES.index(item['severity'])<SEVERITIES.index(settings['minimum_severity']): return
         if db.execute('select 1 from gateway_alert_delivery where incident_id=? and destination_ref=? and episode=? and phase=?',(incident_id,config['destination_ref'],episode,phase)).fetchone(): return
         total=db.execute('select count(*) from gateway_alert_delivery').fetchone()[0]
         active=db.execute("select count(*) from gateway_alert_delivery where state not in('ACCEPTED','CANCELLED')").fetchone()[0]
@@ -154,6 +253,7 @@ class AlertOutbox:
         preview=db.execute("select delivery_id from gateway_alert_delivery where destination_ref=? and state='PENDING' and next_due<=? order by case phase when 'CRITICAL' then 0 when 'PROBLEM' then 1 else 2 end,next_due limit 1",(destination_ref,now)).fetchone()
         if preview is not None:
             self._authorize('DISPATCH',destination_ref,preview['delivery_id'])
+        now = self._now()
         db.execute('begin immediate')
         try:
             config=db.execute('select * from gateway_alert_destination where destination_ref=?',(destination_ref,)).fetchone()
