@@ -2,6 +2,7 @@
 from contextlib import redirect_stderr
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import ssl
 import subprocess
@@ -102,10 +103,32 @@ class AuthorityHostTests(unittest.TestCase):
 
     def test_gw_58d_05_closed_entrypoint(self):
         """GW-58D-05. Reject arbitrary commands and extra arguments before reading config."""
-        for args in ([], ['unknown'], ['authority', '--help'], ['iam-adapter', 'extra']):
+        for args in ([], ['unknown'], ['authority', '--help'], ['iam-adapter', 'extra'],
+                     ['source-api-adapter', 'extra']):
             with redirect_stderr(StringIO()) as errors:
                 self.assertEqual(host.main(args), 2)
             self.assertNotIn('unknown', errors.getvalue())
         process = subprocess.run([sys.executable, '-m', 'tools.authority_host', 'unknown'], capture_output=True)
         self.assertEqual(process.returncode, 2)
         self.assertIn(b'expected one command', process.stderr)
+
+    def test_existing_commands_use_authority_host(self):
+        for command in ('authority', 'iam-adapter'):
+            with self.subTest(command=command), patch.object(host, 'run') as run:
+                self.assertEqual(host.main([command]), 0)
+                run.assert_called_once_with(command, os.environ)
+
+    def test_source_api_adapter_dispatches_with_absolute_configuration(self):
+        command = ['source-api-adapter']
+        name = 'OUF_SOURCE_API_CONFIGURATION'
+        with patch.object(host.os, 'execv') as execute:
+            for environment in ({}, {name: 'relative.json'}):
+                with self.subTest(environment=environment), patch.dict(os.environ, environment, clear=True), \
+                        redirect_stderr(StringIO()) as errors:
+                    self.assertEqual(host.main(command), 2)
+                    self.assertIn(name, errors.getvalue())
+            execute.assert_not_called()
+            with patch.dict(os.environ, {name: str(self.config)}, clear=True):
+                host.main(command)
+            execute.assert_called_once_with(sys.executable, [sys.executable, '-B', '-m', 'tools.source_api_adapter',
+                                                             '--configuration', str(self.config)])

@@ -13,3 +13,12 @@
 !contracts/mcp-onboarding_mcp-capabilities.json
 !contracts/mcp-semantic_mcp-capabilities.json
 !contracts/mcp-semantic-review-batch-capabilities.json
+!tools/source_api_adapter.py
+!tools/semantic_provider_admission.py
+!tools/semantic_provider_relay.py
+!tools/semantic_provider_boundary.py
+!tools/southbound_security.py
+!tools/release_family_source_api.py
+!tools/apisix_request_schema.py
+!tools/materialize_r4a_identity_preflight.py
+!tools/materialize_trusted_human_onboarding_runtime.py

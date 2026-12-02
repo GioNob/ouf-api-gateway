@@ -843,6 +843,7 @@ class AdapterConfiguration:
     mcp_workload: str | None = None
     bindings_receipt_key: str | None = field(default=None, repr=False)
     registration_endpoints: dict = field(default_factory=dict)
+    rate_database_file: str | None = None
 
     def validate(self):
         self.admission.validate()
@@ -1203,8 +1204,25 @@ def handler_for(config, options, log_stream=None):
             self.wfile.write(payload)
             log_line(trace, started, log_stream)
 
+        def do_GET(self):
+            # BaseHTTPRequestHandler normalizes a leading double slash in self.path.
+            if self.requestline.split()[1] != '/health/ready':
+                return self.handle_request()
+            self.close_connection = True
+            try:
+                config.registry()
+                validate_state_directory(config.state_directory)
+                load_rate_database(config.rate_database_file)
+            except (OSError, ValueError, SourceFailure, RelayDenied):
+                self.send_response(503)
+                self.send_header('Content-Length', '0')
+            else:
+                self.send_response(204)
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Connection', 'close')
+            self.end_headers()
+
         do_POST = handle_request
-        do_GET = handle_request
         do_PUT = handle_request
         do_DELETE = handle_request
 
@@ -1270,6 +1288,29 @@ def load_conversation_configuration():
     return options['mcpWorkload'], bindings_key, endpoints
 
 
+def validate_state_directory(path):
+    state = os.lstat(path)
+    if not stat.S_ISDIR(state.st_mode) or state.st_uid != os.geteuid() or stat.S_IMODE(state.st_mode) & 0o077:
+        raise ConfigurationDenied('STATE_DIRECTORY_PRIVATE_REQUIRED')
+
+
+def load_rate_database(path):
+    from psycopg import ProgrammingError
+    from psycopg.conninfo import conninfo_to_dict
+
+    if not isinstance(path, str) or not os.path.isabs(path):
+        raise ConfigurationDenied('BINDING_RATE_STORE_FILE_INVALID')
+    try:
+        rate_database = private_file(path, 8192).decode('utf-8').strip()
+        rate = conninfo_to_dict(rate_database)
+    except (ProgrammingError, UnicodeError):
+        raise ConfigurationDenied('BINDING_RATE_STORE_CONFIGURATION_INVALID') from None
+    if not rate.get('host') or ',' in rate['host'] or rate['host'].startswith(('/', '@')) or not rate.get('dbname') \
+            or {'service', 'hostaddr'} & rate.keys():
+        raise ConfigurationDenied('BINDING_RATE_STORE_CONFIGURATION_INVALID')
+    return rate_database
+
+
 def load_configuration(path):
     with Path(path).open('rb') as stream:
         raw = stream.read(32769)
@@ -1286,28 +1327,15 @@ def load_configuration(path):
     key = private_file(cfg['receiptKeyFile'], 256).decode('ascii').strip()
     if cfg['fetchPath'] != FETCH_PATH:
         raise ConfigurationDenied('ADAPTER_PATH_INVALID')
-    from psycopg import ProgrammingError
-    from psycopg.conninfo import conninfo_to_dict
     rate_file = cfg['rateDatabaseFile']
-    if not isinstance(rate_file, str) or not os.path.isabs(rate_file):
-        raise ConfigurationDenied('BINDING_RATE_STORE_FILE_INVALID')
-    try:
-        rate_database = private_file(rate_file, 8192).decode('utf-8').strip()
-        rate = conninfo_to_dict(rate_database)
-    except (ProgrammingError, UnicodeError):
-        raise ConfigurationDenied('BINDING_RATE_STORE_CONFIGURATION_INVALID') from None
-    if not rate.get('host') or ',' in rate['host'] or rate['host'].startswith(('/', '@')) or not rate.get('dbname') \
-            or {'service', 'hostaddr'} & rate.keys():
-        raise ConfigurationDenied('BINDING_RATE_STORE_CONFIGURATION_INVALID')
+    rate_database = load_rate_database(rate_file)
     mcp_workload, bindings_key, endpoints = load_conversation_configuration()
     config = AdapterConfiguration(cfg['fetchPath'], Admission(**admission), key, cfg['registryFile'],
                                   cfg['secretsDirectory'], cfg['trustDirectory'], cfg['stateDirectory'],
                                   cfg['requestTimeoutSeconds'], cfg.get('activePublicationsFile'), rate_database,
-                                  mcp_workload, bindings_key, endpoints)
+                                  mcp_workload, bindings_key, endpoints, rate_database_file=rate_file)
     config.validate()
-    state = os.lstat(config.state_directory)
-    if not stat.S_ISDIR(state.st_mode) or state.st_uid != os.geteuid() or stat.S_IMODE(state.st_mode) & 0o077:
-        raise ConfigurationDenied('STATE_DIRECTORY_PRIVATE_REQUIRED')
+    validate_state_directory(config.state_directory)
     # Fail closed at start: an invalid registry never serves.
     load_registry(private_file(config.registry_file, MAX_REGISTRY_BYTES), config.registration_endpoints)
     private_file(cfg['tlsPrivateKeyFile'], 32768)

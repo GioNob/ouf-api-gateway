@@ -827,32 +827,83 @@ def adapter(env, tmp_path):
     context.load_cert_chain(cert, key)
     log = tmp_path / 'adapter.log'
     stream = open(log, 'a', buffering=1, encoding='utf-8')
-    server = sa.BoundedTLSServer(('127.0.0.1', 0), env.config, context, 4, log_stream=stream,
+    rate_file = private(tmp_path / 'rate-database', 'host=quota.example.invalid dbname=quota')
+    config = replace(env.config, rate_database_file=str(rate_file))
+    server = sa.BoundedTLSServer(('127.0.0.1', 0), config, context, 4, log_stream=stream,
                                  resolver=env.network.resolver, connection_factory=env.network.connection_factory,
                                  limiter=env.limiter)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     client = ssl.create_default_context(cafile=str(ca))
 
-    def post(body, headers):
+    def request(method, path, body=None, headers=None):
         connection = http.client.HTTPSConnection('source-adapter.example.invalid', server.server_address[1],
                                                  context=client, timeout=10)
         connection.sock = client.wrap_socket(socket.create_connection(('127.0.0.1', server.server_address[1])),
                                              server_hostname='source-adapter.example.invalid')
-        connection.request('POST', PATH, body=body, headers=dict(headers.items()))
+        connection.request(method, path, body=body, headers=dict(headers.items()) if headers is not None else {})
         response = connection.getresponse()
         value = (response.status, dict(response.getheaders()), response.read())
         connection.close()
         return value
 
-    yield post, log
+    yield request, log
     server.shutdown()
     server.server_close()
     stream.close()
 
 
+def test_readiness_checks_live_local_files_over_tls(env, adapter, tmp_path, monkeypatch):
+    request, log = adapter
+    readiness = '/health/ready'
+    check = partial(request, 'GET', readiness)
+    rate_file = tmp_path / 'rate-database'
+    dsn = rate_file.read_bytes()
+    state = Path(env.config.state_directory)
+
+    def unexpected_connection(*args, **kwargs):
+        pytest.fail('readiness opened a PostgreSQL connection')
+
+    monkeypatch.setattr('psycopg.connect', unexpected_connection)
+    (tmp_path / 'secrets' / 'vertical-read').unlink()
+    Path(env.config.active_publications_file).unlink()
+    status, _, body = check()
+    assert (status, body) == (204, b'')
+
+    env.write_registry({'schema': 'invalid-private-marker'})
+    status, _, body = check()
+    assert (status, body) == (503, b'')
+    Path(env.config.registry_file).unlink()
+    status, _, body = check()
+    assert (status, body) == (503, b'')
+    env.write_registry(registry())
+
+    state.chmod(0o750)
+    status, _, body = check()
+    assert (status, body) == (503, b'')
+    state.chmod(0o700)
+
+    rate_file.unlink()
+    status, _, body = check()
+    assert (status, body) == (503, b'')
+    private(rate_file, 'host=quota.example.invalid dbname=')
+    status, _, body = check()
+    assert (status, body) == (503, b'')
+    private(rate_file, dsn)
+    status, _, body = check()
+    assert (status, body) == (204, b'')
+
+    assert log.read_text() == ''
+    assert list(state.iterdir()) == [] and rate_file.read_bytes() == dsn
+    assert env.network.lookups == [] and env.vertical.requests == []
+    for path in (readiness + '?probe=1', readiness + '?', '/' + readiness):
+        assert request('GET', path)[0] == 400
+    assert request('POST', readiness, b'')[0] == 400
+
+
 def test_forked_server_serves_and_logs_only_code_duration_bytes_and_correlation(env, adapter):
-    post, log = adapter
+    request, log = adapter
+    post = partial(request, 'POST', PATH)
     secret_cursor = 'cursor-value-never-logged'
     reply = fx.Reply.json(fx.items())
     env.vertical.plan = lambda path: reply

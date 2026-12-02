@@ -68,12 +68,14 @@ riutilizzabile solo fino alla scadenza: il trasporto è in sola lettura.
 
 ### Evidenza della pubblicazione per `ITEMS`
 
-Il profilo `activePublicationsFile` indica un file privato proiettato dall'owner Onboarding e
-montato in sola lettura. Ha schema `ouf.source-api-active-publications.v1`, con `installation`,
+Il profilo `activePublicationsFile` indica un file privato scritto dall'owner Onboarding
+(task `task-v-enable-publications-projection`). L'adattatore monta la directory condivisa in
+sola lettura per osservare ogni sostituzione atomica del file. Il file ha schema `ouf.source-api-active-publications.v1`, con `installation`,
 `registryRevision`, `issuedAt`, `expiresAt` (secondi UTC interi) e `publications`. Ogni riga contiene
 `tenant`, `bindingRef`, `collection`, `sourceId` e `publicationId`. La coppia sorgente/pubblicazione
-deve essere quella attiva per l'unica associazione tenant, binding e collezione (§2.2). La proiezione
-va sostituita atomicamente dopo una lettura dell'owner e dura al massimo 30 s.
+deve essere quella attiva per l'unica associazione tenant, binding e collezione (§2.2).
+L'owner sostituisce atomicamente il file dopo una propria lettura a intervalli di al massimo
+10 s. La validità di ciascuna proiezione è al massimo 30 s.
 
 L'adattatore la verifica prima di quota, segreto e DNS. Prima di rilasciare una pagina `200`
 rilegge registro ed evidenza, verificando che sorgente, pubblicazione e binding coincidano.
@@ -205,6 +207,7 @@ CA effimera generata nel test):
 | Frequenza e concorrenza per binding | `test_shared_rate_limit_across_replicas_and_restart`, `test_concurrency_limit_is_shared_across_workers` |
 | Autenticazione del coordinatore durante l'avvio, campi esposti e classificazione registrati in CI con Psycopg 3.2.13 | `test_rate_store_startup_authentication_with_pinned_psycopg` |
 | Rotazione e revoca | `test_registry_rotation_and_revocation_apply_to_the_next_request` |
+| Readiness HTTPS, perdita e ripristino dei file locali | `test_readiness_checks_live_local_files_over_tls`, `deploy/authority/smoke.sh` |
 | Segreti e log | `test_forked_server_serves_and_logs_only_code_duration_bytes_and_correlation`, `test_sentinel_bearer_never_appears_in_errors` |
 
 ## Bundle e ripristino

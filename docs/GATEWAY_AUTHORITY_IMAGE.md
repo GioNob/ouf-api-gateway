@@ -1,6 +1,6 @@
-# Immagine Gateway per autorità del mandato e adattatore Keycloak
+# Immagine Gateway per autorità del mandato, adattatore Keycloak e adattatore Source API
 
-Avviare due container della stessa immagine qualificata, uno con l’argomento `authority` e uno con `iam-adapter`. Ogni container espone un solo listener TCP privato. Gunicorn termina TLS 1.3 e carica la factory WSGI nel worker `gthread`. Un comando assente, sconosciuto o seguito da altri argomenti termina con codice 2.
+Ogni ruolo avvia un container della stessa immagine qualificata con un solo comando tra `authority`, `iam-adapter` e `source-api-adapter`. Ogni container espone un solo listener TCP privato. Per `authority` e `iam-adapter` Gunicorn termina TLS 1.3 e carica la factory WSGI nel worker `gthread`. Un comando assente, sconosciuto o seguito da altri argomenti termina con codice 2.
 
 ## Listener e profilo di hosting
 
@@ -53,6 +53,40 @@ Il profilo v3 copre la breve contesa tra worker Gunicorn sullo store all’avvio
 
 Se fallisce l’ultimo tentativo o scade il tempo disponibile, il worker serve 503 sulla readiness e sulle richieste applicative. Le sonde successive lasciano esaurito il budget del worker. Dopo aver ripristinato l’accesso allo store, riavviare il worker per inizializzare di nuovo la factory. Anche dopo il riavvio la readiness resta 503 finché lo store non è scrivibile. Parametri di retry invalidi ed errori diversi dalla contesa fanno fallire subito la factory. Gli errori del listener, del materiale TLS o del dimensionamento bloccano l’avvio.
 
+## Ruolo `source-api-adapter`
+
+Impostare `OUF_SOURCE_API_CONFIGURATION` al percorso assoluto del JSON di installazione.
+`OUF_SOURCE_API_CONVERSATION_CONFIGURATION` è facoltativa e, se presente, indica il percorso
+assoluto del JSON per le operazioni conversazionali. Il JSON principale fornisce `listenAddress`,
+`listenPort`, `maxWorkers`, `requestTimeoutSeconds` e i riferimenti ai file del ruolo.
+
+| Modalità | Materiale da montare |
+|---|---|
+| Bind RO | JSON di installazione, eventuale JSON conversazionale, registro `registryFile`, chiavi HMAC `receiptKeyFile` ed eventuale `bindingsReceiptKeyFile`. |
+| Bind RO | Certificato e chiave TLS, `trustDirectory`, `secretsDirectory` e file privato di connessione PostgreSQL `rateDatabaseFile`. |
+| Bind RO | Directory condivisa in cui Onboarding sostituisce atomicamente `activePublicationsFile` per `ITEMS`. Montare anche la directory contenitore del registro se il file viene sostituito atomicamente. |
+| Bind RW | `stateDirectory` privata per gli slot di concorrenza locali. La quota per binding risiede nello store PostgreSQL condiviso. |
+| Tmpfs | `/tmp:rw,nosuid,nodev,noexec` con rootfs in sola lettura. |
+
+L’immagine usa UID/GID `65532:65532`. L’adattatore deve vedere lo **stesso UID effettivo**
+dell’owner Onboarding sui file delle credenziali e della prova di pubblicazione. Il controllo
+`private_file` richiede file regolari di proprietà dell’UID del processo e senza permessi per
+gruppo o altri. Usare una `stateDirectory` di proprietà dello stesso UID, senza permessi per
+gruppo o altri, ad esempio in modalità `0700`.
+
+Per D-065 registrare i valori d’installazione, i digest dei JSON e del registro, i riferimenti
+a TLS e ai volumi e la procedura di ripristino dello store della quota. Censire chiavi HMAC, DSN,
+chiave TLS e segreti verticali tramite riferimenti e versioni custoditi. Il catalogo riporta i
+campi sotto `gateway.sourceApi.adapter`. [Catalogo runtime](../config/runtime-catalog-v1.yaml)
+
+La sonda `GET /health/ready` senza query usa lo stesso listener HTTPS di `fetch`. Risponde
+`204` a corpo vuoto quando il registro dei binding supera le regole d’avvio, `stateDirectory`
+è privata e il file della quota è leggibile e valido. Se un controllo fallisce, risponde
+`503` a corpo vuoto e rivaluta i file alla sonda successiva. La sonda opera senza ricevuta
+APISIX, accesso a PostgreSQL, chiamate al verticale o lettura delle credenziali custodite.
+Un cambio del DSN in uso per `fetch` richiede una nuova generazione del processo.
+[Contratto Source API Adapter](SOURCE_API_ADAPTER.md)
+
 ## Lettura delle metriche
 
 Eseguire `GET /metrics` senza query sul listener privato dell’autorità. Ad esempio, con `AUTHORITY_URL` impostata all’origine HTTPS e `SERVER_CA` al trust del chiamante:
@@ -65,7 +99,7 @@ Con mTLS aggiungere `--cert "$SCRAPER_CERT" --key "$SCRAPER_KEY"`. La risposta i
 
 ## Artefatto e rilascio
 
-Il job `authority-image` esegue i test offline, costruisce la revisione del checkout e prova entrambi i comandi con rootfs in sola lettura. Lo smoke GW-58D-06 genera una CA effimera, verifica il rifiuto di TLS 1.2 e dell’hosting incoerente, poi distingue il Gateway autenticato da un altro client della stessa CA e da una connessione senza certificato. Per il Gateway, il corpo di prova `{}` raggiunge la validazione e produce HTTP 400. Per l’altro principal, la stessa richiesta produce HTTP 403.
+Il job `authority-image` esegue i test offline, costruisce la revisione del checkout e prova i tre comandi con rootfs in sola lettura. Lo smoke GW-58D-06 genera una CA effimera, verifica il rifiuto di TLS 1.2 e dell’hosting incoerente, poi distingue il Gateway autenticato da un altro client della stessa CA e da una connessione senza certificato. Per il Gateway, il corpo di prova `{}` raggiunge la validazione e produce HTTP 400. Per l’altro principal, la stessa richiesta produce HTTP 403.
 
 | Prova D-082 | Risultato atteso |
 |---|---|
@@ -84,6 +118,8 @@ Il job `authority-image` esegue i test offline, costruisce la revisione del chec
 | GW-58IE-04 / GW-58ID-02 | Lo store accetta un indice strutturalmente equivalente con identificatori tra virgolette e rifiuta sei varianti incompatibili anche al riavvio. |
 | GW-58IE-05 / D-065 | Per entrambi i ruoli, la copia della directory a connessioni chiuse conserva schema e righe. La factory sullo store ripristinato supera il controllo di integrità e la readiness restituisce 204. |
 
-Dopo lo smoke il job carica un solo `gateway-authority-image-<run_id>` per `gateway-authority` e `gateway-iam-adapter`. Entrambi i profili usano il prefisso `gateway-authority-image-`, `imageName=gateway-authority` e `manifestSchema=ouf.gateway-authority-tested-image.v1`. Lo ZIP contiene esattamente `image.tar.gz`, `manifest.json` e `SHA256SUMS` alla radice. Il manifest lega repository, commit revisionato e testato, albero Git, run e tentativo, tag, ID Docker e revisione OCI al nome, dimensione e SHA-256 dell’archivio compresso. `sha256sum -c SHA256SUMS` verifica i byte dell’archivio. Il consumatore verifica anche il digest dello ZIP, la provenienza e l’identità dell’immagine. Il primo avvio usa `module-install` con l’argomento del ruolo. Gli aggiornamenti usano `module-release` con l’ID installato come predecessore.
+Lo stesso smoke avvia `source-api-adapter` con un certificato autofirmato, il registro di esempio e un file di quota sintetico. Verifica il 204 senza corpo e il rifiuto degli argomenti aggiuntivi con codice 2.
+
+Dopo lo smoke il job carica un solo `gateway-authority-image-<run_id>` per i tre comandi. I profili usano il prefisso `gateway-authority-image-`, `imageName=gateway-authority` e `manifestSchema=ouf.gateway-authority-tested-image.v1`. Lo ZIP contiene esattamente `image.tar.gz`, `manifest.json` e `SHA256SUMS` alla radice. Il manifest lega repository, commit revisionato e testato, albero Git, run e tentativo, tag, ID Docker e revisione OCI al nome, dimensione e SHA-256 dell’archivio compresso. `sha256sum -c SHA256SUMS` verifica i byte dell’archivio. Il consumatore verifica anche il digest dello ZIP, la provenienza e l’identità dell’immagine. Il primo avvio usa `module-install` con l’argomento del ruolo. Gli aggiornamenti usano `module-release` con l’ID installato come predecessore.
 
 Al task di rilascio in `ouf-deploy` competono selezione della run qualificata, trasporto dell’artefatto, verifica di digest e provenienza, materializzazione dei volumi e dei segreti, binding privati e avvio della revisione approvata. La qualifica d’installazione comprende APISIX, identità effettive, policy del realm, raccolta metriche e ripristino dei due store.
