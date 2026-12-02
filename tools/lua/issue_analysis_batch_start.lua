@@ -5,12 +5,36 @@ local params = type(rpc) == 'table' and rpc.method == 'tools/call' and rpc.param
 if type(params) ~= 'table' or params.name ~= 'source.analysis.plan'
     or type(params.arguments) ~= 'table' or params.arguments.mode ~= 'BATCH_V1' then return end
 local a = params.arguments
-local allowed = {mode=true,assetId=true,profileId=true,schemaHash=true,commandKey=true}
-for k, _ in pairs(a) do
-    if not allowed[k] then return fail(400) end
-end
-for k, _ in pairs(allowed) do
-    if not text(a[k]) or #a[k] > 64 then return fail(400) end
+if a.unitProfileRef ~= nil then
+    local ref = a.unitProfileRef
+    local allowed = {mode=true,unitProfileRef=true,commandKey=true}
+    local ref_fields = {profileId=true,profileVersion=true,unitRef=true,schemaHash=true}
+    if type(ref) ~= 'table' or ref.unitRef ~= 'collection:0' then return fail(400) end
+    for k in pairs(a) do
+        if not allowed[k] then return fail(400) end
+    end
+    for k in pairs(ref) do
+        if not ref_fields[k] then return fail(400) end
+    end
+    local version = ref.profileVersion
+    local hex = '[0-9a-f]'
+    local uuid = '^' .. hex:rep(8) .. '%-' .. hex:rep(4) .. '%-' .. hex:rep(4) .. '%-' .. hex:rep(4)
+        .. '%-' .. hex:rep(12) .. '$'
+    if not text(ref.profileId) or not ref.profileId:match(uuid)
+        or type(version) ~= 'number' or version < 1 or version > 2147483647 or version % 1 ~= 0
+        or not text(ref.schemaHash) or #ref.schemaHash ~= 71 or not ref.schemaHash:match('^sha256:[0-9a-f]+$')
+        or not text(a.commandKey) or not a.commandKey:match(uuid)
+        or a.commandKey:sub(15, 15) ~= '4' or not a.commandKey:sub(20, 20):match('[89ab]') then
+        return fail(400)
+    end
+else
+    local allowed = {mode=true,assetId=true,profileId=true,schemaHash=true,commandKey=true}
+    for k in pairs(a) do
+        if not allowed[k] then return fail(400) end
+    end
+    for k in pairs(allowed) do
+        if not text(a[k]) or #a[k] > 64 then return fail(400) end
+    end
 end
 local claims = jwt_claims()
 local now = ngx.time()

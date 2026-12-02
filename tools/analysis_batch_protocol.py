@@ -116,9 +116,18 @@ def verify_start(proof, config, now_ms):
             and 0 < p['exp'] - p['iat'] <= 60 and p['iat'] <= now_ms // 1000 < p['exp'], 403, code)
     p['scope'] = scopes(p['scope'], 403, code)
     plan = p['plan']
-    require(exact(plan, 'mode assetId profileId schemaHash commandKey') and plan['mode'] == 'BATCH_V1'
-            and uuid_ref(plan['assetId']) and uuid_ref(plan['profileId'])
-            and hash_ref(plan['schemaHash']) and uuid_ref(plan['commandKey'], v4=True), 403, code)
+    require(isinstance(plan, dict) and plan.get('mode') == 'BATCH_V1'
+            and uuid_ref(plan.get('commandKey'), v4=True), 403, code)
+    if 'unitProfileRef' in plan:
+        require(exact(plan, 'mode unitProfileRef commandKey'), 403, code)
+        ref = plan['unitProfileRef']
+        require(exact(ref, 'profileId profileVersion unitRef schemaHash') and ref['unitRef'] == 'collection:0'
+                and uuid_ref(ref['profileId']) and type(ref['profileVersion']) is int
+                and 1 <= ref['profileVersion'] <= 2_147_483_647
+                and token(ref['schemaHash'], r'sha256:[0-9a-f]{64}'), 403, code)
+    else:
+        require(exact(plan, 'mode assetId profileId schemaHash commandKey') and uuid_ref(plan['assetId'])
+                and uuid_ref(plan['profileId']) and hash_ref(plan['schemaHash']), 403, code)
     return p
 
 
