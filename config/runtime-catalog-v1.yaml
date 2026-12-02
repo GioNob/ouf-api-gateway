@@ -34,6 +34,9 @@ entries:
   gateway.rateLimits.r2bHandoffWrite.count: *r2bCount
   gateway.rateLimits.r2bHandoffWrite.timeWindowSeconds: *r2bTimeWindowSeconds
   gateway.rateLimits.r2bHandoffWrite.key: *r2bKey
+  gateway.rateLimits.r2bHandoffOutcomeRead.count: *r2bCount
+  gateway.rateLimits.r2bHandoffOutcomeRead.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.r2bHandoffOutcomeRead.key: *r2bKey
   gateway.rateLimits.r2bSemanticGet.count: *r2bCount
   gateway.rateLimits.r2bSemanticGet.timeWindowSeconds: *r2bTimeWindowSeconds
   gateway.rateLimits.r2bSemanticGet.key: *r2bKey

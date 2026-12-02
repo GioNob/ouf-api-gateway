@@ -81,8 +81,8 @@ class WorkEvidence:
     def state(self, raw):
         q = parse(raw)
         saved = self.plans.get((q['tenant'], q['subject'], q['commandKey']))
-        bound = (saved is not None and all(saved[k] == q[k] for k in ('profileId', 'assetId', 'schemaHash'))
-                 and saved['analysisId'] == q['analysisId'])
+        bound = (saved is not None and saved['immutable']
+                 and all(saved[k] == q[k] for k in ('profileId', 'assetId', 'schemaHash', 'analysisId')))
         if not bound:
             return self.envelope(raw, bound=False)
         work_ref = hash_text(saved['analysisId'] + 'first-column')
@@ -358,6 +358,15 @@ class BatchMandatePET(unittest.TestCase):
                     subject='human-one', client='same-oauth-client', actor='HUMAN', scope=SCOPE,
                     authTime=iat - 2, iat=iat, exp=iat + 60, plan=args)
 
+    def api_plan(self):
+        plan = self.plan()
+        args = plan['plan']
+        plan['plan'] = dict(mode=args['mode'], commandKey=args['commandKey'], unitProfileRef=dict(
+            profileId=args['profileId'], profileVersion=2, unitRef='collection:0',
+            schemaHash='sha256:' + args['schemaHash'],
+        ))
+        return plan
+
     def prepare(self, plan):
         proof = sign_binding(self.settings.start_key, START_DOMAIN, plan)
         request = {'startProof': proof}
@@ -365,14 +374,18 @@ class BatchMandatePET(unittest.TestCase):
         self.assertEqual((status, pending['state']), (200, 'PENDING'))
         self.assertEqual(self.call(1, 'prepare', request), (200, pending))
         args = plan['plan']
+        profile = args.get('unitProfileRef', args)['profileId']
         return dict(mandateRef=pending['mandateRef'], generation=1, startBinding=pending['startBinding'],
-                    commandKey=args['commandKey'], analysisId=hash_text(plan['tenant'] + args['profileId']),
+                    commandKey=args['commandKey'], analysisId=hash_text(plan['tenant'] + profile),
                     policyEpoch=self.work.epoch, startProof=proof)
 
-    def save_mcp(self, plan, issue):
+    def save_mcp(self, plan, issue, *, immutable=True):
         args = plan['plan']
+        ref = args.get('unitProfileRef')
+        if ref is not None:
+            args = dict(args, assetId='', profileId=ref['profileId'], schemaHash=ref['schemaHash'][7:])
         self.work.plans[plan['tenant'], plan['subject'], args['commandKey']] = {
-            **args, 'analysisId': issue['analysisId'], 'phase': 'FIRST_ROUND',
+            **args, 'analysisId': issue['analysisId'], 'phase': 'FIRST_ROUND', 'immutable': immutable,
         }
 
     def active(self, plan=None):
@@ -451,6 +464,67 @@ class BatchMandatePET(unittest.TestCase):
         self.assertEqual(self.call(2, 'issue', replay), (200, revoked))
         self.assertEqual(self.call(2, 'issue', {**replay, 'policyEpoch': hash_text('different policy')}),
                          (409, {'code': 'ISSUE_KEY_CONFLICT'}))
+
+    def test_api_collection_issues_and_dispatches_with_the_same_mandate(self):
+        plan = self.api_plan()
+        ref = plan['plan']['unitProfileRef']
+        issue = self.prepare(plan)
+        self.save_mcp(plan, issue)
+        status, view = self.call(1, 'issue', issue)
+        self.assertEqual((status, view['state']), (200, 'ACTIVE'))
+        action, sent, bearer = self.authorization.calls[-1]
+        self.assertEqual((action, bearer), ('issue', None))
+        self.assertEqual((sent['tenant'], sent['subject']), (plan['tenant'], plan['subject']))
+        self.assertEqual((sent['assetId'], sent['profileId'], sent['schemaHash']),
+                         ('', ref['profileId'], ref['schemaHash'][7:]))
+        self.assertEqual(sent['unitProfileRef'], ref)
+        replay = {k: v for k, v in issue.items() if k != 'startProof'}
+        self.assertEqual(self.call(0, 'issue', replay), (200, view))
+        self.assertEqual(self.call(0, 'dispatch', self.dispatch_data(view))[0], 200)
+        self.assertEqual(self.revoke(view)[1]['state'], 'REVOKED')
+        self.denied(self.dispatch_data(view), (403, 'MANDATE_REVOKED'))
+
+    def test_api_collection_requires_owned_immutable_work_and_a_matching_start(self):
+        for case in ('tenant', 'subject', 'mutable', 'owner digest', 'signed version'):
+            with self.subTest(case=case):
+                plan = self.api_plan()
+                issue = self.prepare(plan)
+                saved = plan
+                if case in ('tenant', 'subject'):
+                    saved = dict(plan, **{case: 'other'})
+                elif case == 'owner digest':
+                    args = plan['plan']
+                    ref = dict(args['unitProfileRef'], schemaHash='sha256:' + hash_text('other schema'))
+                    saved = dict(plan, plan=dict(args, unitProfileRef=ref))
+                self.save_mcp(saved, issue, immutable=case != 'mutable')
+                code = 'ANALYSIS_WORK_NOT_BOUND'
+                if case == 'signed version':
+                    args = plan['plan']
+                    ref = dict(args['unitProfileRef'], profileVersion=3)
+                    changed = dict(plan, plan=dict(args, unitProfileRef=ref))
+                    issue['startProof'] = sign_binding(self.settings.start_key, START_DOMAIN, changed)
+                    code = 'ANALYSIS_MANDATE_BINDING_MISMATCH'
+                self.assertEqual(self.call(1, 'issue', issue), (403, {'code': code}))
+        self.assertEqual(self.authorization.calls, [])
+
+    def test_api_collection_signed_proof_rejects_unsupported_and_invalid_profiles(self):
+        plan = self.api_plan()
+        args = plan['plan']
+        ref = args['unitProfileRef']
+        for invalid_args in (
+            dict(args, unitProfileRef=dict(ref, unitRef='other:0')),
+            dict(args, unitProfileRef=dict(ref, unitRef='sheet:0')),
+            dict(args, unitProfileRef=dict(ref, unitRef='collection:1')),
+            dict(args, unitProfileRef=dict(ref, profileVersion=True)),
+            dict(args, unitProfileRef=dict(ref, profileVersion=0)),
+            dict(args, unitProfileRef=dict(ref, schemaHash=ref['schemaHash'][7:])),
+            dict(args, assetId=new_id()),
+        ):
+            with self.subTest(arguments=invalid_args):
+                proof = sign_binding(self.settings.start_key, START_DOMAIN, dict(plan, plan=invalid_args))
+                self.assertEqual(self.call(0, 'prepare', {'startProof': proof}),
+                                 (403, {'code': 'ANALYSIS_START_PROOF_DENIED'}))
+        self.assertEqual(self.authorization.calls, [])
 
     def test_positive_all_four_operations_and_receipts(self):
         active = self.active()
