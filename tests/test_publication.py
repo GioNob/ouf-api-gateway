@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
+import shutil
 
 import pytest
+import yaml
 
 from tools.compile_config import ROOT
 from tools.publication import Change, FilePublicationStore, PublicationError, Publisher, coalesce
@@ -46,9 +48,10 @@ def publisher(tmp_path, plane):
     return Publisher(plane, FilePublicationStore(tmp_path), fixed)
 
 
-def test_activation_requires_all_verification_and_records_manifest(tmp_path):
+@pytest.mark.parametrize("environment", ["test", "dev"])
+def test_activation_requires_all_verification_and_records_manifest(tmp_path, environment):
     plane = FakeControlPlane()
-    result = publisher(tmp_path, plane).publish(ROOT / "ouf-config", "test", "git:abc123", "publication-1")
+    result = publisher(tmp_path, plane).publish(ROOT / "ouf-config", environment, "git:abc123", "publication-1")
     assert result["status"] == "ACTIVE"
     assert result["controlPlaneRevision"] == "apisix-revision-42"
     assert result["artifactSetHash"]
@@ -110,3 +113,22 @@ def test_batch_coalesces_latest_change_per_object_and_applies_backpressure():
     assert [(item.object_ref, item.sequence) for item in result] == [("route:a", 2), ("route:b", 1)]
     with pytest.raises(PublicationError, match="bounded capacity"):
         coalesce(changes + [Change("route:c", 1, {})], maximum=2)
+
+
+@pytest.mark.parametrize('field,maximum', [('count', 1000), ('timeWindowSeconds', 3600)])
+def test_semantic_provider_installation_settings_validate_catalog_bounds(tmp_path, monkeypatch, field, maximum):
+    service = publisher(tmp_path / 'publication', FakeControlPlane())
+    config = tmp_path / 'config'
+    (config / 'environments').mkdir(parents=True)
+    for name in ('runtime-catalog-v1.yaml', 'compatibility-v1.yaml'):
+        shutil.copyfile(ROOT / 'config' / name, config / name)
+    overlay = config / 'environments' / 'test.yaml'
+    monkeypatch.setattr('tools.publication.ROOT', tmp_path)
+    key = f'gateway.rateLimits.semanticProvider.{field}'
+    for value in (1, maximum):
+        overlay.write_text(yaml.safe_dump({'values': {key: value}}), encoding='utf-8')
+        service._validate_repository_governance(ROOT / 'ouf-config', 'test')
+    for value in (0, maximum + 1, None, True, '1', 1.0):
+        overlay.write_text(yaml.safe_dump({'values': {key: value}}), encoding='utf-8')
+        with pytest.raises(PublicationError, match='outside catalog bounds'):
+            service._validate_repository_governance(ROOT / 'ouf-config', 'test')

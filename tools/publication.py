@@ -145,7 +145,16 @@ class Publisher:
             spec = entries.get(name)
             if spec is None:
                 raise PublicationError(f"unknown runtime setting {name}")
-            if not isinstance(value, int) or value < spec["minimum"] or value > spec["maximum"]:
+            if spec["type"] == "string":
+                valid = isinstance(value, str)
+            else:
+                valid = (
+                    isinstance(value, int)
+                    and not (type(value) is bool and spec["type"] in {"integer", "duration"})
+                    and (spec["minimum"] is None or value >= spec["minimum"])
+                    and (spec["maximum"] is None or value <= spec["maximum"])
+                )
+            if not valid:
                 raise PublicationError(f"runtime setting {name} outside catalog bounds")
         if compat.get("policy", {}).get("rejectUnknownGeneration") is not True:
             raise PublicationError("compatibility policy must reject unknown generations")

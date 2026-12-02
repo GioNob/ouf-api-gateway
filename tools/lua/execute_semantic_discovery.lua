@@ -62,6 +62,7 @@ else
 end
 -- MATERIALIZE DISCOVERY KEYS
 for k,_ in pairs(a) do if not keys[name][k] then return fail(400) end end
+-- MATERIALIZE CANDIDATE LIMIT CHECK
 local headers = ngx.req.get_headers()
 if headers['x-correlation-id'] ~= e.CorrelationID or headers['idempotency-key'] ~= e.IdempotencyKey
     or headers['x-tool-attempt-id'] ~= e.AttemptID then return fail(409) end

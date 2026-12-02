@@ -95,6 +95,7 @@ def instances(schema, root, depth=0):
     for alt in flatten(schema, root):
         if not isinstance(alt, dict):
             continue
+        resource = alt if '$id' in alt else root
         if 'const' in alt:
             out.append(copy.deepcopy(alt['const']))
             continue
@@ -115,7 +116,7 @@ def instances(schema, root, depth=0):
             for names in (required, list(props)):
                 value = {}
                 for name in names:
-                    candidates = instances(props.get(name, {}), root, depth + 1)
+                    candidates = instances(props.get(name, {}), resource, depth + 1)
                     if not candidates:
                         value = None
                         break
@@ -125,7 +126,7 @@ def instances(schema, root, depth=0):
             # Explore each property's alternatives once, on the minimal object.
             base = out[-1] if out else {}
             for name in props:
-                for candidate in instances(props[name], root, depth + 1)[1:3]:
+                for candidate in instances(props[name], resource, depth + 1)[1:3]:
                     variant = copy.deepcopy(base)
                     variant[name] = candidate
                     out.append(variant)
@@ -133,7 +134,7 @@ def instances(schema, root, depth=0):
             items = alt.get('items', {})
             count = max(alt.get('minItems', 0), 1)
             if isinstance(items, dict):
-                candidates = instances(items, root, depth + 1)
+                candidates = instances(items, resource, depth + 1)
                 if candidates:
                     out.append([copy.deepcopy(candidates[i % len(candidates)]) for i in range(count)])
                 if alt.get('minItems', 0) == 0:

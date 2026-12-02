@@ -28,7 +28,8 @@ class HTTPUpstream:
         self.opener = urllib.request.build_opener(NoRedirect)
 
     def execute(self, service, path, body, headers, timeout_seconds):
-        if service != "ouf-udp-object-resolution" or not path.startswith("/internal/"):
+        allowed_path = path.startswith("/internal/") or path == "/api/udp/v1/objects/related-search"
+        if service != "ouf-udp-object-resolution" or not allowed_path:
             raise RuntimeError("pairwise upstream is not the governed UDP binding")
         request = urllib.request.Request(self.base_url + path, data=body, headers=headers, method="POST")
         try:
@@ -72,9 +73,14 @@ def handler(dispatcher, recovery, expected_token, service_identity="ouf-mcp-serv
                 self._problem(DispatchError(400, "INVALID_REQUEST_LENGTH", "bounded request length required")); return
             body = self.rfile.read(min(length, 1048577))
             # Loopback-only CI fixture, not a credential verifier or runtime grant.
-            identity = TrustedIdentity(service_identity, "agent-1", "tenant-1", "AI_AGENT", "authn-1", "decision-1", frozenset({"urban.object.related_search", "mcp.attempt.recover"}))
+            is_recovery = self.path == "/internal/capabilities/v1/recovery"
+            actor_type = "AI_AGENT" if is_recovery else "HUMAN"
+            identity = TrustedIdentity(
+                service_identity, "agent-1", "tenant-1", actor_type, "authn-1", "decision-1",
+                frozenset({"urban.object.related_search", "mcp.attempt.recover"}),
+            )
             try:
-                if self.path == "/internal/capabilities/v1/recovery":
+                if is_recovery:
                     response = recovery.recover(body, dict(self.headers.items()), identity)
                 else:
                     response = dispatcher.dispatch(body, dict(self.headers.items()), identity)

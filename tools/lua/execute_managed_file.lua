@@ -62,6 +62,7 @@ if not binding or e.CapabilityID ~= binding.capability or e.GatewayBindingRef ~=
     or not scope_has(p.scope, binding.scope) then return fail(403) end
 if not ths_link and name == 'review-prepare' and (type(e.Arguments) ~= 'table'
     or e.Arguments.commandKey ~= e.IdempotencyKey) then return fail(409) end
+-- MATERIALIZE SPATIAL REVIEW
 local headers = ngx.req.get_headers()
 if headers['x-correlation-id'] ~= e.CorrelationID or headers['idempotency-key'] ~= e.IdempotencyKey
     or headers['x-tool-attempt-id'] ~= e.AttemptID then return fail(409) end
