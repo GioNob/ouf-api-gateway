@@ -200,7 +200,8 @@ def test_missing_or_malformed_delegation_rejected(value):
     assert denied.value.args==(403,)
 
 
-def test_analysis_start_is_opt_in_and_only_a_human_batch_plan_gets_a_proof():
+@pytest.mark.parametrize('collection', [False, True], ids=['file', 'api'])
+def test_analysis_start_is_opt_in_and_only_a_human_batch_plan_gets_a_proof(collection):
     resolved = runtime()
     installation = resolved['x-ouf-installation']
     baseline = materialize(resolved, '$ENV://OIDC', 'DELEGATION_KEY')
@@ -212,8 +213,13 @@ def test_analysis_start_is_opt_in_and_only_a_human_batch_plan_gets_a_proof():
     hook = access[1].encode()
     strip = ingress['plugins']['serverless-pre-function']['functions'][-1].encode()
     claims = dict(human(), iss=installation['issuerUrl'], aud=installation['gatewayAudience'], auth_time=977)
-    plan = dict(mode='BATCH_V1', assetId=str(uuid4()), profileId=str(uuid4()),
-                schemaHash=hashlib.sha256(b'profile').hexdigest(), commandKey=str(uuid4()))
+    plan = dict(mode='BATCH_V1', commandKey=str(uuid4()))
+    profile, digest = str(uuid4()), hashlib.sha256(b'profile').hexdigest()
+    if collection:
+        plan['unitProfileRef'] = dict(profileId=profile, profileVersion=1, unitRef='collection:0',
+                                      schemaHash='sha256:' + digest)
+    else:
+        plan.update(assetId=str(uuid4()), profileId=profile, schemaHash=digest)
     header = b'x-ouf-analysis-batch-start'
 
     for name, arguments in [('source.analysis.plan', {**plan, 'mode': 'INTERACTIVE'}), ('source.analysis.read', plan)]:
@@ -233,6 +239,22 @@ def test_analysis_start_is_opt_in_and_only_a_human_batch_plan_gets_a_proof():
     assert result['subject'] == claims['sub']
     assert result['authTime'] == claims['auth_time']
     assert result['exp'] == 1060
+    if collection:
+        ref = plan['unitProfileRef']
+        for invalid_plan in (
+            dict(plan, assetId=str(uuid4())),
+            dict(plan, unitProfileRef=dict(ref, unitRef='other:0')),
+            dict(plan, unitProfileRef=dict(ref, unitRef='sheet:0')),
+            dict(plan, unitProfileRef=dict(ref, unitRef='collection:1')),
+            dict(plan, unitProfileRef=dict(ref, profileVersion=0)),
+            dict(plan, unitProfileRef=dict(ref, schemaHash=digest)),
+        ):
+            invalid_rpc = dict(method='tools/call', params=dict(name='source.analysis.plan', arguments=invalid_plan))
+            malformed = Engine(claims, body=invalid_rpc)
+            with pytest.raises(Denied) as denied:
+                malformed.lua.execute(hook)(None, None)
+            assert denied.value.args == (400,)
+            assert header not in malformed.headers
     service = Engine(dict(claims, ouf_actor_type='SERVICE'), body=rpc)
     with pytest.raises(Denied) as denied:
         service.lua.execute(hook)(None, None)

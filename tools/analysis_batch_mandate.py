@@ -119,8 +119,13 @@ class BatchMandates:
         fields = {k: p[k] for k in ('installation', 'issuer', 'audience', 'tenant', 'subject',
                                      'client', 'workload', 'scope')}
         identity = [p[k] for k in ('installation', 'issuer', 'tenant', 'subject')]
-        start_ref = uuid.UUID(hex=digest(wire([*identity, p['plan']['commandKey']]))[:32], version=4)
-        return dict(**fields, **p['plan'], startRef=str(start_ref))
+        plan = p['plan']
+        start_ref = uuid.UUID(hex=digest(wire([*identity, plan['commandKey']]))[:32], version=4)
+        if 'unitProfileRef' in plan:
+            ref = plan['unitProfileRef']
+            # MCP's evidence wire uses the flattened profile ID and bare digest.
+            plan = dict(plan, assetId='', profileId=ref['profileId'], schemaHash=ref['schemaHash'].removeprefix('sha256:'))
+        return dict(**fields, **plan, startRef=str(start_ref))
 
     def check_installation(self, binding):
         require(all(binding[k] == getattr(self.config, k) for k in ('installation', 'issuer', 'audience', 'workload')),
@@ -161,6 +166,8 @@ class BatchMandates:
         binding = dict(start, analysisId=request['analysisId'], generation=1, version=0)
         payload = {k: binding[k] for k in ('analysisId', 'assetId', 'profileId', 'schemaHash', 'issuer', 'tenant',
                                          'subject', 'client', 'workload', 'startRef', 'commandKey', 'scope', 'generation')}
+        if 'unitProfileRef' in start:
+            payload['unitProfileRef'] = start['unitProfileRef']
         payload.update(issueKey=start['commandKey'], expectedVersion=0, policyEpoch=request['policyEpoch'])
         ctx.update(analysisId=payload['analysisId'], generation=1, policyEpoch=payload['policyEpoch'])
         if 'startProof' in request:
