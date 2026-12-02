@@ -935,7 +935,7 @@ def test_configuration_is_closed_and_fails_on_invalid_registry(env, tmp_path, ad
 
 @pytest.mark.parametrize('revision', [
     pytest.param('3c49508fd03827a62704c1c03b5c3c7f15e07a42', id='legacy-61f'),
-    pytest.param('e27c9cb896ba0e31f9165922ce05848d6ec1ebae', id='train-v'),
+    pytest.param('29d37296faf72e428a70f2c6b689366b4b83f09d', id='train-v-146'),
 ])
 def test_configuration_and_registry_are_readable_by_exact_predecessor(
         env, tmp_path, adapter_settings, monkeypatch, revision):
@@ -947,13 +947,7 @@ def test_configuration_and_registry_are_readable_by_exact_predecessor(
 
     path = tmp_path / 'adapter.json'
     path.write_text(json.dumps({**adapter_settings, 'activePublicationsFile': env.config.active_publications_file}))
-    endpoint = 'https://catalog.example.invalid'
-    bindings_key = private(tmp_path / 'bindings-key', '1' * 64)
-    conversation = private(tmp_path / 'conversation.json', json.dumps({
-        'mcpWorkload': 'ouf-mcp', 'bindingsReceiptKeyFile': str(bindings_key),
-        'registrationEndpoints': {RESTRICTED: endpoint},
-    }))
-    monkeypatch.setenv('OUF_SOURCE_API_CONVERSATION_CONFIGURATION', str(conversation))
+    monkeypatch.delenv('OUF_SOURCE_API_CONVERSATION_CONFIGURATION', raising=False)
     _, before, _ = predecessor.load_configuration(path)
 
     def read_legacy(module, config):
@@ -964,9 +958,17 @@ def test_configuration_and_registry_are_readable_by_exact_predecessor(
 
     read_legacy(predecessor, before)
 
+    # A registration endpoint requires a credential slot dedicated to its binding.
     env.write_registry(registry(binding(), binding(RESTRICTED, credentialRef='secret://registration-slot',
                                                    collections=['edicole'])))
     env.write_publications(publications=[])
+    endpoint = 'https://catalog.example.invalid'
+    bindings_key = private(tmp_path / 'bindings-key', '1' * 64)
+    conversation = private(tmp_path / 'conversation.json', json.dumps({
+        'mcpWorkload': 'ouf-mcp', 'bindingsReceiptKeyFile': str(bindings_key),
+        'registrationEndpoints': {RESTRICTED: endpoint},
+    }))
+    monkeypatch.setenv('OUF_SOURCE_API_CONVERSATION_CONFIGURATION', str(conversation))
     _, candidate, _ = sa.load_configuration(path)
     assert candidate.registry()[1][RESTRICTED].registration_endpoint == endpoint
     assert candidate.bindings_receipt_key == '1' * 64
