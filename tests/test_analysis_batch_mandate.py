@@ -1,6 +1,7 @@
 import base64
 import concurrent.futures
 import http.client
+import os
 import secrets
 import socket
 import sqlite3
@@ -16,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
@@ -26,7 +28,7 @@ from tools.analysis_batch_mandate import DISCOVERY_BINDING_HEADER, BatchMandates
 from tools.analysis_batch_protocol import (
     Denied, OPERATIONS, START_DOMAIN, TTL_MS, arguments, digest, mac, parse, sign_binding, wire,
 )
-from tools.analysis_batch_service import AUTHORIZATION_PATH, BASE, Authorization, Listener, tls_context
+from tools.analysis_batch_service import AUTHORIZATION_PATH, BASE, Authorization, Listener, application, tls_context
 from tools.analysis_batch_store import BatchMandateAudit
 from tools.operational_incidents import SQLiteOperationalIncidentStore
 
@@ -290,6 +292,77 @@ class TLSFixture:
         context = (tls_context(self.profiles[role], server=False) if role
                    else ssl.create_default_context(cafile=self.ca))
         return http.client.HTTPSConnection(*server.server_address, context=context, timeout=5)
+
+
+class BatchProfileTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = Path(directory.name)
+        tls = dict(caFile='fixture-ca', certFile='fixture-cert', keyFile='fixture-key')
+        endpoint = dict(url='https://owner.invalid', **tls)
+        self.profile = dict(contract='ouf.analysis.batch.installation.v2', installationId='fixture',
+                            issuer='fixture-issuer', audience='fixture-gateway', workload='fixture-mcp',
+                            authorization=endpoint, rights=endpoint, mcpState=endpoint, semantic=endpoint,
+                            clockSkewMs=500, timeoutSeconds=2, readinessSeconds=1, maxResultBytes=1024,
+                            dispatchCapacity=2, listen=dict(host='localhost', port=8443, **tls,
+                                                           mcpCertSha256=hash_text('mcp'),
+                                                           humanRelayCertSha256=hash_text('relay')))
+        self.keys = {role: hash_text(role) for role in ('start', 'binding', 'semanticRead', 'semanticDiscovery')}
+        for role, value in self.keys.items():
+            path = self.directory / f'{role}.key'
+            path.write_bytes(value.encode('ascii') + b'\r\n')
+            self.profile[f'{role}KeyFile'] = str(path)
+
+    def test_signing_keys_from_files_environment_or_both_sources(self):
+        for env_roles in ((), ('binding', 'semanticDiscovery'), tuple(self.keys)):
+            with self.subTest(env_roles=env_roles):
+                profile, env = self.profile.copy(), {}
+                for role in env_roles:
+                    name = f'OUF_TEST_{role.upper()}'
+                    env[name] = self.keys[role]
+                    profile[f'{role}KeyEnv'] = name
+                    del profile[f'{role}KeyFile']
+                with patch.dict(os.environ, env, clear=True), \
+                        patch('tools.analysis_batch_service.tls_context'), \
+                        patch('tools.analysis_batch_service.Listener') as listener:
+                    application(profile)
+                api = listener.call_args.args[1]
+                self.assertEqual(api.config.start_key, self.keys['start'].encode('ascii'))
+                self.assertEqual(api.config.binding_key, self.keys['binding'].encode('ascii'))
+                self.assertEqual(api.config.owner_keys, dict(read=self.keys['semanticRead'].encode('ascii'),
+                                                             discovery=self.keys['semanticDiscovery'].encode('ascii')))
+                self.assertIsNone(api.audit)
+
+    def test_each_key_requires_exactly_one_source(self):
+        for role in self.keys:
+            file_key, env_key = f'{role}KeyFile', f'{role}KeyEnv'
+            absent = self.profile.copy()
+            del absent[file_key]
+            both = dict(self.profile, **{env_key: 'OUF_TEST_KEY'})
+            for profile in (absent, both):
+                with self.subTest(role=role, file_present=file_key in profile), \
+                        self.assertRaisesRegex(ValueError, f'^exactly one of {file_key} and {env_key} required$'):
+                    application(profile)
+
+    def test_invalid_key_references_use_static_diagnostics(self):
+        oversized = self.directory / 'oversized.key'
+        oversized.write_bytes(b'a' * 4097)
+        for path in ('relative.key', self.directory, self.directory / 'missing.key', oversized):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, '^invalid startKeyFile$'):
+                application(dict(self.profile, startKeyFile=str(path)))
+        profile = self.profile.copy()
+        del profile['startKeyFile']
+        with patch.dict(os.environ, {}, clear=True):
+            for name in ('invalid-name', 'OUF_TEST_MISSING'):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, '^invalid startKeyEnv$'):
+                    application(dict(profile, startKeyEnv=name))
+
+    def test_duplicate_keys_and_unknown_profile_fields_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, '^signing keys must be independent$'):
+            application(dict(self.profile, bindingKeyFile=self.profile['startKeyFile']))
+        with self.assertRaisesRegex(ValueError, '^closed installation profile required$'):
+            application(dict(self.profile, extraField='unexpected'))
 
 
 class BatchMandatePET(unittest.TestCase):
