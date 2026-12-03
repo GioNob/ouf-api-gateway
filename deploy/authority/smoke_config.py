@@ -37,6 +37,14 @@ def generate(root):
     cfg['capacity']['threadsPerProcess'] = 9
     save('mismatch.json', cfg)
 
+
+def generate_analysis_batch(root):
+    """D-104 listener profile; needs the batch-* leaves and batch-secret directory from smoke.sh."""
+    p = profile()
+
+    def save(name, data):
+        (root / 'config' / name).write_text(json.dumps(data), encoding='utf-8')
+
     def batch_endpoint(service, path=''):
         return dict(url=f'https://{service}.invalid{path}', caFile='/pki/ca.pem',
                     certFile='/pki/gateway.pem', keyFile='/pki/gateway.key')
@@ -62,3 +70,4 @@ def generate(root):
 
 if __name__ == '__main__':
     generate(Path(sys.argv[1]))
+    generate_analysis_batch(Path(sys.argv[1]))
