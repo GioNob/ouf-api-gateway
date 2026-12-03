@@ -1,6 +1,9 @@
 """Synthetic inputs for the Linux container smoke test; run from the repository root."""
+import hashlib
 import json
 from pathlib import Path
+import secrets
+import ssl
 import sys
 
 from tests.test_iam_keycloak_decisions import profile
@@ -33,6 +36,28 @@ def generate(root):
     save('authority.json', cfg)
     cfg['capacity']['threadsPerProcess'] = 9
     save('mismatch.json', cfg)
+
+    def batch_endpoint(service, path=''):
+        return dict(url=f'https://{service}.invalid{path}', caFile='/pki/ca.pem',
+                    certFile='/pki/gateway.pem', keyFile='/pki/gateway.key')
+
+    def leaf_pin(role):
+        pem = (root / 'pki' / f'batch-{role}.pem').read_text(encoding='ascii')
+        return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+
+    batch = dict(contract='ouf.analysis.batch.installation.v2', installationId='fixture',
+                 issuer=p['trust']['issuer'], audience='gateway', workload='mcp',
+                 authorization=batch_endpoint('authorization'), rights=batch_endpoint('rights', '/evidence'),
+                 mcpState=batch_endpoint('mcp-state', '/evidence'), semantic=batch_endpoint('semantic'),
+                 clockSkewMs=500, timeoutSeconds=2, readinessSeconds=1, maxResultBytes=1024, dispatchCapacity=2,
+                 listen=dict(host='0.0.0.0', port=8443, caFile='/pki/ca.pem', certFile='/pki/server.pem',
+                             keyFile='/pki/server.key', mcpCertSha256=leaf_pin('mcp'),
+                             humanRelayCertSha256=leaf_pin('relay')))
+    for role in ('start', 'binding', 'semanticRead', 'semanticDiscovery'):
+        name = f'{role}.key'
+        (root / 'batch-secret' / name).write_text(secrets.token_hex(32) + '\n', encoding='ascii')
+        batch[f'{role}KeyFile'] = f'/credential/{name}'
+    save('analysis-batch.json', batch)
 
 
 if __name__ == '__main__':
