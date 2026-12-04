@@ -69,6 +69,7 @@ TENANT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}')
 # Opaque source tokens are always percent-encoded query values; this alphabet covers
 # base64, base64url, hex and UUID tokens and excludes every URL delimiter but '/'.
 TOKEN = re.compile(r'[A-Za-z0-9._~+/=-]{1,4096}')
+MOCK_POSITION = re.compile(r'([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]{43}')
 BEARER = re.compile(r'[A-Za-z0-9._~+/-]{16,4096}=*')
 CORRELATION = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}')
 OPAQUE = re.compile(r'[A-Za-z0-9._:-]{1,128}')
@@ -90,6 +91,7 @@ ITEM_MODES = {
     'SNAPSHOT': frozenset({'page'}),
 }
 QUERY_ORDER = ('mode', 'limit', 'cursor', 'changedSince', 'afterId', 'page')
+ITEM_KEYS = frozenset({'id', 'revision', 'op', 'changedAt', 'properties'})
 
 
 class ConfigurationDenied(ValueError):
@@ -351,8 +353,29 @@ def load_registry(raw, registration_endpoints=None):
     return document['revision'], bindings
 
 
+@dataclass(frozen=True)
+class ActivePublication:
+    source_id: str
+    publication_id: str
+    fields: tuple[str, ...]
+    status: tuple[str, ...]
+
+
+def _selection(row, name):
+    if name not in row:
+        return ()
+    values = row[name]
+    if not isinstance(values, list) or not values or any(
+        not isinstance(value, str) or not value or ',' in value or CONTROL.search(value)
+        or any(char.isspace() for char in value) or _utf8_length(value) is None
+        for value in values
+    ):
+        raise ConfigurationDenied('PUBLICATIONS_INVALID')
+    return tuple(sorted(set(values)))
+
+
 def active_publication(raw, installation, revision, request, tenant, now):
-    """Read a short-lived, owner-projected allowlist from the private runtime mount."""
+    """Read the short-lived publication and extraction selection from the private owner mount."""
     document = strict_json(raw, floats=False)
     if not isinstance(document, dict) or set(document) != {
         'schema', 'installation', 'registryRevision', 'issuedAt', 'expiresAt', 'publications'
@@ -366,8 +389,10 @@ def active_publication(raw, installation, revision, request, tenant, now):
     if not isinstance(rows, list) or len(rows) > 4096:
         raise ConfigurationDenied('PUBLICATIONS_INVALID')
     publications = {}
+    required = {'tenant', 'bindingRef', 'collection', 'sourceId', 'publicationId'}
+    allowed = required | {'fields', 'status'}
     for row in rows:
-        if not isinstance(row, dict) or set(row) != {'tenant', 'bindingRef', 'collection', 'sourceId', 'publicationId'} \
+        if not isinstance(row, dict) or not required <= row.keys() <= allowed \
                 or not all(isinstance(row[key], str) and pattern.fullmatch(row[key]) for key, pattern in (
                     ('tenant', TENANT), ('bindingRef', BINDING_REF), ('collection', COLLECTION),
                     ('sourceId', OPAQUE), ('publicationId', OPAQUE))):
@@ -375,8 +400,11 @@ def active_publication(raw, installation, revision, request, tenant, now):
         key = row['tenant'], row['bindingRef'], row['collection']
         if key in publications:
             raise ConfigurationDenied('PUBLICATIONS_AMBIGUOUS')
-        publications[key] = row['sourceId'], row['publicationId']
-    return publications.get((tenant, request.binding_ref, request.collection))
+        publications[key] = row
+    row = publications.get((tenant, request.binding_ref, request.collection))
+    if row is None:
+        return None
+    return ActivePublication(row['sourceId'], row['publicationId'], _selection(row, 'fields'), _selection(row, 'status'))
 
 
 # --- admission receipt ------------------------------------------------------------------
@@ -552,11 +580,40 @@ def parse_request(body):
     return FetchRequest(ref, resource, collection, '/collections/' + collection + '/items', query, correlation)
 
 
-def target_of(request):
-    if not request.query:
+def _position_selection_removed(request, publication):
+    if publication.fields and publication.status:
+        return False
+    query = dict(request.query)
+    position = query.get('cursor') or query.get('page')
+    match = MOCK_POSITION.fullmatch(position) if position else None
+    if match is None:
+        return False
+    # The mock has no explicit empty selection. Its position payload can only veto an
+    # omission. The source still owns signature verification and acceptance of all tokens.
+    payload = match[1]
+    try:
+        claims = strict_json(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)), floats=False)
+    except ValueError:
+        return False
+    if not isinstance(claims, dict) or not {'Epoch', 'Low', 'High', 'FirstUnread'} <= claims.keys() \
+            or claims.get('Collection') != request.collection or claims.get('Mode') != query['mode']:
+        return False
+    return (not publication.status and isinstance(claims.get('Status'), str) and bool(claims['Status'])) or (
+        not publication.fields and isinstance(claims.get('Fields'), list) and bool(claims['Fields']))
+
+
+def target_of(request, publication=None):
+    query = request.query
+    if publication is not None:
+        if _position_selection_removed(request, publication):
+            raise SourceFailure('SOURCE_REQUEST_REJECTED', reason='INVALID_POSITION', log='POSITION_SELECTION_REMOVED')
+        # Repeat the approved sets even on continuations, where omission would inherit the token's sets.
+        query += tuple((name, ','.join(values))
+                       for name, values in (('fields', publication.fields), ('status', publication.status)) if values)
+    if not query:
         return request.path
     # Every value is percent-encoded with no safe character: a token can never alter path or host.
-    return request.path + '?' + urlencode(request.query, quote_via=quote, safe='')
+    return request.path + '?' + urlencode(query, quote_via=quote, safe='')
 
 
 # --- limits -----------------------------------------------------------------------------
@@ -742,7 +799,27 @@ def _error_version(headers, document):
     return header or _opaque(document.get('schemaVersion'))
 
 
-def interpret(request, binding, upstream):
+def _projection_matches(items, fields):
+    if not isinstance(items, list):
+        return False
+    allowed = set(fields)
+    for item in items:
+        if not isinstance(item, dict) or not item.keys() <= ITEM_KEYS:
+            return False
+        # Technical keys carry only scalars: no source field may travel inside them.
+        if any(type(value) not in (str, int) for key, value in item.items() if key != 'properties'):
+            return False
+        if item.get('op') == 'DELETE':
+            if 'properties' in item:
+                return False
+            continue
+        properties = item.get('properties')
+        if item.get('op') != 'UPSERT' or not isinstance(properties, dict) or not properties.keys() <= allowed:
+            return False
+    return True
+
+
+def interpret(request, binding, upstream, publication=None):
     status, headers, body = upstream.status, upstream.headers, upstream.body
     if status != 200:
         document = _error_document(body)
@@ -785,6 +862,8 @@ def interpret(request, binding, upstream):
         return SourceFailure('SOURCE_RESPONSE_INVALID', log='EPOCH_REJECTED')
     if request.collection is not None and document.get('collection') != request.collection:
         return SourceFailure('SOURCE_RESPONSE_INVALID', log='COLLECTION_MISMATCH')
+    if publication is not None and publication.fields and not _projection_matches(document.get('items'), publication.fields):
+        return SourceFailure('SOURCE_RESPONSE_INVALID', log='PROJECTION_MISMATCH')
     version = body_version or header_version
     extra = {}
     if request.resource == 'COLLECTIONS' and binding.collections is not None:
@@ -968,6 +1047,7 @@ def dispatch(config, method, target, headers, body, *, trace=None, resolver=sock
             raise not_allowed('PUBLICATION_ABSENT')
     if binding.registration_endpoint is not None and not config.credential_present(binding):
         raise not_allowed('CUSTODY_PROOF')
+    upstream_target = target_of(request, publication)
     try:
         if limiter is None:
             if config.rate_database is None:
@@ -978,7 +1058,7 @@ def dispatch(config, method, target, headers, body, *, trace=None, resolver=sock
             limiter = BindingLimiter(config.state_directory, rates.charge)
         with limiter.admit(binding):
             token = config.credential(binding)
-            upstream = exchange(binding, target_of(request), token, trust_file=config.trust(binding),
+            upstream = exchange(binding, upstream_target, token, trust_file=config.trust(binding),
                                 resolver=resolver, connection_factory=connection_factory)
     except ConfigurationDenied:
         raise SourceFailure('SOURCE_ADMISSION_DENIED', log='ADAPTER_CONFIGURATION_INVALID') from None
@@ -990,7 +1070,7 @@ def dispatch(config, method, target, headers, body, *, trace=None, resolver=sock
     if upstream_contains_credential(upstream, token):
         code = 'SOURCE_CREDENTIAL_REJECTED' if upstream.status in (401, 403) else 'SOURCE_RESPONSE_INVALID'
         raise SourceFailure(code, log='SOURCE_CREDENTIAL_REFLECTED')
-    outcome = interpret(request, binding, upstream)
+    outcome = interpret(request, binding, upstream, publication)
     if isinstance(outcome, SourceFailure):
         raise outcome
     return outcome
