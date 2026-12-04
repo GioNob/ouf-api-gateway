@@ -6,10 +6,14 @@ image=${1:?expected local image tag}
 root=$(mktemp -d)
 authority=
 adapter=
+source_api=
 cleanup() {
-  for id in "$authority" "$adapter"; do
+  for id in "$authority" "$adapter" "$source_api"; do
     if [[ -n "$id" ]]; then docker rm -f "$id" >/dev/null; fi
   done
+  if [[ -d "$root/source-api" ]]; then
+    sudo chown -R "$(id -u):$(id -g)" "$root/source-api"
+  fi
   rm -rf -- "$root"
 }
 trap cleanup EXIT
@@ -50,7 +54,8 @@ for dir in "$root"/{server,authority-pki,config,authority-store,iam-store,author
 done
 chmod 2770 "$root"/{authority-store,iam-store}
 chmod g+w "$root"/{authority-store/gateway.db,iam-store/iam.db}
-common=(--read-only --tmpfs /tmp:rw,nosuid,nodev,noexec --cap-drop ALL --security-opt no-new-privileges
+hardened=(--read-only --tmpfs /tmp:rw,nosuid,nodev,noexec --cap-drop ALL --security-opt no-new-privileges)
+common=("${hardened[@]}"
         -v "$root/config:/config:ro" -e OUF_HOST_ADDRESS=0.0.0.0 -e OUF_HOST_PORT=8443
         -e OUF_HOST_CERT_FILE=/pki/server.pem -e OUF_HOST_KEY_FILE=/pki/server.key
         -e OUF_HOST_PROCESSES=1 -e OUF_HOST_THREADS=8 -e OUF_HOST_CONNECTIONS=8)
@@ -158,3 +163,52 @@ for path in sys.argv[1:]:
     assert not any(value in entry for entry in c["Config"]["Env"])
 ' "$root/authority-secret/delegation" "$root/iam-secret/resource-server"
 done
+
+# M5. This probe validates the private DSN file without connecting to PostgreSQL.
+mkdir -p "$root/source-api"/{config,state,secrets,trust}
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+  -addext 'subjectAltName=DNS:localhost' -keyout "$root/source-api/config/tls.key" \
+  -out "$root/pki/source-api.pem" 2>/dev/null
+cp "$root/pki/source-api.pem" "$root/source-api/config/tls.pem"
+cp tests/fixtures/source-api-binding-registry-example.json "$root/source-api/config/registry.json"
+chmod 600 "$root/source-api/config/registry.json"
+openssl rand -hex 32 > "$root/source-api/config/receipt.key"
+printf '%s\n' 'host=quota.example.invalid dbname=fixture' > "$root/source-api/config/rate-database"
+cat > "$root/source-api/config/adapter.json" <<'JSON'
+{
+  "listenAddress": "0.0.0.0",
+  "listenPort": 8443,
+  "maxWorkers": 4,
+  "requestTimeoutSeconds": 10,
+  "fetchPath": "/internal/sources/v1/fetch",
+  "admission": {
+    "installation": "fixture",
+    "issuer": "https://iam.example.invalid/realms/ouf",
+    "audience": "ouf-gateway",
+    "scope": "ouf.source.api.fetch",
+    "workloads": {"INGESTION": "ouf-ingestion", "ONBOARDING": "ouf-onboarding"}
+  },
+  "receiptKeyFile": "/config/receipt.key",
+  "registryFile": "/config/registry.json",
+  "secretsDirectory": "/secrets",
+  "trustDirectory": "/trust",
+  "stateDirectory": "/state",
+  "tlsCertificateFile": "/config/tls.pem",
+  "tlsPrivateKeyFile": "/config/tls.key",
+  "rateDatabaseFile": "/config/rate-database"
+}
+JSON
+sudo chown -R 65532:65532 "$root/source-api"
+source_mounts=(-v "$root/source-api/config:/config:ro" -v "$root/source-api/state:/state:rw"
+               -v "$root/source-api/secrets:/secrets:ro" -v "$root/source-api/trust:/trust:ro"
+               -e OUF_SOURCE_API_CONFIGURATION=/config/adapter.json)
+rc=0
+timeout 20 docker run --rm "${hardened[@]}" "${source_mounts[@]}" \
+  "$image" source-api-adapter extra >"$root/source-api-args.log" 2>&1 || rc=$?
+[[ $rc == 2 ]]
+source_api=$(docker run -d -p 127.0.0.1::8443 "${hardened[@]}" "${source_mounts[@]}" \
+  "$image" source-api-adapter)
+if ! expect_ready 204 "$source_api" --cacert "$root/pki/source-api.pem"; then
+  docker logs "$source_api"
+  exit 1
+fi

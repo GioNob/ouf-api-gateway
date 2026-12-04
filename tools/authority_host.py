@@ -244,9 +244,16 @@ def run(command, env):
 
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
-    if len(args) != 1 or args[0] not in CONFIG_FILES:
-        print('expected one command: authority | iam-adapter', file=sys.stderr)
+    if len(args) != 1 or args[0] not in (*CONFIG_FILES, 'source-api-adapter'):
+        print('expected one command: authority | iam-adapter | source-api-adapter', file=sys.stderr)
         return 2
+    if args[0] == 'source-api-adapter':
+        path = os.environ.get('OUF_SOURCE_API_CONFIGURATION', '')
+        if not os.path.isabs(path):
+            print('OUF_SOURCE_API_CONFIGURATION must be an absolute path', file=sys.stderr)
+            return 2
+        return os.execv(sys.executable, [sys.executable, '-B', '-m', 'tools.source_api_adapter',
+                                        '--configuration', path])
     try:
         run(args[0], os.environ)
     except HostError as exc:
