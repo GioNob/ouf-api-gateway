@@ -69,6 +69,7 @@ TENANT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}')
 # Opaque source tokens are always percent-encoded query values; this alphabet covers
 # base64, base64url, hex and UUID tokens and excludes every URL delimiter but '/'.
 TOKEN = re.compile(r'[A-Za-z0-9._~+/=-]{1,4096}')
+MOCK_POSITION = re.compile(r'([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]{43}')
 BEARER = re.compile(r'[A-Za-z0-9._~+/-]{16,4096}=*')
 CORRELATION = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}')
 OPAQUE = re.compile(r'[A-Za-z0-9._:-]{1,128}')
@@ -90,6 +91,7 @@ ITEM_MODES = {
     'SNAPSHOT': frozenset({'page'}),
 }
 QUERY_ORDER = ('mode', 'limit', 'cursor', 'changedSince', 'afterId', 'page')
+ITEM_KEYS = frozenset({'id', 'revision', 'op', 'changedAt', 'properties'})
 
 
 class ConfigurationDenied(ValueError):
@@ -578,9 +580,33 @@ def parse_request(body):
     return FetchRequest(ref, resource, collection, '/collections/' + collection + '/items', query, correlation)
 
 
+def _position_selection_removed(request, publication):
+    if publication.fields and publication.status:
+        return False
+    query = dict(request.query)
+    position = query.get('cursor') or query.get('page')
+    match = MOCK_POSITION.fullmatch(position) if position else None
+    if match is None:
+        return False
+    # The mock has no explicit empty selection. Its position payload can only veto an
+    # omission. The source still owns signature verification and acceptance of all tokens.
+    payload = match[1]
+    try:
+        claims = strict_json(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)), floats=False)
+    except ValueError:
+        return False
+    if not isinstance(claims, dict) or not {'Epoch', 'Low', 'High', 'FirstUnread'} <= claims.keys() \
+            or claims.get('Collection') != request.collection or claims.get('Mode') != query['mode']:
+        return False
+    return (not publication.status and isinstance(claims.get('Status'), str) and bool(claims['Status'])) or (
+        not publication.fields and isinstance(claims.get('Fields'), list) and bool(claims['Fields']))
+
+
 def target_of(request, publication=None):
     query = request.query
     if publication is not None:
+        if _position_selection_removed(request, publication):
+            raise SourceFailure('SOURCE_REQUEST_REJECTED', reason='INVALID_POSITION', log='POSITION_SELECTION_REMOVED')
         # Repeat the approved sets even on continuations, where omission would inherit the token's sets.
         query += tuple((name, ','.join(values))
                        for name, values in (('fields', publication.fields), ('status', publication.status)) if values)
@@ -778,7 +804,7 @@ def _projection_matches(items, fields):
         return False
     allowed = set(fields)
     for item in items:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or not item.keys() <= ITEM_KEYS:
             return False
         if item.get('op') == 'DELETE':
             if 'properties' in item:
@@ -1018,6 +1044,7 @@ def dispatch(config, method, target, headers, body, *, trace=None, resolver=sock
             raise not_allowed('PUBLICATION_ABSENT')
     if binding.registration_endpoint is not None and not config.credential_present(binding):
         raise not_allowed('CUSTODY_PROOF')
+    upstream_target = target_of(request, publication)
     try:
         if limiter is None:
             if config.rate_database is None:
@@ -1028,7 +1055,7 @@ def dispatch(config, method, target, headers, body, *, trace=None, resolver=sock
             limiter = BindingLimiter(config.state_directory, rates.charge)
         with limiter.admit(binding):
             token = config.credential(binding)
-            upstream = exchange(binding, target_of(request, publication), token, trust_file=config.trust(binding),
+            upstream = exchange(binding, upstream_target, token, trust_file=config.trust(binding),
                                 resolver=resolver, connection_factory=connection_factory)
     except ConfigurationDenied:
         raise SourceFailure('SOURCE_ADMISSION_DENIED', log='ADAPTER_CONFIGURATION_INVALID') from None

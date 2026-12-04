@@ -4,11 +4,14 @@ Real TLS (ephemeral CA, SNI and name verification) towards a fictitious vertical
 with DNS answers and the approved address injected. Every SSRF vector is refused before any
 connection; the error table of ouf.source-api.v1 section 2.2 is exercised row by row.
 """
+import base64
 import copy
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import replace
 from functools import partial
 import hashlib
+import hmac
 import http.client
 import io
 import json
@@ -20,7 +23,8 @@ import subprocess
 import sys
 import threading
 import time
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 import uuid
 
 import jsonschema
@@ -103,10 +107,12 @@ class Env:
         document.update(changes)
         private(self.tmp / 'active.json', json.dumps(document))
 
-    def body(self, parameters, ref=REF, correlation='3f2c8a0e-6d2b-4c47-9a51-0a1b2c3d4e5f'):
+    @staticmethod
+    def body(parameters, ref=REF, correlation='3f2c8a0e-6d2b-4c47-9a51-0a1b2c3d4e5f'):
         return json.dumps({'bindingRef': ref, 'parameters': parameters, 'correlationId': correlation}).encode()
 
-    def headers(self, body, *, role='INGESTION', tenant='tenant-a', claims=None, receipt=None, extra=()):
+    @staticmethod
+    def headers(body, *, role='INGESTION', tenant='tenant-a', claims=None, receipt=None, extra=()):
         message = http.client.HTTPMessage()
         message['Content-Type'] = 'application/json'
         now = int(time.time())
@@ -275,6 +281,124 @@ def publication_row(collection, **selection):
             'sourceId': 'source-' + collection, 'publicationId': 'publication-1', **selection}
 
 
+@pytest.fixture
+def suap_fetch(monkeypatch):
+    # Exercise dispatch and the owner projection without POSIX-only I/O or transport.
+    collection = 'scia_vicinato'
+    registered = binding()
+    registered.pop('trustRef')
+    files = {'registry.json': json.dumps(registry(registered)).encode(),
+             str(Path('secrets', 'vertical-read')): SENTINEL.encode()}
+    monkeypatch.setattr(sa, 'private_file', lambda path, limit: files[str(path)])
+    config = sa.AdapterConfiguration(PATH, ADMISSION, KEY, 'registry.json', 'secrets', 'trust',
+                                     'state', 10, 'active.json')
+    limiter = SimpleNamespace(admit=lambda binding: nullcontext())
+    requests = []
+
+    def fetch(plan, selection, **parameters):
+        now = int(time.time())
+        files['active.json'] = json.dumps({
+            'schema': sa.PUBLICATIONS_SCHEMA, 'installation': ADMISSION.installation,
+            'registryRevision': 1, 'issuedAt': now, 'expiresAt': now + 30,
+            'publications': [publication_row(collection, **selection)],
+        }).encode()
+
+        def exchange(binding, target, token, **options):
+            requests.append(target)
+            reply = plan(parse_qs(urlsplit(target).query, keep_blank_values=True))
+            return sa.Upstream(reply.status, {key: [value] for key, value in reply.headers}, reply.body)
+
+        monkeypatch.setattr(sa, 'exchange', exchange)
+        body = Env.body(items_parameters(collection=collection, **parameters))
+        return sa.dispatch(config, 'POST', PATH, Env.headers(body), body, limiter=limiter, now=now)
+
+    return fetch, requests
+
+
+@pytest.mark.parametrize('mode', ['SNAPSHOT', 'CURSOR'])
+@pytest.mark.parametrize('placement', ['properties', 'item', 'tombstone'])
+def test_suap_rejects_excluded_cf_impresa_anywhere_in_item(suap_fetch, mode, placement):
+    fetch, requests = suap_fetch
+    item = {'id': 'SCIA-FITTIZIA-1', 'op': 'UPSERT', 'revision': 1, 'changedAt': '2026-11-24T11:00:00Z',
+            'properties': {'stato_pratica': 'EVASA'}}
+    if placement == 'tombstone':
+        item['op'] = 'DELETE'
+        del item['properties']
+    target = item['properties'] if placement == 'properties' else item
+    target['cf_impresa'] = 'FITT-CF-123456'
+    reply = fx.Reply.json({**fx.items('scia_vicinato', mode=mode), 'items': [item]})
+
+    with pytest.raises(sa.SourceFailure) as caught:
+        fetch(lambda query: reply, {'fields': ['stato_pratica']}, mode=mode)
+
+    assert caught.value.status == 502 and caught.value.body() == b'{"code":"SOURCE_RESPONSE_INVALID"}'
+    assert caught.value.log == 'PROJECTION_MISMATCH'
+    assert len(requests) == 1
+
+
+def suap_position(mode, **selection):
+    # Match the vertical mock's signed position wire format. The fixture owns its signing key.
+    payload = json.dumps({'Epoch': fx.EPOCH, 'Collection': 'scia_vicinato', 'Mode': mode,
+                          'Low': 0, 'High': 2, 'FirstUnread': 0, 'Last': None, 'Tail': False,
+                          'Poll': 0, 'Limit': 100, 'Since': '0001-01-01T00:00:00Z',
+                          'At': '2026-11-24T11:00:00Z', 'After': '', 'MaxLateness': 'PT10M',
+                          **selection}, separators=(',', ':')).encode()
+    signature = hmac.digest(b'fictitious-vertical-key', payload, 'sha256')
+    return '.'.join(base64.urlsafe_b64encode(part).rstrip(b'=').decode() for part in (payload, signature))
+
+
+@pytest.mark.parametrize('mode,position_key', [('CURSOR', 'cursor'), ('WATERMARK', 'cursor'), ('SNAPSHOT', 'page')])
+@pytest.mark.parametrize('parameter,token_selection,approved', [
+    ('status', {'Status': 'EVASA'}, ['EVASA']),
+    ('fields', {'Fields': ['stato_pratica']}, ['stato_pratica']),
+])
+def test_suap_removed_selection_refuses_old_position_and_allows_restart(
+        suap_fetch, mode, position_key, parameter, token_selection, approved):
+    fetch, requests = suap_fetch
+    old_position = suap_position(mode, **token_selection)
+    advanced_position = suap_position(mode, Low=2, High=3, **token_selection)
+    restart_position = suap_position(mode)
+    items = fx.items('scia_vicinato', mode=mode)['items']
+    for item, state in zip(items, ('EVASA', 'RIESAME')):
+        item['properties'] = {'stato_pratica': state, 'cf_impresa': 'FITT-CF-123456'}
+
+    def source(query):
+        position = query.get(position_key, [None])[0]
+        inherited = approved if position == old_position else []
+        selection = query.get(parameter, inherited)
+        if position and selection != inherited:
+            return fx.Reply.json({'code': 'INVALID_POSITION'}, status=400)
+        visible = items
+        if parameter == 'status' and selection:
+            visible = [item for item in visible if item['properties']['stato_pratica'] in selection]
+        if parameter == 'fields' and selection:
+            visible = [{**item, 'properties': {'stato_pratica': item['properties']['stato_pratica']}}
+                       for item in visible]
+        next_position = restart_position
+        if selection:
+            next_position = old_position if position is None else advanced_position
+        return fx.Reply.json({**fx.items('scia_vicinato', mode=mode), 'items': visible, 'next': next_position})
+
+    initial = {'changedSince': '2026-11-24T00:00:00Z'} if mode == 'WATERMARK' else {}
+    filtered = json.loads(fetch(source, {parameter: approved}, mode=mode, **initial).body)
+    assert filtered['items'] != items
+    position = {position_key: filtered['next']}
+    continued = json.loads(fetch(source, {parameter: approved}, mode=mode, **position).body)
+    assert continued['items'] == filtered['items'] and continued['next'] == advanced_position
+
+    with pytest.raises(sa.SourceFailure) as caught:
+        fetch(source, {}, mode=mode, **position)
+    assert caught.value.status == 422 and caught.value.body() == (
+        b'{"code":"SOURCE_REQUEST_REJECTED","reason":"INVALID_POSITION"}')
+    assert len(requests) == 2
+
+    restarted = json.loads(fetch(source, {}, mode=mode, **initial).body)
+    assert restarted['items'] == items
+    continued = fetch(source, {}, mode=mode, **{position_key: restarted['next']})
+    assert json.loads(continued.body)['items'] == items
+    assert all(parameter not in parse_qs(urlsplit(path).query, keep_blank_values=True) for path in requests[2:])
+
+
 @pytest.mark.parametrize('selection', [
     {'fields': []}, {'fields': ['stato_pratica', '']}, {'fields': ['id,stato_pratica']},
     {'fields': ['stato pratica']}, {'fields': ['\ud800']}, {'status': None},
@@ -292,7 +416,7 @@ def test_suap_approved_selection_on_snapshot_pages_and_delta(env):
                           status=['EVASA'])
     env.write_publications(publications=[row])
     closed = {'id': 'SCIA-FITTIZIA-1', 'op': 'UPSERT', 'revision': 1, 'changedAt': '2026-11-24T11:00:00Z',
-              'properties': {'stato_pratica': 'EVASA', 'superficie_vendita_mq': 81}}
+              'properties': {'stato_pratica': 'EVASA', 'superficie_vendita_mq': 81, 'cf_impresa': 'FITT-CF-123456'}}
     second = {**closed, 'id': 'SCIA-FITTIZIA-2'}
     reopened = {**closed, 'revision': 2, 'changedAt': '2026-11-24T11:10:00Z',
                 'properties': {**closed['properties'], 'stato_pratica': 'RIESAME'}}
@@ -300,28 +424,44 @@ def test_suap_approved_selection_on_snapshot_pages_and_delta(env):
     deleted.update(op='DELETE', revision=2, changedAt='2026-11-24T11:15:00Z')
     snapshot = {**fx.items(collection, mode='SNAPSHOT'), 'snapshotId': 'snapshot-1'}
     delta = fx.items(collection)
-    replies = [
-        fx.Reply.json({**snapshot, 'items': [closed], 'hasMore': True, 'snapshotComplete': False,
-                       'next': 'page+1/='}),
-        fx.Reply.json({**snapshot, 'items': [second], 'snapshotComplete': True, 'next': None,
-                       'resume': {'cursor': 'resume+1/='}}),
-        fx.Reply.json({**delta, 'items': [reopened], 'hasMore': True, 'next': 'delta+1/='}),
-        fx.Reply.json({**delta, 'items': [deleted], 'next': 'poll+1/='}),
+    pages = [
+        {**snapshot, 'items': [closed], 'hasMore': True, 'snapshotComplete': False, 'next': 'page+1/='},
+        {**snapshot, 'items': [second], 'snapshotComplete': True, 'next': None, 'resume': {'cursor': 'resume+1/='}},
+        {**delta, 'items': [reopened], 'hasMore': True, 'next': 'delta+1/='},
+        {**delta, 'items': [deleted], 'next': 'poll+1/='},
     ]
-    env.vertical.plan = lambda path: replies[len(env.vertical.requests) - 1]
+    replies = []
 
-    def fetch(mode, reply, **position):
+    def source(path):
+        page = pages[len(env.vertical.requests) - 1]
+        item, = page['items']
+        fields = parse_qs(urlsplit(path).query).get('fields')
+        if fields and item['op'] == 'UPSERT':
+            names = fields[0].split(',')
+            item = {**item, 'properties': {key: value for key, value in item['properties'].items() if key in names}}
+        reply = fx.Reply.json({**page, 'items': [item]})
+        replies.append(reply)
+        return reply
+
+    env.vertical.plan = source
+
+    def fetch(mode, **position):
         response = env.call(items_parameters(collection=collection, mode=mode, limit=1, **position))
-        assert response.body == reply.body
-        assert b'denominazione' not in response.body and b'riferimento_catastale' not in response.body
-        return json.loads(response.body)
+        assert response.status == 200 and response.body == replies[-1].body
+        page = json.loads(response.body)
+        item, = page['items']
+        if item['op'] == 'UPSERT':
+            assert set(item['properties']) == {'stato_pratica', 'superficie_vendita_mq'}
+        else:
+            assert item == deleted
+        return page
 
-    first = fetch('SNAPSHOT', replies[0])
+    first = fetch('SNAPSHOT')
     # Renew the lease with the same sets, in a different order.
     env.write_publications(publications=[{**row, 'fields': ['stato_pratica', 'superficie_vendita_mq']}])
-    last = fetch('SNAPSHOT', replies[1], page=first['next'])
-    changes = fetch('CURSOR', replies[2], cursor=last['resume']['cursor'])
-    fetch('CURSOR', replies[3], cursor=changes['next'])
+    last = fetch('SNAPSHOT', page=first['next'])
+    changes = fetch('CURSOR', cursor=last['resume']['cursor'])
+    fetch('CURSOR', cursor=changes['next'])
     base = '/collections/scia_vicinato/items?mode='
     approved = '&fields=stato_pratica%2Csuperficie_vendita_mq&status=EVASA'
     assert [r['path'] for r in env.vertical.requests] == [

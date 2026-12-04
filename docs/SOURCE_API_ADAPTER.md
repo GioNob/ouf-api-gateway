@@ -111,7 +111,12 @@ La consegna e il rinnovo dell'evidenza sono parte dell'installazione governata.
   lo schema corrente. I suoi errori `INVALID_POSITION` e `INVALID_FIELDS` restano cause di
   `422 SOURCE_REQUEST_REJECTED` e la richiesta termina al primo tentativo.
   Quando si elimina una selezione dal profilo, il nuovo perimetro richiede una nuova lettura
-  iniziale: omettere il parametro con un vecchio token lascia al verticale la selezione del token.
+  iniziale. Il mock eredita la selezione del token quando il parametro è omesso e rifiuta una
+  selezione esplicitamente vuota. Per i token nel formato del mock, l'adattatore rileva la
+  selezione rimossa e rende `422 SOURCE_REQUEST_REJECTED` con `reason: INVALID_POSITION`
+  prima della quota e della chiamata alla fonte. La verifica della firma e della validità dei
+  token inoltrati compete al verticale. Per altri formati di token, eliminare una selezione
+  richiede che il chiamante riparta da una lettura iniziale.
 
 ## Trasporto
 - DNS risolto e **ogni** indirizzo verificato con `tools/southbound_security.validate_destination`:
@@ -130,8 +135,10 @@ La consegna e il rinnovo dell'evidenza sono parte dell'installazione governata.
 ## Risposta
 - `200` con i byte del verticale **invariati**, più `X-Ouf-Source-Schema-Version` e, se la busta la
   dichiara, `X-Ouf-Source-Epoch`.
-- Se è approvata una lista `fields`, la fonte esegue la proiezione. Una pagina che contiene
-  proprietà fuori dalla lista approvata viene respinta interamente con `SOURCE_RESPONSE_INVALID`.
+- Se è approvata una lista `fields`, la fonte esegue la proiezione. Ogni item ammette i metadati
+  `id`, `revision`, `op` e `changedAt`. Un `UPSERT` può inoltre contenere in `properties` solo
+  i campi approvati. Una violazione a qualsiasi livello dell'item fa respingere l'intera pagina
+  con `SOURCE_RESPONSE_INVALID`.
 - La versione viene da `X-Schema-Version` o dal campo `schemaVersion` del corpo: almeno uno deve
   esserci e, se ci sono entrambi, devono coincidere (D-076). Per `SCHEMA` e `ITEMS` il campo
   `collection` del corpo deve essere quello chiesto.
