@@ -7,7 +7,7 @@ from tools.semantic_provider_boundary import ProviderRequestDenied, validate_sea
 
 
 # Transcribed from ffa81696 (SchemaGovProvider.searchTerms/query and
-# SchemaGovRanking.sparqlOrder), including the NodeFmtLib.strNT wire escaping.
+# SchemaGovRanking.sparqlOrder), using the escaped ranking literals.
 PREFIX = (
     'PREFIX owl: <http://www.w3.org/2002/07/owl#>\n'
     'PREFIX skos: <http://www.w3.org/2004/02/skos/core#>\n'
@@ -89,6 +89,21 @@ def search_form(query):
     return urlencode({'query': query, 'format': 'application/sparql-results+json'}).encode()
 
 
+def keyword_query(terms, intent, *, regex_intent=None):
+    # Each input is the content of a SPARQL string as emitted on the wire.
+    count = ' + '.join(f'IF(CONTAINS(?searchLabel,"{term}"),1,0)' for term in terms)
+    regex_intent = intent if regex_intent is None else regex_intent
+    return (
+        PREFIX + '?resource a owl:Class .' + KEYWORDS + count + NORMALIZE
+        + ' BIND(0 AS ?languagePoints)'
+        f' BIND(IF(REPLACE(?normalizedLabel," ","")="{intent.replace(" ", "")}",95,'
+        f'IF(STRSTARTS(?normalizedLabel,"{intent}"),80,'
+        f'IF(REGEX(?normalizedLabel,"(^|{WORD_BOUNDARY}){regex_intent}($|{WORD_BOUNDARY})"),65,'
+        f'IF(CONTAINS(?normalizedLabel,"{intent}"),50,20)))) AS ?labelQuality)'
+        + ORDER
+    )
+
+
 @pytest.mark.parametrize(('query', 'artifact_type'), [
     (ADDRESS, 'CLASS'), (TAX_CODE, 'PROPERTY'), (START_DATE, 'CONCEPT'),
     (SINGLE_KEYWORD, 'CLASS'), (PHRASE, 'ONTOLOGY'),
@@ -147,6 +162,74 @@ def test_search_preserves_literal_and_regex_escapes_in_ranking_intent():
     assert validate_search_form(search_form(query), max_bytes=65536, max_intent_chars=2000)['query'] == query
 
 
+def test_search_rejects_duplicate_terms_after_java_lowercasing():
+    # Locale.ROOT lowercasing preserves both lowercase sigma forms. Semantic's
+    # distinct() keeps each once, even if the source also contains uppercase Σ.
+    query = keyword_query(('σ', 'ς'), 'σ ς σ')
+    assert validate_search_form(search_form(query), max_bytes=65536, max_intent_chars=2000)['query'] == query
+    duplicate = keyword_query(('σ', 'σ'), 'σ ς σ')
+    with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+        validate_search_form(search_form(duplicate), max_bytes=65536, max_intent_chars=2000)
+    reordered = keyword_query(('ς', 'σ'), 'σ ς σ')
+    with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+        validate_search_form(search_form(reordered), max_bytes=65536, max_intent_chars=2000)
+
+
+@pytest.mark.parametrize('escape', [r'\u0000', r'\u0008', r'\u001C', r'\u001F'])
+def test_search_admits_control_escapes_in_ranking_intent(escape):
+    query = keyword_query(('codice', 'fiscale'), f'codice{escape}fiscale')
+    assert validate_search_form(search_form(query), max_bytes=65536, max_intent_chars=2000)['query'] == query
+
+
+@pytest.mark.parametrize('escape', [r'\u001f', r'\u0009', r'\u0020', r'\u005C', r'\u03A3', r'\b', '\x1f'])
+def test_search_rejects_noncanonical_ranking_escapes(escape):
+    query = keyword_query(('codice', 'fiscale'), f'codice{escape}fiscale')
+    with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+        validate_search_form(search_form(query), max_bytes=65536, max_intent_chars=2000)
+
+
+def test_search_admits_jena_ranking_literals_with_raw_controls():
+    # Verified against NodeFmtLib.strNT from Jena 5.5.0.
+    query = keyword_query(('codice', 'fiscale'), 'codice\x1ffiscale')
+    query = query.replace(r'\u000B', '\x0b').replace(r'\u001C-\u001F', '\x1c-\x1f')
+    assert validate_search_form(search_form(query), max_bytes=65536, max_intent_chars=2000)['query'] == query
+    mixed = query.replace('codice\x1ffiscale', r'codice\u001Ffiscale', 1)
+    with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+        validate_search_form(search_form(mixed), max_bytes=65536, max_intent_chars=2000)
+
+
+@pytest.mark.parametrize(('punctuation', 'regex_punctuation'), [('.', r'\\.'), ('😀', '😀')])
+def test_search_enforces_keyword_intent_utf16_limit(punctuation, regex_punctuation):
+    available = 2000 - len('sedevia')
+    size = len(punctuation.encode('utf-16-le')) // 2
+    count, remainder = divmod(available, size)
+    for extra, admitted in [(0, True), (1, False)]:
+        intent = 'sede' + punctuation * count + '!' * (remainder + extra) + 'via'
+        regex_intent = 'sede' + regex_punctuation * count + '!' * (remainder + extra) + 'via'
+        query = keyword_query(('sede', 'via'), intent, regex_intent=regex_intent)
+        body = search_form(query)
+        if admitted:
+            assert validate_search_form(body, max_bytes=65536, max_intent_chars=2000)['query'] == query
+        else:
+            with pytest.raises(ProviderRequestDenied, match='^INTENT_INVALID$'):
+                validate_search_form(body, max_bytes=65536, max_intent_chars=2000)
+
+
+def test_search_counts_utf16_units_in_keyword_budget():
+    query = keyword_query(('𐐨', 'via'), '𐐨 via')
+    body = search_form(query)
+    assert validate_search_form(body, max_bytes=65536, max_intent_chars=5)['query'] == query
+    with pytest.raises(ProviderRequestDenied, match='^INTENT_INVALID$'):
+        validate_search_form(body, max_bytes=65536, max_intent_chars=4)
+
+
+def test_search_bounds_intent_before_root_lowercase_expansion():
+    # 'sede' + 1992 punctuation characters + 'İvia' occupies 2000 UTF-16 units.
+    intent = 'sede' + '!' * 1992 + 'i\u0307via'
+    query = keyword_query(('sede', 'i\u0307via'), intent)
+    assert validate_search_form(search_form(query), max_bytes=65536, max_intent_chars=2000)['query'] == query
+
+
 def test_search_enforces_the_total_keyword_length():
     body = search_form(TAX_CODE)
     assert validate_search_form(body, max_bytes=65536, max_intent_chars=20)['query'] == TAX_CODE
@@ -173,4 +256,6 @@ def test_relay_exchanges_only_the_admitted_query(monkeypatch):
     relay.search(binding, search_form(ADDRESS))
     with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
         relay.search(binding, search_form(ADDRESS.replace('LIMIT 50', 'LIMIT 100')))
+    with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+        relay.search(binding, search_form(keyword_query(('σ', 'σ'), 'σ ς')))
     assert calls == [{'query': [ADDRESS], 'format': ['application/sparql-results+json']}]
