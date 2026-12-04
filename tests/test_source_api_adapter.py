@@ -316,7 +316,7 @@ def suap_fetch(monkeypatch):
 
 
 @pytest.mark.parametrize('mode', ['SNAPSHOT', 'CURSOR'])
-@pytest.mark.parametrize('placement', ['properties', 'item', 'tombstone'])
+@pytest.mark.parametrize('placement', ['properties', 'item', 'tombstone', 'revision'])
 def test_suap_rejects_excluded_cf_impresa_anywhere_in_item(suap_fetch, mode, placement):
     fetch, requests = suap_fetch
     item = {'id': 'SCIA-FITTIZIA-1', 'op': 'UPSERT', 'revision': 1, 'changedAt': '2026-11-24T11:00:00Z',
@@ -324,8 +324,11 @@ def test_suap_rejects_excluded_cf_impresa_anywhere_in_item(suap_fetch, mode, pla
     if placement == 'tombstone':
         item['op'] = 'DELETE'
         del item['properties']
-    target = item['properties'] if placement == 'properties' else item
-    target['cf_impresa'] = 'FITT-CF-123456'
+    if placement == 'revision':
+        item['revision'] = {'cf_impresa': 'FITT-CF-123456'}
+    else:
+        target = item['properties'] if placement == 'properties' else item
+        target['cf_impresa'] = 'FITT-CF-123456'
     reply = fx.Reply.json({**fx.items('scia_vicinato', mode=mode), 'items': [item]})
 
     with pytest.raises(sa.SourceFailure) as caught:

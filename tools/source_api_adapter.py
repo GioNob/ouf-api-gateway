@@ -806,6 +806,9 @@ def _projection_matches(items, fields):
     for item in items:
         if not isinstance(item, dict) or not item.keys() <= ITEM_KEYS:
             return False
+        # Technical keys carry only scalars: no source field may travel inside them.
+        if any(type(value) not in (str, int) for key, value in item.items() if key != 'properties'):
+            return False
         if item.get('op') == 'DELETE':
             if 'properties' in item:
                 return False
