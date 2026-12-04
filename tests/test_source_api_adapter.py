@@ -270,6 +270,125 @@ def test_publication_revoked_during_read_fences_items_response(env):
     assert len(env.vertical.requests) == 1
 
 
+def publication_row(collection, **selection):
+    return {'tenant': 'tenant-a', 'bindingRef': REF, 'collection': collection,
+            'sourceId': 'source-' + collection, 'publicationId': 'publication-1', **selection}
+
+
+@pytest.mark.parametrize('selection', [
+    {'fields': []}, {'fields': ['stato_pratica', '']}, {'fields': ['id,stato_pratica']},
+    {'fields': ['stato pratica']}, {'fields': ['\ud800']}, {'status': None},
+    {'status': 'EVASA'}, {'status': ['EVASA', 1]}, {'status': ['EVASA\n']},
+])
+def test_invalid_approved_selection_denies_items_before_transport(env, selection):
+    env.write_publications(publications=[publication_row('scia_vicinato', **selection)])
+    assert env.failure(items_parameters(collection='scia_vicinato')).status == 403
+    assert env.network.lookups == [] and env.vertical.requests == []
+
+
+def test_suap_approved_selection_on_snapshot_pages_and_delta(env):
+    collection = 'scia_vicinato'
+    row = publication_row(collection, fields=['superficie_vendita_mq', 'stato_pratica', 'stato_pratica'],
+                          status=['EVASA'])
+    env.write_publications(publications=[row])
+    closed = {'id': 'SCIA-FITTIZIA-1', 'op': 'UPSERT', 'revision': 1, 'changedAt': '2026-11-24T11:00:00Z',
+              'properties': {'stato_pratica': 'EVASA', 'superficie_vendita_mq': 81}}
+    second = {**closed, 'id': 'SCIA-FITTIZIA-2'}
+    reopened = {**closed, 'revision': 2, 'changedAt': '2026-11-24T11:10:00Z',
+                'properties': {**closed['properties'], 'stato_pratica': 'RIESAME'}}
+    deleted = {key: value for key, value in second.items() if key != 'properties'}
+    deleted.update(op='DELETE', revision=2, changedAt='2026-11-24T11:15:00Z')
+    snapshot = {**fx.items(collection, mode='SNAPSHOT'), 'snapshotId': 'snapshot-1'}
+    delta = fx.items(collection)
+    replies = [
+        fx.Reply.json({**snapshot, 'items': [closed], 'hasMore': True, 'snapshotComplete': False,
+                       'next': 'page+1/='}),
+        fx.Reply.json({**snapshot, 'items': [second], 'snapshotComplete': True, 'next': None,
+                       'resume': {'cursor': 'resume+1/='}}),
+        fx.Reply.json({**delta, 'items': [reopened], 'hasMore': True, 'next': 'delta+1/='}),
+        fx.Reply.json({**delta, 'items': [deleted], 'next': 'poll+1/='}),
+    ]
+    env.vertical.plan = lambda path: replies[len(env.vertical.requests) - 1]
+
+    def fetch(mode, reply, **position):
+        response = env.call(items_parameters(collection=collection, mode=mode, limit=1, **position))
+        assert response.body == reply.body
+        assert b'denominazione' not in response.body and b'riferimento_catastale' not in response.body
+        return json.loads(response.body)
+
+    first = fetch('SNAPSHOT', replies[0])
+    # Renew the lease with the same sets, in a different order.
+    env.write_publications(publications=[{**row, 'fields': ['stato_pratica', 'superficie_vendita_mq']}])
+    last = fetch('SNAPSHOT', replies[1], page=first['next'])
+    changes = fetch('CURSOR', replies[2], cursor=last['resume']['cursor'])
+    fetch('CURSOR', replies[3], cursor=changes['next'])
+    base = '/collections/scia_vicinato/items?mode='
+    approved = '&fields=stato_pratica%2Csuperficie_vendita_mq&status=EVASA'
+    assert [r['path'] for r in env.vertical.requests] == [
+        base + 'SNAPSHOT&limit=1' + approved,
+        base + 'SNAPSHOT&limit=1&page=page%2B1%2F%3D' + approved,
+        base + 'CURSOR&limit=1&cursor=resume%2B1%2F%3D' + approved,
+        base + 'CURSOR&limit=1&cursor=delta%2B1%2F%3D' + approved,
+    ]
+
+
+@pytest.mark.parametrize('selection,expected_query', [
+    ({'fields': ['id']}, '&fields=id'),
+    ({'status': ['RIESAME', 'EVASA']}, '&status=EVASA%2CRIESAME'),
+])
+def test_approved_selection_is_repeated_on_every_watermark_poll(env, selection, expected_query):
+    collection = 'scia_vicinato'
+    env.write_publications(publications=[publication_row(collection, **selection)])
+    env.vertical.plan = lambda path: fx.Reply.json(fx.items(collection, mode='WATERMARK', count=0))
+    for day in (24, 25):
+        env.call(items_parameters(collection=collection, mode='WATERMARK', changedSince=f'2026-11-{day}T00:00:00Z'))
+    env.call(items_parameters(collection=collection, mode='WATERMARK', cursor='next'))
+    base = '/collections/scia_vicinato/items?mode=WATERMARK&limit=100'
+    assert [r['path'] for r in env.vertical.requests] == [
+        base + '&changedSince=2026-11-24T00%3A00%3A00Z' + expected_query,
+        base + '&changedSince=2026-11-25T00%3A00%3A00Z' + expected_query,
+        base + '&cursor=next' + expected_query,
+    ]
+
+
+@pytest.mark.parametrize('reason', ['INVALID_POSITION', 'INVALID_FIELDS'])
+def test_selection_error_from_vertical_is_permanent_without_unfiltered_retry(env, reason):
+    collection = 'scia_vicinato'
+    env.write_publications(publications=[publication_row(collection, fields=['stato_pratica'], status=['EVASA'])])
+    env.vertical.plan = lambda path: fx.Reply.json({'code': reason, 'schemaVersion': fx.EDICOLE}, status=400)
+    error = env.failure(items_parameters(collection=collection, cursor='prior-selection'))
+    assert (error.status, error.code, error.reason, error.retry_after) == (422, 'SOURCE_REQUEST_REJECTED', reason, None)
+    assert [r['path'] for r in env.vertical.requests] == [
+        '/collections/scia_vicinato/items?mode=CURSOR&limit=100&cursor=prior-selection&fields=stato_pratica&status=EVASA',
+    ]
+
+
+def test_projection_violation_is_not_forwarded(env):
+    env.write_publications(publications=[publication_row('edicole', fields=['id'])])
+    # The fixture ignores the query and still returns its full set of properties.
+    assert env.failure(items_parameters()).body() == b'{"code":"SOURCE_RESPONSE_INVALID"}'
+
+
+def test_selection_change_with_same_publication_id_fences_response(env):
+    env.write_publications(publications=[publication_row('edicole', fields=['id', 'nome'])])
+
+    def change_selection(path):
+        env.write_publications(publications=[publication_row('edicole', fields=['id'])])
+        return fx.default_reply(path)
+
+    env.vertical.plan = change_selection
+    assert env.failure(items_parameters()).log == 'SOURCE_BINDING_NOT_ALLOWED_PUBLICATION_CHANGED'
+
+
+def test_legacy_publications_without_selection_keep_query_and_bytes(env):
+    env.write_publications(publications=[publication_row('edicole'), publication_row('cantieri'),
+                                         publication_row('scia_vicinato', fields=['stato_pratica'], status=['EVASA'])])
+    for collection in ('edicole', 'cantieri'):
+        path = f'/collections/{collection}/items?mode=SNAPSHOT&limit=100'
+        assert env.call(items_parameters(collection=collection, mode='SNAPSHOT')).body == fx.default_reply(path).body
+        assert env.vertical.requests[-1]['path'] == path
+
+
 def test_watermark_and_snapshot_queries_follow_the_closed_templates(env):
     env.call({'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'WATERMARK',
               'changedSince': '2026-11-24T22:05:00.123456789Z', 'afterId': 'E 0/1?à'})
@@ -331,6 +450,8 @@ SSRF_VECTORS = [
                           'changedSince': '24/11/2026'}),
     ('cursor in snapshot', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'SNAPSHOT', 'cursor': 'a'}),
     ('page in cursor', items_parameters(page='p')),
+    ('caller fields', items_parameters(fields=['id'])),
+    ('caller status', items_parameters(status=['EVASA'])),
     ('position without mode', {'resource': 'ITEMS', 'collection': 'edicole', 'cursor': 'a'}),
     ('null mode', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': None}),
     ('limit zero', items_parameters(limit=0)),

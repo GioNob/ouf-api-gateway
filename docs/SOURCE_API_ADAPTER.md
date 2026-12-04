@@ -68,17 +68,25 @@ riutilizzabile solo fino alla scadenza: il trasporto è in sola lettura.
 
 ### Evidenza della pubblicazione per `ITEMS`
 
-Il profilo `activePublicationsFile` indica un file privato scritto dall'owner Onboarding
+L'opzione `activePublicationsFile` indica un file privato scritto dall'owner Onboarding
 (task `task-v-enable-publications-projection`). L'adattatore monta la directory condivisa in
 sola lettura per osservare ogni sostituzione atomica del file. Il file ha schema `ouf.source-api-active-publications.v1`, con `installation`,
 `registryRevision`, `issuedAt`, `expiresAt` (secondi UTC interi) e `publications`. Ogni riga contiene
 `tenant`, `bindingRef`, `collection`, `sourceId` e `publicationId`. La coppia sorgente/pubblicazione
 deve essere quella attiva per l'unica associazione tenant, binding e collezione (§2.2).
+La riga può inoltre contenere `fields` e `status`, liste non vuote di nomi di campo esatti e
+codici di stato nativi. Onboarding deve proiettarle dalla selezione dell'Extraction Profile
+approvato per quella pubblicazione. Omette la chiave quando il profilo non prevede la relativa
+selezione. Una lista presente ma malformata blocca la lettura della pubblicazione interessata.
+La proiezione Onboarding con sole identità è compatibile con le letture prive di selezione.
+Per attivare i profili con proiezione o filtro serve il producer aggiornato con questi due attributi.
+Le versioni Gateway precedenti rifiutano le nuove chiavi. Il producer può emetterle dopo
+l'aggiornamento dei lettori Gateway.
 L'owner sostituisce atomicamente il file dopo una propria lettura a intervalli di al massimo
 10 s. La validità di ciascuna proiezione è al massimo 30 s.
 
 L'adattatore la verifica prima di quota, segreto e DNS. Prima di rilasciare una pagina `200`
-rilegge registro ed evidenza, verificando che sorgente, pubblicazione e binding coincidano.
+rilegge registro ed evidenza, verificando che sorgente, pubblicazione, binding e selezione coincidano.
 L'assenza, la scadenza, il cambio di pubblicazione o un'associazione ambigua bloccano `ITEMS`.
 La consegna e il rinnovo dell'evidenza sono parte dell'installazione governata.
 
@@ -97,6 +105,13 @@ La consegna e il rinnovo dell'evidenza sono parte dell'installazione governata.
   Ogni valore è codificato in query senza caratteri sicuri, quindi un token non cambia mai percorso
   né host. Ogni altro campo, intestazione o percorso del chiamante è rifiutato con
   `SOURCE_REQUEST_INVALID` **prima** di DNS e connessione.
+- Per `ITEMS` l'adattatore aggiunge le sole liste dalla riga approvata. Le codifica in CSV
+  come insiemi, in ordine stabile, su ogni richiesta, comprese le continuazioni e ogni nuovo
+  poll `WATERMARK`. Il verticale confronta le selezioni esplicite con quelle dei token e con
+  lo schema corrente. I suoi errori `INVALID_POSITION` e `INVALID_FIELDS` restano cause di
+  `422 SOURCE_REQUEST_REJECTED` e la richiesta termina al primo tentativo.
+  Quando si elimina una selezione dal profilo, il nuovo perimetro richiede una nuova lettura
+  iniziale: omettere il parametro con un vecchio token lascia al verticale la selezione del token.
 
 ## Trasporto
 - DNS risolto e **ogni** indirizzo verificato con `tools/southbound_security.validate_destination`:
@@ -115,6 +130,8 @@ La consegna e il rinnovo dell'evidenza sono parte dell'installazione governata.
 ## Risposta
 - `200` con i byte del verticale **invariati**, più `X-Ouf-Source-Schema-Version` e, se la busta la
   dichiara, `X-Ouf-Source-Epoch`.
+- Se è approvata una lista `fields`, la fonte esegue la proiezione. Una pagina che contiene
+  proprietà fuori dalla lista approvata viene respinta interamente con `SOURCE_RESPONSE_INVALID`.
 - La versione viene da `X-Schema-Version` o dal campo `schemaVersion` del corpo: almeno uno deve
   esserci e, se ci sono entrambi, devono coincidere (D-076). Per `SCHEMA` e `ITEMS` il campo
   `collection` del corpo deve essere quello chiesto.
