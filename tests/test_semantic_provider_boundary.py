@@ -1,0 +1,176 @@
+from urllib.parse import parse_qs, urlencode
+
+import pytest
+
+from tools import semantic_provider_relay as relay
+from tools.semantic_provider_boundary import ProviderRequestDenied, validate_search_form
+
+
+# Transcribed from ffa81696 (SchemaGovProvider.searchTerms/query and
+# SchemaGovRanking.sparqlOrder), including the NodeFmtLib.strNT wire escaping.
+PREFIX = (
+    'PREFIX owl: <http://www.w3.org/2002/07/owl#>\n'
+    'PREFIX skos: <http://www.w3.org/2004/02/skos/core#>\n'
+    'PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n'
+    'SELECT DISTINCT ?resource ?label WHERE { '
+)
+KEYWORDS = (
+    ' ?resource rdfs:label|skos:prefLabel ?label .'
+    ' BIND(LCASE(STR(?label)) AS ?searchLabel) BIND('
+)
+NORMALIZE = (
+    ' AS ?matchCount) FILTER(?matchCount > 0)'
+    r' BIND(REPLACE(REPLACE(?searchLabel,"[ \t\n\u000B\f\r'
+    '\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000'
+    r']+"," "),"^[ \u001C-\u001F]+|[ \u001C-\u001F]+$","") AS ?normalizedLabel)'
+)
+WORD_BOUNDARY = (
+    r'[^\\p{L}\\p{M}\\p{Nl}\\p{Nd}\\p{Pc}'
+    '\u200c\u200dⒶ-ⓩ🄰-🅉🅐-🅩🅰-🆉]'
+)
+ORDER = ' } ORDER BY DESC(?matchCount) DESC(?languagePoints) DESC(?labelQuality) ?resource ?label LIMIT 50'
+ADDRESS = (
+    PREFIX + '?resource a owl:Class .' + KEYWORDS
+    + 'IF(CONTAINS(?searchLabel,"indirizzo"),1,0) + IF(CONTAINS(?searchLabel,"sede"),1,0)'
+    ' + IF(CONTAINS(?searchLabel,"attività"),1,0) + IF(CONTAINS(?searchLabel,"commerciale"),1,0)'
+    + NORMALIZE
+    + ' BIND(IF(LCASE(LANG(?label))="it",5,IF(LCASE(LANG(?label))="en",4,0)) AS ?languagePoints)'
+    ' BIND(IF(REPLACE(?normalizedLabel," ","")="indirizzodellasededell\'attivitàcommerciale",95,'
+    'IF(STRSTARTS(?normalizedLabel,"indirizzo della sede dell\'attività commerciale"),80,'
+    f'IF(REGEX(?normalizedLabel,"(^|{WORD_BOUNDARY})indirizzo della sede dell\'attività commerciale'
+    f'($|{WORD_BOUNDARY})"),65,'
+    'IF(CONTAINS(?normalizedLabel,"indirizzo della sede dell\'attività commerciale"),50,20)))) AS ?labelQuality)'
+    + ORDER
+)
+TAX_CODE = (
+    PREFIX + 'VALUES ?kind { owl:ObjectProperty owl:DatatypeProperty } ?resource a ?kind .' + KEYWORDS
+    + 'IF(CONTAINS(?searchLabel,"codice"),1,0) + IF(CONTAINS(?searchLabel,"fiscale"),1,0)'
+    ' + IF(CONTAINS(?searchLabel,"impresa"),1,0)'
+    + NORMALIZE
+    + ' BIND(0 AS ?languagePoints)'
+    ' BIND(IF(REPLACE(?normalizedLabel," ","")="codicefiscaledell\'impresa",95,'
+    'IF(STRSTARTS(?normalizedLabel,"codice fiscale dell\'impresa"),80,'
+    f'IF(REGEX(?normalizedLabel,"(^|{WORD_BOUNDARY})codice fiscale dell\'impresa($|{WORD_BOUNDARY})"),65,'
+    'IF(CONTAINS(?normalizedLabel,"codice fiscale dell\'impresa"),50,20)))) AS ?labelQuality)'
+    + ORDER
+)
+START_DATE = (
+    PREFIX + '?resource a skos:Concept .' + KEYWORDS
+    + 'IF(CONTAINS(?searchLabel,"data"),1,0) + IF(CONTAINS(?searchLabel,"inizio"),1,0)'
+    ' + IF(CONTAINS(?searchLabel,"attività"),1,0)'
+    + NORMALIZE
+    + ' BIND(IF(LCASE(LANG(?label))="it-it",5,IF(LCASE(LANG(?label))="en",4,'
+    'IF(LCASE(LANG(?label))="de",3,IF(LCASE(LANG(?label))="sl",2,'
+    'IF(LCASE(LANG(?label))="fr",1,0))))) AS ?languagePoints)'
+    ' BIND(IF(REPLACE(?normalizedLabel," ","")="datadiinizioattività",95,'
+    'IF(STRSTARTS(?normalizedLabel,"data di inizio attività"),80,'
+    f'IF(REGEX(?normalizedLabel,"(^|{WORD_BOUNDARY})data di inizio attività($|{WORD_BOUNDARY})"),65,'
+    'IF(CONTAINS(?normalizedLabel,"data di inizio attività"),50,20)))) AS ?labelQuality)'
+    + ORDER
+)
+SINGLE_KEYWORD = (
+    PREFIX + '?resource a owl:Class .' + KEYWORDS
+    + 'IF(CONTAINS(?searchLabel,"codice"),1,0)'
+    + NORMALIZE
+    + ' BIND(0 AS ?languagePoints)'
+    ' BIND(IF(REPLACE(?normalizedLabel," ","")="codice",95,IF(STRSTARTS(?normalizedLabel,"codice"),80,'
+    f'IF(REGEX(?normalizedLabel,"(^|{WORD_BOUNDARY})codice($|{WORD_BOUNDARY})"),65,'
+    'IF(CONTAINS(?normalizedLabel,"codice"),50,20)))) AS ?labelQuality)'
+    + ORDER
+)
+PHRASE = (
+    PREFIX + '?resource a owl:Ontology . OPTIONAL { ?resource rdfs:label|skos:prefLabel ?label }'
+    r' FILTER(CONTAINS(LCASE(STR(COALESCE(?label,?resource))),LCASE("testo \"citato\" con \\ slash")))'
+    ' } ORDER BY ?resource LIMIT 50'
+)
+
+
+def search_form(query):
+    return urlencode({'query': query, 'format': 'application/sparql-results+json'}).encode()
+
+
+@pytest.mark.parametrize(('query', 'artifact_type'), [
+    (ADDRESS, 'CLASS'), (TAX_CODE, 'PROPERTY'), (START_DATE, 'CONCEPT'),
+    (SINGLE_KEYWORD, 'CLASS'), (PHRASE, 'ONTOLOGY'),
+])
+def test_search_admits_semantic_queries(query, artifact_type):
+    assert validate_search_form(search_form(query), max_bytes=65536, max_intent_chars=2000) == {
+        'artifactType': artifact_type, 'query': query,
+    }
+
+
+@pytest.mark.parametrize(('original', 'changed'), [
+    ('"indirizzo"', '"indirizzo"),1,0) + 1 + IF(CONTAINS(?searchLabel,"x"'),
+    ('"indirizzo"', r'"indi\u0072izzo"'),
+    ('"indirizzo"', '"fuori"'),
+    (' BIND(IF(REPLACE', ' FILTER(true) BIND(IF(REPLACE'),
+    ('DESC(?matchCount) DESC(?languagePoints)', 'DESC(?languagePoints) DESC(?matchCount)'),
+    ('"it",5,', '"it",4,'),
+    ('"en",4,', '"it",4,'),
+    ('"it",5,', '"IT",5,'),
+    ('indirizzodellasede', 'indirizzodellaluogo'),
+    (r'[ \t', r'[ \u0009'),
+    ('LIMIT 50', 'LIMIT 51'),
+    ('owl:Class', 'owl:Thing'),
+    ('PREFIX owl:', 'prefix owl:'),
+    ('ORDER BY DESC', 'ORDER BY  DESC'),
+    (' FILTER(?matchCount > 0)', ' FILTER(?matchCount >= 0)'),
+    ('LIMIT 50', 'LIMIT 50\n'),
+])
+def test_search_rejects_noncanonical_keyword_queries(original, changed):
+    altered = ADDRESS.replace(original, changed, 1)
+    assert altered != ADDRESS
+    with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+        validate_search_form(search_form(altered), max_bytes=65536, max_intent_chars=2000)
+
+
+def test_search_enforces_keyword_count_limit():
+    close_count = ' AS ?matchCount)'
+    five = (
+        ADDRESS.replace(close_count, ' + IF(CONTAINS(?searchLabel,"contatto"),1,0)' + close_count, 1)
+        .replace("indirizzodellasededell'attivitàcommerciale", "indirizzodellasededell'attivitàcommercialecontatto")
+        .replace("indirizzo della sede dell'attività commerciale", "indirizzo della sede dell'attività commerciale contatto")
+    )
+    assert validate_search_form(search_form(five), max_bytes=65536, max_intent_chars=2000)['query'] == five
+    six = five.replace(close_count, ' + IF(CONTAINS(?searchLabel,"civico"),1,0)' + close_count, 1)
+    with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+        validate_search_form(search_form(six), max_bytes=65536, max_intent_chars=2000)
+
+
+def test_search_preserves_literal_and_regex_escapes_in_ranking_intent():
+    # Semantic ranks the original phrase data ("di") inizio attività, including punctuation.
+    query = (
+        START_DATE.replace('"datadiinizioattività"', r'"data(\"di\")inizioattività"')
+        .replace('"data di inizio attività"', r'"data (\"di\") inizio attività"')
+        .replace(')data di inizio attività($|', r')data \\(\"di\"\\) inizio attività($|')
+    )
+    assert validate_search_form(search_form(query), max_bytes=65536, max_intent_chars=2000)['query'] == query
+
+
+def test_search_enforces_the_total_keyword_length():
+    body = search_form(TAX_CODE)
+    assert validate_search_form(body, max_bytes=65536, max_intent_chars=20)['query'] == TAX_CODE
+    with pytest.raises(ProviderRequestDenied, match='^INTENT_INVALID$'):
+        validate_search_form(body, max_bytes=65536, max_intent_chars=19)
+
+
+@pytest.mark.parametrize('term', ['', ' '])
+def test_search_rejects_empty_keyword(term):
+    body = search_form(SINGLE_KEYWORD.replace('"codice"', f'"{term}"', 1))
+    with pytest.raises(ProviderRequestDenied, match='^INTENT_INVALID$'):
+        validate_search_form(body, max_bytes=65536, max_intent_chars=2000)
+
+
+def test_relay_exchanges_only_the_admitted_query(monkeypatch):
+    binding = relay.ProviderBinding('https://schema.example/sparql', ('https://vocab.example/',))
+    calls = []
+
+    def exchange(binding, form, **options):
+        calls.append(parse_qs(form.decode()))
+        return relay.ProviderResponse(b'{"results":{"bindings":[]}}', 'application/sparql-results+json')
+
+    monkeypatch.setattr(relay, 'exchange', exchange)
+    relay.search(binding, search_form(ADDRESS))
+    with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+        relay.search(binding, search_form(ADDRESS.replace('LIMIT 50', 'LIMIT 100')))
+    assert calls == [{'query': [ADDRESS], 'format': ['application/sparql-results+json']}]
