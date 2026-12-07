@@ -2,11 +2,16 @@ apiVersion: ouf.trieste.it/v1
 kind: GatewayRuntimeConfigurationCatalog
 version: "1.2"
 entries:
+  gateway.managedUploadMediaTypes: {type: string, unit: comma-separated media types, default: null, minimum: null, maximum: null, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
   publication.batchSize: {type: integer, unit: objects, default: 50, minimum: 1, maximum: 1000, scope: control-plane, environmentScope: all, secretClassification: public, reload: restart}
   publication.convergenceTimeout: {type: duration, unit: seconds, default: 30, minimum: 1, maximum: 120, scope: control-plane, environmentScope: all, secretClassification: public, reload: restart}
   request.maxBytesCeiling: {type: integer, unit: bytes, default: 10485760, minimum: 1, maximum: 10485760, scope: data-plane, environmentScope: all, secretClassification: public, reload: publication}
   request.timeoutCeiling: {type: integer, unit: seconds, default: 60, minimum: 1, maximum: 60, scope: data-plane, environmentScope: all, secretClassification: public, reload: publication}
   rateLimit.defaultPerMinute: {type: integer, unit: requests/minute, default: 100, minimum: 1, maximum: 10000, scope: data-plane, environmentScope: all, secretClassification: public, reload: publication}
+  semanticProvider.quota.ceiling: {type: integer, unit: requests/route/window, default: 20, minimum: 1, maximum: 20, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
+  semanticProvider.quota.windowSeconds: {type: integer, unit: seconds, default: 60, minimum: 60, maximum: 60, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
+  semanticProvider.originLifetimeSeconds: {type: integer, unit: seconds, default: 30, minimum: 1, maximum: 30, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
+  semanticProvider.originKeyEnvironment: {type: string, unit: environment variable name, default: OUF_PROVIDER_429_ED25519_SEED, minimum: 2, maximum: 128, scope: data-plane, environmentScope: installation, secretClassification: reference, reload: restart}
   ha.northbound.replicas: {type: integer, unit: pods, default: 3, minimum: 3, maximum: 10, scope: deployment, environmentScope: all, secretClassification: public, reload: restart}
   ha.northbound.hpaMinReplicas: {type: integer, unit: pods, default: 3, minimum: 3, maximum: 10, scope: deployment, environmentScope: all, secretClassification: public, reload: restart}
   ha.northbound.hpaMaxReplicas: {type: integer, unit: pods, default: 10, minimum: 3, maximum: 10, scope: deployment, environmentScope: all, secretClassification: public, reload: restart}
@@ -29,6 +34,9 @@ entries:
   gateway.rateLimits.r2bHandoffWrite.count: *r2bCount
   gateway.rateLimits.r2bHandoffWrite.timeWindowSeconds: *r2bTimeWindowSeconds
   gateway.rateLimits.r2bHandoffWrite.key: *r2bKey
+  gateway.rateLimits.r2bHandoffOutcomeRead.count: *r2bCount
+  gateway.rateLimits.r2bHandoffOutcomeRead.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.r2bHandoffOutcomeRead.key: *r2bKey
   gateway.rateLimits.r2bSemanticGet.count: *r2bCount
   gateway.rateLimits.r2bSemanticGet.timeWindowSeconds: *r2bTimeWindowSeconds
   gateway.rateLimits.r2bSemanticGet.key: *r2bKey
@@ -38,9 +46,43 @@ entries:
   gateway.rateLimits.r2bPublication.count: *r2bCount
   gateway.rateLimits.r2bPublication.timeWindowSeconds: *r2bTimeWindowSeconds
   gateway.rateLimits.r2bPublication.key: *r2bKey
+  gateway.rateLimits.onboardingMcp.count: *r2bCount
+  gateway.rateLimits.onboardingMcp.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.authorizationPolicyRead.count: *r2bCount
+  gateway.rateLimits.authorizationPolicyRead.timeWindowSeconds: *r2bTimeWindowSeconds
   gateway.rateLimits.semanticSearch.count: *r2bCount
   gateway.rateLimits.semanticSearch.timeWindowSeconds: *r2bTimeWindowSeconds
   gateway.rateLimits.semanticSearch.key: *r2bKey
   gateway.rateLimits.semanticSearchBatch.count: *r2bCount
   gateway.rateLimits.semanticSearchBatch.timeWindowSeconds: *r2bTimeWindowSeconds
   gateway.rateLimits.semanticSearchBatch.key: *r2bKey
+  gateway.rateLimits.semanticProvider.count: {type: integer, unit: requests, default: null, minimum: 1, maximum: 1000, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
+  gateway.rateLimits.semanticProvider.timeWindowSeconds: {type: integer, unit: seconds, default: null, minimum: 1, maximum: 3600, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
+  gateway.rateLimits.semanticMcp.count: *r2bCount
+  gateway.rateLimits.semanticMcp.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.readOperationsMcp.count: *r2bCount
+  gateway.rateLimits.readOperationsMcp.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.publicMcp.count: *r2bCount
+  gateway.rateLimits.publicMcp.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.publicMcpMetadata.count: *r2bCount
+  gateway.rateLimits.publicMcpMetadata.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.thsApprovals.count: *r2bCount
+  gateway.rateLimits.thsApprovals.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.thsAuthorization.count: *r2bCount
+  gateway.rateLimits.thsAuthorization.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.thsOnboardingRest.count: *r2bCount
+  gateway.rateLimits.thsOnboardingRest.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.thsInstallation.count: *r2bCount
+  gateway.rateLimits.thsInstallation.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.moduleApiOnboarding.count: *r2bCount
+  gateway.rateLimits.moduleApiOnboarding.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.moduleApiPreflight.count: *r2bCount
+  gateway.rateLimits.moduleApiPreflight.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.semanticRestApi.count: *r2bCount
+  gateway.rateLimits.semanticRestApi.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.thsSemantic.count: *r2bCount
+  gateway.rateLimits.thsSemantic.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.thsIngestionReadiness.count: *r2bCount
+  gateway.rateLimits.thsIngestionReadiness.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.thsIdentityPreflight.count: *r2bCount
+  gateway.rateLimits.thsIdentityPreflight.timeWindowSeconds: *r2bTimeWindowSeconds

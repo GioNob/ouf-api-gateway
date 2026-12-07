@@ -20,6 +20,14 @@ ROUTE_IDS={
     "trusted-human-managed-file-preview-get",
 }
 
+RELEASE_IDS = {"trusted-human-onboarding-approvals-get", "trusted-human-onboarding-approvals-post"}
+RELEASE_IDS.update({
+    "trusted-human-onboarding-sources-get", "trusted-human-onboarding-sources-post",
+    "trusted-human-onboarding-lifecycle-get", "trusted-human-onboarding-lifecycle-post",
+    "trusted-human-onboarding-lifecycle-put", "trusted-human-managed-file-upload",
+    "trusted-human-managed-file-actions-post", "trusted-human-managed-file-preview-get",
+})
+
 def route_value(doc):
     value=doc.get("value",doc)
     if isinstance(value,dict) and isinstance(value.get("value"),dict):
@@ -64,7 +72,7 @@ class Admin:
 
 def snapshot(admin):
     previous={}
-    for route_id in sorted(ROUTE_IDS):
+    for route_id in sorted(ROUTE_IDS - RELEASE_IDS):
         code,body=admin.route("GET",route_id)
         if code not in (200,404):
             raise RuntimeError(f"snapshot HTTP {code} for {route_id}")
@@ -74,7 +82,7 @@ def snapshot(admin):
 
 def restore(previous,admin):
     failures=[]
-    for route_id in sorted(ROUTE_IDS):
+    for route_id in sorted(ROUTE_IDS - RELEASE_IDS):
         old=previous.get(route_id)
         try:
             code,_=admin.route("PUT" if old else "DELETE",route_id,old)
@@ -92,9 +100,13 @@ def apply(routes,admin):
     code,_=admin.curl("/apisix/admin/plugins/proxy-control?subsystem=http",admin=True)
     if code!=200:
         raise RuntimeError("APISIX proxy-control plugin schema is unavailable; upload route not installed")
+    if not ROUTE_IDS - RELEASE_IDS:
+        return
     previous=snapshot(admin)
     try:
         for route in routes:
+            if route["id"] in RELEASE_IDS:
+                continue
             code,_=admin.route("PUT",route["id"],route)
             if code not in (200,201):
                 raise RuntimeError(f"write HTTP {code}")
@@ -128,19 +140,21 @@ def main():
     p.add_argument("--curl-image",default="curlimages/curl:8.16.0")
     p.add_argument("--backup-dir",type=Path,default=Path("/opt/ouf/backup"))
     a=p.parse_args()
+    if not ROUTE_IDS - RELEASE_IDS:
+        raise SystemExit("all onboarding lifecycle routes are owned by the governed Gateway release")
     os.umask(0o077)
     admin=Admin(a)
     try:
         if a.restore:
             previous=json.loads(a.restore.read_text())
-            if set(previous)!=ROUTE_IDS:
+            if set(previous) not in (ROUTE_IDS, ROUTE_IDS - RELEASE_IDS):
                 raise ValueError("snapshot does not contain full onboarding lifecycle route set")
             restore(previous,admin)
             print("TRUSTED_HUMAN_ONBOARDING_ROUTES_RESTORED")
             return
         doc=json.loads(a.materialization.read_text())
         routes=doc.get("routes")
-        if not isinstance(routes,list) or {r.get("id") for r in routes}!=ROUTE_IDS:
+        if not isinstance(routes,list) or {r.get("id") for r in routes} not in (ROUTE_IDS, ROUTE_IDS - RELEASE_IDS):
             raise ValueError("unexpected onboarding lifecycle route set")
         apply(routes,admin)
         print("TRUSTED_HUMAN_ONBOARDING_NAMESPACE_INSTALLED")

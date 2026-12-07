@@ -28,7 +28,10 @@ class SearchContractTest(unittest.TestCase):
         published = copy.deepcopy(provisional)
         del published['provenance']
         published.update(publicationState='ACTIVE')
-        manifest = {'capabilities': [published]}
+        manifest = json.loads(contracts.MANIFEST.read_bytes())
+        manifest['capabilities'] = [row for row in manifest['capabilities']
+                                    if row['capabilityId'] != contracts.SEARCH_BATCH]
+        manifest['capabilities'].append(published)
         try:
             with patch.object(contracts, 'MANIFEST') as source:
                 source.read_bytes.return_value = json.dumps(manifest).encode()
