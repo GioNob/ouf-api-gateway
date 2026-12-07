@@ -1,0 +1,354 @@
+{
+  "ouf.managed-source.preview": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "mode": {
+        "const": "BATCH_V1"
+      },
+      "assetId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "profileId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "jobId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "view": {
+        "type": "string",
+        "enum": [
+          "ASSETS",
+          "COLUMNS",
+          "UNITS",
+          "UNIT",
+          "GEOMETRY"
+        ]
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 128
+      },
+      "afterAssetId": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "offset": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1023
+      },
+      "distinctValuesCursor": {
+        "type": "string",
+        "minLength": 1
+      },
+      "unitRef": {
+        "$ref": "#/$defs/unitRef"
+      }
+    },
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode",
+          "assetId",
+          "profileId"
+        ],
+        "properties": {
+          "mode": {
+            "const": "BATCH_V1"
+          },
+          "assetId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+          },
+          "profileId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+          },
+          "view": {
+            "const": "COLUMNS"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "assetId",
+          "profileId"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profileId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "assetId",
+          "jobId"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "view"
+        ],
+        "properties": {
+          "view": {
+            "const": "ASSETS"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "afterAssetId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "view",
+          "assetId",
+          "profileId"
+        ],
+        "properties": {
+          "view": {
+            "const": "COLUMNS"
+          },
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1023
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 128
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "view",
+          "assetId",
+          "profileId",
+          "distinctValuesCursor"
+        ],
+        "properties": {
+          "view": {
+            "const": "COLUMNS"
+          },
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "distinctValuesCursor": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "view",
+          "profileId"
+        ],
+        "properties": {
+          "view": {
+            "const": "UNITS"
+          },
+          "profileId": {
+            "$ref": "#/$defs/uuid"
+          },
+          "assetId": {
+            "$ref": "#/$defs/uuid"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 63
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "view",
+          "profileId",
+          "unitRef"
+        ],
+        "properties": {
+          "view": {
+            "const": "UNIT"
+          },
+          "profileId": {
+            "$ref": "#/$defs/uuid"
+          },
+          "unitRef": {
+            "$ref": "#/$defs/unitRef"
+          },
+          "assetId": {
+            "$ref": "#/$defs/uuid"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1023
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 128
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "view",
+          "profileId",
+          "unitRef",
+          "distinctValuesCursor"
+        ],
+        "properties": {
+          "view": {
+            "const": "UNIT"
+          },
+          "profileId": {
+            "$ref": "#/$defs/uuid"
+          },
+          "unitRef": {
+            "$ref": "#/$defs/unitRef"
+          },
+          "assetId": {
+            "$ref": "#/$defs/uuid"
+          },
+          "distinctValuesCursor": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "view",
+          "profileId",
+          "unitRef"
+        ],
+        "properties": {
+          "view": {
+            "const": "GEOMETRY"
+          },
+          "profileId": {
+            "$ref": "#/$defs/uuid"
+          },
+          "assetId": {
+            "$ref": "#/$defs/uuid"
+          },
+          "unitRef": {
+            "type": "string",
+            "pattern": "^layer:(0|[1-9]|[1-5][0-9]|6[0-3])$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          }
+        }
+      }
+    ],
+    "$defs": {
+      "unitRef": {
+        "type": "string",
+        "maxLength": 16,
+        "pattern": "^(table|sheet|layer|collection):(0|[1-9][0-9]{0,3})$"
+      },
+      "uuid": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      }
+    }
+  },
+  "ouf.semantic.discovery.candidates": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "requestId"
+    ],
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      },
+      "analysisId": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$",
+        "description": "Optional MCP analysis context, consumed locally."
+      },
+      "includeState": {
+        "type": "boolean"
+      }
+    }
+  }
+}

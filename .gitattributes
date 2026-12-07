@@ -4,3 +4,5 @@ contracts/mcp-capabilities.json -text
 contracts/mcp-capabilities-predecessor.json -text
 contracts/mcp-picker-capabilities.json -text
 contracts/mcp-discovery-review-capabilities.json -text
+tests/fixtures/mcp-capabilities-d5534285.json -text
+tests/fixtures/mcp-capabilities-90bc82cb.json -text

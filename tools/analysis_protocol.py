@@ -5,6 +5,7 @@ import hmac
 import json
 import re
 import uuid
+from pathlib import Path
 
 from tools.mcp_dispatch_contract import EXECUTE_PATH, SEARCH_BATCH, capability_contracts, dispatch_input_schema
 
@@ -38,6 +39,7 @@ BINDINGS = {
 # (1.17.0-published-batch-v1 onwards) publishes the internal batch as
 # `semantic.search.batch` (sprint-03 task-58a).
 TOOL_NAMES = {SEARCH_BATCH: 'semantic.search.batch'}
+MCP_INPUT_SCHEMAS = Path(__file__).resolve().parents[1] / 'contracts/analysis-mandate-mcp-input-schemas-v1.json'
 ERRORS = {400: 'INPUT_INVALID', 403: 'AUTHORITY_DENIED', 404: 'MANDATE_UNKNOWN',
           409: 'STALE_EXECUTION', 410: 'MANDATE_EXPIRED', 429: 'BACKOFF', 503: 'AUTHORITY_UNAVAILABLE'}
 
@@ -220,6 +222,26 @@ def human_proof(value, key, issuer, audience, workload, tenant, now, *, purpose=
     return p
 
 
+def _schema_differences(actual, expected, path):
+    """Yield JSON Pointers for structural differences, without including values."""
+    if type(actual) is not type(expected):
+        yield path
+    elif isinstance(expected, dict):
+        for key in sorted(actual.keys() | expected.keys()):
+            child = path + '/' + key.replace('~', '~0').replace('/', '~1')
+            if key not in actual or key not in expected:
+                yield child
+            else:
+                yield from _schema_differences(actual[key], expected[key], child)
+    elif isinstance(expected, list):
+        for index, (left, right) in enumerate(zip(actual, expected)):
+            yield from _schema_differences(left, right, f'{path}/{index}')
+        for index in range(min(len(actual), len(expected)), max(len(actual), len(expected))):
+            yield f'{path}/{index}'
+    elif actual != expected:
+        yield path
+
+
 class Catalog:
     """Only ACTIVE entries from the exact installation MCP manifest may run."""
     def __init__(self, raw):
@@ -227,21 +249,46 @@ class Catalog:
 
         self.checksum = digest(raw)
         self.entries = {}
+        self.mismatches = {}
         rows = parse(raw)['capabilities']
+        contracts = capability_contracts()
+        mcp_schemas = parse(MCP_INPUT_SCHEMAS.read_bytes())
+        if not exact(mcp_schemas, 'ouf.managed-source.preview ouf.semantic.discovery.candidates'):
+            raise ValueError('invalid mandate MCP input schema snapshot')
         for op, (cap, suffix) in BINDINGS.items():
-            candidates = [r for r in rows if r['capabilityId'] == cap]
+            tool = TOOL_NAMES.get(op, op)
+            candidates = [(i, r) for i, r in enumerate(rows) if r.get('capabilityId') == cap]
             if not candidates:
+                self.mismatches[op] = tuple(f'/capabilities/{i}/capabilityId' for i, row in enumerate(rows)
+                                            if row.get('toolName') == tool) or ('/capabilities',)
                 continue
-            row, = candidates
-            expected = capability_contracts()[cap]
-            limit = row.get('baseCostEnvelope', {}).get('hardMaxResultBytes')
-            if (row.get('publicationState') != 'ACTIVE' or row.get('toolName', cap) != TOOL_NAMES.get(op, op)
-                    or row.get('toolEligible') != (op != SEARCH_BATCH)
-                    or type(limit) is not int or not 1 <= limit <= expected['baseCostEnvelope']['hardMaxResultBytes']
-                    or any(row.get(k) != expected[k] for k in ('gatewayBindingRef', 'owner', 'operationClass',
-                                                               'requiredAuthorizationCapability', 'inputSchema'))):
+            if len(candidates) > 1:
+                paths = ', '.join(f'/capabilities/{i}/capabilityId' for i, _ in candidates)
+                raise ValueError(f'{op}: duplicate binding at {paths}')
+            (index, row), = candidates
+            path = f'/capabilities/{index}'
+            expected = contracts[cap]
+            fields = {k: expected[k] for k in ('gatewayBindingRef', 'owner', 'operationClass',
+                                              'requiredAuthorizationCapability')}
+            fields.update(publicationState='ACTIVE', toolName=tool, toolEligible=op != SEARCH_BATCH)
+            differences = [f'{path}/{k}' for k, value in fields.items()
+                           if type(row.get(k)) is not type(value) or row[k] != value]
+            envelope = row.get('baseCostEnvelope')
+            if type(envelope) is not dict:
+                differences.append(path + '/baseCostEnvelope')
+            else:
+                limit = envelope.get('hardMaxResultBytes')
+                if type(limit) is not int or not 1 <= limit <= expected['baseCostEnvelope']['hardMaxResultBytes']:
+                    differences.append(path + '/baseCostEnvelope/hardMaxResultBytes')
+            input_schema = mcp_schemas.get(cap, expected['inputSchema'])
+            differences.extend(_schema_differences(row.get('inputSchema'), input_schema, path + '/inputSchema'))
+            if differences:
+                self.mismatches[op] = tuple(differences)
                 continue
-            schema = dispatch_input_schema(cap, row['inputSchema'])
+
+            # D-091 keeps the existing preview execute schema, which excludes
+            # the MCP tool's BATCH_V1 branch. resolve also binds COLUMNS to the profile.
+            schema = dispatch_input_schema(cap, expected['inputSchema'] if op == 'source.file.preview' else input_schema)
             self.entries[op] = (row, EXECUTE_PATH + suffix, Draft202012Validator(schema, format_checker=FormatChecker()))
 
     def resolve(self, b, profile):

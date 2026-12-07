@@ -11,7 +11,7 @@ COPY tools/analysis_*.py tools/iam_keycloak_decisions.py tools/mcp_dispatch_cont
      tools/release_family_semantic_mcp.py tools/delegation_functions.py tools/
 COPY contracts/mcp-capabilities.json contracts/mcp-discovery-review-capabilities.json contracts/semantic-search-batch-v1.json \
      contracts/mcp-onboarding_mcp-capabilities.json contracts/mcp-semantic_mcp-capabilities.json \
-     contracts/mcp-semantic-review-batch-capabilities.json contracts/
+     contracts/mcp-semantic-review-batch-capabilities.json contracts/analysis-mandate-mcp-input-schemas-v1.json contracts/
 COPY deploy/authority/entrypoint.py .
 USER 65532:65532
 VOLUME ["/tmp"]

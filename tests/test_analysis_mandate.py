@@ -1,6 +1,5 @@
 """Synthetic Gateway PET C. The clock and both sides of the admission race are controlled."""
 import base64
-import copy
 import io
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -11,7 +10,7 @@ from unittest.mock import Mock
 
 from tools.analysis_clients import RemoteIAM, Reservations
 from tools.analysis_mandate import Mandates, new_ref
-from tools.analysis_protocol import ACTIONS, BINDINGS, CONTRACT, SEARCH_BATCH, TOOL_NAMES, Catalog, Rejected, delegation, digest, parse, wire
+from tools.analysis_protocol import ACTIONS, BINDINGS, CONTRACT, SEARCH_BATCH, Catalog, Rejected, delegation, digest, parse, wire
 from tools.analysis_store import MandateStore
 from tools.analysis_service import handler
 from tools.mcp_dispatch_contract import capability_contracts
@@ -26,11 +25,29 @@ ARGS = {'requestedArtifactType': 'CLASS', 'idempotencyKey': 'analysis:' + 'c' * 
         'intent': 'pratica', 'preferredLanguages': ['it']}
 WORKER = 'Bearer synthetic-worker'
 SERVICE_SCOPES = ' '.join('ouf.analysis.mandate.' + action for action in ACTIONS)
+MCP_CANDIDATE = 'd5534285'  # MCP #110
+MCP_PREDECESSOR = '90bc82cb'  # MCP #138
+MCP_MANIFEST_SHA256 = {
+    MCP_CANDIDATE: '627b1a874d91bdeb5826ffd424802957474264667c508c08996eeff40dbd9958',
+    MCP_PREDECESSOR: 'ce9e3bcab214e5cb69a449eee97274e6945c65f7e5a3d8496586c5f8194895cd',
+}
+EXPECTED_OPERATIONS = {
+    'source.file.preview', 'ouf.semantic.search.batch', 'semantic.discovery.request',
+    'semantic.discovery.status', 'semantic.discovery.candidates',
+}
+
+
+def mcp_manifest(commit):
+    raw = (Path(__file__).with_name('fixtures') / f'mcp-capabilities-{commit}.json').read_bytes()
+    checksum = digest(raw)
+    assert checksum == MCP_MANIFEST_SHA256[commit], f'MCP {commit}: SHA-256 {checksum}'
+    return raw
 
 
 class ReservationServer:
     def __init__(self):
         self.current, self.subject = True, 'human'
+        self.manifest_checksum = 'b' * 64
         self.records = {}
         self.request_owners = {}
 
@@ -50,7 +67,8 @@ class ReservationServer:
         if 'requestId' in query and self.request_owners.get(query['requestId']) != (query['analysisId'], self.subject):
             raise Rejected(404)
         return dict(requestHash=digest(body), current=self.current, issuer=ISSUER, tenant='tenant', subject=self.subject,
-                    reservationRef='reservation-1', ordinalsRef='ordinals-1', changeSeq='4', manifestChecksum='b' * 64,
+                    reservationRef='reservation-1', ordinalsRef='ordinals-1', changeSeq='4',
+                    manifestChecksum=self.manifest_checksum,
                     profileHash=digest(wire(PROFILE)), validUntil=5000, requestId=query.get('requestId'))
 
 
@@ -476,34 +494,132 @@ class MandatePET(unittest.TestCase):
         self.assertNotIn('untrusted', forwarded.values())
         self.assertNotIn('forged', forwarded.values())
 
+    def test_issue_and_dispatch_with_mcp_manifests(self):
+        """GW-R1-02. Use the actual MCP worker arguments and a current reservation."""
+        self.owner.post.return_value = (200, wire({}), None)
+        for commit, checksum in MCP_MANIFEST_SHA256.items():
+            with self.subTest(commit=commit):
+                self.api.catalog = Catalog(mcp_manifest(commit))
+                self.server.manifest_checksum = checksum
+                issue = dict(self.issue, analysisId=checksum, manifestChecksum=checksum, commandKey=new_ref())
+                status, mandate, _ = self.send('issue', issue, self.proof())
+                self.assertEqual(status, 200, mandate)
+                self.assertEqual(mandate['allowedOperations'], sorted(EXPECTED_OPERATIONS))
+                request_id = new_ref()
+                self.server.request_owners[request_id] = (issue['analysisId'], 'human')
+                # MCP run_executor.go and batch_worker.go send these argument shapes.
+                preview = dict(view='COLUMNS', assetId=PROFILE['assetId'], profileId=PROFILE['profileId'],
+                               offset=0, limit=2)
+                candidates = dict(requestId=request_id, includeState=True)
+                base = dict(self.b, analysisId=issue['analysisId'], mandateId=mandate['mandateId'])
+
+                def dispatch(op, args):
+                    body = dict(base, operation=op, arguments=args, attemptId=new_ref())
+                    self.server.reserve(body)
+                    self.owner.post.reset_mock()
+                    return self.send('dispatch', body)[:2]
+
+                for op, args, suffix, cap, owner, limit in (
+                    ('source.file.preview', preview, '/managed.file/preview',
+                     'ouf.managed-source.preview', 'onboarding', 1048576),
+                    ('semantic.discovery.candidates', candidates, '/semantic/discovery/candidates',
+                     'ouf.semantic.discovery.candidates', 'semantic', 262144),
+                ):
+                    self.assertEqual(dispatch(op, args)[0], 200)
+                    self.owner.post.assert_called_once()
+                    raw, _, forwarded_limit, path = self.owner.post.call_args.args
+                    body = parse(raw)
+                    self.assertEqual(path, '/internal/capabilities/v1/execute' + suffix)
+                    self.assertEqual((forwarded_limit, body['MaxResultBytes']), (limit, limit))
+                    self.assertEqual((body['CapabilityID'], body['Owner'], body['OperationClass'],
+                                      body['GatewayBindingRef'], body['Arguments'], body['RequestHash']),
+                                     (cap, owner, 'READ', 'capability://' + cap, args, digest(wire(args))))
+                    self.assertEqual(body['Identity']['PrincipalID'], 'human')
+                    self.assertEqual(body['Identity']['ActorType'], 'HUMAN')
+
+                preview_op = 'source.file.preview'
+                rejected = (403, {'code': 'ANALYSIS_AUTHORITY_DENIED'})
+                invalid = (400, {'code': 'ANALYSIS_INPUT_INVALID'})
+                for args in (dict(preview, assetId=new_ref()), dict(preview, profileId=new_ref()), {'view': 'ASSETS'}):
+                    self.assertEqual(dispatch(preview_op, args), rejected)
+                    self.owner.post.assert_not_called()
+                batch = {key: preview[key] for key in ('assetId', 'profileId', 'view')}
+                self.assertEqual(dispatch(preview_op, dict(batch, mode='BATCH_V1')), invalid)
+                self.owner.post.assert_not_called()
+                for extra in ({'limit': 1}, {'cursor': 'next'}, {'projection': 'COMPACT'}, {'analysisId': checksum}):
+                    self.assertEqual(dispatch('semantic.discovery.candidates', candidates | extra), invalid)
+                    self.owner.post.assert_not_called()
+
+                self.server.manifest_checksum = 'f' * 64
+                self.assertEqual(dispatch(preview_op, preview), (409, {'code': 'ANALYSIS_STALE_EXECUTION'}))
+                self.owner.post.assert_not_called()
+
+    def test_issue_denies_catalog_drift(self):
+        """GW-R1-03. Checksum covers the original bytes and cannot replace schema or binding checks."""
+        raw = mcp_manifest(MCP_CANDIDATE)
+        document = parse(raw)
+        preview = next(row for row in document['capabilities'] if row.get('toolName') == 'source.file.preview')
+        issue = dict(self.issue, analysisId='e' * 64, manifestChecksum=digest(raw), commandKey=new_ref())
+        self.api.catalog = Catalog(raw + b'\n')
+        self.assertEqual(self.send('issue', issue, self.proof())[:2], (409, {'code': 'ANALYSIS_COMMAND_CONFLICT'}))
+        for field in ('inputSchema', 'gatewayBindingRef'):
+            with self.subTest(field=field):
+                changed = dict(preview, **{field: None})
+                rows = [changed if row is preview else row for row in document['capabilities']]
+                self.api.catalog = Catalog(wire(dict(document, capabilities=rows)))
+                request = dict(issue, manifestChecksum=self.api.catalog.checksum)
+                self.assertEqual(self.send('issue', request, self.proof())[:2],
+                                 (403, {'code': 'ANALYSIS_AUTHORITY_DENIED'}))
+        with self.store.transaction() as db:
+            self.assertIsNone(db.execute('select reply from analysis_command_v1 where command=?',
+                                         (issue['commandKey'],)).fetchone())
+        self.owner.post.assert_not_called()
+
 
 def test_current_pinned_catalog():
-    """GW-51N-07. Only the five qualified bindings and COLUMNS for this profile are admissible."""
-    rows = []
-    for name, (cap, _) in BINDINGS.items():
-        row = copy.deepcopy(capability_contracts()[cap])
-        row.update(publicationState='ACTIVE', toolName=TOOL_NAMES.get(name, name))
-        rows.append(row)
-    catalog = Catalog(wire({'capabilities': rows}))
-    assert set(catalog.entries) == set(BINDINGS)
-    # GW-58A-01: the batch row keeps the MCP tool name; the operation name is not a tool.
-    # GW-58O-01: the expected name is the literal of the real MCP manifest (1.17.0 onwards,
-    # `internal/manifest/capabilities.json`), not derived from TOOL_NAMES itself.
-    assert TOOL_NAMES == {SEARCH_BATCH: 'semantic.search.batch'}
-    literal = copy.deepcopy(rows)
-    for row in literal:
-        if row['capabilityId'] == SEARCH_BATCH:
-            row['toolName'] = 'semantic.search.batch'
-    assert SEARCH_BATCH in Catalog(wire({'capabilities': literal})).entries
-    renamed = copy.deepcopy(rows)
-    for row in renamed:
-        if row['capabilityId'] == SEARCH_BATCH:
-            row['toolName'] = SEARCH_BATCH
-    assert SEARCH_BATCH not in Catalog(wire({'capabilities': renamed})).entries
-    args = {'view': 'COLUMNS', 'assetId': PROFILE['assetId'], 'profileId': PROFILE['profileId']}
-    assert catalog.resolve({'operation':'source.file.preview', 'arguments':args}, PROFILE)[1].endswith('/managed.file/preview')
-    for other in ({'view':'ASSETS'}, dict(args, assetId=new_ref())):
-        with unittest.TestCase().assertRaises(Rejected):
-            catalog.resolve({'operation':'source.file.preview', 'arguments':other}, PROFILE)
-    rows[0]['gatewayBindingRef'] = 'capability://other'
-    assert 'source.file.preview' not in Catalog(wire({'capabilities': rows})).entries
+    """GW-R1-01 / GW-51N-07. Gate the actual candidate and predecessor on an independent allowlist."""
+    failures = []
+    for commit, checksum in MCP_MANIFEST_SHA256.items():
+        raw = mcp_manifest(commit)
+        catalog = Catalog(raw)
+        assert catalog.checksum == checksum
+        actual = set(catalog.entries)
+        for op in sorted(EXPECTED_OPERATIONS - actual):
+            paths = catalog.mismatches.get(op, ('/capabilities',))
+            failures.append(f'MCP {commit}: {op}: {", ".join(paths)}')
+        for op in sorted(actual - EXPECTED_OPERATIONS):
+            cap = catalog.entries[op][0]['capabilityId']
+            rows = parse(raw)['capabilities']
+            index = next(i for i, row in enumerate(rows) if row['capabilityId'] == cap)
+            failures.append(f'MCP {commit}: unexpected {op}: /capabilities/{index}/capabilityId')
+    assert not failures, '\n'.join(failures)
+
+
+def test_catalog_reports_all_rejected_manifest_fields():
+    """GW-R1-04 / GW-58A-01. Diagnose concurrent drift and keep independent bindings."""
+    document = parse(mcp_manifest(MCP_CANDIDATE))
+    rows = document['capabilities']
+    preview_op, candidates_op = 'source.file.preview', 'semantic.discovery.candidates'
+    status_op = 'semantic.discovery.status'
+    preview, candidates, batch, status = (next(i for i, row in enumerate(rows) if row.get('toolName') == tool)
+                                          for tool in (preview_op, candidates_op, 'semantic.search.batch', status_op))
+    rows[preview]['gatewayBindingRef'] = 'capability://other'
+    rows[preview]['inputSchema']['properties']['mode']['const'] = 'UNPINNED'
+    rows[candidates]['inputSchema']['properties']['limit'] = {'type': 'integer'}
+    rows[candidates]['owner'] = 'onboarding'
+    rows[candidates]['baseCostEnvelope']['hardMaxResultBytes'] = 262145
+    rows[batch]['toolName'] = SEARCH_BATCH
+    rows[batch]['toolEligible'] = 0  # JSON booleans are distinct from numbers.
+    rows[status]['capabilityId'] = 'ouf.semantic.other'
+
+    catalog = Catalog(wire(document))
+    assert set(catalog.entries) == {OP}
+    assert {op: set(paths) for op, paths in catalog.mismatches.items()} == {
+        preview_op: {f'/capabilities/{preview}/gatewayBindingRef',
+                     f'/capabilities/{preview}/inputSchema/properties/mode/const'},
+        candidates_op: {f'/capabilities/{candidates}/owner',
+                        f'/capabilities/{candidates}/inputSchema/properties/limit',
+                        f'/capabilities/{candidates}/baseCostEnvelope/hardMaxResultBytes'},
+        SEARCH_BATCH: {f'/capabilities/{batch}/toolName', f'/capabilities/{batch}/toolEligible'},
+        status_op: {f'/capabilities/{status}/capabilityId'},
+    }

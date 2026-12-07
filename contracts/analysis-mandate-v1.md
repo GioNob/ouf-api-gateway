@@ -41,6 +41,27 @@ The private Gateway service exposes the WSGI factory `tools.analysis_service:app
 
 During a release, fence the previous authority processes before switching manifest, policy, activation or database. Rollback keeps the additive tables and stops autonomous dispatch. The predecessor remains readable without a schema downgrade.
 
+### MCP manifest compatibility (D-091 R1)
+
+The authority qualifies the five operations below against the installed MCP manifest. The two R1 schemas are pinned structurally in [analysis-mandate-mcp-input-schemas-v1.json](analysis-mandate-mcp-input-schemas-v1.json), which the authority image ships with its other contract snapshots.
+
+| MCP artifact | Source commit | Full manifest SHA-256 |
+|---|---|---|
+| Candidate #110 | `d5534285d88868d13753b8312de296193e79349b` | `627b1a874d91bdeb5826ffd424802957474264667c508c08996eeff40dbd9958` |
+| Predecessor #138 | `90bc82cb828e1af6f84c5f15a706f37a429709e7` | `ce9e3bcab214e5cb69a449eee97274e6945c65f7e5a3d8496586c5f8194895cd` |
+
+| Mandate operation | D-091 dispatch |
+|---|---|
+| `source.file.preview` | The MCP publication includes `mode: BATCH_V1`. The D-091 execute schema rejects that argument with 400. Only `view: COLUMNS` with the mandate's `assetId` and `profileId` can dispatch. |
+| `semantic.discovery.candidates` | Requires `requestId` and accepts optional `includeState`. MCP consumes `analysisId` locally. The authority rejects `limit`, `cursor` and `projection` on this route. |
+| `ouf.semantic.search.batch`, `semantic.discovery.request`, `semantic.discovery.status` | Existing pinned bindings and dispatch projections apply. |
+
+The manifest checksum still covers the original file bytes at issue and must match the installed catalog, durable mandate and current reservation at dispatch. The catalog checks publication state, tool identity and eligibility, owner, operation class, authorization capability, binding and the existing result-size ceiling. A divergent entry cannot be used. The existing execute routes continue to use their Gateway contracts.
+
+The offline contract gate uses the two original MCP blobs in `tests/fixtures`, checks each SHA-256 and requires exactly the five operations above from the real catalog. Its diagnostics report the operation and JSON Pointer for rejected fields. Refresh the blobs and verify their artifact digests when qualifying a new candidate and its predecessor. Run the gate and the issue/dispatch PET before PET C.
+
+R1 requires a new Gateway authority image and the existing governed transport of the common ZIP for authority and IAM adapter. Record the new image and ZIP pins and the installation manifest digest under D-065. Installation fields and the SQLite schema keep their existing versions. D-080 requires no store or configuration migration for R1.
+
 ### Control reserve and admission (C.2 and C.3)
 
 The optional `capacity` object in `ouf.analysis.installation.v1` uses these integer defaults for omitted fields, including when the entire object is absent. Startup rejects unknown fields, values outside the bounds and hosting declarations too small for the profile.
