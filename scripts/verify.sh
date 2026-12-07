@@ -18,6 +18,7 @@ tools/semantic_provider_boundary.py:_CLASSES_SELECT = 'SELECT ?k (GROUP_CONCAT(D
 tools/semantic_provider_boundary.py:_VALUES_SELECT = 'SELECT ?x ?kind ?scheme ?lab ?ct WHERE {\n'
 tools/semantic_provider_boundary.py:_STANDALONE_SELECT = 'SELECT DISTINCT ?resource ?label ?descriptionMatchCount'
 tools/semantic_provider_boundary.py:    'ontologia ontologie ontology ontologies ontopia vocabolario vocabolari vocabulary vocabularies '
+tools/semantic_provider_boundary.py:               f' OPTIONAL {{ SELECT ?resource {hits} WHERE {{ {resource_scope} {_DESCRIPTION}'
 tools/semantic_provider_boundary.py:    if query.accept(' OPTIONAL { SELECT ?resource (MAX(?fullTextScore) AS ?providerScore)'):
 EOF
 )

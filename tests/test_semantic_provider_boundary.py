@@ -341,6 +341,17 @@ def test_search_admits_gold_queries(name):
     ('standalone-theatre-eight-words', 'BIND(?matchCount >= 2 AS ?legacyMatch)', 'BIND(?matchCount >= 9 AS ?legacyMatch)'),
     ('standalone-theatre-eight-words', 'BIND(IF(CONTAINS(?searchLabel,"teatro")',
      'BIND(IF(CONTAINS(?searchLabel,"nono"),1,0) + IF(CONTAINS(?searchLabel,"teatro")'),
+    ('standalone-theatre-eight-words', ' AS ?labelMatchCount)', ' +  AS ?labelMatchCount)'),
+    ('standalone-theatre-eight-words', 'CONTAINS(?searchDescription,"teatro")',
+     'CONTAINS(?searchDescription,"luogo")'),
+    ('standalone-theatre-eight-words', 'AS ?descriptionHit0)', 'AS ?descriptionHit1)'),
+    ('standalone-theatre-eight-words', 'COALESCE(?descriptionHit0,0)', 'COALESCE(?descriptionHit1,0)'),
+    ('standalone-theatre-eight-words', 'AS ?descriptionHit7) WHERE { ?resource a owl:Class .',
+     'AS ?descriptionHit7) WHERE { ?resource a owl:Ontology .'),
+    ('standalone-theatre-eight-words', '?resource rdfs:comment|skos:definition ?description .',
+     '?resource rdfs:comment ?description .'),
+    ('standalone-theatre-eight-words', 'AS ?searchDescription) } GROUP BY ?resource }',
+     'AS ?searchDescription) } GROUP BY ?description }'),
     ('values-native', '"secondaria primo grado"', '"secondaria"'),
     ('values-native', '?lab bif:contains', '?lab bif:search'),
     ('values-notation', 'LIMIT 200', 'LIMIT 400'),
@@ -351,6 +362,20 @@ def test_search_rejects_changes_outside_the_templates(name, original, replacemen
     assert original in query
     with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
         admit(query.replace(original, replacement, 1))
+
+
+def test_search_rejects_predecessor_discovery_description_count():
+    query = gold_query('standalone-theatre-eight-words')
+    start = query.index(' OPTIONAL { SELECT ?resource (MAX(IF(CONTAINS(?searchDescription,')
+    end = query.index(' AS ?descriptionMatchCount)', start)
+    terms = ('teatro', 'luogo', 'spettacolo', 'pubblico', 'comune', 'sede', 'culturale', 'indirizzo')
+    descriptions = ' + '.join(
+        f'IF(!CONTAINS(?searchLabel,"{term}") && EXISTS {{ ?resource rdfs:comment|skos:definition ?description .'
+        f' FILTER(isLiteral(?description) && CONTAINS(LCASE(STR(?description)),"{term}")) }},1,0)'
+        for term in terms
+    )
+    with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+        admit(query[:start] + f' BIND({descriptions}' + query[end:])
 
 
 @pytest.mark.parametrize(('count', 'allowed'), [(8, True), (9, False)])

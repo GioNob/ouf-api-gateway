@@ -188,7 +188,7 @@ def _matches_keyword_search(query, offset, max_intent_chars):
     return _matches_keyword_order(query[offset + len(_KEYWORD_FILTER):], terms)
 
 
-# Semantic #79 (469aef82), SchemaGovSparql and SchemaGovProvider.standaloneQuery.
+# Semantic #79 (0987835d), SchemaGovSparql and SchemaGovProvider.standaloneQuery.
 # Keep these templates in the files already copied by the R3 adapter image.
 _MAX_DISCOVERY_WORDS = 8
 _MAX_NAMESPACES = 32
@@ -600,7 +600,7 @@ _DESCRIPTION = '?resource rdfs:comment|skos:definition ?description .'
 _DESCRIPTION_TEST = 'isLiteral(?description) && CONTAINS(LCASE(STR(?description)),'
 
 
-def _standalone_terms(query):
+def _standalone_terms(query, resource_scope):
     phrase = query.accept(' BIND(IF(CONTAINS(LCASE(STR(COALESCE(?label,?resource))),LCASE(')
     if phrase:
         value = query.literal()
@@ -626,14 +626,24 @@ def _standalone_terms(query):
         query.take('),1,0)')
         if not query.accept(' + '):
             break
+    else:
+        query.reject()
     if len(set(terms)) != len(terms):
         query.reject()
-    descriptions = ' + '.join(
-        f'IF(!CONTAINS(?searchLabel,{literal}) && EXISTS {{ {_DESCRIPTION}'
-        f' FILTER({_DESCRIPTION_TEST}{literal})) }},1,0)'
-        for literal in map(_jena_literal, terms)
+    literals = [_jena_literal(term) for term in terms]
+    hits = ' '.join(
+        f'(MAX(IF(CONTAINS(?searchDescription,{literal}),1,0)) AS ?descriptionHit{index})'
+        for index, literal in enumerate(literals)
     )
-    query.take(f' AS ?labelMatchCount) BIND({descriptions} AS ?descriptionMatchCount)'
+    descriptions = ' + '.join(
+        f'IF(CONTAINS(?searchLabel,{literal}),0,COALESCE(?descriptionHit{index},0))'
+        for index, literal in enumerate(literals)
+    )
+    query.take(' AS ?labelMatchCount)'
+               f' OPTIONAL {{ SELECT ?resource {hits} WHERE {{ {resource_scope} {_DESCRIPTION}'
+               ' FILTER(isLiteral(?description)) BIND(LCASE(STR(?description)) AS ?searchDescription)'
+               ' } GROUP BY ?resource }'
+               f' BIND({descriptions} AS ?descriptionMatchCount)'
                ' BIND(?labelMatchCount + ?descriptionMatchCount AS ?matchCount) BIND(?matchCount >= ')
     minimum = range(1, len(terms) + 1) if len(terms) >= 3 else (1,)
     query.choose({n: f'{n} AS ?legacyMatch)' for n in minimum})
@@ -666,12 +676,14 @@ def _standalone(query):
     query.take(' ?legacyMatch ?matchedComment ?score FROM ')
     query.iri()
     query.take(' WHERE { ')
+    scope_start = query.offset
     artifact = query.choose(PATTERNS)
     data_column = artifact in ('PROPERTY', 'RELATIONSHIP')
     scope = query.scope('?resource', metadata=data_column)
+    resource_scope = query.query[scope_start:query.offset]
     query.take(' FILTER(isIRI(?resource)) OPTIONAL { ?resource rdfs:label|skos:prefLabel ?label }'
                ' BIND(LCASE(STR(COALESCE(?label,""))) AS ?searchLabel)')
-    terms, by_words = _standalone_terms(query)
+    terms, by_words = _standalone_terms(query, resource_scope)
     if sum(_utf16_length(term.replace('i\u0307', '\u0130') if by_words else term)
            for term in terms) > query.max_intent_chars:
         raise ProviderRequestDenied('INTENT_INVALID')
