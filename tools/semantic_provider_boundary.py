@@ -5,7 +5,8 @@ they never become a destination URL. This validator must run at the technical
 southbound adapter before forwarding the admitted request to its registered endpoint.
 """
 import re
-from unicodedata import category
+from textwrap import dedent
+from unicodedata import category, normalize
 from urllib.parse import parse_qsl, urlsplit
 
 
@@ -187,6 +188,549 @@ def _matches_keyword_search(query, offset, max_intent_chars):
     return _matches_keyword_order(query[offset + len(_KEYWORD_FILTER):], terms)
 
 
+# Semantic #79 (0987835d), SchemaGovSparql and SchemaGovProvider.standaloneQuery.
+# Keep these templates in the files already copied by the R3 adapter image.
+_MAX_DISCOVERY_WORDS = 8
+_MAX_NAMESPACES = 32
+_MAX_VALUES = 8
+_MAX_SAMPLE_WORDS = 32
+_MAX_IRI_LENGTH = 2048
+_PREFIX_OWL, _PREFIX_SKOS, _PREFIX_RDFS = PREFIX.splitlines(keepends=True)
+_HL_PREFIX = _PREFIX_RDFS + _PREFIX_OWL + _PREFIX_SKOS
+_TEXT_TYPES = dict(zip(PATTERNS, (
+    'owl:Class', 'owl:ObjectProperty owl:DatatypeProperty owl:Class',
+    'owl:ObjectProperty', 'skos:Concept', 'skos:ConceptScheme', 'owl:Ontology',
+), strict=True))
+_HL_SELECT = 'SELECT ?resource ?t ?p ?label ?rng ?score WHERE {\n'
+_PROFILE_SELECT = 'SELECT ?p ?t (MIN(?hop) AS ?h)\n'
+_CLASSES_SELECT = 'SELECT ?k (GROUP_CONCAT(DISTINCT STR(?l); separator=" || ") AS ?labels)\n'
+_VALUES_SELECT = 'SELECT ?x ?kind ?scheme ?lab ?ct WHERE {\n'
+_STANDALONE_SELECT = 'SELECT DISTINCT ?resource ?label ?descriptionMatchCount'
+_TEXT_PREDICATES = 'FILTER(?p IN (rdfs:label, rdfs:comment, skos:prefLabel, skos:definition))'
+_LABEL_WEIGHT = ' * IF(?p IN (rdfs:label, skos:prefLabel), 3, 1)'
+_SEARCH_LIMITS = {
+    _HL_SELECT: 400, _PROFILE_SELECT: 2001, _CLASSES_SELECT: 2001, _VALUES_SELECT: 200,
+}
+
+# These are RDF identifiers inside a fixed query. The endpoint remains installation-bound.
+_DNS_LABEL = r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
+_IRI_COMPONENT = r'(?:[A-Za-z0-9._~!$&()*+,;=:@/-]|%[0-9A-Fa-f]{2})*'
+_HTTP_IRI = re.compile(rf'https?://(?:{_DNS_LABEL}\.)+[A-Za-z]{{2,63}}(?:/{_IRI_COMPONENT})?(?:#{_IRI_COMPONENT})?')
+_IRI_TOKEN = re.compile(rf'<([^<>\s]{{1,{_MAX_IRI_LENGTH}}})>')
+_JAVA_ESCAPES = {'\\': r'\\', '"': r'\"', '\t': r'\t', '\n': r'\n', '\r': r'\r', '\f': r'\f'}
+_UNESCAPE = {v: k for k, v in _JAVA_ESCAPES.items()}
+_JENA_ESCAPE = re.compile(r'\\[\\"tnrf]')
+_JENA_LITERAL = re.compile(r'"((?:[^"\\\t\n\r\f]|\\[\\"tnrf])*)"')
+_LANGUAGE = re.compile(r'[a-z]{2,8}(?:-[a-z0-9]{1,8}){0,3}')
+_TOKEN = re.compile(r'[a-z0-9]+')
+_BIF_TOKEN = re.compile(r"'([a-z0-9]+)(\*?)'")
+_JAVA_WHITESPACE = ' \t\n\x0b\f\r\x1c\x1d\x1e\x1f\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2008\u2009\u200a\u2028\u2029\u205f\u3000'
+_METALANGUAGE = frozenset(
+    'classe classi class classes proprietà proprieta property properties concetto concetti concept concepts '
+    'ontologia ontologie ontology ontologies ontopia vocabolario vocabolari vocabulary vocabularies '
+    'rappresentare represent modellare model schema schemas'.split()
+)
+_ITALIAN_STOP = frozenset(
+    'campo colonna attributo valore valori entita oggetto dato dati elenco anagrafica anagrafe riga righe'.split()
+) | _STOP_WORDS | _METALANGUAGE
+_NO_STEM = frozenset('cap pec url istat lat long web email mail'.split())
+_STEM_SUFFIXES = 'zioni zione mente ita ici ico ica che chi i e o a'.split()
+# ItalianDiscoveryText.SYNONYMS in source order. Each alternative has one to three words.
+_SYNONYMS = {
+    'denominazione': ('nome', 'name', 'legal name'), 'pec': ('posta elettronica certificata', 'certified email', 'email certificata'),
+    'email': ('posta elettronica', 'email address'), 'mail': ('email',), 'sito': ('website', 'pagina web'), 'web': ('website',),
+    'cap': ('codice avviamento postale', 'post code'), 'latitudine': ('lat', 'latitude'), 'longitudine': ('long', 'longitude'),
+    'paese': ('country',), 'nazione': ('country',), 'comune': ('citta', 'city', 'municipality'), 'indirizzo': ('address',),
+    'codice': ('identificativo', 'identifier'), 'abbinamento': ('attribuzione', 'assignment'),
+    'note': ('nota', 'descrizione', 'description'), 'fonte': ('sorgente', 'provenienza', 'source'),
+    'istituto': ('istituzione scolastica', 'institute'), 'scuola': ('istituzione scolastica', 'school'),
+    'teatro': ('theatre', 'theater'), 'plesso': ('punto di erogazione',), 'anno': ('year',), 'data': ('date',),
+    'scolastico': ('accademico',), 'coordinate': ('coordinata',), 'sistema': ('system',), 'provincia': ('province',),
+    'regione': ('region',), 'direttivo': ('direzione', 'centrale'), 'categoria': ('tipo', 'tipologia'),
+}
+_MAX_TEXT_ALTERNATIVES = _MAX_DISCOVERY_WORDS + sum(sorted(map(len, _SYNONYMS.values()))[-_MAX_DISCOVERY_WORDS:])
+
+
+def _jena_literal(value):
+    return '"' + ''.join(_JAVA_ESCAPES.get(c, c) for c in value) + '"'
+
+
+def _strip_accents(value):
+    return ''.join(c for c in normalize('NFD', value) if category(c) != 'Mn')
+
+
+def _italian_tokens(value):
+    return (word for word in _TOKEN.findall(_strip_accents(value.lower())) if word not in _ITALIAN_STOP)
+
+
+def _stem(token):
+    if token not in _NO_STEM and not token.isdigit():
+        for suffix in _STEM_SUFFIXES:
+            if token.endswith(suffix) and len(token) - len(suffix) >= 4:
+                return token[:-len(suffix)], True
+    return token, False
+
+
+def _search_alternatives(word):
+    return tuple(tuple(map(_stem, phrase.split())) for phrase in (word, *_SYNONYMS.get(word, ())))
+
+
+def _phrase_alternatives(value):
+    roots = list(dict.fromkeys(_italian_tokens(value)))[:_MAX_DISCOVERY_WORDS]
+    return tuple(dict.fromkeys(alt for root in roots for alt in _search_alternatives(root)))
+
+
+def _project_words(alternatives, native):
+    return tuple(tuple((word, prefix and native) for word, prefix in alt) for alt in alternatives)
+
+
+def _discovery_word_cost(alternatives, native):
+    """Minimum root-word cost for the ordered, de-duplicated synonym expansion."""
+    synonyms = tuple((len(word), _search_alternatives(word)) for word in _SYNONYMS)
+    # Portable SPARQL omits the stem flag, after Java deduplicates with the flag.
+    # Keep both identities while walking the bounded sequence.
+    states = {(0, frozenset()): 0}
+    best = None
+    for _ in range(_MAX_DISCOVERY_WORDS):
+        next_states = {}
+        for (offset, seen), cost in states.items():
+            alt = alternatives[offset]
+            roots = list(synonyms)
+            if len(alt) == 1:
+                word, starred = alt[0]
+                for prefix in ((starred,) if native else (False, True)):
+                    sources = (word + suffix for suffix in _STEM_SUFFIXES) if prefix else (word,)
+                    lengths = [len(source) for source in sources if source not in _ITALIAN_STOP
+                               and source not in _SYNONYMS and _stem(source) == (word, prefix)]
+                    if lengths:
+                        roots.append((min(lengths), (((word, prefix),),)))
+            for length, group in roots:
+                fresh = tuple(dict.fromkeys(item for item in group if item not in seen))
+                if not fresh or alternatives[offset:offset + len(fresh)] != _project_words(fresh, native):
+                    continue
+                end = offset + len(fresh)
+                total = cost + length
+                if end == len(alternatives):
+                    best = total if best is None else min(best, total)
+                else:
+                    key = end, seen.union(fresh)
+                    next_states[key] = min(next_states.get(key, total), total)
+        if not next_states:
+            break
+        states = next_states
+    return best
+
+
+class _DiscoveryQuery:
+    """Read the Java wire grammar in order. Every consumed byte is fixed or typed."""
+
+    def __init__(self, query, max_intent_chars):
+        self.query = query
+        self.offset = 0
+        self.max_intent_chars = max_intent_chars
+
+    def accept(self, fragment):
+        if self.query.startswith(fragment, self.offset):
+            self.offset += len(fragment)
+            return True
+        return False
+
+    def take(self, fragment):
+        if not self.accept(fragment):
+            self.reject()
+
+    def read(self, pattern):
+        match = pattern.match(self.query, self.offset)
+        if not match:
+            self.reject()
+        self.offset = match.end()
+        return match
+
+    def choose(self, choices):
+        for key, fragment in choices.items():
+            if self.accept(fragment):
+                return key
+        self.reject()
+
+    @staticmethod
+    def reject():
+        raise ProviderRequestDenied('SEARCH_GRAMMAR_REJECTED')
+
+    def slots(self, template, **fields):
+        for fragment in re.split(r'(\$[a-z]+)', dedent(template)):
+            if fragment.startswith('$'):
+                fields[fragment[1:]]()
+            else:
+                self.take(fragment)
+
+    def literal(self):
+        return _JENA_ESCAPE.sub(lambda match: _UNESCAPE[match[0]], self.read(_JENA_LITERAL)[1])
+
+    def iri(self):
+        value = self.read(_IRI_TOKEN)[1]
+        if not _HTTP_IRI.fullmatch(value):
+            self.reject()
+        return value
+
+    def prefixes(self, variable, *, local=False, maximum=_MAX_NAMESPACES):
+        string = f'STR({variable})'
+        self.take('(')
+        prefixes = []
+        while len(prefixes) < maximum:
+            self.take(f'{"(" if local else ""}STRSTARTS({string}, ')
+            prefix = self.literal()
+            if len(prefix) > _MAX_IRI_LENGTH or not prefix.endswith(('/', '#')) or not _HTTP_IRI.fullmatch(prefix):
+                self.reject()
+            prefixes.append(prefix)
+            self.take(')')
+            if local:
+                self.take(f' && STRLEN({string}) > STRLEN({_jena_literal(prefix)}))')
+            if not self.accept(' || '):
+                self.take(')')
+                return tuple(prefixes)
+        self.reject()
+
+    def scope(self, variable, *, metadata=True):
+        self.take(f'FILTER(isIRI({variable})) FILTER')
+        allow = self.prefixes(variable, local=True)
+        if len(set(allow)) != len(allow):
+            self.reject()
+        excluded = ()
+        if metadata and self.accept(' FILTER(!'):
+            excluded = self.prefixes(variable)
+            self.take(')')
+        return allow, excluded
+
+    def fulltext(self, variable, score, *, samples=False):
+        if samples and self.accept('FILTER(false)'):
+            return (), False
+        native = self.accept(f'{variable} bif:contains ')
+        if native:
+            alternatives = _read_bif(self.literal(), samples)
+            self.take(' OPTION (score ?textScore) .')
+            if score:
+                self.take(f' BIND(?textScore{_LABEL_WEIGHT} AS {score})')
+        else:
+            alternatives = self.portable_words(variable, score or '?portableMatches', samples)
+        if not samples:
+            cost = _discovery_word_cost(alternatives, native)
+            if cost is None:
+                self.reject()
+            if cost > self.max_intent_chars:
+                raise ProviderRequestDenied('INTENT_INVALID')
+        return alternatives, native
+
+    def portable_words(self, variable, score, samples):
+        normalized = f'LCASE(STR({variable}))'
+        for vowels in ('àáâäa', 'èéêëe', 'ìíîïi', 'òóôöo', 'ùúûüu'):
+            normalized = f'REPLACE({normalized}, "[{vowels[:4]}]", "{vowels[4]}")'
+        self.take(f'BIND({normalized} AS ?normalizedText) BIND((')
+        alternatives = []
+        for _ in range(_MAX_SAMPLE_WORDS if samples else _MAX_TEXT_ALTERNATIVES):
+            self.take('IF((')
+            words = []
+            for _ in range(1 if samples else 3):
+                self.take('CONTAINS(?normalizedText, "')
+                words.append((self.read(_TOKEN)[0], False))
+                self.take('")')
+                if not self.accept(' && '):
+                    break
+            self.take('), 1, 0)')
+            alternatives.append(tuple(words))
+            if not self.accept(' + '):
+                self.take(f'){"" if samples else _LABEL_WEIGHT} AS {score}) FILTER({score} > 0)')
+                return tuple(alternatives)
+        self.reject()
+
+    def literal_list(self, maximum):
+        values = []
+        for _ in range(maximum):
+            values.append(self.literal())
+            if not self.accept(', '):
+                return values
+        self.reject()
+
+
+def _read_bif(expression, samples):
+    # Parse the Virtuoso expression too. SPARQL literal escaping alone would admit
+    # a second, unconstrained query language inside bif:contains.
+    maximum = _MAX_SAMPLE_WORDS if samples else _MAX_TEXT_ALTERNATIVES
+    parts = expression.split(' OR ', maximum)
+    if len(parts) > maximum:
+        _DiscoveryQuery.reject()
+    alternatives = []
+    for alternative in parts:
+        grouped = not samples and alternative.startswith('(') and alternative.endswith(')')
+        words = alternative[1:-1].split(' AND ', 3) if grouped else [alternative]
+        matches = [_BIF_TOKEN.fullmatch(word) for word in words]
+        if (grouped and not 2 <= len(words) <= 3) or not all(matches):
+            _DiscoveryQuery.reject()
+        alternatives.append(tuple((match[1], bool(match[2])) for match in matches))
+    return tuple(alternatives)
+
+
+def _hl_text(query):
+    query.take('  GRAPH ')
+    query.iri()
+    query.take(' {\n    VALUES ?t { ')
+    artifact = query.choose({key: value + ' }\n' for key, value in _TEXT_TYPES.items()})
+    query.take('    ?resource a ?t ; ?p ?label .\n'
+               '    FILTER(isLiteral(?label))\n'
+               f'    {_TEXT_PREDICATES}\n    ')
+    query.scope('?resource', metadata=artifact in ('CLASS', 'PROPERTY', 'RELATIONSHIP'))
+    query.take('\n    ')
+    query.fulltext('?label', '?score')
+    query.take('\n    OPTIONAL { ?resource rdfs:range ?rng . FILTER(isIRI(?rng)) }\n'
+               '  }\n} ORDER BY DESC(?score) ?resource ?p ?label ?rng LIMIT 400\n')
+    return artifact
+
+
+def _hl_properties(query):
+    row_class = None
+    namespace = None
+
+    def class_iri():
+        nonlocal row_class, namespace
+        value = query.iri()
+        if row_class is None:
+            row_class = value
+            separator = max(value.rfind('/'), value.rfind('#'))
+            namespace = value[:separator + 1]
+        elif value != row_class:
+            query.reject()
+
+    def class_namespace():
+        query.take('FILTER')
+        if query.prefixes('?p', maximum=1) != (namespace,):
+            query.reject()
+
+    def scope():
+        allow, excluded = query.scope('?p')
+        if not any(row_class.startswith(p) and len(row_class) > len(p) for p in allow) or any(
+                row_class.startswith(p) for p in excluded):
+            query.reject()
+
+    query.slots('''\
+          (GROUP_CONCAT(DISTINCT STR(?l); separator=" || ") AS ?labels)
+          (SAMPLE(?c) AS ?comment) (SAMPLE(?r) AS ?rng) WHERE {
+          GRAPH $graph {
+            { $rowclass rdfs:subClassOf* ?d . ?p rdfs:domain ?d . BIND(1 AS ?hop) }
+            UNION { ?p rdfs:domain owl:Thing . BIND(3 AS ?hop) }
+            UNION { ?p a ?t . $namespace BIND(1 AS ?hop) }
+            UNION {
+              { { $rowclass rdfs:subClassOf* ?d0 . ?p0 rdfs:domain ?d0 }
+                UNION { ?p0 rdfs:domain owl:Thing } }
+              ?p0 rdfs:range ?d . FILTER(isIRI(?d) && ?d != owl:Thing)
+              ?p rdfs:domain ?d . BIND(2 AS ?hop)
+            }
+            UNION {
+              { { $rowclass rdfs:subClassOf* ?d1 . ?q rdfs:domain ?d1 }
+                UNION {
+                  { { $rowclass rdfs:subClassOf* ?d2 . ?q0 rdfs:domain ?d2 }
+                    UNION { ?q0 rdfs:domain owl:Thing } }
+                  ?q0 rdfs:range ?d3 . FILTER(isIRI(?d3) && ?d3 != owl:Thing)
+                  ?q rdfs:domain ?d3
+                } }
+              ?p rdfs:subPropertyOf ?q . BIND(2 AS ?hop)
+            }
+            ?p a ?t . VALUES ?t { owl:ObjectProperty owl:DatatypeProperty }
+            $scope
+            OPTIONAL { ?p rdfs:label ?l . FILTER(LANG(?l) IN ("it", "en", "")) }
+            OPTIONAL { ?p rdfs:comment ?c . FILTER(LANG(?c) = "it") }
+            OPTIONAL { ?p rdfs:range ?r . FILTER(isIRI(?r)) }
+          }
+        } GROUP BY ?p ?t ORDER BY ?p ?t LIMIT 2001
+        ''', graph=query.iri, rowclass=class_iri, namespace=class_namespace, scope=scope)
+    return 'PROPERTY'
+
+
+def _hl_classes(query):
+    query.slots('''\
+          (SAMPLE(?c) AS ?comment) WHERE {
+          GRAPH $graph {
+            ?k a owl:Class .
+            FILTER$namespace
+            $scope
+            OPTIONAL { ?k rdfs:label ?l . FILTER(LANG(?l) IN ("it", "en", "")) }
+            OPTIONAL { ?k rdfs:comment ?c . FILTER(LANG(?c) = "it") }
+          }
+        } GROUP BY ?k ORDER BY ?k LIMIT 2001
+        ''', graph=query.iri, namespace=lambda: query.prefixes('?k', maximum=1), scope=lambda: query.scope('?k'))
+    return 'CLASS'
+
+
+def _hl_values(query):
+    query.take('  GRAPH ')
+    query.iri()
+    query.take(' {\n    { ?x skos:prefLabel ?lab ; skos:inScheme ?scheme .\n      ')
+    text_start = query.offset
+    alternatives, native = query.fulltext('?lab', '', samples=True)
+    text = query.query[text_start:query.offset]
+    query.take('\n      FILTER(LCASE(STR(?lab)) IN (')
+    labels = query.literal_list(2 * _MAX_VALUES)
+    query.take('))\n      BIND("concept" AS ?kind)\n      ?x a ?ct . ')
+    scope = query.scope('?ct')
+    query.take(' FILTER(?ct != skos:Concept)\n    }\n    UNION {\n'
+               '      ?x skos:notation ?lab ; skos:inScheme ?scheme .\n      FILTER(STR(?lab) IN (')
+    raw = query.literal_list(_MAX_VALUES)
+    if len(set(raw)) != len(raw) or any(not v or v.strip(_JAVA_WHITESPACE) != v or _utf16_length(v) > 128
+                                      or any(category(c) == 'Cc' for c in v) for v in raw):
+        query.reject()
+    lowered = [v.lower() for v in raw]
+    expected_labels = list(dict.fromkeys([_strip_accents(v.replace('_', ' ')) for v in lowered] + lowered))
+    tokens = dict.fromkeys(word for value in raw for word in _italian_tokens(value)
+                           if len(word) >= 3 and not word.isdigit())
+    expected = tuple((_stem(word),) for word in list(tokens)[:_MAX_SAMPLE_WORDS])
+    if labels != expected_labels or alternatives != _project_words(expected, native):
+        query.reject()
+    query.take('))\n      BIND("notation" AS ?kind)\n      ?x a ?ct . ')
+    if query.scope('?ct') != scope:
+        query.reject()
+    query.take(' FILTER(?ct != skos:Concept)\n    }\n    UNION {\n'
+               '      ?x a owl:Class ; rdfs:label ?lab .\n      ')
+    query.take(text)
+    query.take('\n      BIND("class" AS ?kind)\n      ')
+    if query.scope('?x') != scope:
+        query.reject()
+    query.take('\n    }\n  }\n} ORDER BY ?kind ?x ?lab LIMIT 200\n')
+    return 'CONCEPT'
+
+
+_DESCRIPTION = '?resource rdfs:comment|skos:definition ?description .'
+_DESCRIPTION_TEST = 'isLiteral(?description) && CONTAINS(LCASE(STR(?description)),'
+
+
+def _standalone_terms(query, resource_scope):
+    phrase = query.accept(' BIND(IF(CONTAINS(LCASE(STR(COALESCE(?label,?resource))),LCASE(')
+    if phrase:
+        value = query.literal()
+        words = list(_words(value))
+        if (not value.strip(_JAVA_WHITESPACE) or len(words) > 1 or '\n' in value or '\r' in value
+                or any(normalize('NFC', word.lower()) in _METALANGUAGE for word in words)):
+            query.reject()
+        term = f'LCASE({_jena_literal(value)})'
+        query.take(f')),1,0) AS ?labelMatchCount) OPTIONAL {{ {_DESCRIPTION}'
+                   f' FILTER({_DESCRIPTION_TEST}{term})) }}'
+                   ' BIND(IF(?labelMatchCount=0 && BOUND(?description),1,0) AS ?descriptionMatchCount)'
+                   ' BIND(?labelMatchCount + ?descriptionMatchCount >= 1 AS ?legacyMatch)')
+        return [value], False
+
+    query.take(' BIND(')
+    terms = []
+    for _ in range(_MAX_DISCOVERY_WORDS):
+        query.take('IF(CONTAINS(?searchLabel,')
+        term = query.literal()
+        if list(_words(term)) != [term] or term != term.lower() or term in _STOP_WORDS or normalize('NFC', term) in _METALANGUAGE:
+            query.reject()
+        terms.append(term)
+        query.take('),1,0)')
+        if not query.accept(' + '):
+            break
+    else:
+        query.reject()
+    if len(set(terms)) != len(terms):
+        query.reject()
+    literals = [_jena_literal(term) for term in terms]
+    hits = ' '.join(
+        f'(MAX(IF(CONTAINS(?searchDescription,{literal}),1,0)) AS ?descriptionHit{index})'
+        for index, literal in enumerate(literals)
+    )
+    descriptions = ' + '.join(
+        f'IF(CONTAINS(?searchLabel,{literal}),0,COALESCE(?descriptionHit{index},0))'
+        for index, literal in enumerate(literals)
+    )
+    query.take(' AS ?labelMatchCount)'
+               f' OPTIONAL {{ SELECT ?resource {hits} WHERE {{ {resource_scope} {_DESCRIPTION}'
+               ' FILTER(isLiteral(?description)) BIND(LCASE(STR(?description)) AS ?searchDescription)'
+               ' } GROUP BY ?resource }'
+               f' BIND({descriptions} AS ?descriptionMatchCount)'
+               ' BIND(?labelMatchCount + ?descriptionMatchCount AS ?matchCount) BIND(?matchCount >= ')
+    minimum = range(1, len(terms) + 1) if len(terms) >= 3 else (1,)
+    query.choose({n: f'{n} AS ?legacyMatch)' for n in minimum})
+    return terms, True
+
+
+def _standalone_ranking(query, terms):
+    query.take(_NORMALIZE_LABEL_JENA + ' BIND(')
+    languages = set()
+    for index in range(_MAX_LANGUAGE_POINTS):
+        if not query.accept('IF(LCASE(COALESCE(LANG(?label),""))='):
+            break
+        language = query.literal()
+        if not _LANGUAGE.fullmatch(language) or language in languages:
+            query.reject()
+        languages.add(language)
+        query.take(f',{_MAX_LANGUAGE_POINTS - index},')
+    query.take('0' + ')' * len(languages) + ' AS ?languagePoints)')
+    intent = _SPACE_RUN.sub(' ', ' '.join(terms)).strip(' \x1c\x1d\x1e\x1f').lower()
+    literal = _jena_literal(intent)
+    compact = _jena_literal(intent.replace(' ', ''))
+    regex_intent = _REGEX_META.sub(lambda m: '\\' + m[0], intent)
+    word_pattern = _jena_literal(f'(^|{_NON_WORD}){regex_intent}($|{_NON_WORD})')
+    query.take(f'{_QUALITY_START}{compact},95,IF(STRSTARTS(?normalizedLabel,{literal}),80,'
+               f'IF(REGEX(?normalizedLabel,{word_pattern}),65,'
+               f'IF(CONTAINS(?normalizedLabel,{literal}),50,20)))) AS ?labelQuality)')
+
+
+def _standalone(query):
+    query.take(' ?legacyMatch ?matchedComment ?score FROM ')
+    query.iri()
+    query.take(' WHERE { ')
+    scope_start = query.offset
+    artifact = query.choose(PATTERNS)
+    data_column = artifact in ('PROPERTY', 'RELATIONSHIP')
+    scope = query.scope('?resource', metadata=data_column)
+    resource_scope = query.query[scope_start:query.offset]
+    query.take(' FILTER(isIRI(?resource)) OPTIONAL { ?resource rdfs:label|skos:prefLabel ?label }'
+               ' BIND(LCASE(STR(COALESCE(?label,""))) AS ?searchLabel)')
+    terms, by_words = _standalone_terms(query, resource_scope)
+    if sum(_utf16_length(term.replace('i\u0307', '\u0130') if by_words else term)
+           for term in terms) > query.max_intent_chars:
+        raise ProviderRequestDenied('INTENT_INVALID')
+    _standalone_ranking(query, terms)
+    phrase_alts = () if by_words else _phrase_alternatives(terms[0])
+    if query.accept(' OPTIONAL { SELECT ?resource (MAX(?fullTextScore) AS ?providerScore)'):
+        query.take(' (GROUP_CONCAT(DISTINCT IF(?p IN (rdfs:comment,skos:definition),STR(?searchLiteral),"");separator=" " )'
+                   ' AS ?matchedComment) WHERE { ' + PATTERNS[artifact] + ' '
+                   '?resource ?p ?searchLiteral . FILTER(isLiteral(?searchLiteral))'
+                   f' {_TEXT_PREDICATES} ')
+        if query.scope('?resource', metadata=data_column) != scope:
+            query.reject()
+        query.take(' ')
+        alternatives, native = query.fulltext('?searchLiteral', '?fullTextScore')
+        if not by_words and alternatives != _project_words(phrase_alts, native):
+            query.reject()
+        query.take(' } GROUP BY ?resource }'
+                   ' BIND(IF(?legacyMatch,1,0) + COALESCE(?providerScore/(1+?providerScore),0) AS ?score)'
+                   ' FILTER(?legacyMatch || BOUND(?providerScore))')
+    else:
+        if phrase_alts or (by_words and any(next(_italian_tokens(term), None) for term in terms)):
+            query.reject()
+        query.take(' BIND(0 AS ?score) FILTER(?legacyMatch)')
+    query.take(' } ORDER BY DESC(?score) ')
+    if by_words:
+        query.take('DESC(?matchCount) DESC(?labelMatchCount) DESC(?languagePoints) DESC(?labelQuality)')
+    else:
+        query.take('DESC(?labelMatchCount) DESC(?labelQuality) DESC(?languagePoints)')
+    query.take(' STRLEN(?searchLabel) ?resource ?label LIMIT 50')
+    return artifact
+
+
+def _new_search_form(query, max_intent_chars):
+    wire = _DiscoveryQuery(query, max_intent_chars)
+    if wire.accept(_HL_PREFIX):
+        templates = {_HL_SELECT: _hl_text, _PROFILE_SELECT: _hl_properties,
+                     _CLASSES_SELECT: _hl_classes, _VALUES_SELECT: _hl_values}
+        select = wire.choose({select: select for select in templates})
+        artifact, row_limit = templates[select](wire), _SEARCH_LIMITS[select]
+    else:
+        wire.take(PREFIX + _STANDALONE_SELECT)
+        artifact, row_limit = _standalone(wire), 50
+    if wire.offset != len(query):
+        wire.reject()
+    return {'artifactType': artifact, 'query': query, 'rowLimit': row_limit}
+
+
 def _form(body, max_bytes, fields):
     if type(max_bytes) is not int or not 1 <= max_bytes <= 65536:
         raise ProviderRequestDenied('REQUEST_LIMIT_INVALID')
@@ -227,7 +771,7 @@ def validate_search_form(body, *, max_bytes, max_intent_chars):
         start = head + _KEYWORD_START
         if query.startswith(start) and _matches_keyword_search(query, len(start), max_intent_chars):
             return {'artifactType': artifact_type, 'query': query}
-    raise ProviderRequestDenied('SEARCH_GRAMMAR_REJECTED')
+    return _new_search_form(query, max_intent_chars)
 
 
 def validate_fetch_form(body, *, max_bytes, namespace_prefixes):

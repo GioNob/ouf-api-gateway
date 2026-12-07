@@ -1,0 +1,13 @@
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?k (GROUP_CONCAT(DISTINCT STR(?l); separator=" || ") AS ?labels)
+  (SAMPLE(?c) AS ?comment) WHERE {
+  GRAPH <https://example.test/graphs/test-ontopia> {
+    ?k a owl:Class .
+    FILTER(STRSTARTS(STR(?k), "https://w3id.org/italia/onto/School/"))
+    FILTER(isIRI(?k)) FILTER((STRSTARTS(STR(?k), "https://w3id.org/italia/onto/") && STRLEN(STR(?k)) > STRLEN("https://w3id.org/italia/onto/"))) FILTER(!(STRSTARTS(STR(?k), "https://w3id.org/italia/onto/ADMS/") || STRSTARTS(STR(?k), "https://w3id.org/italia/onto/NDC/") || STRSTARTS(STR(?k), "https://w3id.org/italia/onto/dcatapit/") || STRSTARTS(STR(?k), "http://dati.gov.it/onto/dcatapit#")))
+    OPTIONAL { ?k rdfs:label ?l . FILTER(LANG(?l) IN ("it", "en", "")) }
+    OPTIONAL { ?k rdfs:comment ?c . FILTER(LANG(?c) = "it") }
+  }
+} GROUP BY ?k ORDER BY ?k LIMIT 2001

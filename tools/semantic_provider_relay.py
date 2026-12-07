@@ -164,7 +164,8 @@ def search(binding, body, *, resolver=socket.getaddrinfo, connection_factory=Pin
     try:
         payload = json.loads(response.body)
         rows = payload['results']['bindings']
-        if not isinstance(rows, list) or len(rows) > 50 or any(not isinstance(row, dict) for row in rows):
+        if (not isinstance(rows, list) or len(rows) > admitted.get('rowLimit', 50)
+                or any(not isinstance(row, dict) for row in rows)):
             raise ValueError()
     except (ValueError, KeyError, TypeError):
         raise RelayDenied('PROVIDER_SEARCH_RESULT_INVALID') from None

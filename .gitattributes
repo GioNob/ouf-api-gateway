@@ -3,4 +3,5 @@ contracts/ouf-value-maps-v1.json -text
 contracts/mcp-capabilities.json -text
 contracts/mcp-capabilities-predecessor.json -text
 contracts/mcp-picker-capabilities.json -text
+tests/fixtures/semantic-hlazy-queries/*.rq text eol=lf
 contracts/mcp-discovery-review-capabilities.json -text

@@ -9,8 +9,19 @@ python3 -m json.tool schemas/mcp-gateway-dispatch-v1.json >/dev/null
 python3 -m json.tool schemas/mcp-gateway-recovery-v1.json >/dev/null
 grep -q '"configurationSha256"' generated/apisix-routes.json
 grep -q '"x-ouf-recovery-binding"' generated/apisix-routes.json
-# PR #57 pins this exact SPARQL query prefix in the southbound provider.
-allowed="tools/semantic_provider_boundary.py:HEAD = 'SELECT DISTINCT ?resource ?label WHERE { '"
+# Pin the southbound provider grammar while checking for domain/storage logic.
+allowed=$(cat <<'EOF'
+tools/semantic_provider_boundary.py:HEAD = 'SELECT DISTINCT ?resource ?label WHERE { '
+tools/semantic_provider_boundary.py:_HL_SELECT = 'SELECT ?resource ?t ?p ?label ?rng ?score WHERE {\n'
+tools/semantic_provider_boundary.py:_PROFILE_SELECT = 'SELECT ?p ?t (MIN(?hop) AS ?h)\n'
+tools/semantic_provider_boundary.py:_CLASSES_SELECT = 'SELECT ?k (GROUP_CONCAT(DISTINCT STR(?l); separator=" || ") AS ?labels)\n'
+tools/semantic_provider_boundary.py:_VALUES_SELECT = 'SELECT ?x ?kind ?scheme ?lab ?ct WHERE {\n'
+tools/semantic_provider_boundary.py:_STANDALONE_SELECT = 'SELECT DISTINCT ?resource ?label ?descriptionMatchCount'
+tools/semantic_provider_boundary.py:    'ontologia ontologie ontology ontologies ontopia vocabolario vocabolari vocabulary vocabularies '
+tools/semantic_provider_boundary.py:               f' OPTIONAL {{ SELECT ?resource {hits} WHERE {{ {resource_scope} {_DESCRIPTION}'
+tools/semantic_provider_boundary.py:    if query.accept(' OPTIONAL { SELECT ?resource (MAX(?fullTextScore) AS ?providerScore)'):
+EOF
+)
 if matches=$(rg --no-line-number --with-filename --no-heading --color never --path-separator '\x2f' '(jdbc:|SELECT |INSERT |UPDATE |DELETE FROM|canonicalType|semanticMapping|ontology)' tools ouf-config schemas); then
   if [[ "$matches" != "$allowed" ]]; then
     printf '%s\n' "$matches" >&2

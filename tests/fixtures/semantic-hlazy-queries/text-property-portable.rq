@@ -1,0 +1,14 @@
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?resource ?t ?p ?label ?rng ?score WHERE {
+  GRAPH <https://example.test/graphs/test-ontopia> {
+    VALUES ?t { owl:ObjectProperty owl:DatatypeProperty owl:Class }
+    ?resource a ?t ; ?p ?label .
+    FILTER(isLiteral(?label))
+    FILTER(?p IN (rdfs:label, rdfs:comment, skos:prefLabel, skos:definition))
+    FILTER(isIRI(?resource)) FILTER((STRSTARTS(STR(?resource), "https://w3id.org/italia/onto/") && STRLEN(STR(?resource)) > STRLEN("https://w3id.org/italia/onto/"))) FILTER(!(STRSTARTS(STR(?resource), "https://w3id.org/italia/onto/ADMS/") || STRSTARTS(STR(?resource), "https://w3id.org/italia/onto/NDC/") || STRSTARTS(STR(?resource), "https://w3id.org/italia/onto/dcatapit/") || STRSTARTS(STR(?resource), "http://dati.gov.it/onto/dcatapit#")))
+    BIND(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(LCASE(STR(?label)), "[àáâä]", "a"), "[èéêë]", "e"), "[ìíîï]", "i"), "[òóôö]", "o"), "[ùúûü]", "u") AS ?normalizedText) BIND((IF((CONTAINS(?normalizedText, "gestion")), 1, 0)) * IF(?p IN (rdfs:label, skos:prefLabel), 3, 1) AS ?score) FILTER(?score > 0)
+    OPTIONAL { ?resource rdfs:range ?rng . FILTER(isIRI(?rng)) }
+  }
+} ORDER BY DESC(?score) ?resource ?p ?label ?rng LIMIT 400
