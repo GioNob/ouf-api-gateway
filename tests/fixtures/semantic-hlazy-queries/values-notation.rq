@@ -1,0 +1,25 @@
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?x ?kind ?scheme ?lab ?ct WHERE {
+  GRAPH <https://example.test/graphs/test-ontopia> {
+    { ?x skos:prefLabel ?lab ; skos:inScheme ?scheme .
+      FILTER(false)
+      FILTER(LCASE(STR(?lab)) IN ("032006"))
+      BIND("concept" AS ?kind)
+      ?x a ?ct . FILTER(isIRI(?ct)) FILTER((STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/") && STRLEN(STR(?ct)) > STRLEN("https://w3id.org/italia/onto/"))) FILTER(!(STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/ADMS/") || STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/NDC/") || STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/dcatapit/") || STRSTARTS(STR(?ct), "http://dati.gov.it/onto/dcatapit#"))) FILTER(?ct != skos:Concept)
+    }
+    UNION {
+      ?x skos:notation ?lab ; skos:inScheme ?scheme .
+      FILTER(STR(?lab) IN ("032006"))
+      BIND("notation" AS ?kind)
+      ?x a ?ct . FILTER(isIRI(?ct)) FILTER((STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/") && STRLEN(STR(?ct)) > STRLEN("https://w3id.org/italia/onto/"))) FILTER(!(STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/ADMS/") || STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/NDC/") || STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/dcatapit/") || STRSTARTS(STR(?ct), "http://dati.gov.it/onto/dcatapit#"))) FILTER(?ct != skos:Concept)
+    }
+    UNION {
+      ?x a owl:Class ; rdfs:label ?lab .
+      FILTER(false)
+      BIND("class" AS ?kind)
+      FILTER(isIRI(?x)) FILTER((STRSTARTS(STR(?x), "https://w3id.org/italia/onto/") && STRLEN(STR(?x)) > STRLEN("https://w3id.org/italia/onto/"))) FILTER(!(STRSTARTS(STR(?x), "https://w3id.org/italia/onto/ADMS/") || STRSTARTS(STR(?x), "https://w3id.org/italia/onto/NDC/") || STRSTARTS(STR(?x), "https://w3id.org/italia/onto/dcatapit/") || STRSTARTS(STR(?x), "http://dati.gov.it/onto/dcatapit#")))
+    }
+  }
+} ORDER BY ?kind ?x ?lab LIMIT 200

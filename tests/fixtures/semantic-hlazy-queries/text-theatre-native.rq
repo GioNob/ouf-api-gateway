@@ -1,0 +1,14 @@
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?resource ?t ?p ?label ?rng ?score WHERE {
+  GRAPH <https://example.test/graphs/test-ontopia> {
+    VALUES ?t { owl:Class }
+    ?resource a ?t ; ?p ?label .
+    FILTER(isLiteral(?label))
+    FILTER(?p IN (rdfs:label, rdfs:comment, skos:prefLabel, skos:definition))
+    FILTER(isIRI(?resource)) FILTER((STRSTARTS(STR(?resource), "https://w3id.org/italia/onto/") && STRLEN(STR(?resource)) > STRLEN("https://w3id.org/italia/onto/")) || (STRSTARTS(STR(?resource), "http://dati.beniculturali.it/cis/") && STRLEN(STR(?resource)) > STRLEN("http://dati.beniculturali.it/cis/")))
+    ?label bif:contains "'teatr*' OR 'theatr*' OR 'theater'" OPTION (score ?textScore) . BIND(?textScore * IF(?p IN (rdfs:label, skos:prefLabel), 3, 1) AS ?score)
+    OPTIONAL { ?resource rdfs:range ?rng . FILTER(isIRI(?rng)) }
+  }
+} ORDER BY DESC(?score) ?resource ?p ?label ?rng LIMIT 400

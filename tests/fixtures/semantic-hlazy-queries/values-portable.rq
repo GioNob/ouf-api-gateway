@@ -1,0 +1,25 @@
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?x ?kind ?scheme ?lab ?ct WHERE {
+  GRAPH <https://example.test/graphs/test-ontopia> {
+    { ?x skos:prefLabel ?lab ; skos:inScheme ?scheme .
+      BIND(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(LCASE(STR(?lab)), "[àáâä]", "a"), "[èéêë]", "e"), "[ìíîï]", "i"), "[òóôö]", "o"), "[ùúûü]", "u") AS ?normalizedText) BIND((IF((CONTAINS(?normalizedText, "citt")), 1, 0) + IF((CONTAINS(?normalizedText, "secondari")), 1, 0) + IF((CONTAINS(?normalizedText, "prim")), 1, 0) + IF((CONTAINS(?normalizedText, "grad")), 1, 0) + IF((CONTAINS(?normalizedText, "test")), 1, 0) + IF((CONTAINS(?normalizedText, "citat")), 1, 0) + IF((CONTAINS(?normalizedText, "slash")), 1, 0)) AS ?portableMatches) FILTER(?portableMatches > 0)
+      FILTER(LCASE(STR(?lab)) IN ("citta", "secondaria primo grado", "testo \"citato\" con \\ slash", "città", "secondaria_primo_grado"))
+      BIND("concept" AS ?kind)
+      ?x a ?ct . FILTER(isIRI(?ct)) FILTER((STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/") && STRLEN(STR(?ct)) > STRLEN("https://w3id.org/italia/onto/"))) FILTER(!(STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/ADMS/") || STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/NDC/") || STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/dcatapit/") || STRSTARTS(STR(?ct), "http://dati.gov.it/onto/dcatapit#"))) FILTER(?ct != skos:Concept)
+    }
+    UNION {
+      ?x skos:notation ?lab ; skos:inScheme ?scheme .
+      FILTER(STR(?lab) IN ("Città", "secondaria_primo_grado", "città", "Testo \"citato\" con \\ slash"))
+      BIND("notation" AS ?kind)
+      ?x a ?ct . FILTER(isIRI(?ct)) FILTER((STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/") && STRLEN(STR(?ct)) > STRLEN("https://w3id.org/italia/onto/"))) FILTER(!(STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/ADMS/") || STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/NDC/") || STRSTARTS(STR(?ct), "https://w3id.org/italia/onto/dcatapit/") || STRSTARTS(STR(?ct), "http://dati.gov.it/onto/dcatapit#"))) FILTER(?ct != skos:Concept)
+    }
+    UNION {
+      ?x a owl:Class ; rdfs:label ?lab .
+      BIND(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(LCASE(STR(?lab)), "[àáâä]", "a"), "[èéêë]", "e"), "[ìíîï]", "i"), "[òóôö]", "o"), "[ùúûü]", "u") AS ?normalizedText) BIND((IF((CONTAINS(?normalizedText, "citt")), 1, 0) + IF((CONTAINS(?normalizedText, "secondari")), 1, 0) + IF((CONTAINS(?normalizedText, "prim")), 1, 0) + IF((CONTAINS(?normalizedText, "grad")), 1, 0) + IF((CONTAINS(?normalizedText, "test")), 1, 0) + IF((CONTAINS(?normalizedText, "citat")), 1, 0) + IF((CONTAINS(?normalizedText, "slash")), 1, 0)) AS ?portableMatches) FILTER(?portableMatches > 0)
+      BIND("class" AS ?kind)
+      FILTER(isIRI(?x)) FILTER((STRSTARTS(STR(?x), "https://w3id.org/italia/onto/") && STRLEN(STR(?x)) > STRLEN("https://w3id.org/italia/onto/"))) FILTER(!(STRSTARTS(STR(?x), "https://w3id.org/italia/onto/ADMS/") || STRSTARTS(STR(?x), "https://w3id.org/italia/onto/NDC/") || STRSTARTS(STR(?x), "https://w3id.org/italia/onto/dcatapit/") || STRSTARTS(STR(?x), "http://dati.gov.it/onto/dcatapit#")))
+    }
+  }
+} ORDER BY ?kind ?x ?lab LIMIT 200

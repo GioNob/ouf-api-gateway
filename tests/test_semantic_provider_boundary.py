@@ -1,9 +1,11 @@
+import json
+from pathlib import Path
 from urllib.parse import parse_qs, urlencode
 
 import pytest
 
 from tools import semantic_provider_relay as relay
-from tools.semantic_provider_boundary import ProviderRequestDenied, validate_search_form
+from tools.semantic_provider_boundary import ProviderRequestDenied, validate_fetch_form, validate_search_form
 
 
 # Transcribed from ffa81696 (SchemaGovProvider.searchTerms/query and
@@ -112,6 +114,22 @@ def test_search_admits_semantic_queries(query, artifact_type):
     assert validate_search_form(search_form(query), max_bytes=65536, max_intent_chars=2000) == {
         'artifactType': artifact_type, 'query': query,
     }
+
+
+@pytest.mark.parametrize(('artifact_type', 'pattern'), [
+    ('CLASS', '?resource a owl:Class .'),
+    ('PROPERTY', 'VALUES ?kind { owl:ObjectProperty owl:DatatypeProperty } ?resource a ?kind .'),
+    ('RELATIONSHIP', '?resource a owl:ObjectProperty .'),
+    ('CONCEPT', '?resource a skos:Concept .'),
+    ('VOCABULARY', '?resource a skos:ConceptScheme .'),
+    ('ONTOLOGY', '?resource a owl:Ontology .'),
+])
+def test_search_preserves_both_predecessor_forms_for_each_artifact_type(artifact_type, pattern):
+    for query in (PHRASE.replace('?resource a owl:Ontology .', pattern),
+                  SINGLE_KEYWORD.replace('?resource a owl:Class .', pattern)):
+        assert validate_search_form(search_form(query), max_bytes=65536, max_intent_chars=2000) == {
+            'artifactType': artifact_type, 'query': query,
+        }
 
 
 @pytest.mark.parametrize(('original', 'changed'), [
@@ -259,3 +277,163 @@ def test_relay_exchanges_only_the_admitted_query(monkeypatch):
     with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
         relay.search(binding, search_form(keyword_query(('σ', 'σ'), 'σ ς')))
     assert calls == [{'query': [ADDRESS], 'format': ['application/sparql-results+json']}]
+
+
+GOLD = Path(__file__).with_name('fixtures') / 'semantic-hlazy-queries'
+GOLD_FORMS = {
+    'profile-classes-culture': ('CLASS', 2001),
+    'profile-classes-school': ('CLASS', 2001),
+    'profile-properties-culture': ('PROPERTY', 2001),
+    'profile-properties-school': ('PROPERTY', 2001),
+    'standalone-address-native': ('CLASS', 50),
+    'standalone-address-portable': ('CLASS', 50),
+    'standalone-denomination-native': ('PROPERTY', 50),
+    'standalone-quoted-identifier': ('CLASS', 50),
+    'standalone-stop-word': ('CLASS', 50),
+    'standalone-theatre-eight-words': ('CLASS', 50),
+    'text-class-resolution-native': ('CLASS', 400),
+    'text-pec-portable': ('PROPERTY', 400),
+    'text-property-portable': ('PROPERTY', 400),
+    'text-theatre-native': ('CLASS', 400),
+    'values-native': ('CONCEPT', 200),
+    'values-notation': ('CONCEPT', 200),
+    'values-portable': ('CONCEPT', 200),
+}
+
+
+def gold_query(name):
+    # Keep wire whitespace intact, including the text-block final newline.
+    return (GOLD / f'{name}.rq').read_bytes().decode('utf-8')
+
+
+def admit(query, max_intent_chars=2000):
+    return validate_search_form(search_form(query), max_bytes=65536, max_intent_chars=max_intent_chars)
+
+
+@pytest.mark.parametrize('name', sorted(GOLD_FORMS.keys() | {path.stem for path in GOLD.glob('*.rq')}))
+def test_search_admits_gold_queries(name):
+    artifact, limit = GOLD_FORMS[name]
+    query = gold_query(name)
+    assert admit(query) == {'artifactType': artifact, 'query': query, 'rowLimit': limit}
+
+
+@pytest.mark.parametrize(('name', 'original', 'replacement'), [
+    ('text-theatre-native', '    FILTER(isLiteral(?label))', '    SERVICE <https://example.test/> { ?s ?p ?o }'),
+    ('text-theatre-native', 'SELECT ?resource', 'INSERT DATA { <https://example.test/s> a owl:Class } SELECT ?resource'),
+    ('text-theatre-native', 'LIMIT 400\n', 'LIMIT 400\nLOAD <https://example.test/data>'),
+    ('text-theatre-native', 'bif:contains', 'bif:containsOther'),
+    ('text-theatre-native', "'teatr*' OR", "'teatr*' NEAR"),
+    ('text-theatre-native', "'teatr*' OR", "'teatr**' OR"),
+    ('text-theatre-native', 'owl:Class }', 'owl:Class owl:Ontology }'),
+    ('text-theatre-native', 'LIMIT 400', 'LIMIT 401'),
+    ('text-theatre-native', '<https://example.test/graphs/test-ontopia>', '<file:///etc/onto>'),
+    ('text-theatre-native', '<https://example.test/graphs/test-ontopia>', '<https://name@example.test/onto>'),
+    ('text-theatre-native', '<https://example.test/graphs/test-ontopia>', '<https://example.test/onto?q=1>'),
+    ('text-theatre-native', 'http://dati.beniculturali.it/cis/', 'http://dati.beniculturali.it/cis'),
+    ('text-pec-portable', 'CONTAINS(?normalizedText, "pec")', r'CONTAINS(?normalizedText, "\u0070ec")'),
+    ('profile-properties-school', '<https://w3id.org/italia/onto/School/IstituzioneScolastica>', '<urn:school>'),
+    ('profile-properties-school', '<https://w3id.org/italia/onto/School/IstituzioneScolastica>',
+     '<https://w3id.org/italia/onto/School/AnotherClass>'),
+    ('profile-classes-school', 'LIMIT 2001', 'LIMIT 2000'),
+    ('standalone-address-native', '"Address"', r'"\u0041ddress"'),
+    ('standalone-address-native', "'address'", "'school'"),
+    ('standalone-address-native', 'DESC(?labelQuality) DESC(?languagePoints)', 'DESC(?languagePoints) DESC(?labelQuality)'),
+    ('standalone-theatre-eight-words', 'BIND(?matchCount >= 2 AS ?legacyMatch)', 'BIND(?matchCount >= 9 AS ?legacyMatch)'),
+    ('standalone-theatre-eight-words', 'BIND(IF(CONTAINS(?searchLabel,"teatro")',
+     'BIND(IF(CONTAINS(?searchLabel,"nono"),1,0) + IF(CONTAINS(?searchLabel,"teatro")'),
+    ('values-native', '"secondaria primo grado"', '"secondaria"'),
+    ('values-native', '?lab bif:contains', '?lab bif:search'),
+    ('values-notation', 'LIMIT 200', 'LIMIT 400'),
+    ('values-notation', '"032006"', r'"03200\u0036"'),
+])
+def test_search_rejects_changes_outside_the_templates(name, original, replacement):
+    query = gold_query(name)
+    assert original in query
+    with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+        admit(query.replace(original, replacement, 1))
+
+
+@pytest.mark.parametrize(('count', 'allowed'), [(8, True), (9, False)])
+def test_search_bounds_fulltext_roots(count, allowed):
+    query = gold_query('text-theatre-native').replace(
+        "'teatr*' OR 'theatr*' OR 'theater'", ' OR '.join(f"'term{i}'" for i in range(count)),
+    )
+    if allowed:
+        assert admit(query)['query'] == query
+    else:
+        with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+            admit(query)
+
+
+@pytest.mark.parametrize(('count', 'allowed'), [(32, True), (33, False)])
+def test_search_bounds_namespaces(count, allowed):
+    query = gold_query('text-theatre-native')
+    original = '(STRSTARTS(STR(?resource), "http://dati.beniculturali.it/cis/")' \
+        ' && STRLEN(STR(?resource)) > STRLEN("http://dati.beniculturali.it/cis/"))'
+    assert original in query
+    updated = ' || '.join(original.replace('cis/', f'namespace{i}/') for i in range(count - 1))
+    query = query.replace(original, updated)
+    if allowed:
+        assert admit(query)['query'] == query
+    else:
+        with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+            admit(query)
+
+
+@pytest.mark.parametrize(('count', 'allowed'), [(8, True), (9, False)])
+def test_search_bounds_sample_values(count, allowed):
+    query = gold_query('values-notation').replace('"032006"', ', '.join(f'"03200{i}"' for i in range(count)))
+    if allowed:
+        assert admit(query)['query'] == query
+    else:
+        with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+            admit(query)
+
+
+@pytest.mark.parametrize(('length', 'allowed'), [(2048, True), (2049, False)])
+def test_search_bounds_iri_length(length, allowed):
+    graph = 'https://example.test/'
+    query = gold_query('text-theatre-native').replace(
+        'https://example.test/graphs/test-ontopia', graph + 'g' * (length - len(graph)),
+    )
+    if allowed:
+        assert admit(query)['query'] == query
+    else:
+        with pytest.raises(ProviderRequestDenied, match='^SEARCH_GRAMMAR_REJECTED$'):
+            admit(query)
+
+
+@pytest.mark.parametrize('name', ['text-theatre-native', 'standalone-address-native'])
+def test_search_bounds_discovery_intent(name):
+    with pytest.raises(ProviderRequestDenied, match='^INTENT_INVALID$'):
+        admit(gold_query(name), max_intent_chars=3)
+
+
+@pytest.mark.parametrize(('name', 'limit'), [(None, 50), ('standalone-address-native', 50),
+    ('text-theatre-native', 400), ('values-native', 200), ('profile-properties-school', 2001),
+    ('profile-classes-school', 2001)])
+def test_relay_enforces_the_admitted_template_row_limit(monkeypatch, name, limit):
+    binding = relay.ProviderBinding('https://schema.example/sparql', ('https://vocab.example/',))
+    query = ADDRESS if name is None else gold_query(name)
+    count = limit
+
+    def exchange(binding, form, **options):
+        assert parse_qs(form.decode()) == {'query': [query], 'format': ['application/sparql-results+json']}
+        return relay.ProviderResponse(json.dumps({'results': {'bindings': [{}] * count}}).encode(),
+                                      'application/sparql-results+json')
+
+    monkeypatch.setattr(relay, 'exchange', exchange)
+    relay.search(binding, search_form(query))
+    count += 1
+    with pytest.raises(relay.RelayDenied, match='^PROVIDER_SEARCH_RESULT_INVALID$'):
+        relay.search(binding, search_form(query))
+
+
+def test_fetch_requires_the_installation_namespace_for_new_ontology():
+    prefix = 'http://dati.beniculturali.it/cis/'
+    uri = prefix + 'Theatre'
+    body = urlencode({'uri': uri}).encode()
+    ontopia = 'https://w3id.org/italia/onto/'
+    with pytest.raises(ProviderRequestDenied, match='^CANDIDATE_NAMESPACE_REJECTED$'):
+        validate_fetch_form(body, max_bytes=65536, namespace_prefixes=(ontopia,))
+    assert validate_fetch_form(body, max_bytes=65536, namespace_prefixes=(ontopia, prefix)) == {'canonicalUri': uri}

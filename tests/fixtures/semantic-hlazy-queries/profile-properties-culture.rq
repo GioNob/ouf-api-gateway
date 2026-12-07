@@ -1,0 +1,33 @@
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?p ?t (MIN(?hop) AS ?h)
+  (GROUP_CONCAT(DISTINCT STR(?l); separator=" || ") AS ?labels)
+  (SAMPLE(?c) AS ?comment) (SAMPLE(?r) AS ?rng) WHERE {
+  GRAPH <https://example.test/graphs/test-ontopia> {
+    { <http://dati.beniculturali.it/cis/Theatre> rdfs:subClassOf* ?d . ?p rdfs:domain ?d . BIND(1 AS ?hop) }
+    UNION { ?p rdfs:domain owl:Thing . BIND(3 AS ?hop) }
+    UNION { ?p a ?t . FILTER(STRSTARTS(STR(?p), "http://dati.beniculturali.it/cis/")) BIND(1 AS ?hop) }
+    UNION {
+      { { <http://dati.beniculturali.it/cis/Theatre> rdfs:subClassOf* ?d0 . ?p0 rdfs:domain ?d0 }
+        UNION { ?p0 rdfs:domain owl:Thing } }
+      ?p0 rdfs:range ?d . FILTER(isIRI(?d) && ?d != owl:Thing)
+      ?p rdfs:domain ?d . BIND(2 AS ?hop)
+    }
+    UNION {
+      { { <http://dati.beniculturali.it/cis/Theatre> rdfs:subClassOf* ?d1 . ?q rdfs:domain ?d1 }
+        UNION {
+          { { <http://dati.beniculturali.it/cis/Theatre> rdfs:subClassOf* ?d2 . ?q0 rdfs:domain ?d2 }
+            UNION { ?q0 rdfs:domain owl:Thing } }
+          ?q0 rdfs:range ?d3 . FILTER(isIRI(?d3) && ?d3 != owl:Thing)
+          ?q rdfs:domain ?d3
+        } }
+      ?p rdfs:subPropertyOf ?q . BIND(2 AS ?hop)
+    }
+    ?p a ?t . VALUES ?t { owl:ObjectProperty owl:DatatypeProperty }
+    FILTER(isIRI(?p)) FILTER((STRSTARTS(STR(?p), "https://w3id.org/italia/onto/") && STRLEN(STR(?p)) > STRLEN("https://w3id.org/italia/onto/")) || (STRSTARTS(STR(?p), "http://dati.beniculturali.it/cis/") && STRLEN(STR(?p)) > STRLEN("http://dati.beniculturali.it/cis/")))
+    OPTIONAL { ?p rdfs:label ?l . FILTER(LANG(?l) IN ("it", "en", "")) }
+    OPTIONAL { ?p rdfs:comment ?c . FILTER(LANG(?c) = "it") }
+    OPTIONAL { ?p rdfs:range ?r . FILTER(isIRI(?r)) }
+  }
+} GROUP BY ?p ?t ORDER BY ?p ?t LIMIT 2001
