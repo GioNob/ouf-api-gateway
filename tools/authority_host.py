@@ -244,8 +244,8 @@ def run(command, env):
 
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
-    if len(args) != 1 or args[0] not in (*CONFIG_FILES, 'source-api-adapter'):
-        print('expected one command: authority | iam-adapter | source-api-adapter', file=sys.stderr)
+    if len(args) != 1 or args[0] not in (*CONFIG_FILES, 'source-api-adapter', 'analysis-batch'):
+        print('expected one command: authority | iam-adapter | source-api-adapter | analysis-batch', file=sys.stderr)
         return 2
     if args[0] == 'source-api-adapter':
         path = os.environ.get('OUF_SOURCE_API_CONFIGURATION', '')
@@ -254,6 +254,13 @@ def main(argv=None):
             return 2
         return os.execv(sys.executable, [sys.executable, '-B', '-m', 'tools.source_api_adapter',
                                         '--configuration', path])
+    if args[0] == 'analysis-batch':
+        path = os.environ.get('OUF_ANALYSIS_BATCH_PROFILE', '')
+        if not Path(path).is_absolute():
+            print('OUF_ANALYSIS_BATCH_PROFILE must be an absolute path', file=sys.stderr)
+            return 2
+        return os.execv(sys.executable, [sys.executable, '-B', '-m', 'tools.analysis_batch_service',
+                                        '--profile', path])
     try:
         run(args[0], os.environ)
     except HostError as exc:

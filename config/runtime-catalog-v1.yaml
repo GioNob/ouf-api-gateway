@@ -20,6 +20,12 @@ entries:
   gateway.sourceApi.adapter.tlsCertificateFile: {type: string, unit: absolute TLS certificate path, default: null, minimum: null, maximum: null, scope: data-plane, environmentScope: installation, secretClassification: public, reload: restart}
   gateway.sourceApi.adapter.tlsPrivateKeyFile: {type: string, unit: custodied TLS key file reference, default: null, minimum: null, maximum: null, scope: data-plane, environmentScope: installation, secretClassification: reference, reload: restart}
   gateway.sourceApi.adapter.activePublicationsFile: {type: string, unit: absolute Onboarding evidence file path, default: null, minimum: null, maximum: null, scope: data-plane, environmentScope: installation, secretClassification: public, reload: request}
+  gateway.analysisBatch.profileFile: {type: string, unit: absolute JSON file path, default: null, minimum: null, maximum: null, scope: data-plane, environmentScope: installation, secretClassification: public, reload: restart}
+  gateway.analysisBatch.startKeyFile: &analysisBatchSigningKey {type: string, unit: absolute custodied HMAC key file path, default: null, minimum: null, maximum: null, scope: data-plane, environmentScope: installation, secretClassification: reference, reload: restart}
+  gateway.analysisBatch.bindingKeyFile: *analysisBatchSigningKey
+  gateway.analysisBatch.semanticReadKeyFile: *analysisBatchSigningKey
+  gateway.analysisBatch.semanticDiscoveryKeyFile: *analysisBatchSigningKey
+  gateway.analysisBatch.store: {type: string, unit: SQLite audit file path, default: null, minimum: null, maximum: null, scope: data-plane, environmentScope: installation, secretClassification: public, reload: restart}
   semanticProvider.quota.ceiling: {type: integer, unit: requests/route/window, default: 20, minimum: 1, maximum: 20, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
   semanticProvider.quota.windowSeconds: {type: integer, unit: seconds, default: 60, minimum: 60, maximum: 60, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
   semanticProvider.originLifetimeSeconds: {type: integer, unit: seconds, default: 30, minimum: 1, maximum: 30, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}

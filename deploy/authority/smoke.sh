@@ -7,8 +7,9 @@ root=$(mktemp -d)
 authority=
 adapter=
 source_api=
+analysis_batch=
 cleanup() {
-  for id in "$authority" "$adapter" "$source_api"; do
+  for id in "$authority" "$adapter" "$source_api" "$analysis_batch"; do
     if [[ -n "$id" ]]; then docker rm -f "$id" >/dev/null; fi
   done
   if [[ -d "$root/source-api" ]]; then
@@ -19,7 +20,7 @@ cleanup() {
 trap cleanup EXIT
 # Name the failing check and show the captured container output (no secrets are logged).
 trap 'echo "::error::smoke failed at line $LINENO"; for f in "$root"/*.log; do [[ -f $f ]] && { echo "== $f"; cat "$f"; }; done' ERR
-mkdir -p "$root"/{pki,config,authority-store,iam-store}
+mkdir -p "$root"/{pki,config,authority-store,iam-store,batch-pki,batch-secret}
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=fixture-ca \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$root/ca.key" -out "$root/pki/ca.pem" 2>/dev/null
@@ -37,8 +38,11 @@ issue() {
 issue server serverAuth DNS:localhost
 issue gateway clientAuth URI:urn:fixture:gateway
 issue observer clientAuth URI:urn:fixture:observer
+issue batch-mcp clientAuth URI:urn:fixture:batch-mcp
+issue batch-relay clientAuth URI:urn:fixture:batch-relay
 openssl verify -x509_strict -purpose sslserver -CAfile "$root/pki/ca.pem" "$root/pki/server.pem"
-openssl verify -x509_strict -purpose sslclient -CAfile "$root/pki/ca.pem" "$root/pki/gateway.pem" "$root/pki/observer.pem"
+openssl verify -x509_strict -purpose sslclient -CAfile "$root/pki/ca.pem" \
+  "$root"/pki/{gateway,observer,batch-mcp,batch-relay}.pem
 python -m deploy.authority.smoke_config "$root"
 
 # Give the service group read access only to the material it needs.
@@ -48,7 +52,8 @@ openssl rand -hex 32 > "$root/iam-secret/resource-server"
 cp "$root"/pki/{server.pem,server.key,ca.pem} "$root/server/"
 cp "$root"/server/* "$root/authority-pki/"
 cp "$root"/pki/{gateway.pem,gateway.key} "$root/authority-pki/"
-for dir in "$root"/{server,authority-pki,config,authority-store,iam-store,authority-secret,iam-secret}; do
+cp "$root"/pki/{server.pem,server.key,ca.pem,gateway.pem,gateway.key} "$root/batch-pki/"
+for dir in "$root"/{server,authority-pki,config,authority-store,iam-store,authority-secret,iam-secret,batch-pki,batch-secret}; do
   sudo chgrp -R 65532 "$dir"
   chmod -R g+rX "$dir"
 done
@@ -212,3 +217,38 @@ if ! expect_ready 204 "$source_api" --cacert "$root/pki/source-api.pem"; then
   docker logs "$source_api"
   exit 1
 fi
+
+# D-104. All peers are offline. Resolve the fixture names to the container's own
+# loopback so the readiness probe never uses external DNS.
+batch_mounts=(-v "$root/config:/config:ro" -v "$root/batch-pki:/pki:ro" -v "$root/batch-secret:/credential:ro")
+batch_hosts=()
+for peer in authorization rights mcp-state semantic; do
+  batch_hosts+=(--add-host "$peer.invalid:127.0.0.1")
+done
+rc=0
+timeout 20 docker run --rm "${hardened[@]}" "$image" analysis-batch extra >"$root/batch-args.log" 2>&1 || rc=$?
+[[ $rc == 2 ]]
+grep -Fxq 'expected one command: authority | iam-adapter | source-api-adapter | analysis-batch' "$root/batch-args.log"
+rc=0
+timeout 20 docker run --rm "${hardened[@]}" -e OUF_ANALYSIS_BATCH_PROFILE=relative.json \
+  "$image" analysis-batch >"$root/batch-profile.log" 2>&1 || rc=$?
+[[ $rc == 2 ]]
+grep -Fxq 'OUF_ANALYSIS_BATCH_PROFILE must be an absolute path' "$root/batch-profile.log"
+analysis_batch=$(docker run -d -p 127.0.0.1::8443 "${hardened[@]}" --user 65532:65532 \
+  "${batch_mounts[@]}" "${batch_hosts[@]}" -e OUF_ANALYSIS_BATCH_PROFILE=/config/analysis-batch.json \
+  "$image" analysis-batch)
+batch_url=$(url "$analysis_batch")
+for attempt in {1..30}; do
+  live=$(curl "${curl_opts[@]}" --tlsv1.3 -o "$root/body" -w '%{http_code}' "$batch_url/health/live") || true
+  if [[ $live == 204 ]]; then break; fi
+  if [[ $(docker inspect -f '{{.State.Running}}' "$analysis_batch") != true ]]; then
+    docker logs "$analysis_batch"
+    exit 1
+  fi
+  sleep 1
+done
+[[ $live == 204 && ! -s "$root/body" ]]
+[[ $(ready "$analysis_batch") == 503 && ! -s "$root/body" ]]
+[[ $(curl "${curl_opts[@]}" --tlsv1.3 -o "$root/body" -w '%{http_code}' "${post[@]}" \
+  "$batch_url/internal/analysis-batch/v1/issue") == 403 ]]
+grep -Fq ANALYSIS_WORKLOAD_PROOF_REQUIRED "$root/body"

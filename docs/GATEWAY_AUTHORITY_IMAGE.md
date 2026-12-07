@@ -1,6 +1,6 @@
-# Immagine Gateway per autorità del mandato, adattatore Keycloak e adattatore Source API
+# Immagine Gateway per autorità del mandato, adattatori Keycloak e Source API, listener batch
 
-Ogni ruolo avvia un container della stessa immagine qualificata con un solo comando tra `authority`, `iam-adapter` e `source-api-adapter`. Ogni container espone un solo listener TCP privato. Per `authority` e `iam-adapter` Gunicorn termina TLS 1.3 e carica la factory WSGI nel worker `gthread`. Un comando assente, sconosciuto o seguito da altri argomenti termina con codice 2.
+Ogni ruolo avvia un container della stessa immagine qualificata con un solo comando tra `authority`, `iam-adapter`, `source-api-adapter` e `analysis-batch`. Ogni container espone un solo listener TCP privato. Per `authority` e `iam-adapter` Gunicorn termina TLS 1.3 e carica la factory WSGI nel worker `gthread`. Un comando assente, sconosciuto o seguito da altri argomenti termina con codice 2.
 
 ## Listener e profilo di hosting
 
@@ -41,7 +41,7 @@ Il catalogo del Gateway censisce i due store, i due JSON, il manifest, il profil
 
 Per D-065 registrare anche il profilo di installazione per modulo, il digest dei JSON, il riferimento custodito e la versione dei due file credenziale, il principal e i riferimenti TLS della sonda, la ricevuta del primo CID e il journal. Conservare la cattura dello store operativo condiviso prima del primo avvio dell’autorità.
 
-## Readiness
+## Readiness di `authority` e `iam-adapter`
 
 Eseguire `GET /health/ready` senza query sul listener HTTPS privato del ruolo. Con mTLS presentare il certificato corrispondente a `OUF_HOST_PROBE_PRINCIPAL`. Un altro principal verificato riceve 403. L’assenza del certificato impedisce l’handshake.
 
@@ -87,6 +87,39 @@ APISIX, accesso a PostgreSQL, chiamate al verticale o lettura delle credenziali 
 Un cambio del DSN in uso per `fetch` richiede una nuova generazione del processo.
 [Contratto Source API Adapter](SOURCE_API_ADAPTER.md)
 
+## Ruolo `analysis-batch`
+
+Impostare `OUF_ANALYSIS_BATCH_PROFILE` al percorso assoluto, nel container, del JSON
+`ouf.analysis.batch.installation.v2`. Impostare `listen.host` e `listen.port` nel profilo e
+assegnare al container un IPv4 privato dedicato, senza pubblicare porte sull’host. Eseguire
+con rootfs in sola lettura, UID/GID non root `65532:65532`, capability rimosse e
+`no-new-privileges`. Registrare nel profilo governato il SHA-256 approvato di ciascun
+file montato in sola lettura e limitarne l’accesso all’UID/GID del servizio.
+
+| Modalità | Materiale da montare |
+|---|---|
+| Bind RO | JSON indicato da `OUF_ANALYSIS_BATCH_PROFILE`. |
+| Bind RO | Quattro file di firma distinti, indicati con percorsi assoluti in `startKeyFile`, `bindingKeyFile`, `semanticReadKeyFile` e `semanticDiscoveryKeyFile`. Ogni file regolare contiene 64 caratteri esadecimali e può terminare con un solo LF o CRLF. La dimensione massima ammessa è di 4096 byte. |
+| Bind RO | Catena e chiave TLS del server (`listen.certFile`, `listen.keyFile`) e CA dei client (`listen.caFile`). Impostare nel JSON `listen.mcpCertSha256` e `listen.humanRelayCertSha256` ai pin SHA-256 esadecimali delle due foglie client distinte, calcolati sul DER. |
+| Bind RO | Per ciascuno di `authorization`, `rights`, `mcpState` e `semantic`, catena client e chiave (`certFile`, `keyFile`) e CA per verificare il server remoto (`caFile`). Configurare il relativo URL HTTPS nel JSON. |
+| Bind RW facoltativo | Se il JSON imposta `store`, montare l’intera directory persistente del DB operativo Gateway già predisposto con `gateway_operational_incident`, con supporto ai lock e ai file journal SQLite. Il DB raccoglie l’audit locale. Authorization mantiene il registro autorevole. |
+| Tmpfs | `/tmp:rw,nosuid,nodev,noexec`. |
+
+Per ciascuna chiave il profilo accetta anche il corrispondente riferimento `*KeyEnv` in alternativa
+esclusiva a `*KeyFile`. Per `module-install` usare i file in bind RO. I riferimenti del ruolo
+sono censiti sotto `gateway.analysisBatch` nel catalogo runtime. [Catalogo runtime](../config/runtime-catalog-v1.yaml)
+
+`GET /health/live` restituisce `204` a listener attivo. `GET /health/ready` restituisce `204`
+con una connessione TLS riuscita verso Authorization e una prova d’orologio verificata e
+ancora valida da `rights`. In assenza di tali condizioni restituisce `503`. Le sonde HTTPS
+possono essere eseguite senza certificato client. Le rotte applicative richiedono l’identità
+TLS corrispondente al pin del ruolo.
+
+APISIX e listener condividono la chiave di avvio. Ruotarla insieme sui due lati dopo aver
+drenato le prove pendenti. Prima di ruotare la chiave di binding, chiudere e riconciliare il
+lavoro su tutte le repliche. La stessa chiave serve a verificare i binding già emessi e a
+derivare le chiavi di idempotenza delle richieste discovery. [Contratto del mandato batch](../contracts/analysis-batch-mandate-v1.md)
+
 ## Lettura delle metriche
 
 Eseguire `GET /metrics` senza query sul listener privato dell’autorità. Ad esempio, con `AUTHORITY_URL` impostata all’origine HTTPS e `SERVER_CA` al trust del chiamante:
@@ -99,7 +132,7 @@ Con mTLS aggiungere `--cert "$SCRAPER_CERT" --key "$SCRAPER_KEY"`. La risposta i
 
 ## Artefatto e rilascio
 
-Il job `authority-image` esegue i test offline, costruisce la revisione del checkout e prova i tre comandi con rootfs in sola lettura. Lo smoke GW-58D-06 genera una CA effimera, verifica il rifiuto di TLS 1.2 e dell’hosting incoerente, poi distingue il Gateway autenticato da un altro client della stessa CA e da una connessione senza certificato. Per il Gateway, il corpo di prova `{}` raggiunge la validazione e produce HTTP 400. Per l’altro principal, la stessa richiesta produce HTTP 403.
+Il job `authority-image` esegue i test offline, costruisce la revisione del checkout e prova i quattro comandi con rootfs in sola lettura. Lo smoke GW-58D-06 genera una CA effimera, verifica il rifiuto di TLS 1.2 e dell’hosting incoerente, poi distingue il Gateway autenticato da un altro client della stessa CA e da una connessione senza certificato. Per il Gateway, il corpo di prova `{}` raggiunge la validazione e produce HTTP 400. Per l’altro principal, la stessa richiesta produce HTTP 403.
 
 | Prova D-082 | Risultato atteso |
 |---|---|
@@ -120,6 +153,8 @@ Il job `authority-image` esegue i test offline, costruisce la revisione del chec
 
 Lo stesso smoke avvia `source-api-adapter` con un certificato autofirmato, il registro di esempio e un file di quota sintetico. Verifica il 204 senza corpo e il rifiuto degli argomenti aggiuntivi con codice 2.
 
-Dopo lo smoke il job carica un solo `gateway-authority-image-<run_id>` per i tre comandi. I profili usano il prefisso `gateway-authority-image-`, `imageName=gateway-authority` e `manifestSchema=ouf.gateway-authority-tested-image.v1`. Lo ZIP contiene esattamente `image.tar.gz`, `manifest.json` e `SHA256SUMS` alla radice. Il manifest lega repository, commit revisionato e testato, albero Git, run e tentativo, tag, ID Docker e revisione OCI al nome, dimensione e SHA-256 dell’archivio compresso. `sha256sum -c SHA256SUMS` verifica i byte dell’archivio. Il consumatore verifica anche il digest dello ZIP, la provenienza e l’identità dell’immagine. Il primo avvio usa `module-install` con l’argomento del ruolo. Gli aggiornamenti usano `module-release` con l’ID installato come predecessore.
+Per `analysis-batch` lo smoke usa quattro chiavi effimere in bind RO e due pin client distinti. Verifica `204` su `/health/live`, `503` su `/health/ready` con peer irraggiungibili, `403` sulla rotta `issue` senza certificato client e codice 2 per argomenti aggiuntivi o percorso del profilo relativo.
+
+Dopo lo smoke il job carica un solo `gateway-authority-image-<run_id>` per i quattro comandi. I profili usano il prefisso `gateway-authority-image-`, `imageName=gateway-authority` e `manifestSchema=ouf.gateway-authority-tested-image.v1`. Lo ZIP contiene esattamente `image.tar.gz`, `manifest.json` e `SHA256SUMS` alla radice. Il manifest lega repository, commit revisionato e testato, albero Git, run e tentativo, tag, ID Docker e revisione OCI al nome, dimensione e SHA-256 dell’archivio compresso. `sha256sum -c SHA256SUMS` verifica i byte dell’archivio. Il consumatore verifica anche il digest dello ZIP, la provenienza e l’identità dell’immagine. Il primo avvio usa `module-install` con l’argomento del ruolo. Gli aggiornamenti usano `module-release` con l’ID installato come predecessore.
 
 Al task di rilascio in `ouf-deploy` competono selezione della run qualificata, trasporto dell’artefatto, verifica di digest e provenienza, materializzazione dei volumi e dei segreti, binding privati e avvio della revisione approvata. La qualifica d’installazione comprende APISIX, identità effettive, policy del realm, raccolta metriche e ripristino dei due store.

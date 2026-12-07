@@ -104,10 +104,11 @@ class AuthorityHostTests(unittest.TestCase):
     def test_gw_58d_05_closed_entrypoint(self):
         """GW-58D-05. Reject arbitrary commands and extra arguments before reading config."""
         for args in ([], ['unknown'], ['authority', '--help'], ['iam-adapter', 'extra'],
-                     ['source-api-adapter', 'extra']):
+                     ['source-api-adapter', 'extra'], ['analysis-batch', 'extra']):
             with redirect_stderr(StringIO()) as errors:
                 self.assertEqual(host.main(args), 2)
-            self.assertNotIn('unknown', errors.getvalue())
+            self.assertEqual(errors.getvalue(),
+                             'expected one command: authority | iam-adapter | source-api-adapter | analysis-batch\n')
         process = subprocess.run([sys.executable, '-m', 'tools.authority_host', 'unknown'], capture_output=True)
         self.assertEqual(process.returncode, 2)
         self.assertIn(b'expected one command', process.stderr)
@@ -132,3 +133,18 @@ class AuthorityHostTests(unittest.TestCase):
                 host.main(command)
             execute.assert_called_once_with(sys.executable, [sys.executable, '-B', '-m', 'tools.source_api_adapter',
                                                              '--configuration', str(self.config)])
+
+    def test_analysis_batch_dispatches_with_absolute_profile(self):
+        command = ['analysis-batch']
+        name = 'OUF_ANALYSIS_BATCH_PROFILE'
+        with patch.object(host.os, 'execv') as execute:
+            for environment in ({}, {name: 'relative.json'}):
+                with self.subTest(environment=environment), patch.dict(os.environ, environment, clear=True), \
+                        redirect_stderr(StringIO()) as errors:
+                    self.assertEqual(host.main(command), 2)
+                    self.assertEqual(errors.getvalue(), f'{name} must be an absolute path\n')
+            execute.assert_not_called()
+            with patch.dict(os.environ, {name: str(self.config)}, clear=True):
+                host.main(command)
+            execute.assert_called_once_with(sys.executable, [sys.executable, '-B', '-m', 'tools.analysis_batch_service',
+                                                             '--profile', str(self.config)])
