@@ -24,14 +24,22 @@ jobs:
           ref: 3980fe2bf03ea590914e404cd58b19822a553b9c
           path: .pairwise/udp
       - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '21', cache: maven}
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: actions/setup-python@v5
         with: {python-version: '3.13'}
       - run: pip install -r requirements-dev.txt
       - name: Build real UDP owner
-        run: |
-          (cd .pairwise/udp && bash scripts/install-authorization-sdk.sh)
-          mvn -B -ntp -f .pairwise/udp/pom.xml -DskipTests package
+        uses: ./.github/actions/maven-build
+        with:
+          cache-key: gateway-udp-package-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pairwise/udp/**/pom.xml') }}
+          restore-keys: |
+            gateway-udp-package-maven-v1-${{ runner.os }}-${{ runner.arch }}-
+            setup-java-Linux-x64-maven-${{ hashFiles('.pairwise/udp/**/pom.xml') }}
+          build: |
+            (cd .pairwise/udp && bash scripts/install-authorization-sdk.sh)
+            mvn -B -ntp -f .pairwise/udp/pom.xml -DskipTests package
       - name: Search through APISIX to real UDP and PostgreSQL
         env:
           OUF_APISIX_LIVE_TEST: '1'
@@ -56,11 +64,16 @@ jobs:
           mkdir -p generated
           OUF_UDP_PAIRWISE_FIXTURE="$PWD/generated/search.json" python -m pytest -q tests/test_object_search_execute.py::test_export_gateway_receipt_for_udp_pairwise
       - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '21', cache: maven}
+        with:
+          distribution: temurin
+          java-version: '21'
       - name: Verify Gateway receipt at real UDP Java admission filter
-        run: |
-          (cd .pairwise/udp && bash scripts/install-authorization-sdk.sh)
-          OUF_GATEWAY_SEARCH_FIXTURE="$PWD/generated/search.json" mvn -B -ntp -f .pairwise/udp/pom.xml -Dtest=ObjectSearchReceiptFilterTest test
+        uses: ./.github/actions/maven-build
+        with:
+          cache-key: setup-java-${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('.pairwise/udp/**/pom.xml') }}
+          build: |
+            (cd .pairwise/udp && bash scripts/install-authorization-sdk.sh)
+            OUF_GATEWAY_SEARCH_FIXTURE="$PWD/generated/search.json" mvn -B -ntp -f .pairwise/udp/pom.xml -Dtest=ObjectSearchReceiptFilterTest test
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -100,7 +113,27 @@ jobs:
       - run: PYTHONPATH="$PWD" AUTHORIZATION_PAIRWISE_ROOT="$PWD/.pairwise/authorization" pytest -q tests/test_authorization_gateway_pairwise.py
       - name: Install ripgrep (no longer preinstalled on GitHub-hosted runners)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
-      - run: bash scripts/verify.sh
+      - run: |
+          bash tests/test_ci_maven_retry.sh
+          bash scripts/verify.sh
+      - name: Measure Maven backoff against HTTP 429
+        run: node tests/test_ci_maven_http.mjs throttle
+      - name: Save partial Maven test cache
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/maven-retry-test/repository
+          key: gateway-maven-retry-test-${{ github.run_id }}-${{ github.run_attempt }}-partial-http
+      - name: Move aside the original Maven test repository
+        run: mv "$RUNNER_TEMP/maven-retry-test/repository" "$RUNNER_TEMP/maven-retry-test/before-restore"
+      - name: Restore partial Maven test cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/maven-retry-test/repository
+          key: gateway-maven-retry-test-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: gateway-maven-retry-test-${{ github.run_id }}-${{ github.run_attempt }}-partial-
+          fail-on-cache-miss: true
+      - name: Rebuild using the restored Maven repository
+        run: node tests/test_ci_maven_http.mjs restored
       - name: Generate Gateway release bundle from the tested checkout
         env:
           OUF_GATEWAY_INCLUDE_SOURCE_API: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API }}
@@ -233,15 +266,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '21', cache: maven}
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: actions/setup-python@v5
         with: {python-version: '3.13'}
       - run: pip install -r requirements-dev.txt
       - name: Verify pinned SDK and build authenticated producer
-        run: |
-          (cd vendor/authorization-sdk && sha256sum -c SOURCE_SHA256SUMS)
-          mvn -B -ntp -f vendor/authorization-sdk/pom.xml install
-          mvn -B -ntp -f operational-owner/pom.xml verify
+        uses: ./.github/actions/maven-build
+        with:
+          cache-key: gateway-owner-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/authorization-sdk/pom.xml', 'operational-owner/pom.xml') }}-owner
+          restore-keys: |
+            gateway-owner-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/authorization-sdk/pom.xml', 'operational-owner/pom.xml') }}-
+            gateway-owner-maven-v1-${{ runner.os }}-${{ runner.arch }}-
+            setup-java-Linux-x64-maven-
+          build: |
+            (cd vendor/authorization-sdk && sha256sum -c SOURCE_SHA256SUMS)
+            mvn -B -ntp -f vendor/authorization-sdk/pom.xml install
+            mvn -B -ntp -f operational-owner/pom.xml verify
       - name: Real APISIX to real Java producer with role revocation
         run: OUF_APISIX_LIVE_TEST=1 OUF_GATEWAY_OWNER_JAR="$PWD/operational-owner/target/gateway-operational-owner-1.0.0-SNAPSHOT.jar" python -m pytest -q tests/test_execute_apisix_live.py
       - if: always()
@@ -274,20 +316,31 @@ jobs:
           ref: 688285d872d7e07786dfc2ba81f6284096174355
           path: .pairwise/ingestion
       - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '21', cache: maven}
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: actions/setup-go@v6
         with: {go-version: '1.25.13', cache: false}
       - uses: actions/setup-python@v5
         with: {python-version: '3.13'}
       - run: pip install -r requirements-dev.txt
-      - name: Check shared receipt contract and build actual services
+      - name: Check shared receipt contract and build Java services
+        uses: ./.github/actions/maven-build
+        with:
+          cache-key: gateway-owner-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/authorization-sdk/pom.xml', 'operational-owner/pom.xml') }}-summary-${{ hashFiles('.pairwise/ingestion/pom.xml') }}
+          restore-keys: |
+            gateway-owner-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/authorization-sdk/pom.xml', 'operational-owner/pom.xml') }}-
+            gateway-owner-maven-v1-${{ runner.os }}-${{ runner.arch }}-
+            setup-java-Linux-x64-maven-
+          build: |
+            cmp operational-owner/src/main/java/it/comune/trieste/ouf/receipt/SummaryReceiptFilter.java .pairwise/ingestion/src/main/java/it/comune/trieste/ouf/receipt/SummaryReceiptFilter.java
+            cmp operational-owner/src/test/resources/operational-receipts.json .pairwise/ingestion/src/test/resources/operational-receipts.json
+            (cd vendor/authorization-sdk && sha256sum -c SOURCE_SHA256SUMS)
+            mvn -B -ntp -f vendor/authorization-sdk/pom.xml install
+            mvn -B -ntp -f operational-owner/pom.xml package
+            mvn -B -ntp -f .pairwise/ingestion/pom.xml -DskipTests package
+      - name: Build actual MCP service
         run: |
-          cmp operational-owner/src/main/java/it/comune/trieste/ouf/receipt/SummaryReceiptFilter.java .pairwise/ingestion/src/main/java/it/comune/trieste/ouf/receipt/SummaryReceiptFilter.java
-          cmp operational-owner/src/test/resources/operational-receipts.json .pairwise/ingestion/src/test/resources/operational-receipts.json
-          (cd vendor/authorization-sdk && sha256sum -c SOURCE_SHA256SUMS)
-          mvn -B -ntp -f vendor/authorization-sdk/pom.xml install
-          mvn -B -ntp -f operational-owner/pom.xml package
-          mvn -B -ntp -f .pairwise/ingestion/pom.xml -DskipTests package
           (cd .pairwise/mcp && go build -o build/ouf-mcp ./cmd/ouf-mcp)
       - name: Summary and paginated incidents through real stack with revoked role
         env:
