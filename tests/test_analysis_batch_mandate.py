@@ -22,9 +22,11 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.x509.oid import NameOID
 
-from tools.analysis_batch_mandate import DISCOVERY_BINDING_HEADER, BatchMandates, Clock
+from tools.analysis_batch_mandate import (
+    DISCOVERY_BINDING_HEADER, MANDATE_BINDING, START_BINDING, BatchMandates, Clock,
+)
 from tools.analysis_batch_protocol import (
-    Denied, OPERATIONS, START_DOMAIN, TTL_MS, arguments, digest, mac, parse, sign_binding, wire,
+    Denied, OPERATIONS, START_DOMAIN, TTL_MS, arguments, digest, mac, parse, sign_binding, verify_binding, wire,
 )
 from tools.analysis_batch_service import AUTHORIZATION_PATH, BASE, Authorization, Listener, tls_context
 from tools.analysis_batch_store import BatchMandateAudit
@@ -382,7 +384,7 @@ class BatchMandatePET(unittest.TestCase):
     def save_mcp(self, plan, issue, *, immutable=True):
         args = plan['plan']
         ref = args.get('unitProfileRef')
-        if ref is not None:
+        if ref is not None and ref['unitRef'] == 'collection:0':
             args = dict(args, assetId='', profileId=ref['profileId'], schemaHash=ref['schemaHash'][7:])
         self.work.plans[plan['tenant'], plan['subject'], args['commandKey']] = {
             **args, 'analysisId': issue['analysisId'], 'phase': 'FIRST_ROUND', 'immutable': immutable,
@@ -483,6 +485,34 @@ class BatchMandatePET(unittest.TestCase):
         self.assertEqual(self.call(0, 'dispatch', self.dispatch_data(view))[0], 200)
         self.assertEqual(self.revoke(view)[1]['state'], 'REVOKED')
         self.denied(self.dispatch_data(view), (403, 'MANDATE_REVOKED'))
+
+    def test_file_units_issue_with_the_asset_and_exact_unit_binding(self):
+        for unit in ('table:0', 'sheet:3'):
+            with self.subTest(unit=unit):
+                plan = self.plan()
+                args = plan['plan']
+                ref = dict(unitRef=unit, profileId=args['profileId'], profileVersion=2,
+                           schemaHash='sha256:' + args['schemaHash'])
+                args['unitProfileRef'] = ref
+                issue = self.prepare(plan)
+                self.save_mcp(plan, issue)
+                for change in (dict(assetId=new_id()), dict(unitProfileRef=dict(ref, profileVersion=3))):
+                    changed = dict(plan, plan=dict(args, **change))
+                    changed_proof = sign_binding(self.settings.start_key, START_DOMAIN, changed)
+                    self.assertEqual(self.call(1, 'issue', dict(issue, startProof=changed_proof)),
+                                     (403, {'code': 'ANALYSIS_MANDATE_BINDING_MISMATCH'}))
+                status, active = self.call(1, 'issue', issue)
+                self.assertEqual((status, active['state']), (200, 'ACTIVE'))
+                action, sent, _ = self.authorization.calls[-1]
+                self.assertEqual(action, 'issue')
+                for signed, domain in ((issue['startBinding'], START_BINDING),
+                                       (active['mandateBinding'], MANDATE_BINDING)):
+                    bound = verify_binding(signed, self.settings.binding_key, domain, 'TEST_BINDING_INVALID')
+                    for field in ('assetId', 'profileId', 'schemaHash', 'unitProfileRef'):
+                        self.assertEqual(bound[field], args[field])
+                        self.assertEqual(sent[field], args[field])
+                replay = {k: v for k, v in issue.items() if k != 'startProof'}
+                self.assertEqual(self.call(0, 'issue', replay), (200, active))
 
     def test_api_collection_requires_owned_immutable_work_and_a_matching_start(self):
         for case in ('tenant', 'subject', 'mutable', 'owner digest', 'signed version'):

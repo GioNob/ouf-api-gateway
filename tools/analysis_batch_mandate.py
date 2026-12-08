@@ -121,8 +121,8 @@ class BatchMandates:
         identity = [p[k] for k in ('installation', 'issuer', 'tenant', 'subject')]
         plan = p['plan']
         start_ref = uuid.UUID(hex=digest(wire([*identity, plan['commandKey']]))[:32], version=4)
-        if 'unitProfileRef' in plan:
-            ref = plan['unitProfileRef']
+        ref = plan.get('unitProfileRef')
+        if ref is not None and ref['unitRef'] == 'collection:0':
             # MCP's evidence wire uses the flattened profile ID and bare digest.
             plan = dict(plan, assetId='', profileId=ref['profileId'], schemaHash=ref['schemaHash'].removeprefix('sha256:'))
         return dict(**fields, **plan, startRef=str(start_ref))

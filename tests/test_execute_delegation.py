@@ -3,6 +3,7 @@ import copy
 import hashlib
 import hmac
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -13,7 +14,9 @@ from lupa.lua54 import LuaRuntime
 
 from tests.release_bundle_fixture import development_upload_media_types
 from tools.delegation_functions import function
-from tools.analysis_batch_protocol import verify_start
+from tools.analysis_batch_protocol import (
+    Denied as StartDenied, START_DOMAIN, file_unit_plan_validator, sign_binding, verify_binding, verify_start,
+)
 from tools.materialize_apisix_execute_runtime import materialize
 from tools.compile_config import compile_config
 from tools.apply_installation_projection import apply_projection
@@ -70,7 +73,10 @@ class Engine:
             if isinstance(v,dict):return self.lua.table_from({lua_value(k):lua_value(val) for k,val in v.items()})
             if isinstance(v,list):return setmetatable(self.lua.table_from([lua_value(val) for val in v]), array_mt)
             return v
-        self.modules[b'cjson.safe']=self.lua.table_from({b'encode':lambda v:json.dumps(primitive(v),separators=(',',':')).encode(),b'decode':lambda v:lua_value(json.loads(v)),b'array_mt':array_mt})
+        cjson = self.lua.table_from({b'encode':lambda v:json.dumps(primitive(v),separators=(',',':')).encode(),b'decode':lambda v:lua_value(json.loads(v)),b'array_mt':array_mt})
+        cjson[b'new'] = lambda: cjson
+        cjson[b'decode_array_with_array_mt'] = lambda enabled: None
+        self.modules[b'cjson.safe'] = cjson
         def new(key,algorithm):
             return self.lua.table_from({b'final':lambda _,data:hmac.new(key,data,hashlib.sha256).digest()})
         self.modules[b'resty.openssl.hmac']=self.lua.table_from({b'new':new})
@@ -92,6 +98,11 @@ class Engine:
         ngx = self.lua.globals()[b'ngx']
         ngx[b'header'] = self.lua.table()
         ngx[b'say'] = lambda value: setattr(self, 'response_body', value + b'\n')
+        def re_find(value, pattern, options):
+            flags = re.DOTALL if b's' in options else 0
+            match = re.search(pattern.decode().replace(r'\z', r'\Z'), value.decode(), flags)
+            return (match.start() + 1, match.end()) if match else None
+        ngx[b're'] = self.lua.table_from({b'find': re_find})
     def run(self,kind): self.lua.execute(function(kind,INSTALL,'TEST_KEY').encode())(None,None)
 
 def test_lua_harness_blocks_python_builtins_eval_and_callback_introspection():
@@ -200,8 +211,8 @@ def test_missing_or_malformed_delegation_rejected(value):
     assert denied.value.args==(403,)
 
 
-@pytest.mark.parametrize('collection', [False, True], ids=['file', 'api'])
-def test_analysis_start_is_opt_in_and_only_a_human_batch_plan_gets_a_proof(collection):
+@pytest.mark.parametrize('unit', [None, 'collection:0', 'table:0', 'sheet:3'], ids=['legacy', 'api', 'csv', 'xlsx'])
+def test_analysis_start_is_opt_in_and_only_a_human_batch_plan_gets_a_proof(unit):
     resolved = runtime()
     installation = resolved['x-ouf-installation']
     baseline = materialize(resolved, '$ENV://OIDC', 'DELEGATION_KEY')
@@ -215,10 +226,10 @@ def test_analysis_start_is_opt_in_and_only_a_human_batch_plan_gets_a_proof(colle
     claims = dict(human(), iss=installation['issuerUrl'], aud=installation['gatewayAudience'], auth_time=977)
     plan = dict(mode='BATCH_V1', commandKey=str(uuid4()))
     profile, digest = str(uuid4()), hashlib.sha256(b'profile').hexdigest()
-    if collection:
-        plan['unitProfileRef'] = dict(profileId=profile, profileVersion=1, unitRef='collection:0',
+    if unit is not None:
+        plan['unitProfileRef'] = dict(profileId=profile, profileVersion=1, unitRef=unit,
                                       schemaHash='sha256:' + digest)
-    else:
+    if unit != 'collection:0':
         plan.update(assetId=str(uuid4()), profileId=profile, schemaHash=digest)
     header = b'x-ouf-analysis-batch-start'
 
@@ -239,7 +250,7 @@ def test_analysis_start_is_opt_in_and_only_a_human_batch_plan_gets_a_proof(colle
     assert result['subject'] == claims['sub']
     assert result['authTime'] == claims['auth_time']
     assert result['exp'] == 1060
-    if collection:
+    if unit == 'collection:0':
         ref = plan['unitProfileRef']
         for invalid_plan in (
             dict(plan, assetId=str(uuid4())),
@@ -255,6 +266,12 @@ def test_analysis_start_is_opt_in_and_only_a_human_batch_plan_gets_a_proof(colle
                 malformed.lua.execute(hook)(None, None)
             assert denied.value.args == (400,)
             assert header not in malformed.headers
+    if unit is None:
+        extra = Engine(claims, body=dict(method='tools/call', params=dict(
+            name='source.analysis.plan', arguments=dict(plan, descriptions={'0': 'Address'}))))
+        with pytest.raises(Denied) as denied:
+            extra.lua.execute(hook)(None, None)
+        assert denied.value.args == (400,)
     service = Engine(dict(claims, ouf_actor_type='SERVICE'), body=rpc)
     with pytest.raises(Denied) as denied:
         service.lua.execute(hook)(None, None)
@@ -264,3 +281,85 @@ def test_analysis_start_is_opt_in_and_only_a_human_batch_plan_gets_a_proof(colle
         with pytest.raises(Denied) as denied:
             unavailable.lua.execute(hook)(None, None)
         assert denied.value.args == (403,)
+
+
+def test_file_unit_analysis_start_validates_metadata_without_growing_the_proof():
+    resolved = runtime()
+    installation = resolved['x-ouf-installation']
+    enabled = materialize(resolved, '$ENV://OIDC', 'DELEGATION_KEY', analysis_start_key_env='START_KEY')
+    ingress, = (row for row in enabled['routes'] if row['uri'] == '/mcp')
+    hook = ingress['plugins']['serverless-post-function']['functions'][1].encode()
+    claims = dict(human(), iss=installation['issuerUrl'], aud=installation['gatewayAudience'], auth_time=977)
+    settings = SimpleNamespace(start_key=KEY.encode(), installation=installation['installationId'],
+                               issuer=claims['iss'], audience=claims['aud'], workload=installation['mcpServiceIdentity'])
+    profile, digest = str(uuid4()), hashlib.sha256(b'profile').hexdigest()
+    ref = dict(unitRef='sheet:3', profileId=profile, profileVersion=1, schemaHash='sha256:' + digest)
+    plan = dict(mode='BATCH_V1', commandKey=str(uuid4()), assetId=str(uuid4()), profileId=profile,
+                schemaHash=digest, unitProfileRef=ref)
+    header = b'x-ouf-analysis-batch-start'
+    validator = file_unit_plan_validator()
+    validator.check_schema(validator.schema)
+
+    def request(arguments):
+        rpc = dict(method='tools/call', params=dict(name='source.analysis.plan', arguments=arguments))
+        return Engine(claims, body=rpc)
+
+    engine = request(plan)
+    engine.lua.execute(hook)(None, None)
+    proof = engine.headers[header].decode()
+    payload = verify_binding(proof, settings.start_key, START_DOMAIN, 'ANALYSIS_START_PROOF_DENIED')
+
+    small_metadata = dict(descriptions={'0': 'Citt\u00e0\n' * 83, '1023': ''}, rowClass='urn:test:Row')
+    signed_plan = dict(plan, **small_metadata)
+    signed = sign_binding(settings.start_key, START_DOMAIN, dict(payload, plan=signed_plan))
+    assert verify_start(signed, settings, 1_000_000)['plan'] == signed_plan
+
+    for metadata in (small_metadata, dict(descriptions={}),
+                     dict(descriptions={str(i): 'x' * 500 for i in range(1024)}, rowClass='\u00e9' * 500)):
+        arguments = dict(plan, **metadata)
+        assert validator.is_valid(arguments)
+        engine = request(arguments)
+        original_body = engine.body
+        engine.lua.execute(hook)(None, None)
+        assert engine.body == original_body
+        assert verify_start(engine.headers[header].decode(), settings, 1_000_000)['plan'] == plan
+
+    for unit in ('sheet:0', 'sheet:9999'):
+        selected = dict(plan, unitProfileRef=dict(ref, unitRef=unit))
+        engine = request(selected)
+        engine.lua.execute(hook)(None, None)
+        assert verify_start(engine.headers[header].decode(), settings, 1_000_000)['plan'] == selected
+
+    for invalid in (
+        dict(plan, extra=True),
+        dict(plan, assetId='invalid'),
+        dict(plan, commandKey='11111111-1111-1111-8111-111111111111'),
+        dict(plan, profileId=str(uuid4())),
+        dict(plan, schemaHash='f' * 64),
+        dict(plan, unitProfileRef=dict(ref, profileVersion=2**31)),
+        dict(plan, unitProfileRef=dict(ref, schemaHash='sha256:' + 'f' * 63)),
+        dict(plan, unitProfileRef=dict(ref, unitRef='table:1')),
+        dict(plan, unitProfileRef=dict(ref, unitRef='sheet:10000')),
+        dict(plan, unitProfileRef=dict(ref, unitRef='sheet:03')),
+        dict(plan, unitProfileRef=dict(ref, unitRef='sheet:3\n')),
+        dict(plan, unitProfileRef=dict(ref, unitRef='layer:0')),
+        {k: v for k, v in plan.items() if k != 'assetId'},
+        dict(plan, descriptions=[]),
+        dict(plan, descriptions={'0': 7}),
+        dict(plan, descriptions={'00': 'Address'}),
+        dict(plan, descriptions={'1024': 'Address'}),
+        dict(plan, descriptions={'0': '\u00e9' * 501}),
+        dict(plan, descriptions={str(i): 'x' for i in range(1025)}),
+        dict(plan, rowClass=['Row']),
+        dict(plan, rowClass='x' * 501),
+    ):
+        malformed = request(invalid)
+        with pytest.raises(Denied) as denied:
+            malformed.lua.execute(hook)(None, None)
+        assert denied.value.args == (400,)
+        assert header not in malformed.headers
+        assert validator.is_valid(invalid) == (invalid['profileId'] != profile or invalid['schemaHash'] != digest)
+        signed = sign_binding(settings.start_key, START_DOMAIN, dict(payload, plan=invalid))
+        with pytest.raises(StartDenied) as rejected:
+            verify_start(signed, settings, 1_000_000)
+        assert (rejected.value.status, rejected.value.code) == (403, 'ANALYSIS_START_PROOF_DENIED')
