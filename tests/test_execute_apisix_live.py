@@ -22,6 +22,8 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 import yaml
@@ -42,7 +44,8 @@ from tests.public_mcp_fixture import LEGACY_METADATA_PROBE, check_public_mcp_htt
 from tests.test_release_family_ths_owner_api import HTTP_CASES, check_owner_http
 from tests.test_schema_change_routes import EVENTS, NOTICE_ID_VALUE, event, predecessor_event
 from tools.release_family_handoff_outcomes import PATH_PREFIX as HANDOFF_PREFIX, ROUTE_ID as HANDOFF_OUTCOME_ID
-from tools.release_family_public_mcp import PUBLIC_IDS
+from tools.analysis_batch_protocol import verify_start
+from tools.release_family_public_mcp import BATCH_START_KEY, PUBLIC_IDS
 from tools.release_family_source_api import (
     ADAPTER, CONTROL_PATHS, DELTA_ID, FETCH_ID, FETCH_PATH, NOTICE_ID, NOTICE_HUMAN_READ_ID,
     NOTICE_READ_CAPABILITY, NOTICE_READ_ID, NOTICE_READ_OWNER_PATH, NOTICE_READ_PATH, REVISION_ID, dispatch_declarations,
@@ -63,6 +66,40 @@ R2B_CASES = {
 }
 REGISTRATION_ENDPOINT = 'https://catalogue.example.invalid'
 REGISTRATION_REF = 'gateway://sources/conversation-lab'
+BATCH_START_HEADER = 'X-OUF-Analysis-Batch-Start'
+
+
+def check_batch_start_http(request, token, installation, key):
+    settings = SimpleNamespace(installation=installation['installationId'], issuer=installation['issuerUrl'],
+                               audience=installation['gatewayAudience'], workload=installation['mcpServiceIdentity'],
+                               start_key=key.encode('ascii'))
+    auth_time = int(time.time()) - 1
+    human = token(auth_time=auth_time)
+    forged = {BATCH_START_HEADER: 'fixture-forged'}
+    profile, asset = str(uuid4()), str(uuid4())
+    schema = hashlib.sha256(b'fixture profile').hexdigest()
+    for unit in (None, 'collection:0', 'table:0', 'sheet:3'):
+        plan = dict(mode='BATCH_V1', commandKey=str(uuid4()))
+        if unit != 'collection:0':
+            plan.update(assetId=asset, profileId=profile, schemaHash=schema)
+        if unit:
+            plan['unitProfileRef'] = dict(unitRef=unit, profileId=profile, profileVersion=2, schemaHash='sha256:' + schema)
+        args = dict(plan, descriptions={'0': 'Fixture'}, rowClass='urn:fixture:Row') if unit in ('table:0', 'sheet:3') else plan
+        rpc = dict(jsonrpc='2.0', id=1, method='tools/call', params=dict(name='source.analysis.plan', arguments=args))
+        status, raw = request('POST', '/mcp', rpc, human, extra_headers=forged)
+        assert status == 200
+        reply = json.loads(raw)
+        assert reply['request'] == rpc
+        start = verify_start(reply['batchStart'], settings, time.time_ns() // 1_000_000)
+        assert start['plan'] == plan and start['authTime'] == auth_time
+
+    assert request('POST', '/mcp', rpc, extra_headers=forged)[0] == 401
+    assert request('POST', '/mcp', rpc, token('SERVICE', scope='mcp.connect', auth_time=auth_time))[0] == 403
+    args['assetId'] = 'invalid'
+    assert request('POST', '/mcp', rpc, human)[0] == 400
+    args['mode'] = 'INTERACTIVE'
+    status, raw = request('POST', '/mcp', rpc, human, extra_headers=forged)
+    assert status == 200 and 'batchStart' not in json.loads(raw)
 
 
 def start_source_api_fixture(folder, owners, profile, bindings_key=None):
@@ -616,9 +653,12 @@ def test_real_apisix_oidc_delegation_and_execute():
             elif self.path=='/mcp':
                 # Test-only MCP stub returns opaque proof to the test driver.
                 assert not self.headers.get('Authorization')
-                self.reply({'proof':self.headers.get('X-OUF-Delegation'),'roles':self.headers.get('X-OUF-External-Role-Refs'),
-                            'request': json.loads(body), 'principal': self.headers.get('X-OUF-Principal-ID'),
-                            'tokenHeaders': [h for h in ('X-Access-Token', 'X-ID-Token', 'X-Userinfo') if h in self.headers]})
+                reply = {'proof':self.headers.get('X-OUF-Delegation'),'roles':self.headers.get('X-OUF-External-Role-Refs'),
+                         'request': json.loads(body), 'principal': self.headers.get('X-OUF-Principal-ID'),
+                         'tokenHeaders': [h for h in ('X-Access-Token', 'X-ID-Token', 'X-Userinfo') if h in self.headers]}
+                if BATCH_START_HEADER in self.headers:
+                    reply['batchStart'] = self.headers[BATCH_START_HEADER]
+                self.reply(reply)
             elif self.path=='/api/internal/v1/mcp/operations/status':
                 calls.append((dict(self.headers),body));self.reply({'module':'MCP','status':'HEALTHY','actionRequired':False,'partial':False,'visibilityClass':'PUBLIC_OPERATIONAL','redacted':True})
             elif self.path in ('/api/internal/v1/mcp/operations/summary', '/api/internal/v1/mcp/operations/incidents',
@@ -754,6 +794,11 @@ def test_real_apisix_oidc_delegation_and_execute():
         base_profile = ci_profile(installation, server.server_port)
         profile = {**base_profile, **source_api_profile(server.server_port), **RATE_PROFILE}
         bundle = json.loads((bundle_path / 'bundle.json').read_bytes())
+        batch_start_key = None
+        if bundle_dir:
+            import secrets
+            batch_start_key = secrets.token_hex(32)
+            profile[BATCH_START_KEY] = 'ANALYSIS_START_KEY'
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
         includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
         includes_schema_change = any(row['id'] == NOTICE_READ_ID for row in bundle['resources'])
@@ -778,7 +823,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             source_bundle = Path(folder, 'source-release')
             generate(source_bundle, commit, workflow, run_id, include_source_api=True,
                       include_source_api_conversation=exercise_conversation, include_handoff_outcome_read=True,
-                      include_schema_change=exercise_schema_change)
+                      include_schema_change=exercise_schema_change, include_analysis_batch_start=bool(bundle_dir))
         candidate = load_release_routes(source_bundle, commit, workflow, run_id, profile)
         fetch, = (route for route in candidate if route['id'] == FETCH_ID)
         release = [route for route in candidate if route['id'] != FETCH_ID]
@@ -850,7 +895,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             'nginx_config': {
                 'envs': ['OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY', 'UDP_KEY', 'DISCOVERY_KEY',
                          'READ_KEY', 'GATEWAY_SUMMARY_RECEIPT_KEY', 'INGESTION_SUMMARY_RECEIPT_KEY',
-                         'SOURCE_FETCH_KEY', 'SOURCE_BINDINGS_KEY'],
+                         'SOURCE_FETCH_KEY', 'SOURCE_BINDINGS_KEY', 'ANALYSIS_START_KEY'],
                 **upstream_tls_configuration('/usr/local/apisix/conf/source-api-ca.pem'),
             },
         }
@@ -872,6 +917,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             '-e', 'INGESTION_SUMMARY_RECEIPT_KEY=' + 'ef' * 32,
             '-e', 'SOURCE_FETCH_KEY=' + source_stack[-1],
             '-e', 'SOURCE_BINDINGS_KEY=' + (bindings_key or ''),
+            '-e', 'ANALYSIS_START_KEY=' + (batch_start_key or ''),
             '-v', folder + '/config.yaml:/usr/local/apisix/conf/config.yaml:ro',
             '-v', folder + '/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro',
             '-v', str(source_stack[0]) + ':/usr/local/apisix/conf/source-api-ca.pem:ro',
@@ -889,6 +935,8 @@ def test_real_apisix_oidc_delegation_and_execute():
                 check_source_api_conversation_http(conversation, request, post, token, source_stack, profile, source_calls)
             check_onboarding_http(release, request, token, installation)
             check_public_mcp_http(request, token, installation)
+            if bundle_dir:
+                check_batch_start_http(request, token, installation, batch_start_key)
             check_owner_http(request, token)
             check_r2b_mixed_window(request, token, installation)
             check_handoff_outcome_http(request, token, installation, handoff_replies, handoff_calls)

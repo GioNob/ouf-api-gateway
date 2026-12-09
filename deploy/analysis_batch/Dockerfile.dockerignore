@@ -1,0 +1,15 @@
+**
+!deploy/
+!deploy/analysis_batch/
+!deploy/analysis_batch/entrypoint.py
+!deploy/analysis_batch/requirements.txt
+!tools/
+!tools/analysis_batch_*.py
+!tools/mcp_dispatch_contract.py
+!tools/release_family_semantic_mcp.py
+!tools/delegation_functions.py
+!contracts/
+!contracts/semantic-search-batch-v1.json
+!schemas/
+!schemas/analysis-batch-file-unit-plan-v1.json
+!schemas/mcp-gateway-semantic-discovery-*-dispatch-v1.json
