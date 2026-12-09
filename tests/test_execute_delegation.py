@@ -330,6 +330,39 @@ def test_file_unit_analysis_start_validates_metadata_without_growing_the_proof()
         engine.lua.execute(hook)(None, None)
         assert verify_start(engine.headers[header].decode(), settings, 1_000_000)['plan'] == selected
 
+    for unit in ('table:0', 'sheet:3'):
+        compact = dict(mode='BATCH_V1', commandKey=plan['commandKey'], tableDiscoveryVersion=1,
+                       unitProfileRef=dict(ref, unitRef=unit))
+        for selected in (compact, dict(compact, assetId=plan['assetId'], profileId=profile, schemaHash=digest)):
+            assert validator.is_valid(selected)
+            engine = request(selected)
+            original_body = engine.body
+            engine.lua.execute(hook)(None, None)
+            assert engine.body == original_body
+            assert verify_start(engine.headers[header].decode(), settings, 1_000_000)['plan'] == selected
+
+        for invalid in (
+            dict(compact, extra=True),
+            dict(compact, unitProfileRef=dict(compact['unitProfileRef'], extra=True)),
+            dict(compact, profileId=str(uuid4())),
+            dict(compact, schemaHash='f' * 64),
+            dict(compact, unitProfileRef=dict(compact['unitProfileRef'], schemaHash='f' * 64)),
+            dict(compact, tableDiscoveryVersion=2),
+            dict(compact, tableDiscoveryVersion='1'),
+            dict(compact, tableDiscoveryVersion=True),
+            dict(compact, unitProfileRef=dict(ref, unitRef='collection:0')),
+            dict(plan, tableDiscoveryVersion=2),
+        ):
+            malformed = request(invalid)
+            with pytest.raises(Denied) as denied:
+                malformed.lua.execute(hook)(None, None)
+            assert denied.value.args == (400,)
+            assert header not in malformed.headers
+            signed = sign_binding(settings.start_key, START_DOMAIN, dict(payload, plan=invalid))
+            with pytest.raises(StartDenied) as rejected:
+                verify_start(signed, settings, 1_000_000)
+            assert (rejected.value.status, rejected.value.code) == (403, 'ANALYSIS_START_PROOF_DENIED')
+
     for invalid in (
         dict(plan, extra=True),
         dict(plan, assetId='invalid'),

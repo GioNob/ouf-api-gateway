@@ -122,9 +122,11 @@ class BatchMandates:
         plan = p['plan']
         start_ref = uuid.UUID(hex=digest(wire([*identity, plan['commandKey']]))[:32], version=4)
         ref = plan.get('unitProfileRef')
-        if ref is not None and ref['unitRef'] == 'collection:0':
+        if ref is not None:
             # MCP's evidence wire uses the flattened profile ID and bare digest.
-            plan = dict(plan, assetId='', profileId=ref['profileId'], schemaHash=ref['schemaHash'].removeprefix('sha256:'))
+            # Only the profile owner can resolve an asset absent from the reference.
+            plan = dict(plan, assetId=plan.get('assetId', ''), profileId=ref['profileId'],
+                        schemaHash=ref['schemaHash'].removeprefix('sha256:'))
         return dict(**fields, **plan, startRef=str(start_ref))
 
     def check_installation(self, binding):

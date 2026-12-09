@@ -67,7 +67,7 @@ jobs:
           name: gateway-udp-search-pairwise-${{ github.run_id }}
           path: .pairwise/udp/target/surefire-reports/
 
-  analysis-batch-image:
+  authority-image:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -87,7 +87,7 @@ jobs:
           revision=$(git rev-parse HEAD)
           test "$revision" = "$REVIEWED_SOURCE_COMMIT"
           image="gateway-authority:$revision"
-          docker build -f deploy/analysis_batch/Dockerfile --build-arg "REVISION=$revision" -t "$image" .
+          docker build -f deploy/authority/Dockerfile --build-arg "REVISION=$revision" -t "$image" .
           test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$revision"
           test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.source"}}' "$image")" = "https://github.com/$GITHUB_REPOSITORY"
           echo "id=$(docker image inspect -f '{{.Id}}' "$image")" >> "$GITHUB_OUTPUT"
@@ -102,11 +102,16 @@ jobs:
           cp tools/operational_incidents.py "$fixture/tools/"
           python -m pip install --only-binary=:all: --target "$fixture/deps" 'PyJWT[crypto]==2.14.0'
           isolation=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges)
-          docker run "${isolation[@]}" "$IMAGE_ID" --help
+          rc=0
+          docker run "${isolation[@]}" -e OUF_ANALYSIS_BATCH_PROFILE=relative.json "$IMAGE_ID" analysis-batch \
+            > "$fixture/cli.log" 2>&1 || rc=$?
+          test "$rc" = 2
+          grep -Fxq 'OUF_ANALYSIS_BATCH_PROFILE must be an absolute path' "$fixture/cli.log"
           docker run "${isolation[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777 \
             --mount "type=bind,src=$fixture,dst=/qualification,readonly" \
-            -e PYTHONPATH=/app:/qualification:/qualification/deps --entrypoint python "$IMAGE_ID" \
-            -m unittest -v test_analysis_batch_mandate.BatchMandatePET
+            -e PYTHONPATH=/app:/qualification:/qualification/deps \
+            -e OUF_TEST_AUTHORITY_ENTRYPOINT=/app/entrypoint.py --entrypoint python "$IMAGE_ID" \
+            -m unittest -v test_analysis_batch_mandate
       - name: Export the qualified listener image
         env:
           IMAGE_ID: ${{ steps.build.outputs.id }}
@@ -117,7 +122,7 @@ jobs:
           out="$RUNNER_TEMP/gateway-authority-image"
           mkdir "$out"
           docker image save "$image" | gzip -n > "$out/image.tar.gz"
-          python -m deploy.analysis_batch.image_manifest "$out" "$IMAGE_ID"
+          python -m deploy.authority.image_manifest "$out" "$IMAGE_ID"
           (cd "$out" && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:

@@ -107,7 +107,12 @@ def verify_binding(proof, key, domain, code, limit=16384):
 @cache
 def file_unit_plan_validator():
     path = ROOT / 'schemas' / 'analysis-batch-file-unit-plan-v1.json'
-    return Draft202012Validator(json.loads(path.read_bytes()))
+    schema = json.loads(path.read_bytes())
+    schema['required'] = ['mode', 'commandKey', 'unitProfileRef']
+    schema['anyOf'] = [{'required': ['assetId', 'profileId', 'schemaHash']},
+                       {'required': ['tableDiscoveryVersion']}]
+    schema['properties']['tableDiscoveryVersion'] = {'type': 'integer', 'const': 1}
+    return Draft202012Validator(schema)
 
 
 def verify_start(proof, config, now_ms):
@@ -133,8 +138,11 @@ def verify_start(proof, config, now_ms):
                     and 1 <= ref['profileVersion'] <= 2_147_483_647
                     and token(ref['schemaHash'], r'sha256:[0-9a-f]{64}'), 403, code)
         else:
-            require(file_unit_plan_validator().is_valid(plan) and plan['profileId'] == ref['profileId']
-                    and plan['schemaHash'] == ref['schemaHash'].removeprefix('sha256:'), 403, code)
+            require(file_unit_plan_validator().is_valid(plan)
+                    and type(plan.get('tableDiscoveryVersion', 1)) is int, 403, code)
+            profile, schema = ref['profileId'], ref['schemaHash'].removeprefix('sha256:')
+            require(plan.get('profileId', profile) == profile and plan.get('schemaHash', schema) == schema,
+                    403, code)
     else:
         require(exact(plan, 'mode assetId profileId schemaHash commandKey') and uuid_ref(plan['assetId'])
                 and uuid_ref(plan['profileId']) and hash_ref(plan['schemaHash']), 403, code)

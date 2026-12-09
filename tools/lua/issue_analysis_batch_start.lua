@@ -23,6 +23,7 @@ if a.unitProfileRef ~= nil then
             and not ref.unitRef:match('^sheet:[1-9][0-9]?[0-9]?[0-9]?$') then return fail(400) end
         allowed.assetId, allowed.profileId, allowed.schemaHash = true, true, true
         allowed.descriptions, allowed.rowClass = true, true
+        allowed.tableDiscoveryVersion = true
     end
     for k in pairs(a) do
         if not allowed[k] then return fail(400) end
@@ -42,8 +43,12 @@ if a.unitProfileRef ~= nil then
         return fail(400)
     end
     if file_unit then
-        if not text(a.assetId) or not a.assetId:match(uuid) or a.profileId ~= ref.profileId
-            or a.schemaHash ~= ref.schemaHash:sub(8) then return fail(400) end
+        local discovery = a.tableDiscoveryVersion
+        if discovery ~= nil and discovery ~= 1 then return fail(400) end
+        if discovery == nil and (a.assetId == nil or a.profileId == nil or a.schemaHash == nil) then return fail(400) end
+        if (a.assetId ~= nil and (not text(a.assetId) or not a.assetId:match(uuid)))
+            or (a.profileId ~= nil and a.profileId ~= ref.profileId)
+            or (a.schemaHash ~= nil and a.schemaHash ~= ref.schemaHash:sub(8)) then return fail(400) end
         if a.rowClass ~= nil and not plan_text(a.rowClass) then return fail(400) end
         if a.descriptions ~= nil then
             if type(a.descriptions) ~= 'table' or getmetatable(a.descriptions) == wire.array_mt then
@@ -59,7 +64,7 @@ if a.unitProfileRef ~= nil then
         end
         -- Plan metadata stays in the MCP request. The proof header binds the selected profile.
         plan = {mode=a.mode, commandKey=a.commandKey, assetId=a.assetId, profileId=a.profileId,
-                schemaHash=a.schemaHash, unitProfileRef=ref}
+                schemaHash=a.schemaHash, unitProfileRef=ref, tableDiscoveryVersion=discovery}
     end
 else
     local allowed = {mode=true,assetId=true,profileId=true,schemaHash=true,commandKey=true}

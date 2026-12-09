@@ -78,9 +78,12 @@ def check_batch_start_http(request, token, installation, key):
     forged = {BATCH_START_HEADER: 'fixture-forged'}
     profile, asset = str(uuid4()), str(uuid4())
     schema = hashlib.sha256(b'fixture profile').hexdigest()
-    for unit in (None, 'collection:0', 'table:0', 'sheet:3'):
+    for unit, compact in ((None, False), ('collection:0', False), ('table:0', False), ('sheet:3', False),
+                          ('table:0', True), ('sheet:3', True)):
         plan = dict(mode='BATCH_V1', commandKey=str(uuid4()))
-        if unit != 'collection:0':
+        if compact:
+            plan['tableDiscoveryVersion'] = 1
+        elif unit != 'collection:0':
             plan.update(assetId=asset, profileId=profile, schemaHash=schema)
         if unit:
             plan['unitProfileRef'] = dict(unitRef=unit, profileId=profile, profileVersion=2, schemaHash='sha256:' + schema)
@@ -95,7 +98,7 @@ def check_batch_start_http(request, token, installation, key):
 
     assert request('POST', '/mcp', rpc, extra_headers=forged)[0] == 401
     assert request('POST', '/mcp', rpc, token('SERVICE', scope='mcp.connect', auth_time=auth_time))[0] == 403
-    args['assetId'] = 'invalid'
+    args['schemaHash'] = '0' * 64
     assert request('POST', '/mcp', rpc, human)[0] == 400
     args['mode'] = 'INTERACTIVE'
     status, raw = request('POST', '/mcp', rpc, human, extra_headers=forged)
