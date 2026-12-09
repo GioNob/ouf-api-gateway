@@ -332,8 +332,9 @@ def test_file_unit_analysis_start_validates_metadata_without_growing_the_proof()
 
     for unit in ('table:0', 'sheet:3'):
         compact = dict(mode='BATCH_V1', commandKey=plan['commandKey'], tableDiscoveryVersion=1,
-                       unitProfileRef=dict(ref, unitRef=unit))
-        for selected in (compact, dict(compact, assetId=plan['assetId'], profileId=profile, schemaHash=digest)):
+                       assetId=plan['assetId'], unitProfileRef=dict(ref, unitRef=unit))
+        for selected in (compact, dict(compact, profileId=profile), dict(compact, schemaHash=digest),
+                         dict(compact, profileId=profile, schemaHash=digest)):
             assert validator.is_valid(selected)
             engine = request(selected)
             original_body = engine.body
@@ -342,6 +343,8 @@ def test_file_unit_analysis_start_validates_metadata_without_growing_the_proof()
             assert verify_start(engine.headers[header].decode(), settings, 1_000_000)['plan'] == selected
 
         for invalid in (
+            {k: v for k, v in compact.items() if k != 'assetId'},
+            dict(compact, assetId='invalid'),
             dict(compact, extra=True),
             dict(compact, unitProfileRef=dict(compact['unitProfileRef'], extra=True)),
             dict(compact, profileId=str(uuid4())),

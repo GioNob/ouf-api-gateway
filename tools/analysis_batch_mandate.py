@@ -124,8 +124,8 @@ class BatchMandates:
         ref = plan.get('unitProfileRef')
         if ref is not None:
             # MCP's evidence wire uses the flattened profile ID and bare digest.
-            # Only the profile owner can resolve an asset absent from the reference.
-            plan = dict(plan, assetId=plan.get('assetId', ''), profileId=ref['profileId'],
+            asset = '' if ref['unitRef'] == 'collection:0' else plan['assetId']
+            plan = dict(plan, assetId=asset, profileId=ref['profileId'],
                         schemaHash=ref['schemaHash'].removeprefix('sha256:'))
         return dict(**fields, **plan, startRef=str(start_ref))
 

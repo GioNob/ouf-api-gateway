@@ -352,7 +352,7 @@ class AnalysisBatchCommandSmoke(unittest.TestCase):
                             ref = dict(unitRef=unit, profileId=new_id(), profileVersion=1,
                                        schemaHash='sha256:' + hash_text(unit))
                             plan = dict(mode='BATCH_V1', commandKey=new_id(), tableDiscoveryVersion=1,
-                                        unitProfileRef=ref)
+                                        assetId=new_id(), unitProfileRef=ref)
                             now = int(time.time())
                             proof = dict(v=1, installation=profile['installationId'], **identity,
                                          tenant='tenant-one', subject='human-one', client='fixture-client',
@@ -630,7 +630,7 @@ class BatchMandatePET(unittest.TestCase):
                                  (403, {'code': 'ANALYSIS_START_PROOF_DENIED'}))
         self.assertEqual(self.authorization.calls, [])
 
-    def test_d129_compact_plan_binds_the_reference_without_inventing_an_asset(self):
+    def test_d129_compact_plan_issues_with_evidence_for_the_signed_asset(self):
         for unit in ('table:0', 'sheet:3'):
             with self.subTest(unit=unit):
                 plan = self.plan()
@@ -638,26 +638,41 @@ class BatchMandatePET(unittest.TestCase):
                 ref = dict(unitRef=unit, profileId=args['profileId'], profileVersion=2,
                            schemaHash='sha256:' + args['schemaHash'])
                 compact = dict(mode='BATCH_V1', tableDiscoveryVersion=1, commandKey=args['commandKey'],
-                               unitProfileRef=ref)
+                               assetId=args['assetId'], unitProfileRef=ref)
                 issue = self.prepare(dict(plan, plan=compact))
                 bound = verify_binding(issue['startBinding'], self.settings.binding_key, START_BINDING,
                                        'TEST_BINDING_INVALID')
                 self.assertEqual(bound['profileId'], args['profileId'])
                 self.assertEqual(bound['schemaHash'], args['schemaHash'])
-                self.assertEqual(bound['assetId'], '')
+                self.assertEqual(bound['assetId'], args['assetId'])
                 self.assertEqual(bound['unitProfileRef'], ref)
                 self.assertEqual(bound['tableDiscoveryVersion'], 1)
 
-                for bad in (dict(compact, unknown=True), dict(compact, schemaHash=hash_text('other schema')),
+                without_asset = {k: v for k, v in compact.items() if k != 'assetId'}
+                for bad in (without_asset, dict(compact, assetId='invalid'), dict(compact, unknown=True),
+                            dict(compact, schemaHash=hash_text('other schema')),
                             dict(compact, tableDiscoveryVersion=2)):
                     proof = sign_binding(self.settings.start_key, START_DOMAIN, dict(plan, plan=bad))
                     self.assertEqual(self.call(0, 'prepare', {'startProof': proof}),
                                      (403, {'code': 'ANALYSIS_START_PROOF_DENIED'}))
 
-                # The current MCP evidence contract matches the concrete asset.
-                self.save_mcp(dict(plan, plan=dict(args, unitProfileRef=ref)), issue)
+                saved = dict(plan, plan=dict(args, unitProfileRef=ref))
+                other_asset = dict(saved, plan=dict(saved['plan'], assetId=new_id()))
+                call_count = len(self.authorization.calls)
+                self.save_mcp(other_asset, issue)
                 self.assertEqual(self.call(1, 'issue', issue), (403, {'code': 'ANALYSIS_WORK_NOT_BOUND'}))
-        self.assertEqual(self.authorization.calls, [])
+                self.assertEqual(len(self.authorization.calls), call_count)
+
+                self.save_mcp(saved, issue)
+                status, active = self.call(1, 'issue', issue)
+                self.assertEqual((status, active['state']), (200, 'ACTIVE'))
+                action, sent, _ = self.authorization.calls[-1]
+                self.assertEqual(action, 'issue')
+                issued = verify_binding(active['mandateBinding'], self.settings.binding_key, MANDATE_BINDING,
+                                        'TEST_BINDING_INVALID')
+                for field in ('assetId', 'profileId', 'schemaHash', 'unitProfileRef'):
+                    self.assertEqual(sent[field], bound[field])
+                    self.assertEqual(issued[field], bound[field])
 
     def test_positive_all_four_operations_and_receipts(self):
         active = self.active()

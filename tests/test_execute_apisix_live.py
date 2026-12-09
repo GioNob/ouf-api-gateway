@@ -82,7 +82,7 @@ def check_batch_start_http(request, token, installation, key):
                           ('table:0', True), ('sheet:3', True)):
         plan = dict(mode='BATCH_V1', commandKey=str(uuid4()))
         if compact:
-            plan['tableDiscoveryVersion'] = 1
+            plan.update(tableDiscoveryVersion=1, assetId=asset)
         elif unit != 'collection:0':
             plan.update(assetId=asset, profileId=profile, schemaHash=schema)
         if unit:

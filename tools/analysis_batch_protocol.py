@@ -108,8 +108,8 @@ def verify_binding(proof, key, domain, code, limit=16384):
 def file_unit_plan_validator():
     path = ROOT / 'schemas' / 'analysis-batch-file-unit-plan-v1.json'
     schema = json.loads(path.read_bytes())
-    schema['required'] = ['mode', 'commandKey', 'unitProfileRef']
-    schema['anyOf'] = [{'required': ['assetId', 'profileId', 'schemaHash']},
+    schema['required'] = ['mode', 'commandKey', 'assetId', 'unitProfileRef']
+    schema['anyOf'] = [{'required': ['profileId', 'schemaHash']},
                        {'required': ['tableDiscoveryVersion']}]
     schema['properties']['tableDiscoveryVersion'] = {'type': 'integer', 'const': 1}
     return Draft202012Validator(schema)

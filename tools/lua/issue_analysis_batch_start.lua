@@ -45,8 +45,8 @@ if a.unitProfileRef ~= nil then
     if file_unit then
         local discovery = a.tableDiscoveryVersion
         if discovery ~= nil and discovery ~= 1 then return fail(400) end
-        if discovery == nil and (a.assetId == nil or a.profileId == nil or a.schemaHash == nil) then return fail(400) end
-        if (a.assetId ~= nil and (not text(a.assetId) or not a.assetId:match(uuid)))
+        if discovery == nil and (a.profileId == nil or a.schemaHash == nil) then return fail(400) end
+        if not text(a.assetId) or not a.assetId:match(uuid)
             or (a.profileId ~= nil and a.profileId ~= ref.profileId)
             or (a.schemaHash ~= nil and a.schemaHash ~= ref.schemaHash:sub(8)) then return fail(400) end
         if a.rowClass ~= nil and not plan_text(a.rowClass) then return fail(400) end
@@ -62,7 +62,7 @@ if a.unitProfileRef ~= nil then
                         or tonumber(ordinal) > 1023)) or not plan_text(description) then return fail(400) end
             end
         end
-        -- Plan metadata stays in the MCP request. The proof header binds the selected profile.
+        -- Plan metadata stays in the MCP request. The proof binds the asset and selected profile.
         plan = {mode=a.mode, commandKey=a.commandKey, assetId=a.assetId, profileId=a.profileId,
                 schemaHash=a.schemaHash, unitProfileRef=ref, tableDiscoveryVersion=discovery}
     end
