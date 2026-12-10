@@ -39,7 +39,7 @@ The context contains `contract` (`ouf.analysis.batch.mandate.v1`), `action`, `in
 
 ## Installation profile
 
-Set `contract` to `ouf.analysis.batch.installation.v2` and provide `installationId`, `issuer`, `audience` and `workload`. Configure independent signing keys using `startKeyEnv`, `bindingKeyEnv`, `semanticReadKeyEnv` and `semanticDiscoveryKeyEnv`. Listeners in the same installation use the same binding key while issued work remains eligible for dispatch or reconciliation. This key also derives Semantic idempotency keys for discovery. Fence active work before changing it.
+Set `contract` to `ouf.analysis.batch.installation.v2` and provide `installationId`, `issuer`, `audience` and `workload`. For each of `startKey`, `bindingKey`, `semanticReadKey` and `semanticDiscoveryKey`, configure exactly one `File` or `Env` suffix. A `File` field takes an absolute path to a mounted credential file. An `Env` field takes the name of an environment variable. Supply distinct 64-character hexadecimal values. Listeners in the same installation use the same binding key while issued work remains eligible for dispatch or reconciliation. This key also derives Semantic idempotency keys for discovery. Fence active work before changing it.
 
 Each of `authorization`, `rights`, `mcpState` and `semantic` provides `url`, `caFile`, `certFile` and `keyFile`. Authorization and Semantic take HTTPS origins. Gateway uses the `rights` endpoint for `action: "clock"` readiness evidence. Configure Authorization with the installation's trusted CA and Gateway leaf pin for the client certificates used by its replicas. Supply `host`, `port`, `caFile`, `certFile`, `keyFile`, `mcpCertSha256` and `humanRelayCertSha256` under `listen`.
 

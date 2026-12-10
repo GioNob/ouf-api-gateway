@@ -67,6 +67,61 @@ jobs:
           name: gateway-udp-search-pairwise-${{ github.run_id }}
           path: .pairwise/udp/target/surefire-reports/
 
+  authority-image:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      REVIEWED_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - name: Build D-104 listener from the reviewed checkout
+        id: build
+        shell: bash
+        run: |
+          revision=$(git rev-parse HEAD)
+          test "$revision" = "$REVIEWED_SOURCE_COMMIT"
+          image="gateway-authority:$revision"
+          # Deploy verifies the Docker archive for a single image.
+          docker build --platform linux/amd64 --provenance=false -f deploy/authority/Dockerfile \
+            --build-arg "REVISION=$revision" -t "$image" .
+          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$revision"
+          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.source"}}' "$image")" = "https://github.com/$GITHUB_REPOSITORY"
+          image_id=$(docker image inspect -f '{{.Id}}' "$image")
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
+      - name: Qualify the D-104 listener image
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.id }}
+        run: bash deploy/authority/smoke.sh "$IMAGE_ID"
+      - name: Export the qualified listener image
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.id }}
+        shell: bash
+        run: |
+          image="gateway-authority:$REVIEWED_SOURCE_COMMIT"
+          test "$(docker image inspect -f '{{.Id}}' "$image")" = "$IMAGE_ID"
+          out="$RUNNER_TEMP/gateway-authority-image"
+          mkdir "$out"
+          docker image save "$image" | gzip -n > "$out/image.tar.gz"
+          python -m deploy.authority.image_manifest "$out" "$IMAGE_ID"
+          (cd "$out" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gateway-authority-image-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/gateway-authority-image/image.tar.gz
+            ${{ runner.temp }}/gateway-authority-image/manifest.json
+            ${{ runner.temp }}/gateway-authority-image/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
   config-contract:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
