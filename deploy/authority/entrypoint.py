@@ -1,7 +1,7 @@
 """Entrypoint for the packaged Gateway authority command."""
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 
 def main():

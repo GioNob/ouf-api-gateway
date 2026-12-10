@@ -2,10 +2,8 @@
 import argparse
 import http.client
 import logging
-import os
 import socket
 import ssl
-import stat
 import threading
 import time
 import uuid
@@ -23,6 +21,7 @@ from tools.analysis_batch_protocol import (
     signing_key, token, uuid_ref, wire,
 )
 from tools.analysis_batch_store import BatchMandateAudit
+from tools.authority_credentials import credential
 
 BASE = '/internal/analysis-batch/v1/'
 LOG = logging.getLogger(__name__)
@@ -302,47 +301,24 @@ def positive_int(config, field, lower, upper):
     return value
 
 
-def profile_signing_key(config, name):
-    env_field, file_field = name + 'Env', name + 'File'
-    if (env_field in config) == (file_field in config):
-        raise ValueError(f'exactly one of {env_field} and {file_field} required')
-    if env_field in config:
-        env = config[env_field]
-        if not token(env, r'[A-Z][A-Z0-9_]{0,127}') or env not in os.environ:
-            raise ValueError(f'invalid {env_field}')
-        return signing_key(os.environ[env])
-
-    path = config[file_field]
-    if not isinstance(path, str) or not Path(path).is_absolute():
-        raise ValueError(f'invalid {file_field}')
-
-    def nonblocking(path, flags):
-        return os.open(path, flags | getattr(os, 'O_NONBLOCK', 0))
-
-    try:
-        with open(path, 'rb', opener=nonblocking) as stream:
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                raise ValueError()
-            raw = stream.read(67)
-        if raw.endswith(b'\n'):
-            raw = raw[:-1].removesuffix(b'\r')
-        return signing_key(raw.decode('ascii'))
-    except (OSError, ValueError):
-        raise ValueError(f'invalid {file_field}') from None
-
-
 def application(config):
     fields = ('contract installationId issuer audience workload authorization rights mcpState semantic clockSkewMs '
               'timeoutSeconds readinessSeconds maxResultBytes dispatchCapacity listen')
-    key_names = ('startKey', 'bindingKey', 'semanticReadKey', 'semanticDiscoveryKey')
     if not isinstance(config, dict):
         raise ValueError('closed installation profile required')
-    fields += ''.join(f' {name}{suffix}' for name in key_names for suffix in ('File', 'Env') if name + suffix in config)
+    key_names = ('startKey', 'bindingKey', 'semanticReadKey', 'semanticDiscoveryKey')
+    fields += ''.join(f' {name}{suffix}' for name in key_names
+                      for suffix in ('File', 'Env') if name + suffix in config)
     if not (exact(config, fields) or exact(config, fields + ' store')) or config['contract'] != 'ouf.analysis.batch.installation.v2':
         raise ValueError('closed installation profile required')
     if not all(identity_value(config[k]) for k in ('installationId', 'issuer', 'audience', 'workload')):
         raise ValueError('installation identities required')
-    keys = [profile_signing_key(config, name) for name in key_names]
+    keys = []
+    for name in key_names:
+        file_key, env_key = name + 'File', name + 'Env'
+        if file_key in config and (not isinstance(config[file_key], str) or not Path(config[file_key]).is_absolute()):
+            raise ValueError(f'invalid {file_key}')
+        keys.append(signing_key(credential(config, file_key, env_key)))
     if len(set(keys)) != len(keys):
         raise ValueError('signing keys must be independent')
     listener = config['listen']

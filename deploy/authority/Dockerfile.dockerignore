@@ -2,9 +2,12 @@
 !deploy/authority/requirements-authority.txt
 !deploy/authority/entrypoint.py
 !tools/analysis_batch_*.py
+!tools/authority_credentials.py
 !tools/mcp_dispatch_contract.py
 !tools/release_family_semantic_mcp.py
 !tools/delegation_functions.py
 !contracts/semantic-search-batch-v1.json
+!schemas/mcp-gateway-semantic-discovery-request-dispatch-v1.json
+!schemas/mcp-gateway-semantic-discovery-status-dispatch-v1.json
+!schemas/mcp-gateway-semantic-discovery-candidates-dispatch-v1.json
 !schemas/analysis-batch-file-unit-plan-v1.json
-!schemas/mcp-gateway-semantic-discovery-*-dispatch-v1.json

@@ -6,11 +6,14 @@ LABEL org.opencontainers.image.revision=$REVISION \
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY deploy/authority/requirements-authority.txt .
-RUN pip install --no-cache-dir --require-hashes -r requirements-authority.txt
-COPY tools/analysis_batch_*.py tools/mcp_dispatch_contract.py tools/release_family_semantic_mcp.py \
-     tools/delegation_functions.py tools/
+RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements-authority.txt
+COPY tools/analysis_batch_*.py tools/authority_credentials.py tools/mcp_dispatch_contract.py \
+     tools/release_family_semantic_mcp.py tools/delegation_functions.py tools/
 COPY contracts/semantic-search-batch-v1.json contracts/
-COPY schemas/analysis-batch-file-unit-plan-v1.json schemas/mcp-gateway-semantic-discovery-*-dispatch-v1.json schemas/
+COPY schemas/mcp-gateway-semantic-discovery-request-dispatch-v1.json \
+     schemas/mcp-gateway-semantic-discovery-status-dispatch-v1.json \
+     schemas/mcp-gateway-semantic-discovery-candidates-dispatch-v1.json \
+     schemas/analysis-batch-file-unit-plan-v1.json schemas/
 COPY deploy/authority/entrypoint.py .
 USER 65532:65532
 VOLUME ["/tmp"]
