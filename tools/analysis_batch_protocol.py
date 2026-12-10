@@ -104,6 +104,17 @@ def verify_binding(proof, key, domain, code, limit=16384):
     return parse(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
 
 
+@cache
+def file_unit_plan_validator():
+    path = ROOT / 'schemas' / 'analysis-batch-file-unit-plan-v1.json'
+    schema = json.loads(path.read_bytes())
+    schema['required'] = ['mode', 'commandKey', 'assetId', 'unitProfileRef']
+    schema['anyOf'] = [{'required': ['profileId', 'schemaHash']},
+                       {'required': ['tableDiscoveryVersion']}]
+    schema['properties']['tableDiscoveryVersion'] = {'type': 'integer', 'const': 1}
+    return Draft202012Validator(schema)
+
+
 def verify_start(proof, config, now_ms):
     code = 'ANALYSIS_START_PROOF_DENIED'
     p = verify_binding(proof, config.start_key, START_DOMAIN, code, limit=8192)
@@ -119,12 +130,19 @@ def verify_start(proof, config, now_ms):
     require(isinstance(plan, dict) and plan.get('mode') == 'BATCH_V1'
             and uuid_ref(plan.get('commandKey'), v4=True), 403, code)
     if 'unitProfileRef' in plan:
-        require(exact(plan, 'mode unitProfileRef commandKey'), 403, code)
         ref = plan['unitProfileRef']
-        require(exact(ref, 'profileId profileVersion unitRef schemaHash') and ref['unitRef'] == 'collection:0'
-                and uuid_ref(ref['profileId']) and type(ref['profileVersion']) is int
-                and 1 <= ref['profileVersion'] <= 2_147_483_647
-                and token(ref['schemaHash'], r'sha256:[0-9a-f]{64}'), 403, code)
+        require(exact(ref, 'profileId profileVersion unitRef schemaHash') and type(ref['profileVersion']) is int,
+                403, code)
+        if ref['unitRef'] == 'collection:0':
+            require(exact(plan, 'mode unitProfileRef commandKey') and uuid_ref(ref['profileId'])
+                    and 1 <= ref['profileVersion'] <= 2_147_483_647
+                    and token(ref['schemaHash'], r'sha256:[0-9a-f]{64}'), 403, code)
+        else:
+            require(file_unit_plan_validator().is_valid(plan)
+                    and type(plan.get('tableDiscoveryVersion', 1)) is int, 403, code)
+            profile, schema = ref['profileId'], ref['schemaHash'].removeprefix('sha256:')
+            require(plan.get('profileId', profile) == profile and plan.get('schemaHash', schema) == schema,
+                    403, code)
     else:
         require(exact(plan, 'mode assetId profileId schemaHash commandKey') and uuid_ref(plan['assetId'])
                 and uuid_ref(plan['profileId']) and hash_ref(plan['schemaHash']), 403, code)

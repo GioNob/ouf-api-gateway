@@ -1,15 +1,30 @@
 -- The materializer places this after OIDC and before the Authorization header is stripped.
 local body = require('apisix.core').request.get_body(1048576)
-local rpc = body and cjson.decode(body)
+if not body then return end
+local wire = cjson.new()
+wire.decode_array_with_array_mt(true)
+local rpc = wire.decode(body)
 local params = type(rpc) == 'table' and rpc.method == 'tools/call' and rpc.params
 if type(params) ~= 'table' or params.name ~= 'source.analysis.plan'
     or type(params.arguments) ~= 'table' or params.arguments.mode ~= 'BATCH_V1' then return end
 local a = params.arguments
+local plan = a
+local function plan_text(value)
+    return type(value) == 'string' and ngx.re.find(value, [[\A.{0,500}\z]], 'osu') ~= nil
+end
 if a.unitProfileRef ~= nil then
     local ref = a.unitProfileRef
     local allowed = {mode=true,unitProfileRef=true,commandKey=true}
     local ref_fields = {profileId=true,profileVersion=true,unitRef=true,schemaHash=true}
-    if type(ref) ~= 'table' or ref.unitRef ~= 'collection:0' then return fail(400) end
+    if type(ref) ~= 'table' or type(ref.unitRef) ~= 'string' then return fail(400) end
+    local file_unit = ref.unitRef ~= 'collection:0'
+    if file_unit then
+        if ref.unitRef ~= 'table:0' and ref.unitRef ~= 'sheet:0'
+            and not ref.unitRef:match('^sheet:[1-9][0-9]?[0-9]?[0-9]?$') then return fail(400) end
+        allowed.assetId, allowed.profileId, allowed.schemaHash = true, true, true
+        allowed.descriptions, allowed.rowClass = true, true
+        allowed.tableDiscoveryVersion = true
+    end
     for k in pairs(a) do
         if not allowed[k] then return fail(400) end
     end
@@ -26,6 +41,30 @@ if a.unitProfileRef ~= nil then
         or not text(a.commandKey) or not a.commandKey:match(uuid)
         or a.commandKey:sub(15, 15) ~= '4' or not a.commandKey:sub(20, 20):match('[89ab]') then
         return fail(400)
+    end
+    if file_unit then
+        local discovery = a.tableDiscoveryVersion
+        if discovery ~= nil and discovery ~= 1 then return fail(400) end
+        if discovery == nil and (a.profileId == nil or a.schemaHash == nil) then return fail(400) end
+        if not text(a.assetId) or not a.assetId:match(uuid)
+            or (a.profileId ~= nil and a.profileId ~= ref.profileId)
+            or (a.schemaHash ~= nil and a.schemaHash ~= ref.schemaHash:sub(8)) then return fail(400) end
+        if a.rowClass ~= nil and not plan_text(a.rowClass) then return fail(400) end
+        if a.descriptions ~= nil then
+            if type(a.descriptions) ~= 'table' or getmetatable(a.descriptions) == wire.array_mt then
+                return fail(400)
+            end
+            local count = 0
+            for ordinal, description in pairs(a.descriptions) do
+                count = count + 1
+                if count > 1024 or type(ordinal) ~= 'string'
+                    or (ordinal ~= '0' and (not ordinal:match('^[1-9][0-9]?[0-9]?[0-9]?$')
+                        or tonumber(ordinal) > 1023)) or not plan_text(description) then return fail(400) end
+            end
+        end
+        -- Plan metadata stays in the MCP request. The proof binds the asset and selected profile.
+        plan = {mode=a.mode, commandKey=a.commandKey, assetId=a.assetId, profileId=a.profileId,
+                schemaHash=a.schemaHash, unitProfileRef=ref, tableDiscoveryVersion=discovery}
     end
 else
     local allowed = {mode=true,assetId=true,profileId=true,schemaHash=true,commandKey=true}
@@ -51,7 +90,7 @@ if type(key) ~= 'string' or #key ~= 64 or key:find('[^0-9a-fA-F]') then return f
 local raw = cjson.encode({
     v=1, installation=INSTALLATION, issuer=ISSUER, audience=AUDIENCE, workload=MCP_WORKLOAD,
     tenant=claims.tenant_id, subject=claims.sub, client=client, actor='HUMAN', scope=claims.scope,
-    iat=now, exp=math.min(claims.exp, now+60), authTime=authenticated_at, plan=a,
+    iat=now, exp=math.min(claims.exp, now+60), authTime=authenticated_at, plan=plan,
 })
 if not raw then return fail(503) end
 local encoded = encode64(raw)

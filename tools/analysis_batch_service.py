@@ -2,7 +2,6 @@
 import argparse
 import http.client
 import logging
-import os
 import socket
 import ssl
 import threading
@@ -22,6 +21,7 @@ from tools.analysis_batch_protocol import (
     signing_key, token, uuid_ref, wire,
 )
 from tools.analysis_batch_store import BatchMandateAudit
+from tools.authority_credentials import credential
 
 BASE = '/internal/analysis-batch/v1/'
 LOG = logging.getLogger(__name__)
@@ -302,17 +302,23 @@ def positive_int(config, field, lower, upper):
 
 
 def application(config):
-    fields = ('contract installationId issuer audience workload startKeyEnv bindingKeyEnv '
-              'semanticReadKeyEnv semanticDiscoveryKeyEnv authorization rights mcpState semantic clockSkewMs '
+    fields = ('contract installationId issuer audience workload authorization rights mcpState semantic clockSkewMs '
               'timeoutSeconds readinessSeconds maxResultBytes dispatchCapacity listen')
+    if not isinstance(config, dict):
+        raise ValueError('closed installation profile required')
+    key_names = ('startKey', 'bindingKey', 'semanticReadKey', 'semanticDiscoveryKey')
+    fields += ''.join(f' {name}{suffix}' for name in key_names
+                      for suffix in ('File', 'Env') if name + suffix in config)
     if not (exact(config, fields) or exact(config, fields + ' store')) or config['contract'] != 'ouf.analysis.batch.installation.v2':
         raise ValueError('closed installation profile required')
     if not all(identity_value(config[k]) for k in ('installationId', 'issuer', 'audience', 'workload')):
         raise ValueError('installation identities required')
-    names = [config[k] for k in ('startKeyEnv', 'bindingKeyEnv', 'semanticReadKeyEnv', 'semanticDiscoveryKeyEnv')]
-    if not all(token(name, r'[A-Z][A-Z0-9_]{0,127}') for name in names):
-        raise ValueError('signing keys must be supplied through installation environment references')
-    keys = [signing_key(os.environ[name]) for name in names]
+    keys = []
+    for name in key_names:
+        file_key, env_key = name + 'File', name + 'Env'
+        if file_key in config and (not isinstance(config[file_key], str) or not Path(config[file_key]).is_absolute()):
+            raise ValueError(f'invalid {file_key}')
+        keys.append(signing_key(credential(config, file_key, env_key)))
     if len(set(keys)) != len(keys):
         raise ValueError('signing keys must be independent')
     listener = config['listen']
@@ -356,10 +362,10 @@ def monitor_readiness(server, interval, stop):
         stop.wait(interval)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
     server, interval = application(parse(args.profile.read_bytes()))
     stop = threading.Event()

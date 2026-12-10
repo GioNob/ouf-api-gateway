@@ -7,12 +7,15 @@ import re
 from pathlib import Path
 
 from tools.apisix_request_schema import dispatch_validation
-from tools.delegation_functions import function
+from tools.delegation_functions import INSTALLATION_LABELS, function
 from tools.materialize_apisix_runtime import materialize as materialize_ingress, require_https_url, require_text
 
 ROOT = Path(__file__).resolve().parents[1]
 
-def enable_analysis_batch_start(ingress, installation, start_key_env, delegation_key_env):
+BATCH_START_KEY_LABEL = 'ouf-analysis-start-key-env'
+
+
+def enable_analysis_batch_start(ingress, installation, start_key_env, delegation_key_env, *, use_route_labels=False):
     if (not re.fullmatch(r'[A-Z][A-Z0-9_]{0,127}', start_key_env) or start_key_env == delegation_key_env
             or ingress.get('uri') != '/mcp' or ingress.get('methods') != ['POST']):
         raise ValueError('the BATCH_V1 start proof requires its own key on authenticated MCP ingress')
@@ -32,6 +35,21 @@ def enable_analysis_batch_start(ingress, installation, start_key_env, delegation
     if not all(re.fullmatch(r'[!-~]{1,512}', value) for value in values.values()):
         raise ValueError('resolved installation values required')
     constants = '\n'.join(f'local {name} = {json.dumps(value)}' for name, value in values.items())
+    if use_route_labels:
+        # The release executor substitutes structured labels and OIDC fields, never Lua source.
+        constants = '\n'.join((
+            'local route = ctx.matched_route.value',
+            'local labels = route.labels',
+            "local issuers = route.plugins['openid-connect'].claim_validator.issuer.valid_issuers",
+            'local ISSUER = issuers and #issuers == 1 and issuers[1]',
+            "local INSTALLATION = labels['ouf-installation']",
+            f'local AUDIENCE = labels[{json.dumps(INSTALLATION_LABELS["AUDIENCE"])}]',
+            f'local MCP_WORKLOAD = labels[{json.dumps(INSTALLATION_LABELS["MCP_WORKLOAD"])}]',
+            f'local START_KEY_ENV = labels[{json.dumps(BATCH_START_KEY_LABEL)}]',
+            f'local delegation_env = labels[{json.dumps(INSTALLATION_LABELS["DELEGATION_KEY_ENV"])}]',
+            "if not START_KEY_ENV or #START_KEY_ENV > 128 or not START_KEY_ENV:match('^[A-Z][A-Z0-9_]*$')",
+            "    or START_KEY_ENV == delegation_env then START_KEY_ENV = '' end",
+        ))
     lua = ROOT / 'tools' / 'lua'
     plugins['serverless-pre-function']['functions'].append(
         "return function(conf, ctx) ngx.req.clear_header('X-OUF-Analysis-Batch-Start') end")

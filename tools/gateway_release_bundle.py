@@ -88,7 +88,7 @@ def placeholder_type(name):
     return 'string'
 
 
-def release_resources():
+def release_resources(*, include_analysis_batch_start=False):
     # Exercise the same D-058 projection and materializer guards as a private
     # installation. These build-only inputs must never be distributed.
     clients = {key: 'bundle-input-' + key for key in ('mcpServer', 'semantic', 'ingestion', 'udp', 'onboarding', 'sourceOnboarding')}
@@ -178,7 +178,8 @@ def release_resources():
                      onboarding_mcp(runtime, managed, secret_ref, delegation, onboarding, installation))
     generic, = (r for r in managed['routes'] if r['id'] == 'mcp-generic-execution')
     resources.extend(read_operations(runtime, generic, route_resource, installation))
-    resources.extend(public_mcp_resources(managed, runtime['x-ouf-installation'], installation, route_resource))
+    resources.extend(public_mcp_resources(managed, runtime['x-ouf-installation'], installation, route_resource,
+                                          include_analysis_batch_start=include_analysis_batch_start))
     return resources
 
 
@@ -332,14 +333,15 @@ def load_retired_routes(path, resources):
 
 
 def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
-             include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False):
+             include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
+             include_analysis_batch_start=False):
     if not re.fullmatch(r'[0-9a-f]{40}', source_commit):
         raise ValueError('expected full Git commit SHA')
     if not re.fullmatch(r'\.github/workflows/[^/\\\r\n]+\.yml', workflow_path):
         raise ValueError('expected workflow path .github/workflows/<file>.yml')
     if not re.fullmatch(r'[0-9]+', run_id):
         raise ValueError('expected numeric workflow run ID')
-    resources = release_resources()
+    resources = release_resources(include_analysis_batch_start=include_analysis_batch_start)
     if include_source_api or include_source_api_conversation or include_schema_change:
         resources.extend(source_api_resources(installation))
     if include_source_api_conversation or include_schema_change:
@@ -390,12 +392,14 @@ def main():
                         help='include the Ingestion-only UDP handoff outcome lookup')
     parser.add_argument('--include-schema-change', action='store_true',
                         help='include D-110 routes after the owners and scoped IAM grants are ready')
+    parser.add_argument('--include-analysis-batch-start', action='store_true',
+                        help='include the D-104 start proof for a provisioned batch listener')
     args = parser.parse_args()
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     generate(args.output, commit, args.workflow_path, args.run_id, include_source_api=args.include_source_api,
              include_source_api_conversation=args.include_source_api_conversation,
              include_handoff_outcome_read=args.include_handoff_outcome_read,
-             include_schema_change=args.include_schema_change)
+             include_schema_change=args.include_schema_change, include_analysis_batch_start=args.include_analysis_batch_start)
 
 
 if __name__ == '__main__':
