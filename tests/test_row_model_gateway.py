@@ -44,11 +44,13 @@ def uid():
     return str(uuid4())
 
 
-def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, batch=True):
+def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, batch=True, exchange=False,
+                   overrides=None):
     directory = tmp_path_factory.mktemp('bundle')
     args = ('1' * 40, '.github/workflows/ci.yml', '11')
     generate(directory, *args, include_analysis_batch_start=batch,
-             include_source_api_conversation=conversation, include_row_model=enabled, include_row_model_v2=v2)
+             include_source_api_conversation=conversation, include_row_model=enabled, include_row_model_v2=v2,
+             include_row_model_exchange=exchange)
     installation = dict(lua.INSTALL, installationId='fixture', revision='1')
     profile = {**ci_profile(installation, 18080), **source_api_profile(18080),
                BATCH_START_KEY: 'START', 'gateway.sourceApi.internalHost': 'private-host',
@@ -57,9 +59,14 @@ def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, ba
                'gateway.sourceApi.schemaNoticeScope': 'ingestion.schema.notice',
                'gateway.rateLimits.sourceApiNotices.count': 12,
                'gateway.rateLimits.sourceApiNotices.timeWindowSeconds': 60,
+               'gateway.rowModel.semanticSessionCookie': '__Host-test-sem-session',
+               'iam.workloadClients.authorization': 'test-authorization',
                'gateway.rowModel.catalogMethod': 'GET', 'gateway.rateLimits.rowModel.count': 12,
                'gateway.rateLimits.rowModel.timeWindowSeconds': 60}
     placeholders = json.loads((directory / 'manifest.json').read_bytes())['placeholders']
+    if overrides:
+        assert overrides.keys() <= set(placeholders)
+        profile.update(overrides)
     resolved = load_release_routes(directory, *args, {key: profile[key] for key in placeholders})
     return {row['id']: row for row in resolved}
 

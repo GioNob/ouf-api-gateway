@@ -187,8 +187,19 @@ def request(action):
         return dict(target=POINT + 'api:' + 'a' * 64)
     if action.endswith('mapping-compatibility'):
         bundle = vector('esempi/bundle-attesa')
-        return dict(body=dict(publication=dict(scope=bundle['scope'], configRevision=7),
-                              mapping=bundle, evidence=dict(model=model, manifest=vector('catalogo'))))
+        evidence = {k: bundle[k] for k in ('scope', 'bundleHash', 'onboardingVersionId', 'configRevision',
+                                            'configurationHash', 'generation', 'authorityPolicyRef',
+                                            'changeRepresentationProfile')}
+        decision = '31b9c723-15be-427f-ad37-4b00937cf5a3'
+        receipt = 'ths:row-model:' + decision
+        pins = {k: bundle[k] for k in ('configurationHash', 'configRevision', 'onboardingVersionId')}
+        evidence.update(model=model, manifest=vector('catalogo'), receiptRef=receipt, attestations=[],
+                        contracts=['ouf.row-model.v2', 'ouf.mapping-bundle.v1', 'ouf.lot-outcome.v1'],
+                        sourceSchemaRef='fixture:schema',
+                        thsApproval=dict(channel='THS', decisionId=decision, receiptRef=receipt,
+                                         configurationHash=pins['configurationHash']),
+                        nativeDecision=dict(decisionId=decision, decision='APPROVE', challengeId=gw.uid(), **pins))
+        return dict(body=dict(publication=dict(scope=bundle['scope'], **pins), mapping=bundle, evidence=evidence))
     if action == 'lot-distinct':
         review, = outcome['reviews']
         check = request('codelist')['body']
@@ -356,29 +367,32 @@ def test_catalog_retry_human_csrf_and_event_identity(routes):
     scope = 'ouf.semantic.row-model.retry'
     assert route['plugins']['openid-connect']['required_scopes'] == [scope]
     token = dict(lua.human(), scope=scope)
-    # The same-origin trusted Semantic surface issues a double-submit token before POST.
-    xsrf = gw.uid()
-    cookie = '__Host-OUF-SEM-XSRF=' + xsrf
-    headers = {'Cookie': 'unrelated=x; ' + cookie, 'X-XSRF-TOKEN': xsrf, 'X-OUF-Principal-ID': 'forged'}
+    # The same-origin trusted Semantic surface issues a session and token before POST.
+    csrf = gw.uid()
+    cookie = route['labels']['ouf-session-cookie'] + '=' + gw.uid()
+    headers = {'Cookie': 'unrelated=x; ' + cookie, 'X-CSRF-TOKEN': csrf, 'X-OUF-Principal-ID': 'forged'}
     event = dict(eventId='19fb02c1-b3ea-4bc4-8fb3-842b0b95c1ce', reason='Dipendenza ripristinata e verificata.')
     engine = gw.mediate(route, token, event, headers, mtls=False)
     assert b'x-ouf-principal-id' not in engine.headers
-    assert engine.headers[b'x-xsrf-token'] == xsrf.encode() and engine.headers[b'cookie'] == cookie.encode()
+    assert engine.headers[b'x-csrf-token'] == csrf.encode() and engine.headers[b'cookie'] == cookie.encode()
     assert json.loads(engine.body) == event
     exhausted = {event['eventId']}
 
     def semantic(request):
         body = json.loads(request.body)
-        if request.headers[b'x-xsrf-token'] != xsrf.encode() or body['eventId'] not in exhausted:
+        if (request.headers[b'cookie'] != cookie.encode() or request.headers[b'x-csrf-token'] != csrf.encode()
+                or body['eventId'] not in exhausted):
             return 403
         exhausted.remove(body['eventId'])
         return 204
 
+    for change in ({'X-CSRF-TOKEN': 'different'}, {'Cookie': cookie + 'x'}):
+        assert semantic(gw.mediate(route, token, event, {**headers, **change})) == 403
     assert semantic(engine) == 204
     assert semantic(gw.mediate(route, token, event, headers)) == 403
-    for changed in [{'X-CSRF-TOKEN': xsrf}, {'X-XSRF-TOKEN': [xsrf, xsrf]}, {'X-XSRF-TOKEN': 'different'},
-                    {'Cookie': cookie + '; ' + cookie}, {'Cookie': [cookie, cookie]}, {'Cookie': 'session=' + xsrf},
-                    {'Cookie': cookie + 'x'}, {'X-XSRF-TOKEN': ''}]:
+    for changed in [{'X-XSRF-TOKEN': csrf}, {'X-CSRF-TOKEN': [csrf, csrf]},
+                    {'Cookie': cookie + '; ' + cookie}, {'Cookie': [cookie, cookie]}, {'Cookie': 'session=' + csrf},
+                    {'X-CSRF-TOKEN': ''}]:
         with pytest.raises(lua.Denied):
             gw.mediate(route, token, event, {**headers, **changed})
     full = json.dumps(dict(event, reason='è' * 512)).encode().ljust(8192)
@@ -387,8 +401,8 @@ def test_catalog_retry_human_csrf_and_event_identity(routes):
         gw.mediate(route, token, event, headers, raw=full + b' ')
     for claims, body, session in [(dict(lua.workload(), scope=scope), event, headers),
                                   (lua.human(), event, headers), (token, event, {}),
-                                  (token, event, {'Cookie': cookie}), (token, event, {'X-XSRF-TOKEN': xsrf}),
-                                  (token, event, {'Cookie': cookie, 'X-CSRF-TOKEN': xsrf}),
+                                  (token, event, {'Cookie': cookie}), (token, event, {'X-CSRF-TOKEN': csrf}),
+                                  (token, event, {'Cookie': cookie, 'X-XSRF-TOKEN': csrf}),
                                   (token, dict(event, eventId='other'), headers),
                                   (token, dict(event, reason='x' * 513), headers),
                                   (token, dict(event, reason=' '), headers),
@@ -553,7 +567,8 @@ def test_compatibility_and_segregated_archive(routes):
         assert H(body['evidence']['manifest']) == bundle['model']['catalog']['hash']
         consumer = 'UDP' if action.startswith('udp-') else 'INGESTION_RUNTIME'
         return proofs.setdefault(consumer, dict(consumer=consumer, attestationRef=gw.uid(),
-                                  configurationHash=H(body['publication']), configRevision=7,
+                                  configurationHash=body['publication']['configurationHash'],
+                                  configRevision=body['publication']['configRevision'],
                                   bundleHash=bundle['bundleHash'], compatible=True, expiresAt='2030-01-01T00:00:00Z'))
 
     for action in ('ingestion-mapping-compatibility', 'udp-mapping-compatibility'):
@@ -565,7 +580,8 @@ def test_compatibility_and_segregated_archive(routes):
         with pytest.raises(lua.Denied):
             attest(action, dict(doc, mapping=changed))
         with pytest.raises(PermissionError):
-            attest(action, dict(doc, mapping=changed, publication=dict(doc['publication'], scope=changed['scope'])))
+            attest(action, dict(doc, mapping=changed, publication=dict(doc['publication'], scope=changed['scope']),
+                                    evidence=dict(doc['evidence'], scope=changed['scope'])))
     assert set(proofs) == {'INGESTION_RUNTIME', 'UDP'}
     assert len({(p['configurationHash'], p['bundleHash'], p['configRevision']) for p in proofs.values()}) == 1
     for caller in ('ingestion', 'udp'):

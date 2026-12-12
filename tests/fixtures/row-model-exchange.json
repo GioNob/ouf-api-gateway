@@ -1,0 +1,66 @@
+{
+  "withdrawals": [
+    {
+      "eventId": "115b6032-8736-4625-8949-37f659b5bdf9",
+      "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+      "sourceId": "prisma-gestione",
+      "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:bc3340890e41788ff6f46a50da7e5b063a10f24fcb570ea751c9c3eefb683ded",
+      "effectiveAt": "2030-01-01T00:00:00Z",
+      "sequence": 1,
+      "version": "ffffffff-1111-4111-8111-111111111111"
+    },
+    {
+      "eventId": "342c25a6-66ed-48a5-bdac-7bd07cde819e",
+      "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+      "sourceId": "prisma-gestione",
+      "bundleRef": "fixture:second",
+      "effectiveAt": "2030-01-01T00:00:00Z",
+      "sequence": 2,
+      "version": "00000000-1111-4111-8111-111111111111"
+    }
+  ],
+  "decisions": [
+    {
+      "eventId": "0b76ef37-811b-4abf-b1cb-6219ae8d4034",
+      "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+      "sourceId": "prisma-gestione",
+      "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:bc3340890e41788ff6f46a50da7e5b063a10f24fcb570ea751c9c3eefb683ded",
+      "effectiveAt": "2030-01-01T00:00:00Z",
+      "authority": "onboarding",
+      "authoritySequence": 1,
+      "authorityVersion": 7,
+      "decisionRef": "fixture:decision",
+      "occurrenceRef": "fixture:occurrence",
+      "decision": "DENY",
+      "expiresAt": "2030-01-01T01:00:00Z"
+    },
+    {
+      "eventId": "972b7e5a-8fd1-431a-b35d-f9897b4447dd",
+      "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+      "sourceId": "prisma-gestione",
+      "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:bc3340890e41788ff6f46a50da7e5b063a10f24fcb570ea751c9c3eefb683ded",
+      "effectiveAt": "2030-01-01T00:00:00Z",
+      "authority": "authorization",
+      "authoritySequence": 1,
+      "authorityVersion": 7,
+      "decisionRef": "fixture:decision",
+      "occurrenceRef": "fixture:occurrence",
+      "decision": "DENY",
+      "expiresAt": "2030-01-01T01:00:00Z"
+    }
+  ],
+  "acks": {
+    "udp": {
+      "eventId": "115b6032-8736-4625-8949-37f659b5bdf9",
+      "bodyHash": "sha256:d2c776a73ddfbfb5f969b009dbe0d7b97e3a363e5f29b30b4bbee7508080afe9",
+      "receiptRef": "fixture:udp:1",
+      "duplicate": false
+    },
+    "ingestion": {
+      "eventId": "115b6032-8736-4625-8949-37f659b5bdf9",
+      "bodyHash": "sha256:d2c776a73ddfbfb5f969b009dbe0d7b97e3a363e5f29b30b4bbee7508080afe9",
+      "receiptRef": "fixture:ingestion:1",
+      "duplicate": false
+    }
+  }
+}

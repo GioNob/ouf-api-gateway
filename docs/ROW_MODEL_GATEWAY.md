@@ -88,14 +88,19 @@ Provide distinct `iam.workloadClients.ingestion` and `iam.workloadClients.udp`
 alongside the three existing client identities. Include UDP and Ingestion in upstream
 trust. All bindings and ports come from the installation.
 
-Semantic issues `__Host-OUF-SEM-XSRF` on the same trusted origin before retry.
-Send the scoped HUMAN bearer and matching `X-XSRF-TOKEN`. The Gateway rejects
-duplicates, mismatches and `X-CSRF-TOKEN`, forwarding only the XSRF cookie, the
-accepted token header and browser origin context alongside the bearer and entity.
-Semantic checks the pair again, reauthorizes the tenant and exhausted event and
-owns the new finite budget and audit. The body admits only a UUID `eventId` and a
-nonblank `reason` of 1–512 characters within 8192 bytes. The separate Onboarding
-THS session retains its form CSRF, write permission and field-scoped report read.
+Semantic issues a session cookie on the trusted origin. Bind its exact name
+through `gateway.rowModel.semanticSessionCookie` with the `__Host-` prefix.
+Send a scoped HUMAN bearer and one `X-CSRF-TOKEN`. The Gateway forwards only
+the selected session cookie, accepted token, origin context, bearer and entity.
+Reject duplicate headers or cookies and the old XSRF header. Semantic validates
+the token against the authenticated session, reauthorizes the tenant and
+exhausted event and owns the new finite budget and audit. Only a UUID eventId
+and a nonblank reason of 1–512 characters within 8192 bytes are admitted.
+The separate Onboarding THS form retains its own session and CSRF controls.
+
+The proposed exchange requires a separate disabled-by-default
+`--include-row-model-exchange` flag and v2. See the [qualification record](ROW_MODEL_QUALIFICATION.md)
+for the six additional private routes, D-065 register, replay, D-080 and PET evidence.
 
 The dual profile caps `csv-evidence` and `catalog-changed` at 65536 request bytes.
 Other nonempty SERVICE POSTs allow 2 MiB. CODELIST keeps ten fields, with PAIR

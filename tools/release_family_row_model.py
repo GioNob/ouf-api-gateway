@@ -79,6 +79,29 @@ V2_ROUTES = {
 }
 
 
+def exchange_resources():
+    """Proposed private wire for joint qualification. ACK is the owner's response."""
+    ref = {'type': 'string', 'pattern': r'^\S+$', 'maxLength': 512}
+    counter = {**POSITIVE, 'maximum': 9007199254740991}
+    timestamp = {'type': 'string', 'format': 'date-time',
+                 'pattern': r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z$'}
+    common = dict(eventId=UUID, tenant=ref, sourceId=ref, bundleRef=ref, effectiveAt=timestamp)
+    withdrawal = closed(**common, sequence=counter, version=UUID)
+    for recipient, service in [('ingestion', 'ouf-ingestion-runtime'), ('udp', 'ouf-udp-object-resolution')]:
+        for producer in ('onboarding', 'authorization'):
+            decision = closed(**common, authority={'const': producer}, authoritySequence=counter,
+                              authorityVersion=counter, decisionRef=ref, decision={'enum': ['ALLOW', 'DENY']},
+                              occurrenceRef=ref, expiresAt=timestamp)
+            channels = {'decisions': decision}
+            if producer == 'onboarding':
+                channels['withdrawals'] = withdrawal
+            for kind, schema in channels.items():
+                action = f'{recipient}-{producer}-{kind}'
+                uri = INTERNAL + f'{recipient}/row-model/{producer}/{kind}'
+                scope = f'ouf.{recipient}.{producer}.{kind}.write'
+                yield action, ('POST', uri, service, producer, scope), schema
+
+
 def v2_schemas():
     text = {'type': 'string', 'pattern': r'\S'}
     value = closed(code={'type': 'string'})
@@ -91,7 +114,16 @@ def v2_schemas():
     occurrence = closed(ordinal=index, group=text, indices={'type': 'array', 'items': index}, node=text, step=index)
     handoff['properties']['payload'].update(required=['lotOccurrence'], properties={'lotOccurrence': occurrence})
     criterion = {'enum': ['NOTATION', 'LABEL', 'PAIR']}
-    candidate = {'type': 'object', 'minProperties': 1}
+    document = {'type': 'object', 'minProperties': 1}
+    # Native documents and their hashes are checked by the consumers. Reject
+    # alternate wrappers before forwarding to either compatibility endpoint.
+    evidence = closed(**{name: {} for name in (
+        'contracts', 'scope', 'bundleHash', 'onboardingVersionId', 'configRevision', 'configurationHash',
+        'generation', 'authorityPolicyRef', 'changeRepresentationProfile', 'sourceSchemaRef', 'model',
+        'manifest', 'receiptRef', 'thsApproval', 'nativeDecision', 'attestations')})
+    evidence['properties'].update(model=document, manifest=document, scope=document,
+                                  thsApproval=document, nativeDecision=document, attestations={'type': 'array'})
+    candidate = closed(publication=document, mapping=document, evidence=evidence)
     return {
         'codelist': closed(analysisId=UUID, sourceId=text, profileHash=HASH,
                            catalog=closed(version=text, publicationSetId=UUID, hash=HASH),
@@ -126,7 +158,9 @@ def lua_guard(*files):
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
-def row_model_resources(installation, resources, *, v2=False):
+def row_model_resources(installation, resources, *, v2=False, exchange=False):
+    if exchange and not v2:
+        raise ValueError('private exchange requires v2')
     # Use the same OIDC/dispatch templates without publishing unrelated D-109 routes.
     templates = {row['id']: row['body'] for row in conversation_resources(installation, resources)
                  if row['id'] in ('mcp-source-api-prepare', 'mcp-source-api-read')}
@@ -150,8 +184,12 @@ def row_model_resources(installation, resources, *, v2=False):
             closed(**BATCH, operation={'const': 'PROJECT'}, commandKey=UUID, requestHash=HASH),
             closed(**BATCH, operation={'const': 'PROPOSE'}, commandKey=UUID4, requestHash=HASH),
         ]}
-        extra = V2_ROUTES
+        extra = V2_ROUTES.copy()
         schemas = v2_schemas()
+        if exchange:
+            workloads['ouf-authorization-workload'] = installation('iam.workloadClients.authorization')
+            for action, spec, schema in exchange_resources():
+                extra[action], schemas[action] = spec, schema
         review, = (r['body'] for r in resources if r['id'] == 'mcp-managed-file-review-prepare')
         legacy = review['plugins']['request-validation']['body_schema']['properties']['Arguments']
         arguments['managed-review-prepare'] = managed_arguments(legacy)
@@ -202,7 +240,11 @@ def row_model_resources(installation, resources, *, v2=False):
             plugins['openid-connect']['required_scopes'] = [scope]
             limit = 2 * 1024 * 1024
             if caller == 'human':
+                route['labels']['ouf-session-cookie'] = installation('gateway.rowModel.semanticSessionCookie')
                 limit = 8192
+            elif action.endswith(('-decisions', '-withdrawals')):
+                route['labels']['ouf-exchange'] = action.rsplit('-', 1)[1]
+                limit = 65536
             elif v2 and action in ('catalog-changed', 'csv-evidence'):
                 limit = 65536
             plugins['client-control']['max_body_size'] = limit
