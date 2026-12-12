@@ -115,7 +115,7 @@ def test_csv_binding_and_owner_receipt(routes):
         headers = {'X-OUF-Delegation': proof + 'x' if corrupt else proof, 'X-OUF-Managed-File-Receipt': 'forged',
                    'X-Correlation-ID': body['CorrelationID'], 'Idempotency-Key': body['IdempotencyKey'],
                    'X-Tool-Attempt-ID': body['AttemptID']}
-        sent = gw.mediate(route, claims or lua.workload(), body, headers, **options)
+        sent = gw.mediate(route, claims or dict(lua.workload(), source_id=source['sourceId']), body, headers, **options)
         receipt = gw.verify_binding(sent.headers[b'x-ouf-managed-file-receipt'].decode(), gw.OWNER_KEY.encode(),
                                     'ouf-managed-file-owner-v1', 'bad')
         assert receipt['path'] == route['plugins']['proxy-rewrite']['uri'] == ONB + 'managed-file-mcp/review-prepare'
@@ -131,7 +131,8 @@ def test_csv_binding_and_owner_receipt(routes):
 
     assert prepare(args) == prepare(args) == 200 and len(saved) == 1
     assert prepare(dict(args, rowModelBinding=dict(binding, analysisId=gw.uid()))) == 409
-    assert prepare(dict(args, sourceId='wrong')) == 403
+    with pytest.raises(lua.Denied):
+        prepare(dict(args, sourceId='wrong'))
     for invalid in [envelope['Arguments'], dict(args, rowModelBinding=dict(binding, batchId='bad')),
                     dict(args, rowModelBinding=dict(binding, analysisId='bad')), dict(args, csv='raw'),
                     dict(args, rowModelBinding=dict(binding, contract='ouf.row-model.v1')),
@@ -154,7 +155,10 @@ def forward(routes, action, body=None, *, caller=None, query=None, headers=None,
     assert route['uri'] == path and route['methods'] == (['GET'] if query is not None or target else ['POST'])
     assert route['plugins']['openid-connect']['required_scopes'] == [scope]
     token = dict(lua.workload(), azp=route['labels']['ouf-' + (caller or owner) + '-workload'],
-                 tenant_id=vector('esempi/attesa')['tenant'], scope=scope)
+                 tenant_id=vector('esempi/attesa')['tenant'], scope=scope,
+                 source_id=vector('esempi/liste' if action == 'csv-evidence' else 'esempi/attesa')['source']['sourceId'])
+    if action.endswith('-lot-outcomes') and headers is None:
+        headers = {'Idempotency-Key': body['outcomeHash']}
     token.update(claims or {})
     uri = target or (path if query is None else path + '?' + urlencode(query, doseq=True))
     engine = gw.mediate(route, token, body, {'X-OUF-Source-Api-Receipt': 'forged', **(headers or {})},
@@ -187,8 +191,19 @@ def request(action):
         return dict(target=POINT + 'api:' + 'a' * 64)
     if action.endswith('mapping-compatibility'):
         bundle = vector('esempi/bundle-attesa')
-        return dict(body=dict(publication=dict(scope=bundle['scope'], configRevision=7),
-                              mapping=bundle, evidence=dict(model=model, manifest=vector('catalogo'))))
+        evidence = {k: bundle[k] for k in ('scope', 'bundleHash', 'onboardingVersionId', 'configRevision',
+                                            'configurationHash', 'generation', 'authorityPolicyRef',
+                                            'changeRepresentationProfile')}
+        decision = '31b9c723-15be-427f-ad37-4b00937cf5a3'
+        receipt = 'ths:row-model:' + decision
+        pins = {k: bundle[k] for k in ('configurationHash', 'configRevision', 'onboardingVersionId')}
+        evidence.update(model=model, manifest=vector('catalogo'), receiptRef=receipt,
+                        contracts=['ouf.row-model.v2', 'ouf.mapping-bundle.v1', 'ouf.lot-outcome.v1'],
+                        sourceSchemaRef='fixture:schema',
+                        thsApproval=dict(channel='THS', decisionId=decision, receiptRef=receipt, version=1,
+                                         configurationHash=pins['configurationHash']),
+                        nativeDecision=dict(decisionId=decision, decision='APPROVE', challengeId=gw.uid(), **pins))
+        return dict(body=dict(publication=dict(scope=bundle['scope'], **pins), mapping=bundle, evidence=evidence))
     if action == 'lot-distinct':
         review, = outcome['reviews']
         check = request('codelist')['body']
@@ -197,7 +212,10 @@ def request(action):
     if action == 'handoff-outcomes':
         return dict(query=dict(sourceId=source['sourceId'], ingestionRunId=lot['ingestionRunId'], after='0', limit=4))
     if action == 'lot-handoffs':
-        return dict(body=next(handoffs('sintetico', outcome)), headers={'Idempotency-Key': gw.uid()})
+        doc = next(handoffs('sintetico', outcome))
+        return dict(body=doc, headers={'Idempotency-Key': doc['item']['handoffId']})
+    if action.endswith('-lot-outcomes'):
+        return dict(body=outcome, headers={'Idempotency-Key': outcome['outcomeHash']})
     return dict(body=outcome)
 
 
@@ -223,7 +241,7 @@ def test_service_admission(routes, action):
     forward(routes, action, **valid)
     for invalid in [dict(claims={'scope': RESOLVE + '.extra'}), dict(claims={'azp': gw.MCP}),
                     dict(claims={'client_id': gw.MCP}), dict(claims={'ouf_actor_type': 'HUMAN'}),
-                    dict(claims={'tenant_id': ''}), dict(mtls=False), dict(tls=False)]:
+                    dict(claims={'tenant_id': ''}), dict(claims={'source_id': None}), dict(certificate='mcp'), dict(mtls=False), dict(tls=False)]:
         with pytest.raises(lua.Denied):
             forward(routes, action, **valid, **invalid)
     if 'body' in valid:
@@ -356,29 +374,32 @@ def test_catalog_retry_human_csrf_and_event_identity(routes):
     scope = 'ouf.semantic.row-model.retry'
     assert route['plugins']['openid-connect']['required_scopes'] == [scope]
     token = dict(lua.human(), scope=scope)
-    # The same-origin trusted Semantic surface issues a double-submit token before POST.
-    xsrf = gw.uid()
-    cookie = '__Host-OUF-SEM-XSRF=' + xsrf
-    headers = {'Cookie': 'unrelated=x; ' + cookie, 'X-XSRF-TOKEN': xsrf, 'X-OUF-Principal-ID': 'forged'}
+    # The trusted Semantic GET issues the XSRF pair. A front-end session stays local.
+    csrf = gw.uid()
+    cookie = '__Host-OUF-SEM-XSRF=' + csrf
+    headers = {'Cookie': 'session=x; ' + cookie, 'X-XSRF-TOKEN': csrf, 'Origin': route['desc'], 'X-OUF-Principal-ID': 'forged'}
     event = dict(eventId='19fb02c1-b3ea-4bc4-8fb3-842b0b95c1ce', reason='Dipendenza ripristinata e verificata.')
     engine = gw.mediate(route, token, event, headers, mtls=False)
     assert b'x-ouf-principal-id' not in engine.headers
-    assert engine.headers[b'x-xsrf-token'] == xsrf.encode() and engine.headers[b'cookie'] == cookie.encode()
+    assert engine.headers[b'x-xsrf-token'] == csrf.encode() and engine.headers[b'cookie'] == cookie.encode()
     assert json.loads(engine.body) == event
     exhausted = {event['eventId']}
 
     def semantic(request):
         body = json.loads(request.body)
-        if request.headers[b'x-xsrf-token'] != xsrf.encode() or body['eventId'] not in exhausted:
+        if (request.headers[b'cookie'] != cookie.encode() or request.headers[b'x-xsrf-token'] != csrf.encode()
+                or body['eventId'] not in exhausted):
             return 403
         exhausted.remove(body['eventId'])
         return 204
 
     assert semantic(engine) == 204
     assert semantic(gw.mediate(route, token, event, headers)) == 403
-    for changed in [{'X-CSRF-TOKEN': xsrf}, {'X-XSRF-TOKEN': [xsrf, xsrf]}, {'X-XSRF-TOKEN': 'different'},
-                    {'Cookie': cookie + '; ' + cookie}, {'Cookie': [cookie, cookie]}, {'Cookie': 'session=' + xsrf},
-                    {'Cookie': cookie + 'x'}, {'X-XSRF-TOKEN': ''}]:
+    for changed in [{'X-CSRF-TOKEN': csrf}, {'X-XSRF-TOKEN': [csrf, csrf]},
+                    {'X-XSRF-TOKEN': 'different'}, {'Cookie': cookie + 'x'}, {'Origin': 'https://other.invalid'},
+                    {'Origin': ''}, {'X-XSRF-TOKEN': ''},
+                    {'Cookie': cookie + '; ' + cookie}, {'Cookie': [cookie, cookie]}, {'Cookie': 'session=' + csrf},
+                    {'X-CSRF-TOKEN': ''}]:
         with pytest.raises(lua.Denied):
             gw.mediate(route, token, event, {**headers, **changed})
     full = json.dumps(dict(event, reason='è' * 512)).encode().ljust(8192)
@@ -387,8 +408,8 @@ def test_catalog_retry_human_csrf_and_event_identity(routes):
         gw.mediate(route, token, event, headers, raw=full + b' ')
     for claims, body, session in [(dict(lua.workload(), scope=scope), event, headers),
                                   (lua.human(), event, headers), (token, event, {}),
-                                  (token, event, {'Cookie': cookie}), (token, event, {'X-XSRF-TOKEN': xsrf}),
-                                  (token, event, {'Cookie': cookie, 'X-CSRF-TOKEN': xsrf}),
+                                  (token, event, {'Cookie': cookie}), (token, event, {'X-CSRF-TOKEN': csrf}),
+                                  (token, event, {'Cookie': cookie, 'X-XSRF-TOKEN': csrf}),
                                   (token, dict(event, eventId='other'), headers),
                                   (token, dict(event, reason='x' * 513), headers),
                                   (token, dict(event, reason=' '), headers),
@@ -518,7 +539,7 @@ def test_native_source_and_run_rights_checked_on_each_delivery(routes):
         assert deliver(action, body) == body
         for lot in (dict(expected, scope=dict(expected['scope'], sourceId='other')),
                     dict(expected, ingestionRunId=gw.uid())):
-            with pytest.raises(PermissionError):
+            with pytest.raises(lua.Denied if lot['scope'] != expected['scope'] else PermissionError):
                 deliver(action, dict(body, lot=lot))
     grants.clear()
     with pytest.raises(PermissionError):
@@ -553,7 +574,8 @@ def test_compatibility_and_segregated_archive(routes):
         assert H(body['evidence']['manifest']) == bundle['model']['catalog']['hash']
         consumer = 'UDP' if action.startswith('udp-') else 'INGESTION_RUNTIME'
         return proofs.setdefault(consumer, dict(consumer=consumer, attestationRef=gw.uid(),
-                                  configurationHash=H(body['publication']), configRevision=7,
+                                  configurationHash=body['publication']['configurationHash'],
+                                  configRevision=body['publication']['configRevision'],
                                   bundleHash=bundle['bundleHash'], compatible=True, expiresAt='2030-01-01T00:00:00Z'))
 
     for action in ('ingestion-mapping-compatibility', 'udp-mapping-compatibility'):
@@ -564,8 +586,9 @@ def test_compatibility_and_segregated_archive(routes):
         changed = dict(doc['mapping'], scope=dict(doc['mapping']['scope'], sourceId='wrong'))
         with pytest.raises(lua.Denied):
             attest(action, dict(doc, mapping=changed))
-        with pytest.raises(PermissionError):
-            attest(action, dict(doc, mapping=changed, publication=dict(doc['publication'], scope=changed['scope'])))
+        with pytest.raises(lua.Denied):
+            attest(action, dict(doc, mapping=changed, publication=dict(doc['publication'], scope=changed['scope']),
+                                    evidence=dict(doc['evidence'], scope=changed['scope'])))
     assert set(proofs) == {'INGESTION_RUNTIME', 'UDP'}
     assert len({(p['configurationHash'], p['bundleHash'], p['configRevision']) for p in proofs.values()}) == 1
     for caller in ('ingestion', 'udp'):
@@ -620,9 +643,10 @@ def test_feed_zero_cursor_point_read_and_grants(routes):
             dict(limit='201'), dict(limit='0'), dict(limit='1.0'), dict(ingestionRunId='invalid')]:
         with pytest.raises(lua.Denied):
             udp(dict(query, **invalid))
-    for invalid in (dict(query, sourceId='wrong'), dict(query, ingestionRunId=gw.uid())):
-        with pytest.raises(PermissionError):
-            udp(invalid)
+    with pytest.raises(lua.Denied):
+        udp(dict(query, sourceId='wrong'))
+    with pytest.raises(PermissionError):
+        udp(dict(query, ingestionRunId=gw.uid()))
     grants.clear()
     with pytest.raises(PermissionError):
         udp(query, point=True)
@@ -636,7 +660,7 @@ def test_handoff_key_occurrence_and_durable_receipt(routes):
     for key in (None, '', ' ', 'a,b', ['a', 'b']):
         with pytest.raises(lua.Denied):
             forward(routes, 'lot-handoffs', doc, headers={} if key is None else {'Idempotency-Key': key})
-    key = gw.uid()
+    key = doc['item']['handoffId']
     saved = {}
 
     def udp(handoff):
@@ -668,9 +692,10 @@ def test_service_bounds_and_mtls(routes, action):
     data = request(action) if action in BORDERS else dict(body=doc)
     claims = dict(lua.workload(), tenant_id=model['tenant'], scope=labels['ouf-capability'],
                   azp=labels['ouf-' + labels['ouf-caller'] + '-workload'])
+    claims['source_id'] = model['source']['sourceId']
     headers = data.get('headers', {})
     limit = 65536 if action in ('catalog-changed', 'csv-evidence') else 2 * 1024 * 1024
-    assert route['plugins']['client-control']['max_body_size'] == limit
+    assert route['plugins']['client-control']['max_body_size'] == (0 if action == 'catalog' else limit)
     if action != 'catalog':
         full = json.dumps(data['body']).encode().ljust(limit)
         assert gw.mediate(route, claims, data['body'], headers, raw=full).body == full
@@ -730,7 +755,7 @@ def test_source_grants_are_rechecked_by_the_owner(routes):
             invalid = dict(body=dict(request(action)['body'], sourceId=wrong))
         else:
             invalid = dict(query=dict(bundleRef=other['scope']['bundleRef']))
-        with pytest.raises(PermissionError):
+        with pytest.raises(lua.Denied if action in ('publication-active', 'codelist') else PermissionError):
             owner(action, **invalid)
     grants.clear()
     with pytest.raises(PermissionError):

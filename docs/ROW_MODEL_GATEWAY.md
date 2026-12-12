@@ -82,32 +82,79 @@ in `X-OUF-Managed-File-Receipt`. Onboarding checks eligibility and immutable sel
 on every call. Keep legacy file traffic on its original host, with its original schema
 and 3 MiB ceiling. Verify host separation and priority before enabling the dual profile.
 
-On the dedicated private host, configure inbound mTLS for workloads. The guard
-requires NGINX `ssl_client_verify=SUCCESS` in addition to verified upstream TLS.
-Provide distinct `iam.workloadClients.ingestion` and `iam.workloadClients.udp`
-alongside the three existing client identities. Include UDP and Ingestion in upstream
-trust. All bindings and ports come from the installation.
+## Private exchange (decision 40)
 
-Semantic issues `__Host-OUF-SEM-XSRF` on the same trusted origin before retry.
-Send the scoped HUMAN bearer and matching `X-XSRF-TOKEN`. The Gateway rejects
-duplicates, mismatches and `X-CSRF-TOKEN`, forwarding only the XSRF cookie, the
-accepted token header and browser origin context alongside the bearer and entity.
-Semantic checks the pair again, reauthorizes the tenant and exhausted event and
-owns the new finite budget and audit. The body admits only a UUID `eventId` and a
-nonblank `reason` of 1–512 characters within 8192 bytes. The separate Onboarding
-THS session retains its form CSRF, write permission and field-scoped report read.
+The [43-channel matrix](../tests/fixtures/row-model-exchange.json) covers the 24
+dual routes, 18 exchange routes and the **existing** lake write. The generator
+rejects `--include-row-model-exchange` without `--include-row-model-v2`.
+Both are off by default. Exchange adds no start signature, callback, public
+entry or IAM grant. The release workflow still needs a separate packaging
+switch. Keep the profile closed until the installed artifact is verified.
+
+| Method and path under `/api/internal/v1/` | Caller | Scope |
+|---|---|---|
+| POST `{recipient}/row-model/onboarding/withdrawals` | Onboarding | `ouf.{recipient}.onboarding.withdrawals.write` |
+| POST `{recipient}/row-model/{producer}/decisions` | Onboarding or Authorization per URI | `ouf.{recipient}.{producer}.decisions.write` |
+| POST `udp/lot-control/ONBOARDING/install` | Onboarding | `ouf.udp.lot.onboarding.install` |
+| POST `udp/lot-control/AUTHORIZATION/decision` | Authorization | `ouf.udp.lot.authorization.decision` |
+| GET `{producer}/ingestion-decision?scopeHash={hash}` | Ingestion | `ouf.{producer}.ingestion-decision.read` |
+| POST `lake/objects` | Ingestion | `datalake.write` |
+
+Recipients are `ingestion` and `udp`. Producers are `onboarding` and
+`authorization`. The two GETs terminate at the Onboarding service under
+different paths and scopes. Use one lowercase 64-hex scopeHash. The eight
+control POSTs each have a POST `/lookup` with the original caller, target,
+scope and Idempotency-Key equal to eventId. Forward only the original bytes.
+Lookup fields are eventId, tenant, sourceId and bodyHash. The producer must
+verify the authenticated response against the original request before any
+resend. An ambiguous result remains paused. Only exact ABSENT and current
+authority permit replay. A stale positive stays superseded. No retries here.
+
+Control requests allow 64 KiB, install 2 MiB and lookup 4096 bytes. The
+`ouf-owner-response-limit` label records the owner's bound (4096 for control
+and lookup, 2 MiB for CSV evidence). Owners enforce response size before
+success. Require 413 for a read above 1 MiB. The proxy preserves ACK, ABSENT,
+429 and Retry-After. It never truncates the entity to claim success.
+
+Configure inbound workload mTLS on the private host. Dual routes require
+`ssl_client_verify=SUCCESS` and a unique SHA-256 pin of the DER leaf from
+`ssl_client_raw_cert`. Bind `gateway.rowModel.clientCertSha256.{role}` to
+`iam.workloadClients.{role}` for onboarding, semantic, ingestion, udp and mcp
+(client key mcpServer). Exchange also needs authorization. Use lowercase
+hexadecimal, distinct clients and distinct pins. Drain before rotating the
+single pin per role. Validate upstream TLS separately. The certificate must
+match the same azp or client_id authenticated by OIDC. If both occur they
+must agree. Source operations require tenant_id and source_id, including
+opaque selectors. The owner resolves the reference and checks tenant, source,
+run and current grant before use. Delegated calls retain the signed HUMAN
+context and native owner authorization. Catalog and catalog invalidation
+are tenant-wide.
+
+Before retry the trusted Semantic GET issues `__Host-OUF-SEM-XSRF`.
+Set `gateway.rowModel.semanticOriginUrl` to its exact HTTPS origin without
+a path. The POST requires that Origin, a scoped HUMAN bearer and a single
+matching `X-XSRF-TOKEN`. Reject `X-CSRF-TOKEN`, repeated headers, mismatches
+and duplicate cookies. Only the XSRF cookie is forwarded. Any front-end
+session stays at the front end. Semantic verifies the pair, tenant and
+exhausted event, and owns the new finite budget and audit. Only a UUID
+eventId and a nonblank reason of 1-512 characters within 8192 bytes are
+admitted. The GET is outside the 43 routes. Onboarding THS remains separate.
 
 The dual profile caps `csv-evidence` and `catalog-changed` at 65536 request bytes.
 Other nonempty SERVICE POSTs allow 2 MiB. CODELIST keeps ten fields, with PAIR
 descriptions in values and the attested relationship outside the command.
 Compatibility consumers validate the native candidate, frozen configuration and
 proofs and issue separate attestations. The Gateway checks explicit tenant and
-source consistency and preserves the candidate bytes. Only Ingestion can resolve
+source consistency and preserves the candidate bytes. Preflight requires
+exactly publication, mapping and evidence without attestations. SCHEMA
+requires the THS version and configuration hash. CSV uses the native decision
+ID and hash without version. Install requires both distinct consumer proofs,
+plus asset for CSV. Native validation and INSTALLED remain owner evidence. Only Ingestion can resolve
 the full archive. The distinct lookup binds the lot and outcome hash to a field,
 distinct reference and hash, criterion and period. The owners enforce the current
 grants, coverage, proof availability and authorization to disclose values.
 
-Each GET resolver query carries only the opaque `bundleRef`. The feed requires
+Each publication or mapping resolver query carries only the opaque `bundleRef`. The feed requires
 `sourceId`, UUID `ingestionRunId`, integer `after` starting at 0 and `limit` from
 1 to 200 once each. The two higher priority private GET selectors preserve the
 source or API handoff ID (`api:` plus 64 lowercase hex digits) without query
@@ -117,7 +164,14 @@ the authorized frozen CSV snapshot and denies SCHEMA. Each receiver checks sourc
 and run grants, current pins, native payloads and idempotency before effect. The
 Gateway requires one `Idempotency-Key` per handoff and a closed `payload.lotOccurrence`.
 It preserves the original lot bytes and key. UDP binds the key, item, payload hash,
-RAW proof and receipt durably. A lost ACK never triggers an automatic resend here.
+RAW proof and receipt durably. Outcome POSTs use outcomeHash as the key.
+API handoffs use handoffId. Only CSV carries X-OUF-File-Hash and a
+`handoff:` key with a 64-hex technical suffix. The owner must recompute the
+technical key and verify the whole file. Exchange binds the existing RAW
+route to the private host and HTTPS upstream, with the original 10 MiB
+encoded limit. Only RAW may negotiate X-OUF-Lake-Receipt with value
+`ouf.raw-receipt.v2`. Without it the owner returns the historical three fields.
+Require pack and segment proof for COMPACTED at the owner. A lost ACK never triggers an automatic resend here.
 
 `tests/test_row_model_v2_gateway.py` checks the 51 pinned JSON fingerprints before
 exercising the generated release with Lua and simulated owners. The offline checks

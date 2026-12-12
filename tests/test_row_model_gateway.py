@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import pytest
-from jsonschema import Draft7Validator
+from jsonschema import Draft7Validator, FormatChecker
 
 from tests import test_execute_delegation as lua
 from tests import test_source_api_conversation as source
@@ -44,11 +44,13 @@ def uid():
     return str(uuid4())
 
 
-def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, batch=True):
+def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, batch=True, exchange=False,
+                   overrides=None):
     directory = tmp_path_factory.mktemp('bundle')
     args = ('1' * 40, '.github/workflows/ci.yml', '11')
     generate(directory, *args, include_analysis_batch_start=batch,
-             include_source_api_conversation=conversation, include_row_model=enabled, include_row_model_v2=v2)
+             include_source_api_conversation=conversation, include_row_model=enabled, include_row_model_v2=v2,
+             include_row_model_exchange=exchange)
     installation = dict(lua.INSTALL, installationId='fixture', revision='1')
     profile = {**ci_profile(installation, 18080), **source_api_profile(18080),
                BATCH_START_KEY: 'START', 'gateway.sourceApi.internalHost': 'private-host',
@@ -57,9 +59,16 @@ def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, ba
                'gateway.sourceApi.schemaNoticeScope': 'ingestion.schema.notice',
                'gateway.rateLimits.sourceApiNotices.count': 12,
                'gateway.rateLimits.sourceApiNotices.timeWindowSeconds': 60,
+               'gateway.rowModel.semanticOriginUrl': 'https://trusted.invalid:9443',
+               **{'gateway.rowModel.clientCertSha256.' + role: digest(role.encode())
+                  for role in ('onboarding', 'semantic', 'mcp', 'ingestion', 'udp', 'authorization')},
+               'iam.workloadClients.authorization': 'test-authorization',
                'gateway.rowModel.catalogMethod': 'GET', 'gateway.rateLimits.rowModel.count': 12,
                'gateway.rateLimits.rowModel.timeWindowSeconds': 60}
     placeholders = json.loads((directory / 'manifest.json').read_bytes())['placeholders']
+    if overrides:
+        assert overrides.keys() <= set(placeholders)
+        profile.update(overrides)
     resolved = load_release_routes(directory, *args, {key: profile[key] for key in placeholders})
     return {row['id']: row for row in resolved}
 
@@ -260,7 +269,7 @@ def test_revocation_remains_effective_after_restart(routes):
     assert peers.request('issue', issue) == peers.view
 
 
-def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=None):
+def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=None, certificate=None):
     assert route['labels']['ouf-exposure'] == 'internal' and route['host'] == 'private-host'
     assert route['upstream']['scheme'] == 'https' and route['upstream']['retries'] == 0
     plugins = route['plugins']
@@ -268,6 +277,7 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
         assert 'proxy-rewrite' not in plugins
     elif route['id'] != 'row-model-managed-review-prepare':
         assert plugins['proxy-rewrite']['uri'] == route['uri']
+    claims = {key: value for key, value in claims.items() if value is not None}
     engine = lua.Engine(claims, {'Content-Type': 'application/json',
                                  **{k: v for k, v in headers.items() if isinstance(v, str)}}, body, uri=route['uri'])
     for name, value in headers.items():
@@ -277,6 +287,15 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
     ngx[b'var'][b'request_uri'] = (uri or route['uri']).encode()
     ngx[b'var'][b'ouf_source_api_tls_verified'] = b'1' if tls else b'0'
     ngx[b'var'][b'ssl_client_verify'] = b'SUCCESS' if mtls else b'NONE'
+    if certificate is None:
+        client = claims.get('azp') or claims.get('client_id')
+        certificate = next((role for role in ('onboarding', 'semantic', 'mcp', 'ingestion', 'udp', 'authorization')
+                            if route['labels'].get('ouf-' + role + '-workload') == client), 'unknown')
+    ngx[b'var'][b'ssl_client_raw_cert'] = certificate.encode()
+    engine.modules[b'ngx.ssl'] = engine.lua.table_from({b'cert_pem_to_der': lambda pem: pem})
+    if route['id'] == 'r4a-udp-runtime-lake-write':
+        decoded = engine.modules[b'cjson.safe'][b'decode'](wire(dict(valid=True, payload=claims)))
+        engine.modules[b'resty.jwt'] = engine.lua.table_from({b'load_jwt': lambda *_: decoded})
     ngx[b'req'][b'get_method'] = lambda: route['methods'][0].encode()
     ngx[b'req'][b'get_body_file'] = lambda: None
     if raw is not None:
@@ -291,21 +310,18 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
     core = engine.modules[b'apisix.core']
     core[b'json'] = engine.modules[b'cjson.safe']
     if 'request-validation' in plugins:
-        validator = Draft7Validator(plugins['request-validation']['body_schema'])
+        validator = Draft7Validator(plugins['request-validation']['body_schema'], format_checker=FormatChecker())
         core[b'schema'] = engine.lua.table_from({b'check': lambda *_: validator.is_valid(json.loads(engine.body))})
     engine.lua.globals()[b'OWNER'] = OWNER_KEY.encode()
     engine.lua.execute(b"os.getenv=function(name) if name=='OWNER' or name=='OWNER_KEY' then return OWNER end return TEST_KEY end")
     original = engine.body
-    if 'request-validation' in plugins and route['labels'].get('ouf-caller'):
-        if not validator.is_valid(json.loads(original)):
-            raise lua.Denied(400)
     execute(engine, route, ('serverless-pre-function', 'serverless-post-function'),
             reencode='request-validation' in plugins and route['labels']['ouf-mediation'] == 'row-model-v2')
     assert engine.body == original
     return engine
 
 
-def delegated(routes, action, args, *, corrupt=False, scope=None, tenant=TENANT, result_limit=1048576,
+def delegated(routes, action, args, *, corrupt=False, scope=None, tenant=TENANT, result_limit=None,
               client=MCP, **options):
     route = routes[True]['row-model-' + action]
     read = action in ('read', 'reconcile')
@@ -317,11 +333,11 @@ def delegated(routes, action, args, *, corrupt=False, scope=None, tenant=TENANT,
     body['Identity']['TenantID'] = tenant
     body.update(Owner='onboarding', CapabilityID=cap, GatewayBindingRef='capability://' + cap,
                 OperationClass='READ' if read else 'COMMAND', Arguments=args,
-                RequestHash=digest(wire(args)), MaxResultBytes=result_limit)
+                RequestHash=digest(wire(args)), MaxResultBytes=result_limit if result_limit is not None else (1048576 if action == 'read' else 65536))
     headers = {'X-OUF-Delegation': proof, 'X-OUF-Source-Api-Receipt': 'forged',
                'X-Correlation-ID': body['CorrelationID'], 'Idempotency-Key': body['IdempotencyKey'],
                'X-Tool-Attempt-ID': body['AttemptID']}
-    engine = mediate(route, dict(lua.workload(), tenant_id=tenant, azp=client), body, headers, **options)
+    engine = mediate(route, dict(lua.workload(), tenant_id=tenant, azp=client, source_id=MODELS[0]['source']['sourceId']), body, headers, **options)
     assert b'authorization' not in engine.headers and b'x-ouf-delegation' not in engine.headers
     receipt = verify_binding(engine.headers[b'x-ouf-source-api-receipt'].decode(), OWNER_KEY.encode(),
                              'ouf-source-api-owner-v1', 'bad')
@@ -342,6 +358,8 @@ def service(routes, action, doc, **changes):
              'catalog-changed': 'ouf.onboarding.row-model.invalidate'}[action]
     assert route['plugins']['openid-connect']['required_scopes'] == [scope]
     claims = dict(lua.workload(), tenant_id=TENANT, azp=route['labels']['ouf-' + caller + '-workload'], scope=scope)
+    if action in ('assess', 'attest'):
+        claims['source_id'] = doc.get('model', doc.get('basis', {})).get('source', {}).get('sourceId')
     claims.update(changes)
     engine = mediate(route, claims, doc, {'X-OUF-Tenant-ID': 'forged', 'X-OUF-Delegation': 'forged'})
     assert b'authorization' in engine.headers and not any(k.startswith(b'x-ouf-') for k in engine.headers)

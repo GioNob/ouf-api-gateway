@@ -21,7 +21,7 @@ from tools.release_family_onboarding_rest import materialize as onboarding_rest
 from tools.release_family_module_api import module_api_routes
 from tools.release_family_read_operations_mcp import materialize as read_operations
 from tools.release_family_public_mcp import public_mcp_resources
-from tools.release_family_row_model import row_model_resources
+from tools.release_family_row_model import bind_row_model_raw, row_model_resources
 from tools.release_family_ths_pages import materialize as ths_pages
 from tools.materialize_managed_file_mcp import materialize as managed_file
 from tools.materialize_onboarding_review import RECOVERY_PAGE_ID, RUN_ROUTES, materialize as onboarding_review
@@ -336,7 +336,10 @@ def load_retired_routes(path, resources):
 
 def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
              include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
-             include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False):
+             include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
+             include_row_model_exchange=False):
+    if include_row_model_exchange and not include_row_model_v2:
+        raise ValueError('private exchange requires --include-row-model-v2')
     if not re.fullmatch(r'[0-9a-f]{40}', source_commit):
         raise ValueError('expected full Git commit SHA')
     if not re.fullmatch(r'\.github/workflows/[^/\\\r\n]+\.yml', workflow_path):
@@ -350,7 +353,10 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     if include_source_api_conversation or include_schema_change:
         resources.extend(list(conversation_resources(installation, resources, schema_change=include_schema_change)))
     if include_row_model or include_row_model_v2:
-        resources.extend(list(row_model_resources(installation, resources, v2=include_row_model_v2)))
+        resources.extend(list(row_model_resources(installation, resources, v2=include_row_model_v2,
+                                                  exchange=include_row_model_exchange)))
+    if include_row_model_exchange:
+        bind_row_model_raw(installation, resources)
     if include_schema_change:
         extend_revision_prepare(resources)
     if include_handoff_outcome_read:
@@ -403,13 +409,18 @@ def main():
                         help='include private row-model mediation and signed starts')
     parser.add_argument('--include-row-model-v2', action='store_true',
                         help='publish the private v1/v2 routes without enabling new signed starts')
+    parser.add_argument('--include-row-model-exchange', action='store_true',
+                        help='requires --include-row-model-v2 (18 private routes and RAW negotiation)')
     args = parser.parse_args()
+    if args.include_row_model_exchange and not args.include_row_model_v2:
+        parser.error('--include-row-model-exchange requires --include-row-model-v2')
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     generate(args.output, commit, args.workflow_path, args.run_id, include_source_api=args.include_source_api,
              include_source_api_conversation=args.include_source_api_conversation,
              include_handoff_outcome_read=args.include_handoff_outcome_read,
              include_schema_change=args.include_schema_change, include_analysis_batch_start=args.include_analysis_batch_start,
-             include_row_model=args.include_row_model, include_row_model_v2=args.include_row_model_v2)
+             include_row_model=args.include_row_model, include_row_model_v2=args.include_row_model_v2,
+             include_row_model_exchange=args.include_row_model_exchange)
 
 
 if __name__ == '__main__':

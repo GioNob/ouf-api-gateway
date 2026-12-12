@@ -1,0 +1,708 @@
+{
+  "synthetic": true,
+  "clock": "2026-01-01T22:15:00Z",
+  "transport": {
+    "privateOnly": true,
+    "https": true,
+    "mtlsService": true,
+    "validate": [
+      "issuer",
+      "audience",
+      "exp",
+      "ouf_actor_type",
+      "tenant_id",
+      "scope",
+      "azp or client_id bound to verified certificate"
+    ],
+    "sourceBoundServiceClaim": "source_id",
+    "compareSource": [
+      "sourceId",
+      "scope.sourceId",
+      "lot.scope.sourceId",
+      "mapping.scope.sourceId",
+      "publication.source.sourceId",
+      "evidence.scope.sourceId",
+      "path or query sourceId"
+    ],
+    "opaqueSelectors": "resolve at owner and recheck tenant, source, grant and run if present",
+    "allowUnknownQuery": false,
+    "allowRepeatedHeaders": false,
+    "allowDuplicateMembers": false,
+    "postMediaType": "application/json",
+    "identityHeader": "Idempotency-Key",
+    "gatewayRetries": 0,
+    "cache": "no-store",
+    "forwardOriginalBytes": true,
+    "delegationReceipt": "X-OUF-Source-Api-Receipt",
+    "oversizeRead": 413,
+    "truncate": false
+  },
+  "channels": [
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/ingestion/row-model/onboarding/withdrawals",
+      "caller": "onboarding",
+      "scope": "ouf.ingestion.onboarding.withdrawals.write",
+      "maxRequestBytes": 65536,
+      "success": 200,
+      "request": "withdrawals.json#/withdrawals/*/body",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/ingestion/row-model/onboarding/withdrawals/lookup",
+      "caller": "onboarding",
+      "scope": "ouf.ingestion.onboarding.withdrawals.write",
+      "maxRequestBytes": 4096,
+      "success": 200,
+      "request": "withdrawals.json#/withdrawals/0/lookup (shape)",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK | ABSENT"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/ingestion/row-model/onboarding/decisions",
+      "caller": "onboarding",
+      "scope": "ouf.ingestion.onboarding.decisions.write",
+      "maxRequestBytes": 65536,
+      "success": 200,
+      "request": "withdrawals.json#/decisions/*/body",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/ingestion/row-model/onboarding/decisions/lookup",
+      "caller": "onboarding",
+      "scope": "ouf.ingestion.onboarding.decisions.write",
+      "maxRequestBytes": 4096,
+      "success": 200,
+      "request": "withdrawals.json#/withdrawals/0/lookup (shape)",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK | ABSENT"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/ingestion/row-model/authorization/decisions",
+      "caller": "authorization",
+      "scope": "ouf.ingestion.authorization.decisions.write",
+      "maxRequestBytes": 65536,
+      "success": 200,
+      "request": "withdrawals.json#/decisions/*/body",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/ingestion/row-model/authorization/decisions/lookup",
+      "caller": "authorization",
+      "scope": "ouf.ingestion.authorization.decisions.write",
+      "maxRequestBytes": 4096,
+      "success": 200,
+      "request": "withdrawals.json#/withdrawals/0/lookup (shape)",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK | ABSENT"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/udp/row-model/onboarding/withdrawals",
+      "caller": "onboarding",
+      "scope": "ouf.udp.onboarding.withdrawals.write",
+      "maxRequestBytes": 65536,
+      "success": 200,
+      "request": "withdrawals.json#/withdrawals/*/body",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/udp/row-model/onboarding/withdrawals/lookup",
+      "caller": "onboarding",
+      "scope": "ouf.udp.onboarding.withdrawals.write",
+      "maxRequestBytes": 4096,
+      "success": 200,
+      "request": "withdrawals.json#/withdrawals/0/lookup (shape)",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK | ABSENT"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/udp/row-model/onboarding/decisions",
+      "caller": "onboarding",
+      "scope": "ouf.udp.onboarding.decisions.write",
+      "maxRequestBytes": 65536,
+      "success": 200,
+      "request": "withdrawals.json#/decisions/*/body",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/udp/row-model/onboarding/decisions/lookup",
+      "caller": "onboarding",
+      "scope": "ouf.udp.onboarding.decisions.write",
+      "maxRequestBytes": 4096,
+      "success": 200,
+      "request": "withdrawals.json#/withdrawals/0/lookup (shape)",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK | ABSENT"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/udp/row-model/authorization/decisions",
+      "caller": "authorization",
+      "scope": "ouf.udp.authorization.decisions.write",
+      "maxRequestBytes": 65536,
+      "success": 200,
+      "request": "withdrawals.json#/decisions/*/body",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/udp/row-model/authorization/decisions/lookup",
+      "caller": "authorization",
+      "scope": "ouf.udp.authorization.decisions.write",
+      "maxRequestBytes": 4096,
+      "success": 200,
+      "request": "withdrawals.json#/withdrawals/0/lookup (shape)",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK | ABSENT"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/udp/lot-control/ONBOARDING/install",
+      "caller": "onboarding",
+      "scope": "ouf.udp.lot.onboarding.install",
+      "maxRequestBytes": 2097152,
+      "success": 200,
+      "request": "#/installation",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/udp/lot-control/ONBOARDING/install/lookup",
+      "caller": "onboarding",
+      "scope": "ouf.udp.lot.onboarding.install",
+      "maxRequestBytes": 4096,
+      "success": 200,
+      "request": "withdrawals.json#/withdrawals/0/lookup (shape)",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK | ABSENT"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/udp/lot-control/AUTHORIZATION/decision",
+      "caller": "authorization",
+      "scope": "ouf.udp.lot.authorization.decision",
+      "maxRequestBytes": 65536,
+      "success": 200,
+      "request": "lot-control.json#/resolution/decisions/*/body",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/udp/lot-control/AUTHORIZATION/decision/lookup",
+      "caller": "authorization",
+      "scope": "ouf.udp.lot.authorization.decision",
+      "maxRequestBytes": 4096,
+      "success": 200,
+      "request": "withdrawals.json#/withdrawals/0/lookup (shape)",
+      "identityKey": "eventId",
+      "maxResponseBytes": 4096,
+      "successBody": "ACK | ABSENT"
+    },
+    {
+      "method": "GET",
+      "uri": "/api/internal/v1/onboarding/ingestion-decision",
+      "caller": "ingestion",
+      "scope": "ouf.onboarding.ingestion-decision.read",
+      "maxRequestBytes": 0,
+      "success": 200,
+      "query": [
+        "scopeHash"
+      ],
+      "successBody": "withdrawals.json#/ingestionCheck/answers/0"
+    },
+    {
+      "method": "GET",
+      "uri": "/api/internal/v1/authorization/ingestion-decision",
+      "caller": "ingestion",
+      "scope": "ouf.authorization.ingestion-decision.read",
+      "maxRequestBytes": 0,
+      "success": 200,
+      "query": [
+        "scopeHash"
+      ],
+      "successBody": "withdrawals.json#/ingestionCheck/answers/1"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/ingestion/mapping-compatibility",
+      "caller": "onboarding",
+      "scope": "ouf.ingestion.mapping.check",
+      "maxRequestBytes": 2097152,
+      "success": 200,
+      "request": "#/preflight",
+      "successBody": "one attestation"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/udp/mapping-compatibility",
+      "caller": "onboarding",
+      "scope": "ouf.udp.mapping.check",
+      "maxRequestBytes": 2097152,
+      "success": 200,
+      "request": "#/preflight",
+      "successBody": "one attestation"
+    },
+    {
+      "method": "GET",
+      "uri": "/api/onboarding/v1/runtime/publications/{sourceId}/active",
+      "caller": [
+        "ingestion",
+        "udp"
+      ],
+      "scope": "ouf.onboarding.configuration.read",
+      "maxRequestBytes": 0,
+      "success": 200,
+      "query": []
+    },
+    {
+      "method": "GET",
+      "uri": "/api/onboarding/v1/runtime/publications/resolve",
+      "caller": [
+        "ingestion",
+        "udp"
+      ],
+      "scope": "ouf.onboarding.configuration.read",
+      "maxRequestBytes": 0,
+      "success": 200,
+      "query": [
+        "bundleRef"
+      ]
+    },
+    {
+      "method": "GET",
+      "uri": "/api/internal/v1/onboarding/mapping-bundles/resolve",
+      "caller": [
+        "ingestion",
+        "udp"
+      ],
+      "scope": "ouf.onboarding.configuration.read",
+      "maxRequestBytes": 0,
+      "success": 200,
+      "query": [
+        "bundleRef"
+      ]
+    },
+    {
+      "method": "GET",
+      "uri": "/api/internal/v1/onboarding/mapping-evidence/resolve",
+      "caller": "ingestion",
+      "scope": "ouf.onboarding.mapping-evidence.read",
+      "maxRequestBytes": 0,
+      "success": 200,
+      "query": [
+        "bundleRef"
+      ]
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/ingestion/lot-distinct/resolve",
+      "caller": "onboarding",
+      "scope": "ouf.ingestion.lot-distinct.read",
+      "maxRequestBytes": 2097152,
+      "success": 200
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/onboarding/lot-outcomes",
+      "caller": "ingestion",
+      "scope": "ouf.onboarding.lot-outcome.write",
+      "maxRequestBytes": 2097152,
+      "success": 200,
+      "request": "lot-control.json#/outcomeExchange/body",
+      "identityKey": "outcomeHash",
+      "successBody": "lot-control.json#/outcomeExchange/acks/ONBOARDING"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/udp/lot-outcomes",
+      "caller": "ingestion",
+      "scope": "ouf.udp.lot-outcome.write",
+      "maxRequestBytes": 2097152,
+      "success": 200,
+      "request": "lot-control.json#/outcomeExchange/body",
+      "identityKey": "outcomeHash",
+      "successBody": "lot-control.json#/outcomeExchange/acks/UDP"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/udp/lot-handoffs",
+      "caller": "ingestion",
+      "scope": "udp.candidate.write",
+      "maxRequestBytes": 2097152,
+      "success": 201,
+      "identityKey": "API handoffId | CSV handoff:<technical key hex>",
+      "csvOnlyHeader": "X-OUF-File-Hash",
+      "successBody": "lot-control.json#/handoff/ack"
+    },
+    {
+      "method": "GET",
+      "uri": "/api/internal/v1/handoff-outcomes",
+      "caller": "ingestion",
+      "scope": "udp.candidate.write",
+      "maxRequestBytes": 0,
+      "success": 200,
+      "query": [
+        "sourceId",
+        "ingestionRunId",
+        "after",
+        "limit"
+      ],
+      "afterMin": 0,
+      "limitRange": [
+        1,
+        200
+      ],
+      "lotLimit": 100,
+      "successBody": "lot-control.json#/resolution/feed"
+    },
+    {
+      "method": "GET",
+      "uri": "/api/internal/v1/handoffs/{handoffId}",
+      "caller": "ingestion",
+      "scope": "udp.candidate.write",
+      "maxRequestBytes": 0,
+      "success": 200,
+      "selector": "^api:[0-9a-f]{64}$",
+      "successBody": "lot-control.json#/resolution/branches/*/response"
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/lake/objects",
+      "caller": "ingestion",
+      "scope": "datalake.write",
+      "maxRequestBytes": 10485760,
+      "success": 201,
+      "identityKey": "idempotencyKey",
+      "lotHeader": {
+        "X-OUF-Lake-Receipt": "ouf.raw-receipt.v2"
+      },
+      "successBody": "lot-control.json#/raw/verified | lot-control.json#/raw/compacted",
+      "legacyWithoutHeader": true
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v2/onboarding/row-model/project",
+      "caller": "mcp+HUMAN",
+      "scope": "ouf.source.api.prepare",
+      "maxRequestBytes": 65536,
+      "success": 200,
+      "alsoRequire": [],
+      "maxResponseBytes": 65536
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v2/onboarding/row-model/read",
+      "caller": "mcp+HUMAN",
+      "scope": "ouf.source.api.read",
+      "maxRequestBytes": 65536,
+      "success": 200,
+      "alsoRequire": [],
+      "maxResponseBytes": 1048576
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v2/onboarding/row-model/propose",
+      "caller": "mcp+HUMAN",
+      "scope": "ouf.source.api.prepare",
+      "maxRequestBytes": 65536,
+      "success": 200,
+      "alsoRequire": [],
+      "maxResponseBytes": 65536
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v2/onboarding/row-model/reconcile",
+      "caller": "mcp+HUMAN",
+      "scope": "ouf.source.api.read",
+      "maxRequestBytes": 65536,
+      "success": 200,
+      "alsoRequire": [
+        "ouf.source.api.prepare"
+      ],
+      "maxResponseBytes": 65536
+    },
+    {
+      "method": "POST",
+      "uri": "/internal/capabilities/v1/execute/managed.file/review-prepare",
+      "caller": "mcp+HUMAN",
+      "scope": "ouf.managed-source.onboarding.review.prepare",
+      "maxRequestBytes": 65536,
+      "success": 200
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v2/onboarding/row-model/attest",
+      "caller": "semantic",
+      "scope": "ouf.onboarding.row-model.attest",
+      "maxRequestBytes": 2097152,
+      "success": 200
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v2/onboarding/row-model/catalog-changed",
+      "caller": "semantic",
+      "scope": "ouf.onboarding.row-model.invalidate",
+      "maxRequestBytes": 65536,
+      "success": 204
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v2/onboarding/row-model/csv-evidence",
+      "caller": "semantic",
+      "scope": "ouf.onboarding.row-model.evidence.read",
+      "maxRequestBytes": 65536,
+      "success": 200,
+      "maxResponseBytes": 2097152
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/semantic/row-model/catalog",
+      "caller": "onboarding",
+      "scope": "ouf.semantic.row-model.read",
+      "maxRequestBytes": 0,
+      "success": 200
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/semantic/row-model/assess",
+      "caller": "onboarding",
+      "scope": "ouf.semantic.row-model.assess",
+      "maxRequestBytes": 2097152,
+      "success": 200
+    },
+    {
+      "method": "POST",
+      "uri": "/api/internal/v1/semantic/row-model/codelist",
+      "caller": "onboarding",
+      "scope": "ouf.semantic.row-model.assess",
+      "maxRequestBytes": 2097152,
+      "success": 200
+    },
+    {
+      "method": "POST",
+      "uri": "/trusted-human/v1/semantic/row-model/catalog-changed/retry",
+      "caller": "HUMAN",
+      "scope": "ouf.semantic.row-model.retry",
+      "maxRequestBytes": 8192,
+      "success": 204,
+      "cookie": "__Host-OUF-SEM-XSRF",
+      "equalHeader": "X-XSRF-TOKEN",
+      "denyHeader": "X-CSRF-TOKEN",
+      "sameOrigin": true
+    }
+  ],
+  "control": {
+    "lookupFields": [
+      "eventId",
+      "bodyHash",
+      "tenant",
+      "sourceId"
+    ],
+    "ACK": [
+      "eventId",
+      "bodyHash",
+      "receiptRef",
+      "duplicate"
+    ],
+    "ABSENT": [
+      "status",
+      "eventId",
+      "bodyHash"
+    ],
+    "example": "withdrawals.json#/withdrawals/0",
+    "conflictStatus": 409,
+    "authenticatedAbsenceOnly": true,
+    "ackAfterCommit": true,
+    "sourceLimit": 9007199254740991,
+    "lookupSuccessDuplicate": true,
+    "newBindings": [
+      "/lookup",
+      "/ingestion-decision"
+    ],
+    "replayRequiresCurrentAuthority": true,
+    "withdrawalEffectiveImmediately": true
+  },
+  "example": {
+    "channel": 0,
+    "claims": {
+      "ouf_actor_type": "SERVICE",
+      "tenant_id": "9872343b-fad8-59d7-a048-8d39e2462db5",
+      "source_id": "prisma-gestione",
+      "azp": "synthetic-o",
+      "scope": "ouf.ingestion.onboarding.withdrawals.write"
+    },
+    "headers": {
+      "Content-Type": "application/json",
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000035"
+    },
+    "request": "withdrawals.json#/withdrawals/0/body",
+    "response": {
+      "eventId": "00000000-0000-4000-8000-000000000035",
+      "bodyHash": "sha256:d44683fc293b614340c605efb1e13ea2d5e823acff8d2f02c4912d389dbbd428",
+      "receiptRef": "ingestion:d44683fc293b614340c605efb1e13ea2d5e823acff8d2f02c4912d389dbbd428",
+      "duplicate": false
+    }
+  },
+  "preflight": {
+    "archive": "ths-api.json",
+    "archiveHash": "sha256:7fd05c34cdbbe375b432066819929259581ceee7ad6c3368e6691ddde58acbe6",
+    "removeExactly": "/evidence/attestations",
+    "candidateHash": "sha256:7cd717aca936de7a3a444cbf9bad0e27c6c436e049aac600f361d304a20f7379",
+    "evidenceHash": "sha256:292da1823b4688aefec53c314e8e0dd318d051e9d857ef3ab285dd562a4d8c91",
+    "publicationHash": "sha256:ce01bee6125beede4174646d88f2387d8f8ab11239a218a2b4f5582271a617f2",
+    "bundleHash": "sha256:4352b5c8c226945d09c921f1a04b9ea52106c4e88837152af292ce303f3bc5c1",
+    "profileHash": "sha256:3d305709be3d898662e0d482dc548ac30e898a8713574ac82c06d473bce1b641",
+    "runtimeMustDecode": "bundle",
+    "apiApprovalKeys": [
+      "channel",
+      "decisionId",
+      "version",
+      "configurationHash",
+      "receiptRef"
+    ],
+    "csvApprovalKeys": [
+      "channel",
+      "decisionId",
+      "configurationHash",
+      "receiptRef"
+    ]
+  },
+  "installation": {
+    "base": "#/preflight",
+    "insertAt": "/evidence/attestations",
+    "attestations": [
+      {
+        "consumer": "INGESTION_RUNTIME",
+        "attestationRef": "ingestion:7cd717aca936de7a3a444cbf9bad0e27c6c436e049aac600f361d304a20f7379",
+        "configurationHash": "sha256:a84327907208c6a873dea6a71f4b58e1567d57b2bd0ba57b9c4874acb42566df",
+        "configRevision": 3,
+        "bundleHash": "sha256:4352b5c8c226945d09c921f1a04b9ea52106c4e88837152af292ce303f3bc5c1",
+        "compatible": true,
+        "expiresAt": "2026-01-02T21:59:00Z"
+      },
+      {
+        "consumer": "UDP",
+        "attestationRef": "00000000-0000-4000-8000-000000000203",
+        "configurationHash": "sha256:a84327907208c6a873dea6a71f4b58e1567d57b2bd0ba57b9c4874acb42566df",
+        "configRevision": 3,
+        "bundleHash": "sha256:4352b5c8c226945d09c921f1a04b9ea52106c4e88837152af292ce303f3bc5c1",
+        "compatible": true,
+        "expiresAt": "2026-01-02T21:59:00.000000Z"
+      }
+    ],
+    "fields": {
+      "eventId": "00000000-0000-4000-8000-000000000204",
+      "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+      "sourceId": "prisma-gestione",
+      "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a"
+    },
+    "candidateField": "candidate",
+    "bodyHash": "sha256:79d3f478ffed196725d0041aa4a6c2ba4457272217fe4bdd7f8e4e2dec0b036d",
+    "lookup": {
+      "eventId": "00000000-0000-4000-8000-000000000204",
+      "bodyHash": "sha256:79d3f478ffed196725d0041aa4a6c2ba4457272217fe4bdd7f8e4e2dec0b036d",
+      "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+      "sourceId": "prisma-gestione"
+    },
+    "ack": {
+      "eventId": "00000000-0000-4000-8000-000000000204",
+      "bodyHash": "sha256:79d3f478ffed196725d0041aa4a6c2ba4457272217fe4bdd7f8e4e2dec0b036d",
+      "receiptRef": "00000000-0000-4000-8000-000000000205",
+      "duplicate": false
+    },
+    "requiredJobState": "INSTALLED",
+    "csvExtra": "asset"
+  },
+  "selection": {
+    "unitsDocument": {
+      "units": [
+        {
+          "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+          "unitProfileRef": {
+            "profileId": "a1f0ebe3-d01f-5132-9bbc-379e87f73c1c",
+            "profileVersion": 1,
+            "unitRef": "collection:0",
+            "schemaHash": "sha256:c4b727d89182c79f0f658dd94bbb9c72733c7af8c09eb25839de83548ef1e962"
+          },
+          "contracts": {
+            "model": "ouf.row-model.v2",
+            "bundle": "ouf.mapping-bundle.v1",
+            "outcome": "ouf.lot-outcome.v1"
+          }
+        },
+        {
+          "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+          "unitProfileRef": {
+            "profileId": "78076059-951e-5e0b-b731-c8dbc3e4cab1",
+            "profileVersion": 1,
+            "unitRef": "table:0",
+            "schemaHash": "sha256:5e2bf065e5dd83fa0935aa8110e2415bc4156b92decf8b3638f1536565e0918b"
+          },
+          "contracts": {
+            "model": "ouf.row-model.v2",
+            "bundle": "ouf.mapping-bundle.v1",
+            "outcome": "ouf.lot-outcome.v1"
+          }
+        }
+      ]
+    },
+    "unitsHash": "sha256:72582ed8c8e44c943dfe689e9de75963e08672b21061c1e9df1e673226139a89"
+  },
+  "crossChecks": {
+    "withdrawals": "sha256:1763b960c939ae2fc01bcea5a45b1cde2422a2d0e189a84b3f1e053ab3a12aa6",
+    "lotControl": "sha256:edae37df0bc824bedebcb1478cc7983f3d3c16e5093015903e6abeee8178e9e1",
+    "thsApi": "sha256:7fd05c34cdbbe375b432066819929259581ceee7ad6c3368e6691ddde58acbe6"
+  },
+  "mockSchema": {
+    "mode": "CURSOR",
+    "pageSize": 1,
+    "examples": [
+      {
+        "file": "examples/schema-v5.json",
+        "bodyHash": "sha256:fb362058551921548b29ee7f08991ce5d022db364188d92b89eaff4a74b425f0",
+        "fieldsSha256": "e760428f32345c1d42e8760606b80e86ffd751c76a16b7f020888a5517d99271",
+        "nativeHash": "sha256:23c598e0300775d52eb2750e16b31c4ac19b85d89b7c1c638a1ad0d2fed7f4da",
+        "projectionHash": "sha256:239dc2c0df6e891ab9a3e007cc37391bab644361693d9cb7c8592cf19badd9d7"
+      },
+      {
+        "file": "examples/schema-v5-description.json",
+        "bodyHash": "sha256:6689542cd6c4ffd828d64ef386671bcac66837e53eb4bb0fb0500b53d01effbf",
+        "fieldsSha256": "e760428f32345c1d42e8760606b80e86ffd751c76a16b7f020888a5517d99271",
+        "nativeHash": "sha256:23c598e0300775d52eb2750e16b31c4ac19b85d89b7c1c638a1ad0d2fed7f4da",
+        "projectionHash": "sha256:2e584fd624fde94cbbd9145c22e93aa20033fba12ee2740971db4fd1e93429dd"
+      }
+    ]
+  }
+}

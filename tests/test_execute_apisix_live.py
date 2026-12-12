@@ -804,7 +804,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         profile = {**base_profile, **source_api_profile(server.server_port), **RATE_PROFILE}
         bundle = json.loads((bundle_path / 'bundle.json').read_bytes())
         batch_start_key = None
-        if bundle_dir:
+        if any(item['name'] == BATCH_START_KEY for item in bundle['placeholders']):
             import secrets
             batch_start_key = secrets.token_hex(32)
             profile[BATCH_START_KEY] = 'ANALYSIS_START_KEY'
@@ -813,6 +813,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         signed_rows = any('local ROW_MODEL = true' in code for row in bundle['resources']
                           if row['body'].get('uri') == '/mcp'
                           for code in row['body']['plugins']['serverless-post-function']['functions'])
+        includes_exchange = any(row['id'] == 'row-model-udp-onboarding-withdrawals' for row in bundle['resources'])
         row_ids = []
         if includes_rows:
             row_ids = ['row-model-' + name for name in ('project', 'read', 'propose', 'catalog', 'assess',
@@ -822,6 +823,11 @@ def test_real_apisix_oidc_delegation_and_execute():
             if includes_v2:
                 row_ids.extend('row-model-' + name for name in ('reconcile', 'managed-review-prepare', *V2_ROUTES))
                 profile.pop('gateway.rowModel.catalogMethod')
+                profile['gateway.rowModel.semanticSessionCookie'] = '__Host-test-sem-session'
+                if includes_exchange:
+                    from tools.release_family_row_model import exchange_resources
+                    profile['iam.workloadClients.authorization'] = 'test-authorization'
+                    row_ids.extend('row-model-' + name for name, _, _ in exchange_resources())
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
         includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
         includes_schema_change = any(row['id'] == NOTICE_READ_ID for row in bundle['resources'])
@@ -846,8 +852,9 @@ def test_real_apisix_oidc_delegation_and_execute():
             source_bundle = Path(folder, 'source-release')
             generate(source_bundle, commit, workflow, run_id, include_source_api=True,
                       include_source_api_conversation=exercise_conversation, include_handoff_outcome_read=True,
-                      include_schema_change=exercise_schema_change, include_analysis_batch_start=bool(bundle_dir),
-                      include_row_model=signed_rows, include_row_model_v2=includes_v2)
+                      include_schema_change=exercise_schema_change, include_analysis_batch_start=bool(batch_start_key),
+                      include_row_model=signed_rows, include_row_model_v2=includes_v2,
+                      include_row_model_exchange=includes_exchange)
         candidate = load_release_routes(source_bundle, commit, workflow, run_id, profile)
         fetch, = (route for route in candidate if route['id'] == FETCH_ID)
         release = [route for route in candidate if route['id'] != FETCH_ID]
@@ -950,6 +957,9 @@ def test_real_apisix_oidc_delegation_and_execute():
         ], text=True).strip()
         try:
             wait_for_protected_routes(post, probes)
+            status_call = dict(jsonrpc='2.0', id=1, method='tools/call',
+                               params=dict(name='ouf.system.status', arguments={}))
+            assert request('POST', '/mcp', status_call)[0] == 401
             tls_bearer = token('SERVICE', azp=profile['iam.workloadClients.ingestion'],
                                scope=profile['gateway.sourceApi.fetchScope'])
             assert request('POST', FETCH_PATH, probes[FETCH_PATH], tls_bearer,
@@ -960,7 +970,7 @@ def test_real_apisix_oidc_delegation_and_execute():
                 check_source_api_conversation_http(conversation, request, post, token, source_stack, profile, source_calls)
             check_onboarding_http(release, request, token, installation)
             check_public_mcp_http(request, token, installation)
-            if bundle_dir:
+            if batch_start_key:
                 check_batch_start_http(request, token, installation, batch_start_key, row_model=signed_rows)
             check_owner_http(request, token)
             check_r2b_mixed_window(request, token, installation)
