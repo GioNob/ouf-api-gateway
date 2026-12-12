@@ -46,6 +46,7 @@ from tests.test_schema_change_routes import EVENTS, NOTICE_ID_VALUE, event, pred
 from tools.release_family_handoff_outcomes import PATH_PREFIX as HANDOFF_PREFIX, ROUTE_ID as HANDOFF_OUTCOME_ID
 from tools.analysis_batch_protocol import verify_start
 from tools.release_family_public_mcp import BATCH_START_KEY, PUBLIC_IDS
+from tools.release_family_row_model import V2_ROUTES
 from tools.release_family_source_api import (
     ADAPTER, CONTROL_PATHS, DELTA_ID, FETCH_ID, FETCH_PATH, NOTICE_ID, NOTICE_HUMAN_READ_ID,
     NOTICE_READ_CAPABILITY, NOTICE_READ_ID, NOTICE_READ_OWNER_PATH, NOTICE_READ_PATH, REVISION_ID, dispatch_declarations,
@@ -808,12 +809,19 @@ def test_real_apisix_oidc_delegation_and_execute():
             batch_start_key = secrets.token_hex(32)
             profile[BATCH_START_KEY] = 'ANALYSIS_START_KEY'
         includes_rows = any(row['id'] == 'row-model-project' for row in bundle['resources'])
+        includes_v2 = any(row['id'] == 'row-model-reconcile' for row in bundle['resources'])
+        signed_rows = any('local ROW_MODEL = true' in code for row in bundle['resources']
+                          if row['body'].get('uri') == '/mcp'
+                          for code in row['body']['plugins']['serverless-post-function']['functions'])
         row_ids = []
         if includes_rows:
             row_ids = ['row-model-' + name for name in ('project', 'read', 'propose', 'catalog', 'assess',
                                                          'attest', 'catalog-changed')]
             profile.update({'gateway.rowModel.catalogMethod': 'GET', 'gateway.rateLimits.rowModel.count': 12,
                             'gateway.rateLimits.rowModel.timeWindowSeconds': 60})
+            if includes_v2:
+                row_ids.extend('row-model-' + name for name in ('reconcile', 'managed-review-prepare', *V2_ROUTES))
+                profile.pop('gateway.rowModel.catalogMethod')
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
         includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
         includes_schema_change = any(row['id'] == NOTICE_READ_ID for row in bundle['resources'])
@@ -839,7 +847,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             generate(source_bundle, commit, workflow, run_id, include_source_api=True,
                       include_source_api_conversation=exercise_conversation, include_handoff_outcome_read=True,
                       include_schema_change=exercise_schema_change, include_analysis_batch_start=bool(bundle_dir),
-                      include_row_model=includes_rows)
+                      include_row_model=signed_rows, include_row_model_v2=includes_v2)
         candidate = load_release_routes(source_bundle, commit, workflow, run_id, profile)
         fetch, = (route for route in candidate if route['id'] == FETCH_ID)
         release = [route for route in candidate if route['id'] != FETCH_ID]
@@ -887,7 +895,8 @@ def test_real_apisix_oidc_delegation_and_execute():
         doc['routes'].extend((fetch, wrong_name))
         probes[FETCH_PATH] = source_stack[1].body({'resource': 'COLLECTIONS'})
         probes.update({route['uri']: {} for route in conversation if route['id'].startswith('source-api-control-')})
-        changed_routes = {route['uri']: route for route in release if route.get('uri') in wave2_dispatch}
+        changed_routes = {route['uri']: route for route in release if route.get('uri') in wave2_dispatch
+                          and route['id'] not in row_ids}
         assert changed_routes.keys() == wave2_dispatch.keys()
         if bundle_dir:
             # Qualify the rest of the JSON dispatch materializers alongside the release artifact.
@@ -952,7 +961,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             check_onboarding_http(release, request, token, installation)
             check_public_mcp_http(request, token, installation)
             if bundle_dir:
-                check_batch_start_http(request, token, installation, batch_start_key, row_model=includes_rows)
+                check_batch_start_http(request, token, installation, batch_start_key, row_model=signed_rows)
             check_owner_http(request, token)
             check_r2b_mixed_window(request, token, installation)
             check_handoff_outcome_http(request, token, installation, handoff_replies, handoff_calls)

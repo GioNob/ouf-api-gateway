@@ -44,26 +44,30 @@ def uid():
     return str(uuid4())
 
 
+def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, batch=True):
+    directory = tmp_path_factory.mktemp('bundle')
+    args = ('1' * 40, '.github/workflows/ci.yml', '11')
+    generate(directory, *args, include_analysis_batch_start=batch,
+             include_source_api_conversation=conversation, include_row_model=enabled, include_row_model_v2=v2)
+    installation = dict(lua.INSTALL, installationId='fixture', revision='1')
+    profile = {**ci_profile(installation, 18080), **source_api_profile(18080),
+               BATCH_START_KEY: 'START', 'gateway.sourceApi.internalHost': 'private-host',
+               'gateway.sourceApi.onboardingReceiptKeyEnv': 'OWNER',
+               'gateway.sourceApi.bindingsReceiptKeyEnv': 'BINDINGS',
+               'gateway.sourceApi.schemaNoticeScope': 'ingestion.schema.notice',
+               'gateway.rateLimits.sourceApiNotices.count': 12,
+               'gateway.rateLimits.sourceApiNotices.timeWindowSeconds': 60,
+               'gateway.rowModel.catalogMethod': 'GET', 'gateway.rateLimits.rowModel.count': 12,
+               'gateway.rateLimits.rowModel.timeWindowSeconds': 60}
+    placeholders = json.loads((directory / 'manifest.json').read_bytes())['placeholders']
+    resolved = load_release_routes(directory, *args, {key: profile[key] for key in placeholders})
+    return {row['id']: row for row in resolved}
+
+
 @pytest.fixture(scope='module')
 def routes(tmp_path_factory):
     def release(enabled, conversation=True):
-        directory = tmp_path_factory.mktemp('bundle')
-        args = ('1' * 40, '.github/workflows/ci.yml', '11')
-        generate(directory, *args, include_analysis_batch_start=True,
-                 include_source_api_conversation=conversation, include_row_model=enabled)
-        installation = dict(lua.INSTALL, installationId='fixture', revision='1')
-        profile = {**ci_profile(installation, 18080), **source_api_profile(18080),
-                   BATCH_START_KEY: 'START', 'gateway.sourceApi.internalHost': 'private-host',
-                   'gateway.sourceApi.onboardingReceiptKeyEnv': 'OWNER',
-                   'gateway.sourceApi.bindingsReceiptKeyEnv': 'BINDINGS',
-                   'gateway.sourceApi.schemaNoticeScope': 'ingestion.schema.notice',
-                   'gateway.rateLimits.sourceApiNotices.count': 12,
-                   'gateway.rateLimits.sourceApiNotices.timeWindowSeconds': 60,
-                   'gateway.rowModel.catalogMethod': 'GET', 'gateway.rateLimits.rowModel.count': 12,
-                   'gateway.rateLimits.rowModel.timeWindowSeconds': 60}
-        placeholders = json.loads((directory / 'manifest.json').read_bytes())['placeholders']
-        resolved = load_release_routes(directory, *args, {key: profile[key] for key in placeholders})
-        return {row['id']: row for row in resolved}
+        return release_routes(tmp_path_factory, enabled, conversation)
 
     off, on = release(False), release(True)
     assert on.keys() - off.keys() == {'row-model-' + name for name in (
@@ -77,12 +81,14 @@ def routes(tmp_path_factory):
     return off, on
 
 
-def execute(engine, route, phases):
+def execute(engine, route, phases, *, reencode=False):
     decode = engine.modules[b'cjson.safe'][b'decode']
     ctx = decode(wire(dict(matched_route=dict(value=route))))
     for phase in phases:
         for code in route['plugins'][phase]['functions']:
             engine.lua.execute(code.encode())(None, ctx)
+        if reencode and phase == 'serverless-pre-function':
+            engine.body = json.dumps(json.loads(engine.body), separators=(',', ':')).encode()
 
 
 def sign(routes, plan, *, enabled=True, claims=None, duplicate=False):
@@ -254,50 +260,74 @@ def test_revocation_remains_effective_after_restart(routes):
     assert peers.request('issue', issue) == peers.view
 
 
-def mediate(route, claims, body, headers, *, uri=None, tls=True):
+def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=None):
     assert route['labels']['ouf-exposure'] == 'internal' and route['host'] == 'private-host'
     assert route['upstream']['scheme'] == 'https' and route['upstream']['retries'] == 0
     plugins = route['plugins']
-    assert plugins['proxy-rewrite']['uri'] == route['uri']
-    engine = lua.Engine(claims, {'Content-Type': 'application/json', **headers}, body)
+    if route.get('vars'):
+        assert 'proxy-rewrite' not in plugins
+    elif route['id'] != 'row-model-managed-review-prepare':
+        assert plugins['proxy-rewrite']['uri'] == route['uri']
+    engine = lua.Engine(claims, {'Content-Type': 'application/json',
+                                 **{k: v for k, v in headers.items() if isinstance(v, str)}}, body, uri=route['uri'])
+    for name, value in headers.items():
+        if isinstance(value, list):
+            engine.headers[name.lower().encode()] = engine.lua.table_from([v.encode() for v in value])
     ngx = engine.lua.globals()[b'ngx']
     ngx[b'var'][b'request_uri'] = (uri or route['uri']).encode()
     ngx[b'var'][b'ouf_source_api_tls_verified'] = b'1' if tls else b'0'
+    ngx[b'var'][b'ssl_client_verify'] = b'SUCCESS' if mtls else b'NONE'
     ngx[b'req'][b'get_method'] = lambda: route['methods'][0].encode()
+    ngx[b'req'][b'get_body_file'] = lambda: None
+    if raw is not None:
+        engine.body = raw
+    elif body is None:
+        engine.body = b''
+    if uri and '?' in uri:
+        from urllib.parse import parse_qs
+        args = parse_qs(uri.partition('?')[2], keep_blank_values=True)
+        query = {key: values[0] if len(values) == 1 else values for key, values in args.items()}
+        ngx[b'req'][b'get_uri_args'] = lambda limit: engine.modules[b'cjson.safe'][b'decode'](wire(query))
     core = engine.modules[b'apisix.core']
     core[b'json'] = engine.modules[b'cjson.safe']
     if 'request-validation' in plugins:
         validator = Draft7Validator(plugins['request-validation']['body_schema'])
         core[b'schema'] = engine.lua.table_from({b'check': lambda *_: validator.is_valid(json.loads(engine.body))})
     engine.lua.globals()[b'OWNER'] = OWNER_KEY.encode()
-    engine.lua.execute(b"os.getenv=function(name) if name=='OWNER' then return OWNER else return TEST_KEY end end")
+    engine.lua.execute(b"os.getenv=function(name) if name=='OWNER' or name=='OWNER_KEY' then return OWNER end return TEST_KEY end")
     original = engine.body
-    execute(engine, route, ('serverless-pre-function', 'serverless-post-function'))
+    if 'request-validation' in plugins and route['labels'].get('ouf-caller'):
+        if not validator.is_valid(json.loads(original)):
+            raise lua.Denied(400)
+    execute(engine, route, ('serverless-pre-function', 'serverless-post-function'),
+            reencode='request-validation' in plugins and route['labels']['ouf-mediation'] == 'row-model-v2')
     assert engine.body == original
     return engine
 
 
-def delegated(routes, action, args, *, corrupt=False, scope=None, **options):
+def delegated(routes, action, args, *, corrupt=False, scope=None, tenant=TENANT, result_limit=1048576,
+              client=MCP, **options):
     route = routes[True]['row-model-' + action]
-    cap = 'ouf.source.api.' + ('read' if action == 'read' else 'prepare')
-    proof = lua.proof(dict(lua.human(), tenant_id=TENANT, scope=scope or cap))
+    read = action in ('read', 'reconcile')
+    cap = 'ouf.source.api.' + ('read' if read else 'prepare')
+    proof = lua.proof(dict(lua.human(), tenant_id=tenant, scope=scope or cap))
     if corrupt:
         proof = ('x' if proof[0] != 'x' else 'y') + proof[1:]
     body = lua.envelope()
-    body['Identity']['TenantID'] = TENANT
+    body['Identity']['TenantID'] = tenant
     body.update(Owner='onboarding', CapabilityID=cap, GatewayBindingRef='capability://' + cap,
-                OperationClass='READ' if action == 'read' else 'COMMAND', Arguments=args,
-                RequestHash=digest(wire(args)), MaxResultBytes=1048576)
+                OperationClass='READ' if read else 'COMMAND', Arguments=args,
+                RequestHash=digest(wire(args)), MaxResultBytes=result_limit)
     headers = {'X-OUF-Delegation': proof, 'X-OUF-Source-Api-Receipt': 'forged',
                'X-Correlation-ID': body['CorrelationID'], 'Idempotency-Key': body['IdempotencyKey'],
                'X-Tool-Attempt-ID': body['AttemptID']}
-    engine = mediate(route, dict(lua.workload(), tenant_id=TENANT), body, headers, **options)
+    engine = mediate(route, dict(lua.workload(), tenant_id=tenant, azp=client), body, headers, **options)
     assert b'authorization' not in engine.headers and b'x-ouf-delegation' not in engine.headers
     receipt = verify_binding(engine.headers[b'x-ouf-source-api-receipt'].decode(), OWNER_KEY.encode(),
                              'ouf-source-api-owner-v1', 'bad')
     assert receipt['path'] == route['uri'] == ONBOARDING + action
     assert receipt['method'] == 'POST' and receipt['capability'] == cap
-    assert receipt['tenant'] == TENANT and receipt['subject'] == body['Identity']['PrincipalID']
+    assert receipt['tenant'] == tenant and receipt['subject'] == body['Identity']['PrincipalID']
     assert receipt['bodyHash'] == digest(engine.body) and receipt['exp'] == 1030
     return json.loads(engine.body)['Arguments']
 
@@ -315,7 +345,7 @@ def service(routes, action, doc, **changes):
     claims.update(changes)
     engine = mediate(route, claims, doc, {'X-OUF-Tenant-ID': 'forged', 'X-OUF-Delegation': 'forged'})
     assert b'authorization' in engine.headers and not any(k.startswith(b'x-ouf-') for k in engine.headers)
-    return json.loads(engine.body)
+    return json.loads(engine.body) if engine.body else None
 
 
 def test_private_sequence_against_owners(routes):
@@ -324,7 +354,7 @@ def test_private_sequence_against_owners(routes):
     project = dict(ids, unitProfileRef=UNIT, expectedVersion=0)
     assert delegated(routes, 'project', project) == project
     read = dict(ids, unitProfileRef=UNIT, practiceRef=practice, contract='ouf.row-model.v1', view='ROW_MODEL')
-    service(routes, 'catalog', {})
+    service(routes, 'catalog', None)
     previous = None
     for revision, model in enumerate(MODELS, 1):
         assert model['revision'] == revision and model['source']['unitProfileRef'] == UNIT

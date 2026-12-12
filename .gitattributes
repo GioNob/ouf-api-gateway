@@ -1,4 +1,5 @@
 contracts/ouf.row-model.v1/** -text
+contracts/ouf.row-model.v2/** -text
 contracts/ouf-value-types-v1.json -text
 contracts/ouf-value-maps-v1.json -text
 contracts/mcp-capabilities.json -text
