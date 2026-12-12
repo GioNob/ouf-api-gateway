@@ -1,17 +1,23 @@
 """Offline qualification. Production bundle, Lua and listener with synthetic peers."""
 from copy import deepcopy
+import base64
+from contextlib import nullcontext
 import json
+import os
 from pathlib import Path
 import sqlite3
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 import pytest
 
 from tests import test_row_model_gateway as gw, test_row_model_v2_gateway as v2
+from tests import test_source_api_conversation as source
 from tests.test_execute_delegation import Denied, Engine, human, workload
+from tools import source_api_adapter as adapter
 from tools.analysis_batch_store import BatchMandateAudit
 from tools.mcp_dispatch_contract import MANIFEST
-from tools.release_family_row_model import exchange_resources
+from tools.release_family_row_model import RAW_ID
 
 
 @pytest.fixture(scope='module', autouse=True)
@@ -36,7 +42,7 @@ def test_profiles_and_anonymous_status(profiles, tmp_path_factory):
         gw.release_routes(tmp_path_factory, False, exchange=True)
     assert gw.digest(MANIFEST.read_bytes()) == '9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee'
     assert all(dual[k] == off[k] for k in off)
-    for profile, count, key in zip(profiles, [0, 0, 7, 24, 30], [False, True, True, False, True]):
+    for profile, count, key in zip(profiles, [0, 0, 7, 24, 42], [False, True, True, False, True]):
         rows = [r for k, r in profile.items() if k.startswith('row-model-')]
         assert len(rows) == count
         endpoint = profile['public-mcp-endpoint']
@@ -53,8 +59,13 @@ def test_profiles_and_anonymous_status(profiles, tmp_path_factory):
             assert not any(x in r['uri'].lower() for x in ('/items', '/runs', '/mcp'))
             assert r['upstream']['scheme'] == 'https' and r['upstream']['retries'] == 0
             assert r['upstream']['upstream_host'] != r['host']
-    assert batch['r4a-udp-runtime-lake-write'] == staged['r4a-udp-runtime-lake-write']
+    assert batch[RAW_ID] == dual[RAW_ID] == signed[RAW_ID]
+    assert [r['id'] for r in staged.values() if r.get('uri') == staged[RAW_ID]['uri']] == [RAW_ID]
     assert signed['public-mcp-endpoint'] == staged['public-mcp-endpoint']
+    unsigned = gw.release_routes(tmp_path_factory, False, False, v2=True, batch=False, exchange=True)
+    assert unsigned.keys() == staged.keys()
+    assert unsigned['public-mcp-endpoint'] == off['public-mcp-endpoint']
+    assert all(unsigned[k] == staged[k] for k in staged if k != 'public-mcp-endpoint')
 
 
 def test_signed_api_issue_expire_and_listener_audit(profiles, tmp_path):
@@ -112,7 +123,7 @@ def test_giro25_transport(profiles, version, name):
                             ('attest', dict(ids, model=dict(model, result=result), manifest=manifest, generation='1'))]:
             route = profile['row-model-' + action]
             labels = route['labels']
-            claims = dict(workload(), tenant_id=model['tenant'], scope=labels['ouf-capability'],
+            claims = dict(workload(), tenant_id=model['tenant'], source_id=model['source']['sourceId'], scope=labels['ouf-capability'],
                           azp=labels['ouf-' + labels['ouf-caller'] + '-workload'])
             raw = json.dumps(doc, ensure_ascii=False, indent=2).encode() + b'\n'
             if version == 2 and profile is profiles[2]:
@@ -122,24 +133,104 @@ def test_giro25_transport(profiles, version, name):
                 assert gw.mediate(route, claims, doc, {}, raw=raw).body == raw
 
 
-def vectors():
-    data = gw.V1['read'](Path(__file__).parent / 'fixtures' / 'row-model-exchange.json')
-    assert v2.H(data) == 'sha256:82ab2d2cfbd1cb4e1ad8f57e67c1a3da7e609f3ab12efc46d2e4493a798eb2b5'
+PINS = {
+    'row-model-exchange': 'f440f6ce332e1e01ef1e725a4210518ddba0c3c17d5b1df54456fe500666267d',
+    'withdrawals': '1763b960c939ae2fc01bcea5a45b1cde2422a2d0e189a84b3f1e053ab3a12aa6',
+    'lot-control': 'edae37df0bc824bedebcb1478cc7983f3d3c16e5093015903e6abeee8178e9e1',
+    'ths-api': '7fd05c34cdbbe375b432066819929259581ceee7ad6c3368e6691ddde58acbe6',
+}
+
+
+def vectors(name='row-model-exchange'):
+    root = Path(os.environ.get('OUF_ROW_MODEL_VECTORS', Path(__file__).parent / 'fixtures'))
+    data = gw.V1['read'](root / (name + '.json'))
+    assert v2.H(data) == 'sha256:' + PINS[name]
     return data
 
 
+def test_channels(profiles):
+    expected = vectors()['channels']
+    routes = [r for k, r in profiles[-1].items() if k.startswith('row-model-') or k == RAW_ID]
+    assert len(routes) == len(expected) == 43
+    assert len(profiles[-1].keys() - profiles[3].keys()) == 18
+    for channel in expected:
+        uri = channel['uri'].replace('{sourceId}/active', '*').replace('{handoffId}', '*')
+        route, = (r for r in routes if r['uri'] == uri)
+        routes.remove(route)
+        plugins, labels = route['plugins'], route['labels']
+        assert route['methods'] == [channel['method']]
+        assert route['host'] == 'private-host' and labels['ouf-exposure'] == 'internal'
+        assert route['upstream']['retries'] == 0 and route['upstream']['scheme'] == 'https'
+        assert plugins['response-rewrite'] == {'headers': {'set': {'Cache-Control': 'no-store'}}}
+        assert plugins['client-control']['max_body_size'] == channel['maxRequestBytes']
+        assert not any('grant' in key.lower() for key in labels)
+        guards = ''.join(plugins[phase]['functions'][0] for phase in
+                         ('serverless-pre-function', 'serverless-post-function'))
+        # Exercise header separation on every generated route before body dispatch.
+        forbidden = 'X-OUF-File-Hash' if 'lotHeader' in channel else 'X-OUF-Lake-Receipt'
+        with pytest.raises(Denied, match='400'):
+            gw.mediate(route, workload(), None, {forbidden: 'ouf.raw-receipt.v2'})
+        with pytest.raises(Denied, match='400'):
+            gw.mediate(route, workload(), None, {'Content-Type': ['application/json']*2})
+        if channel['caller'] == 'mcp+HUMAN':
+            fields = plugins['request-validation']['body_schema']['properties']
+            assert fields['CapabilityID']['const'] == channel['scope']
+            assert labels['ouf-mcp-workload'] == gw.MCP and 'ouf-delegation-key-env' in labels
+            assert ([labels['ouf-original-scope']] if 'ouf-original-scope' in labels else []) == channel.get('alsoRequire', [])
+            if 'maxResponseBytes' in channel:
+                assert fields['MaxResultBytes']['maximum'] == channel['maxResponseBytes']
+        else:
+            caller = labels['ouf-caller']
+            assert (caller.split('-or-') if '-or-' in caller else caller) == (
+                'human' if channel['caller'] == 'HUMAN' else channel['caller'])
+            assert plugins['openid-connect']['required_scopes'] == [channel['scope']] == [labels['ouf-capability']]
+            if 'maxResponseBytes' in channel:
+                assert int(labels['ouf-owner-response-limit']) == channel['maxResponseBytes']
+            if 'identityKey' in channel:
+                field = 'handoffId' if 'csvOnlyHeader' in channel else channel['identityKey']
+                assert 'idempotency-key' in guards and field in guards
+            if 'lotHeader' in channel:
+                assert channel['lotHeader'] == {'X-OUF-Lake-Receipt': 'ouf.raw-receipt.v2'}
+                assert 'ouf.raw-receipt.v2' in guards
+            if 'csvOnlyHeader' in channel:
+                assert channel['csvOnlyHeader'].lower() in guards
+            if 'cookie' in channel:
+                assert labels['ouf-xsrf-cookie'] == channel['cookie'] and channel['sameOrigin']
+                assert all(channel[k].lower() in guards for k in ('equalHeader', 'denyHeader'))
+    assert not routes
+
+
+def candidate():
+    doc = vectors('ths-api')
+    del doc['evidence']['attestations']
+    spec = vectors()['preflight']
+    assert v2.H(doc) == spec['candidateHash']
+    assert v2.H(doc['publication']) == spec['publicationHash']
+    assert doc['mapping']['bundleHash'] == spec['bundleHash']
+    assert v2.H(doc['evidence']['model']['source']) == spec['profileHash']
+    assert v2.H(doc['evidence']) == spec['evidenceHash']
+    return doc
+
+
+def install():
+    spec = vectors()['installation']
+    doc = candidate()
+    doc['evidence']['attestations'] = spec['attestations']
+    result = dict(spec['fields'], candidate=doc)
+    assert v2.H(result) == spec['bodyHash']
+    return result
+
+
 def event(kind='withdrawals', producer='onboarding'):
-    return next(d for d in vectors()[kind] if d.get('authority', 'onboarding') == producer)
+    return next(d['body'] for d in vectors('withdrawals')[kind]
+                if d['body'].get('producer', 'ONBOARDING') == producer.upper())
 
 
-def transmit(profile, recipient, doc, producer='onboarding', *, claims=None, headers=None, raw=None, **options):
-    kind = 'decisions' if 'authority' in doc else 'withdrawals'
-    route = profile[f'row-model-{recipient}-{producer}-{kind}']
-    assert route['uri'] == f'/api/internal/v1/{recipient}/row-model/{producer}/{kind}'
-    scope = f'ouf.{recipient}.{producer}.{kind}.write'
-    assert route['plugins']['openid-connect']['required_scopes'] == [scope]
-    token = dict(workload(), azp=route['labels']['ouf-' + producer + '-workload'], scope=scope,
-                 tenant_id=doc['tenant'], source_id=doc['sourceId'])
+def control(profile, action, doc, *, claims=None, headers=None, raw=None, **options):
+    route = profile['row-model-' + action]
+    labels = route['labels']
+    token = dict(workload(), azp=labels['ouf-' + labels['ouf-caller'] + '-workload'],
+                 scope=labels['ouf-capability'], tenant_id=doc['tenant'], source_id=doc['sourceId'])
     token.update(claims or {})
     key = doc['eventId']
     raw = raw or json.dumps(doc, indent=2).encode() + b'\n'
@@ -148,29 +239,74 @@ def transmit(profile, recipient, doc, producer='onboarding', *, claims=None, hea
     return json.loads(engine.body)
 
 
-@pytest.mark.parametrize('action', [name for name, _, _ in exchange_resources()])
-def test_exchange_isolation(profiles, action):
-    recipient, producer, kind = action.split('-')
-    doc = event(kind, producer)
+def transmit(profile, recipient, doc, producer='onboarding'):
+    kind = 'decisions' if 'producer' in doc else 'withdrawals'
+    return control(profile, f'{recipient}-{producer}-{kind}', doc)
+
+
+def controls():
+    for recipient in ('ingestion', 'udp'):
+        for producer in ('onboarding', 'authorization'):
+            for kind in (['withdrawals', 'decisions'] if producer == 'onboarding' else ['decisions']):
+                yield f'{recipient}-{producer}-{kind}', event(kind, producer)
+    yield 'udp-onboarding-install', install()
+    yield 'udp-authorization-decision', vectors('lot-control')['resolution']['decisions'][0]['body']
+
+
+@pytest.mark.parametrize('action,body', list(controls()))
+@pytest.mark.parametrize('lookup', [False, True])
+def test_exchange_isolation(profiles, action, body, lookup):
     profile = profiles[-1]
-    other = 'authorization' if producer == 'onboarding' else 'onboarding'
+    doc = body
+    if lookup:
+        doc = dict(eventId=body['eventId'], tenant=body['tenant'], sourceId=body['sourceId'], bodyHash=v2.H(body))
+        original = profile['row-model-' + action]
+        action += '-lookup'
+        target = profile['row-model-' + action]
+        assert target['uri'] == original['uri'] + '/lookup'
+        for key in ('ouf-caller', 'ouf-capability'):
+            assert target['labels'][key] == original['labels'][key]
     route = profile['row-model-' + action]
-    full = gw.wire(doc).ljust(65536)
-    assert transmit(profile, recipient, doc, producer, raw=full) == doc
-    for changes in (dict(mtls=False), dict(tls=False), dict(raw=full+b' '),
+    limit = route['plugins']['client-control']['max_body_size']
+    full = gw.wire(doc).ljust(limit)
+    assert control(profile, action, doc, raw=full) == doc
+    with pytest.raises(Denied, match='413'):
+        control(profile, action, doc, raw=full+b' ')
+    for changes in (dict(mtls=False), dict(tls=False), dict(certificate='udp'),
                     dict(uri=route['uri']+'?sourceId=other'), dict(claims=dict(tenant_id='other')),
                     dict(claims=dict(source_id='other')), dict(claims=dict(exp=1000)),
-                    dict(claims=dict(azp=route['labels']['ouf-' + other + '-workload'])),
-                    dict(claims=dict(scope='other')), dict(claims=dict(ouf_actor_type='HUMAN')),
-                    dict(headers={'Idempotency-Key': gw.uid()}),
-                    dict(headers={'Authorization': ['a', 'b']}),
-                    dict(headers={'Idempotency-Key': [doc['eventId']]*2}),
+                    dict(claims=dict(azp=gw.MCP)), dict(claims=dict(client_id=gw.MCP)),
+                    dict(claims=dict(tenant_id=None)), dict(claims=dict(source_id=None)),
+                    dict(claims=dict(scope=route['labels']['ouf-capability']+'.extra')),
+                    dict(claims=dict(ouf_actor_type='HUMAN')), dict(headers={'Idempotency-Key': gw.uid()}),
+                    dict(headers={'Authorization': ['a', 'b']}), dict(headers={'Idempotency-Key': [doc['eventId']]*2}),
                     dict(raw=b'{"sourceId":"spoof",' + full[1:].rstrip())):
         with pytest.raises(Denied):
-            transmit(profile, recipient, doc, producer, **changes)
-    for extra in [dict(unknown=True), dict(version=2), dict(sequence=1.0), dict(authority=other)]:
+            control(profile, action, doc, **changes)
+    for extra in [dict(unknown=True), dict(version=2), dict(sequence=1.0), dict(authoritySequence=1),
+                  dict(sourceSequence=1), dict(sequence=2**53), dict(authorityVersion=2**53),
+                  dict(operation='wrong'), dict(producer='wrong'), dict(freshUntil='invalid')]:
         with pytest.raises(Denied):
-            transmit(profile, recipient, dict(doc, **extra), producer)
+            control(profile, action, dict(doc, **extra))
+
+
+@pytest.mark.parametrize('owner', ['onboarding', 'authorization'])
+def test_ingestion_decision(profiles, owner):
+    check = vectors('withdrawals')['ingestionCheck']
+    route = profiles[-1]['row-model-' + owner + '-ingestion-decision']
+    labels = route['labels']
+    answer, = (a for a in check['answers'] if a['producer'] == owner.upper())
+    assert answer['grantHash'] == v2.H(check['grant'])
+    token = dict(workload(), tenant_id=answer['scope']['tenant'], source_id=answer['scope']['sourceId'],
+                 azp=labels['ouf-ingestion-workload'], scope=labels['ouf-capability'])
+    uri = route['uri'] + '?scopeHash=' + check['scopeHash']
+    assert not gw.mediate(route, token, None, {}, uri=uri).body
+    for bad in [uri[:-1], uri+'f', uri+'&scopeHash='+check['scopeHash'], uri+'&x=1', uri[:-1]+'G']:
+        with pytest.raises(Denied):
+            gw.mediate(route, token, None, {}, uri=bad)
+    for change in (dict(azp=labels['ouf-udp-workload']), dict(source_id=None), dict(scope='other')):
+        with pytest.raises(Denied):
+            gw.mediate(route, dict(token, **change), None, {}, uri=uri)
 
 
 def test_queries_and_recursion(profiles):
@@ -178,7 +314,7 @@ def test_queries_and_recursion(profiles):
     q = v2.request('handoff-outcomes')['query']
     query = v2.urlencode(q)
     labels = route['labels']
-    token = dict(workload(), azp=labels['ouf-ingestion-workload'], scope=labels['ouf-capability'])
+    token = dict(workload(), azp=labels['ouf-ingestion-workload'], scope=labels['ouf-capability'], source_id=q['sourceId'])
     with pytest.raises(Denied):
         gw.mediate(route, dict(token, source_id='wrong'), None, {}, uri=route['uri'] + '?' + query)
     for bad in [query+'&', query.replace('after=0', 'after=00'), query.replace('after', '%61fter'),
@@ -239,17 +375,31 @@ class Receiver:
         self.path = path
         with sqlite3.connect(path) as db:
             db.execute('create table if not exists effects(id text primary key, hash text, receipt text, '
-                       'scope text, seq integer, version integer, bundle text, unique(scope,seq))')
+                       'scope text, seq integer, version integer, bundle text, tenant text, source text, '
+                       'unique(scope,seq))')
         db.close()
 
-    def accept(self, doc, *, now='2030-01-01T00:00:01Z', fault=None, authorized=True):
-        if not authorized or not doc['effectiveAt'] <= now < doc.get('expiresAt', '2030-01-01T00:01:00Z'):
+    def lookup(self, query):
+        db = sqlite3.connect(self.path)
+        try:
+            row = db.execute('select hash,receipt,tenant,source from effects where id=?',
+                             (query['eventId'],)).fetchone()
+        finally:
+            db.close()
+        if row and row[2:] != (query['tenant'], query['sourceId']):
+            raise PermissionError
+        if row and row[0] != query['bodyHash']:
+            raise ValueError('conflict')
+        common = dict(eventId=query['eventId'], bodyHash=query['bodyHash'])
+        return dict(common, receiptRef=row[1], duplicate=True) if row else dict(common, status='ABSENT')
+
+    def accept(self, doc, *, now='2026-01-02T00:01:00Z', fault=None, authorized=True):
+        if not authorized or doc['effectiveAt'] > now or (doc.get('allowed') and now >= doc['freshUntil']):
             raise PermissionError
         event_id, digest = doc['eventId'], v2.H(doc)
-        authority = doc.get('authority')
-        scope = v2.H([doc['tenant'], doc['sourceId'], authority,
-                      doc['bundleRef'] if authority else None, doc.get('occurrenceRef')])
-        seq = doc['authoritySequence'] if authority else doc['sequence']
+        authority = doc.get('producer')
+        scope = v2.H([doc['tenant'], doc['sourceId'], authority, doc.get('scope')])
+        seq = doc['sequence']
         version = doc.get('authorityVersion')
         db = sqlite3.connect(self.path)
         try:
@@ -266,8 +416,9 @@ class Receiver:
                     if seq != last[0]+1 or (authority and version <= last[1]):
                         raise PermissionError
                     receipt = gw.uid()
-                    db.execute('insert into effects values(?,?,?,?,?,?,?)',
-                               (event_id, digest, receipt, scope, seq, version, doc['bundleRef']))
+                    db.execute('insert into effects values(?,?,?,?,?,?,?,?,?)',
+                               (event_id, digest, receipt, scope, seq, version, doc['bundleRef'],
+                                doc['tenant'], doc['sourceId']))
                     if fault == 'before':
                         raise ConnectionError
             if fault == 'after':
@@ -284,17 +435,24 @@ def test_withdrawal_ack_and_order(profiles, tmp_path, recipient):
 
     path = tmp_path / recipient
     owner = Receiver(path)
-    first, second = vectors()['withdrawals']
+    first_case, second_case = vectors('withdrawals')['withdrawals']
+    first, second = first_case['body'], second_case['body']
+
+    def reconcile():
+        query = control(profiles[-1], recipient + '-onboarding-withdrawals-lookup', first_case['lookup'])
+        return Receiver(path).lookup(query)
+
     with pytest.raises(PermissionError):
         owner.accept(send(second))
     with pytest.raises(ConnectionError):
         owner.accept(send(first), fault='before')
+    assert reconcile() == first_case['absent']
     with pytest.raises(TimeoutError):
         Receiver(path).accept(send(first), fault='after')
     owner = Receiver(path)
-    ack = owner.accept(send(first))
+    ack = reconcile()
     assert ack['duplicate'] and ack['eventId'] == first['eventId'] and ack['bodyHash'] == v2.H(first)
-    expected = vectors()['acks'][recipient]
+    expected = first_case['acks']['UDP' if recipient == 'udp' else 'INGESTION_RUNTIME']
     assert dict(ack, receiptRef=expected['receiptRef'], duplicate=False) == expected
     assert owner.accept(send(first)) == ack
     with pytest.raises(ValueError, match='conflict'):
@@ -303,69 +461,276 @@ def test_withdrawal_ack_and_order(profiles, tmp_path, recipient):
     with pytest.raises(PermissionError):
         owner.accept(send(dict(first, eventId=gw.uid())))
     with pytest.raises(PermissionError):
-        owner.accept(send(first), now='2030-01-02T00:00:00Z')
-    with pytest.raises(PermissionError):
         owner.accept(send(first), authorized=False)
     with sqlite3.connect(path) as db:
         assert db.execute('select count(*) from effects').fetchone() == (2,)
     db.close()
 
 
-def test_independent_authorities(profiles, tmp_path):
-    receiver = Receiver(tmp_path / 'owner')
-    for producer in ('authorization', 'onboarding'):
-        doc = event('decisions', producer)
+def test_independent_delivery_after_udp_timeout(profiles, tmp_path):
+    profile = profiles[-1]
+    case = vectors('withdrawals')['withdrawals'][0]
+    ingestion = Receiver(tmp_path / 'ingestion')
+    ack_i = ingestion.accept(transmit(profile, 'ingestion', case['body']))
+    assert not ack_i['duplicate']
+    with pytest.raises(TimeoutError):
+        Receiver(tmp_path / 'udp').accept(transmit(profile, 'udp', case['body']), fault='after')
+    udp = Receiver(tmp_path / 'udp')
+    lookup = 'udp-onboarding-withdrawals-lookup'
+    query = control(profile, lookup, case['lookup'])
+    ack_u = udp.lookup(query)
+    assert ack_u['duplicate'] and ack_u['receiptRef'] != ack_i['receiptRef']
+    assert ack_u['bodyHash'] == ack_i['bodyHash'] == case['bodyHash']
+    with pytest.raises(ValueError, match='conflict'):
+        udp.lookup(control(profile, lookup, dict(query, bodyHash=v2.H('other'))))
+    for selector in ('tenant', 'sourceId'):
+        with pytest.raises(PermissionError):
+            udp.lookup(control(profile, lookup, dict(query, **{selector: 'other'})))
 
-        def deliver(d):
-            return receiver.accept(transmit(profiles[-1], 'udp', d, producer))
+
+@pytest.mark.parametrize('recipient', ['ingestion', 'udp'])
+def test_independent_authorities(profiles, tmp_path, recipient):
+    receiver = Receiver(tmp_path / recipient)
+    cases = vectors('withdrawals')['decisions']
+    for case in cases[:3]:
+        doc = case['body']
+        producer = doc['producer'].lower()
+
+        def deliver(d, now='2026-01-01T22:15:00Z'):
+            return receiver.accept(transmit(profiles[-1], recipient, d, producer), now=now)
 
         assert not deliver(doc)['duplicate']
-        for seq, version in [(3, 8), (2, 6), (1, 8)]:
+        for seq, version in [(3, 8), (2, doc['authorityVersion']), (1, 8)]:
             with pytest.raises(PermissionError):
-                deliver(dict(doc, eventId=gw.uid(), authoritySequence=seq, authorityVersion=version))
-        assert not deliver(dict(doc, eventId=gw.uid(), authoritySequence=2, authorityVersion=9))['duplicate']
+                deliver(dict(doc, eventId=gw.uid(), sequence=seq, authorityVersion=version))
+        with pytest.raises(PermissionError):
+            deliver(doc, doc['freshUntil'])
+    veto = cases[3]['body']
+    assert not veto['allowed']
+    assert not receiver.accept(transmit(profiles[-1], recipient, veto, 'authorization'))['duplicate']
+    prior = cases[1]
+    result = receiver.lookup(control(profiles[-1], recipient + '-authorization-decisions-lookup', prior['lookup']))
+    assert result['duplicate'] and result['bodyHash'] == prior['bodyHash']
 
 
 def test_raw_receipt_transport(profiles):
-    route = profiles[-1]['r4a-udp-runtime-lake-write']
-    assert route['upstream']['retries'] == 0
-    scope = v2.vector('esempi/esito')['lot']['scope']
-    payload = (v2.ROOT / 'lotto-sintetico.json').read_bytes()
+    route = profiles[-1][RAW_ID]
+    raw = vectors('lot-control')['raw']
+    doc, headers = raw['request'], raw['headers']
+    assert v2.H(doc) == raw['requestHash']
+    token = dict(workload(), tenant_id=event()['tenant'], source_id=doc['sourceId'], scope='datalake.write',
+                 acr='1', azp=route['labels']['ouf-ingestion-workload'])
 
-    def upload(**changes):
-        claims = dict(workload(), tenant_id=scope['tenant'], scope='datalake.write', acr='1',
-                      azp=route['labels']['ouf-ingestion-workload'])
-        claims.update(changes)
-        engine = Engine(claims, {'Idempotency-Key': 'fixture:raw'})
-        engine.body = payload
-        decoded = engine.modules[b'cjson.safe'][b'decode'](gw.wire(dict(valid=True, payload=claims)))
-        engine.modules[b'resty.jwt'] = engine.lua.table_from({b'load_jwt': lambda *_: decoded})
-        gw.execute(engine, route, ('serverless-pre-function', 'serverless-post-function'))
-        assert engine.headers[b'idempotency-key'] == b'fixture:raw' and engine.body == payload
-        assert engine.headers[b'x-ouf-tenant-id'].decode() == scope['tenant']
-        return engine.body
+    def upload(body=doc, h=headers, claims=token, **options):
+        engine = gw.mediate(route, claims, body, h, **options)
+        assert engine.headers[b'idempotency-key'] == body['idempotencyKey'].encode()
+        assert engine.headers[b'x-ouf-tenant-id'].decode() == token['tenant_id']
+        return engine.headers.get(b'x-ouf-lake-receipt')
 
-    raw = upload()
-    for change in (dict(azp='other'), dict(scope='other'), dict(ouf_actor_type='HUMAN')):
+    assert upload() == b'ouf.raw-receipt.v2'
+    assert upload(h={'Idempotency-Key': doc['idempotencyKey']}) is None
+    for changes in (dict(azp='other'), dict(scope='other'), dict(client_id='wrong'), dict(source_id='other'),
+                    dict(source_id=None), dict(ouf_actor_type='HUMAN')):
         with pytest.raises(Denied):
-            upload(**change)
-    # Proposed 35 -> 34 extension only. No claim of an owner commit.
-    legacy = dict(objectRef='fixture:raw', contentHash=gw.digest(raw), durable=True)
-    receipt = dict(legacy, typeCode=scope['typeCode'], state='VERIFIED')
-    assert {k: receipt[k] for k in legacy} == legacy
-    assert receipt['contentHash'] == gw.digest(payload)
+            upload(claims=dict(token, **changes))
+    for extra in ({'Idempotency-Key': 'other'}, {'X-OUF-Lake-Receipt': 'unsupported'},
+                  {'X-OUF-Lake-Receipt': ['ouf.raw-receipt.v2']*2}, {'X-OUF-File-Hash': doc['contentHash']}):
+        with pytest.raises(Denied):
+            upload(h={**headers, **extra})
+    with pytest.raises(Denied):
+        upload(body=dict(doc, zone='other'))
+    # Fill the encoded JSON envelope, not the decoded RAW object.
+    limit = 10 * 1024 * 1024
+    capacity = (limit - len(gw.wire(dict(doc, contentBase64='')))) // 4 * 3
+    content = b'x' * capacity
+    big = dict(doc, contentBase64=base64.b64encode(content).decode(), contentHash='sha256:' + gw.digest(content))
+    encoded = gw.wire(big).ljust(limit)
+    assert upload(big, raw=encoded) == b'ouf.raw-receipt.v2'
+    with pytest.raises(Denied, match='413'):
+        upload(big, raw=encoded + b' ')
+    proof = raw['packProof']
+    pack = base64.b64decode(proof['packBase64'])
+    assert len(pack) == proof['packSize'] and 'sha256:' + gw.digest(pack) == proof['packHash']
+    segment = pack[proof['offset']:proof['offset'] + proof['length']]
+    assert segment == base64.b64decode(doc['contentBase64']) and len(segment) == proof['length']
+    assert 'sha256:' + gw.digest(segment) == proof['segmentHash'] == doc['contentHash']
+    for state in ('VERIFIED', 'COMPACTED'):
+        assert raw[state.lower()] == dict(raw['withoutHeader'], typeCode=doc['typeCode'], state=state)
+
+
+def test_lot_headers_and_conclusions(profiles):
+    profile = (None, profiles[-1])
+    lot = vectors('lot-control')
+    handoff = lot['handoff']
+    doc, headers = handoff['body'], handoff['headers']
+    assert v2.H(doc) == handoff['bodyHash']
+    full = gw.wire(doc).ljust(2 << 20)
+    assert v2.forward(profile, 'lot-handoffs', doc, headers=headers, raw=full).body == full
+    with pytest.raises(Denied, match='413'):
+        v2.forward(profile, 'lot-handoffs', doc, headers=headers, raw=full+b' ')
+    for extra in (lot['csvHeaders'], {'Idempotency-Key': 'wrong'}, {'X-OUF-Lake-Receipt': 'ouf.raw-receipt.v2'}):
+        with pytest.raises(Denied):
+            v2.forward(profile, 'lot-handoffs', doc, headers={**headers, **extra})
+    csv = lot['csvRows'][0]
+    payload = dict(lotOccurrence=csv['lotOccurrence'], sourceIdentity=dict(sourceId=csv['lot']['scope']['sourceId']))
+    csv_doc = dict(doc, lot=csv['lot'], payload=payload, item=dict(doc['item'], handoffId=gw.uid(),
+                   sourceObjectId=csv['sourceObjectId'], payloadHash=v2.H(payload)))
+    csv_headers = dict(lot['csvHeaders'], **{'Idempotency-Key': 'handoff:' + csv['sourceObjectId'][7:]})
+    claims = dict(source_id=csv['lot']['scope']['sourceId'])
+    forwarded = v2.forward(profile, 'lot-handoffs', csv_doc, headers=csv_headers, claims=claims)
+    assert forwarded.headers[b'x-ouf-file-hash'].decode() == 'sha256:' + gw.digest(lot['csvUtf8'].encode())
+    for bad in (None, 'bad', [lot['asset']['fileHash']]*2):
+        with pytest.raises(Denied):
+            v2.forward(profile, 'lot-handoffs', csv_doc, claims=claims, headers={**csv_headers, 'X-OUF-File-Hash': bad})
+    outcome = lot['outcomeExchange']['body']
+    for action in ('udp-lot-outcomes', 'onboarding-lot-outcomes'):
+        sent = v2.forward(profile, action, outcome)
+        assert sent.headers[b'idempotency-key'].decode() == outcome['outcomeHash']
+        with pytest.raises(Denied):
+            v2.forward(profile, action, outcome, headers={'Idempotency-Key': 'wrong'})
+    cases = lot['resolution']['decisions']
+    for case in cases:
+        command = control(profiles[-1], 'udp-authorization-decision', case['body'])
+        assert case['audit']['evidence_hash'] == v2.H({k: v for k, v in command.items() if k != 'eventId'})
+        assert case['ack']['bodyHash'] == v2.H(command)
+        with pytest.raises(Denied):
+            control(profiles[-1], 'udp-authorization-decisions', command)
+    for branch in lot['resolution']['branches']:
+        response = branch['response']
+        v2.forward(profile, 'handoff-read', target=v2.POINT + response['handoff_id'])
+        assert response['conclusions'] == [cases[i]['entry'] for i in branch['after']]
+        assert sum(cases[i]['terminal'] for i in branch['after']) == int(branch['terminal'])
 
 
 def test_closed_preflight(profiles):
     for action in ['udp-mapping-compatibility', 'ingestion-mapping-compatibility']:
-        body = v2.request(action)['body']
+        body = candidate()
         v2.forward((None, profiles[-1]), action, body)
-        for bad in [dict(body, extra=True), dict(body, evidence=dict(body['evidence'], approved=True)),
+        for part in ('publication.source', 'publication.extractionProfile', 'mapping.scope',
+                     'evidence.scope', 'evidence.model.source'):
+            changed = deepcopy(body)
+            target = changed
+            for key in part.split('.'):
+                target = target[key]
+            target['sourceId'] = 'other'
+            with pytest.raises(Denied):
+                v2.forward((None, profiles[-1]), action, changed)
+        for field in ('version', 'configurationHash'):
+            changed = deepcopy(body)
+            del changed['evidence']['thsApproval'][field]
+            with pytest.raises(Denied):
+                v2.forward((None, profiles[-1]), action, changed)
+        for bad in [vectors('ths-api'), dict(body, extra=True), dict(body, evidence=dict(body['evidence'], approved=True)),
                     dict(body, evidence=dict(body['evidence'], thsProof={})),
                     dict(body, mapping=dict(body['mapping'], contract='ouf.mapping-bundle.v2')),
                     dict(body, evidence={k: v for k, v in body['evidence'].items() if k != 'nativeDecision'})]:
             with pytest.raises(Denied):
                 v2.forward((None, profiles[-1]), action, bad)
+
+
+def test_install_proofs_and_csv_ths(profiles):
+    profile = profiles[-1]
+    command = install()
+    proofs = command['candidate']['evidence']['attestations']
+    for invalid in ([], proofs[:1], [proofs[0]] * 2, [proofs[0], dict(proofs[1], compatible=False)],
+                    [proofs[0], dict(proofs[1], configRevision=42)]):
+        changed = deepcopy(command)
+        changed['candidate']['evidence']['attestations'] = invalid
+        with pytest.raises(Denied):
+            control(profile, 'udp-onboarding-install', changed)
+    with pytest.raises(Denied):
+        control(profile, 'udp-onboarding-install', dict(command, asset=vectors('lot-control')['asset']))
+    # Synthetic CSV shape only. No native file proof or installation.
+    doc = candidate()
+    doc['mapping']['source']['mode'] = doc['evidence']['model']['source']['mode'] = 'CSV'
+    approval = doc['evidence']['thsApproval']
+    native = doc['evidence']['nativeDecision']
+    approval.update({field: native[field] for field in ('decisionId', 'configurationHash')})
+    del approval['version']
+    for action in ('udp-mapping-compatibility', 'ingestion-mapping-compatibility'):
+        v2.forward((None, profile), action, doc)
+        for changes in (dict(version=1), dict(decisionId=gw.uid()), dict(configurationHash=v2.H('other'))):
+            changed = deepcopy(doc)
+            changed['evidence']['thsApproval'].update(changes)
+            with pytest.raises(Denied):
+                v2.forward((None, profile), action, changed)
+    doc['evidence']['attestations'] = proofs
+    command['candidate'] = doc
+    with pytest.raises(Denied):
+        control(profile, 'udp-onboarding-install', command)
+    control(profile, 'udp-onboarding-install', dict(command, asset=vectors('lot-control')['asset']))
+
+
+def test_decision_shape_and_opaque_lookup(profiles):
+    profile = profiles[-1]
+    token = profile['row-model-udp-authorization-decisions']['labels']['ouf-authorization-workload']
+    doc = event('decisions', 'authorization')
+    action = 'udp-authorization-decisions'
+    control(profile, action, doc, claims=dict(azp=None, client_id=token))
+    for changes in (dict(scope='PUBLISH:' + doc['bundleRef']), dict(operation='PUBLISH'),
+                    dict(scope='["MAPPING_READ","wrong","reader"]'), dict(authorityVersion=1.0),
+                    dict(sequence=0), dict(withdrawalHead=-1), dict(version=1), dict(allowed='true')):
+        with pytest.raises(Denied):
+            control(profile, action, dict(doc, **changes))
+    with pytest.raises(Denied):
+        control(profile, 'udp-authorization-decision', doc)
+    lookup = vectors('withdrawals')['decisions'][1]['lookup']
+    assert lookup['bodyHash'] == v2.H(doc)
+    for name in ('ingestion', 'udp'):
+        query = control(profile, name + '-authorization-decisions-lookup', lookup)
+        assert query == lookup
+
+
+def test_no_implicit_grant_or_shared_pin(profiles):
+    profile = profiles[-1]
+    doc = event()
+    key = 'row-model-ingestion-onboarding-withdrawals'
+    route = profile[key]
+    labels = route['labels']
+    token = dict(workload(), tenant_id=doc['tenant'], source_id=doc['sourceId'],
+                 azp=labels['ouf-onboarding-workload'])
+    headers = {'Idempotency-Key': doc['eventId']}
+    with pytest.raises(Denied, match='403'):
+        gw.mediate(route, token, doc, {**headers, 'X-OUF-Granted-Scopes': labels['ouf-capability']})
+    token['scope'] = labels['ouf-capability']
+    for suffix in ('workload', 'cert'):
+        changed = deepcopy(route)
+        changed['labels']['ouf-authorization-' + suffix] = labels['ouf-onboarding-' + suffix]
+        with pytest.raises(Denied, match='503'):
+            gw.mediate(changed, token, doc, headers)
+
+
+def test_mock_schema_39():
+    examples = vectors()['mockSchema']['examples']
+    assert examples[0]['nativeHash'] == examples[1]['nativeHash']
+    assert examples[0]['fieldsSha256'] == examples[1]['fieldsSha256']
+    assert examples[0]['projectionHash'] != examples[1]['projectionHash']
+    root = Path(os.environ.get('OUF_ROW_MODEL_SCHEMA_DIR', Path(__file__).parent / 'fixtures'))
+    if 'OUF_ROW_MODEL_SCHEMA_DIR' not in os.environ and not (root / 'schema-v5.json').exists():
+        pytest.skip('39 requires the two pinned SCHEMA exports')
+    fixture = source.CustodyConversation()
+    fixture.setUp()
+    fixture.config.credential_present.return_value = True
+    for sample in examples:
+        path = root / Path(sample['file']).name
+        doc = gw.V1['read'](path)
+        assert v2.H(doc) == sample['bodyHash']
+        raw = path.read_bytes()
+        assert doc['fieldsSha256'] == sample['fieldsSha256']
+        collection = doc['collection']
+        fixture.entry['collections'] = [collection]
+        fixture.entry['limits']['maxPageBytes'] = 1 << 20
+        fixture.config.registry.return_value = source.load_registry(fixture.entry)
+        args = dict(bindingRef=fixture.ref, parameters=dict(resource='SCHEMA', collection=collection),
+                    correlationId=gw.uid())
+        body, headers = fixture.service_request(adapter.FETCH_PATH, args)
+        response = adapter.Upstream(200, {'Content-Type': ['application/json'],
+                                           'X-Schema-Version': [doc['schemaVersion']]}, raw)
+        with patch.object(adapter, 'exchange', return_value=response) as upstream:
+            result = adapter.dispatch(fixture.config, 'POST', adapter.FETCH_PATH, headers, body,
+                                         limiter=Mock(admit=lambda _: nullcontext()), now=source.NOW)
+            assert result.body == raw and upstream.call_count == 1
+    fixture.config.publication.assert_not_called()
 
 
 def test_no_read_on_revoked_resume(profiles):
@@ -407,14 +772,14 @@ def test_external_issuer_and_separate_hosts(tmp_path_factory):
     bindings = {name: (name + '.invalid', 31000+i) for i, name in enumerate(owners)}
     overrides = {'gateway.issuerUrl': issuer, 'caddy.oidcDiscoveryUrl': discovery,
                  'gateway.sourceApi.internalHost': 'mediation.invalid',
-                 'gateway.rowModel.semanticSessionCookie': '__Host-test-sem-alt',
+                 'gateway.rowModel.semanticOriginUrl': 'https://trusted-alt.invalid:9999',
                  **{'services.bindings.'+k: h for k, (h, _) in bindings.items()},
                  **{'services.ports.'+k: p for k, (_, p) in bindings.items()}}
     routes = gw.release_routes(tmp_path_factory, False, False, v2=True, batch=False, exchange=True,
                                overrides=overrides)
     seen = set()
     for name, route in routes.items():
-        if not name.startswith('row-model-'):
+        if not name.startswith('row-model-') and name != RAW_ID:
             continue
         config = route['plugins']['openid-connect']
         assert config['claim_validator']['issuer']['valid_issuers'] == [issuer]
@@ -423,4 +788,4 @@ def test_external_issuer_and_separate_hosts(tmp_path_factory):
         assert route['upstream']['upstream_host'] == node['host']
         seen.add((node['host'], node['port']))
     assert seen == set(bindings.values())
-    assert routes['row-model-catalog-changed-retry']['labels']['ouf-session-cookie'] == '__Host-test-sem-alt'
+    assert routes['row-model-catalog-changed-retry']['desc'] == 'https://trusted-alt.invalid:9999'

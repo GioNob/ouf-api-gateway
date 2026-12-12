@@ -15,20 +15,21 @@ if err or method ~= route.methods[1] or (method ~= 'GET' and method ~= 'POST')
     or headers.expect or headers['transfer-encoding'] or headers['content-encoding']
     or type(headers.authorization) ~= 'string' then return fail(400) end
 if human then
-    -- Only Semantic can verify the token against its authenticated session.
-    local token, expected = headers['x-csrf-token'], labels['ouf-session-cookie']
-    if not text(expected) or not expected:match('^__Host%-[%w_.%-]+$') then return fail(503) end
-    if claims.ouf_actor_type ~= 'HUMAN' or not text(headers.cookie)
-        or headers['x-xsrf-token'] or not text(token) or token:find('[%s,;]') then return fail(403) end
+    local token, expected = headers['x-xsrf-token'], labels['ouf-xsrf-cookie']
+    if expected ~= '__Host-OUF-SEM-XSRF' or not text(route.desc)
+        or not route.desc:match('^https://[%w%.%-]+:?%d*$') then return fail(503) end
+    if claims.ouf_actor_type ~= 'HUMAN' or headers.origin ~= route.desc or not text(headers.cookie)
+        or headers['x-csrf-token'] or not text(token) or token:find('[%s,;]') then return fail(403) end
     local cookie
     for pair in headers.cookie:gmatch('[^;]+') do
         local name, value = pair:match('^%s*([^=%s]+)=(.*)$')
+        if not name then return fail(403) end
         if name == expected then
             if cookie then return fail(403) end
             cookie = value
         end
     end
-    if not text(cookie) or cookie:find('[%s,;]') then return fail(403) end
+    if not same(cookie, token) then return fail(403) end
     ngx.req.set_header('Cookie', expected .. '=' .. cookie)
 else
     local client = claims.azp or claims.client_id
@@ -45,7 +46,7 @@ if action == 'publication-active' or action == 'handoff-read' then
     -- Compare the raw target too. Reject aliases, extra segments and query overrides.
     if not ngx.re.find(ngx.var.request_uri, route.vars[1][3], 'j')
         or ngx.var.request_uri:find('/%.%.?/') then return fail(400) end
-    if action == 'publication-active' and claims.source_id ~= nil
+    if action == 'publication-active'
         and claims.source_id ~= ngx.var.request_uri:match('/([^/]+)/active$') then return fail(403) end
 elseif method == 'GET' and action ~= 'catalog' then
     if ngx.var.request_uri:match('^([^?]+)%?') ~= route.uri then return fail(400) end
@@ -58,10 +59,14 @@ elseif method == 'GET' and action ~= 'catalog' then
     for pair in raw_query:gmatch('[^&]+') do
         if not pair:match('^%a+=.+$') then return fail(400) end
     end
-    local required = feed and {sourceId=true, ingestionRunId=true, after=true, limit=true} or {bundleRef=true}
+    local decision = action:match('%-ingestion%-decision$')
+    if decision and (#raw_query ~= 74 or not raw_query:match('^scopeHash=[0-9a-f]+$')) then return fail(400) end
+    local required = {bundleRef=true}
+    if decision then required = {scopeHash=true} end
+    if feed then required = {sourceId=true, ingestionRunId=true, after=true, limit=true} end
     for key in pairs(required) do if not text(args[key]) or args[key]:find('[%s&;#?]') then return fail(400) end end
     for key in pairs(args) do if not required[key] then return fail(400) end end
-    if feed and claims.source_id ~= nil and args.sourceId ~= claims.source_id then return fail(403) end
+    if feed and args.sourceId ~= claims.source_id then return fail(403) end
     if feed and (not args.limit:match('^[1-9]%d*$') or tonumber(args.limit) > 200
         or not args.after:match('^%d+$') or args.after:match('^0%d')
         or #args.after > 19 or (#args.after == 19 and args.after > '9223372036854775807')
@@ -122,21 +127,45 @@ if method == 'POST' and action ~= 'catalog' then
             end
         end
     end
-    if claims.source_id ~= nil then
-        local source = doc.sourceId or (model and model.source.sourceId)
-        if type(doc.lot) == 'table' and type(doc.lot.scope) == 'table' then source = doc.lot.scope.sourceId end
-        if source and source ~= claims.source_id then return fail(403) end
+    -- Inspect identity-bearing positions only. Business data may contain homonymous fields.
+    local function matches(part)
+        if part == nil then return true end
+        return type(part) == 'table' and (part.tenant == nil or part.tenant == claims.tenant_id)
+            and (part.sourceId == nil or part.sourceId == claims.source_id)
     end
-    if labels['ouf-exchange'] then
-        if claims.source_id ~= doc.sourceId or claims.tenant_id ~= doc.tenant then return fail(403) end
-        if labels['ouf-exchange'] == 'decisions' and doc.authority ~= caller then return fail(403) end
-        if headers['idempotency-key'] ~= doc.eventId then return fail(400) end
-        if not unique_members(cjson, body, {sequence=true, authoritySequence=true, authorityVersion=true})
-            then return fail(400) end
-    end
-    if action == 'lot-handoffs' then
-        local key = headers['idempotency-key']
-        if not text(key) or key:find('[%s,]') then return fail(400) end
+    if not matches(doc) or (model and claims.source_id ~= nil and not matches(model.source))
+        or (doc.lot and not matches(doc.lot.scope)) then return fail(403) end
+    local kind = labels['ouf-exchange']
+    local key = headers['idempotency-key']
+    if kind then
+        if key ~= doc.eventId then return fail(400) end
+        if kind == 'decisions' then
+            if doc.producer ~= caller:upper() then return fail(403) end
+            if caller == 'onboarding' then
+                if doc.operation ~= 'PUBLISH' or doc.scope ~= 'PUBLISH:' .. doc.bundleRef then return fail(400) end
+            else
+                if doc.operation ~= 'MAPPING_READ' or not doc.scope:match('^%s*%[') then return fail(400) end
+                local stream = cjson.decode(doc.scope)
+                if type(stream) ~= 'table' or #stream ~= 3 or stream[1] ~= doc.operation
+                    or stream[2] ~= doc.bundleRef or not text(stream[3]) then return fail(400) end
+            end
+        end
+    elseif action == 'lot-handoffs' then
+        local payload, item = doc.payload, doc.item
+        if not text(key) or key:find('[%s,]') or (payload.handoffId and payload.handoffId ~= item.handoffId)
+            or (payload.ingestionRunId and payload.ingestionRunId ~= doc.lot.ingestionRunId)
+            or (payload.publicationRef and payload.publicationRef ~= doc.lot.scope.bundleRef)
+            or not matches(payload) or not matches(payload.sourceIdentity) then return fail(400) end
+        local refs = payload.contractRefs
+        if refs ~= nil and (not matches(refs) or refs.bundleRef ~= doc.lot.scope.bundleRef) then return fail(400) end
+        local file = headers['x-ouf-file-hash']
+        if key:sub(1,8) == 'handoff:' then
+            if #key ~= 72 or not key:match('^handoff:[0-9a-f]+$') or item.handoffId:match('^api:')
+                or payload.apiObservation or not text(file) or #file ~= 71
+                or not file:match('^sha256:[0-9a-f]+$') then return fail(400) end
+        elseif file or key ~= item.handoffId then return fail(400) end
+    elseif action == 'udp-lot-outcomes' or action == 'onboarding-lot-outcomes' then
+        if key ~= doc.outcomeHash then return fail(400) end
     end
     if action == 'codelist' then
         local counted = doc.values[1].count ~= nil
@@ -145,24 +174,38 @@ if method == 'POST' and action ~= 'catalog' then
                 or (value.count ~= nil) ~= counted then return fail(400) end
         end
     end
-    if action == 'ingestion-mapping-compatibility' or action == 'udp-mapping-compatibility' then
-        -- Native candidate documents and their digests remain the consumers' responsibility.
-        if doc.mapping.contract ~= 'ouf.mapping-bundle.v1' or type(doc.mapping.model) ~= 'table'
-            or doc.mapping.model.contract ~= 'ouf.row-model.v2'
-            or doc.evidence.model.contract ~= 'ouf.row-model.v2' then return fail(400) end
-        local source = claims.source_id
-        local function check_scope(part)
-            if type(part) ~= 'table' then return true end
-            if part.tenant ~= nil and part.tenant ~= claims.tenant_id then return false end
-            if part.sourceId ~= nil then
-                if not text(part.sourceId) or (source and source ~= part.sourceId) then return false end
-                source = part.sourceId
-            end
-            return true
+    if kind == 'install' or action == 'ingestion-mapping-compatibility' or action == 'udp-mapping-compatibility' then
+        local candidate = doc.candidate or doc
+        local pub, mapping, evidence = candidate.publication, candidate.mapping, candidate.evidence
+        local native, approval = evidence.nativeDecision, evidence.thsApproval
+        local scope, mode = mapping.scope, type(mapping.source) == 'table' and mapping.source.mode
+        if mapping.contract ~= 'ouf.mapping-bundle.v1' or type(mapping.model) ~= 'table'
+            or mapping.model.contract ~= 'ouf.row-model.v2' or evidence.model.contract ~= 'ouf.row-model.v2'
+            or type(scope) ~= 'table' or type(evidence.model.source) ~= 'table'
+            or (mode ~= 'CSV' and mode ~= 'SCHEMA') or evidence.model.source.mode ~= mode
+            or (mode == 'SCHEMA') ~= (approval.version ~= nil)
+            or native.configurationHash ~= evidence.configurationHash or native.configRevision ~= evidence.configRevision
+            or native.onboardingVersionId ~= evidence.onboardingVersionId or approval.receiptRef ~= evidence.receiptRef
+            or (mode == 'CSV' and (approval.configurationHash ~= native.configurationHash
+                                  or approval.decisionId ~= native.decisionId)) then return fail(400) end
+        for _, part in ipairs({pub, mapping, evidence, evidence.model, native}) do
+            if not matches(part) or not matches(part.scope) or not matches(part.source) then return fail(403) end
         end
-        for _, part in pairs({doc, doc.publication, doc.mapping, doc.evidence}) do
-            if type(part) == 'table' and (not check_scope(part) or not check_scope(part.scope)) then
-                return fail(403)
+        if not matches(pub.extractionProfile) or not text(scope.bundleRef)
+            or scope.tenant ~= claims.tenant_id or scope.sourceId ~= claims.source_id
+            or evidence.model.tenant ~= claims.tenant_id or evidence.model.source.sourceId ~= claims.source_id
+            or evidence.scope.tenant ~= claims.tenant_id or evidence.scope.sourceId ~= claims.source_id
+            or evidence.scope.bundleRef ~= scope.bundleRef then return fail(403) end
+        for _, name in ipairs({'bundleHash', 'configurationHash', 'configRevision', 'onboardingVersionId'}) do
+            if mapping[name] ~= evidence[name] then return fail(400) end
+        end
+        if kind == 'install' then
+            local proofs = evidence.attestations
+            if scope.bundleRef ~= doc.bundleRef or (mode == 'CSV') ~= (doc.asset ~= nil)
+                or proofs[1].consumer == proofs[2].consumer then return fail(400) end
+            for _, proof in ipairs(proofs) do
+                if proof.bundleHash ~= mapping.bundleHash or proof.configurationHash ~= mapping.configurationHash
+                    or proof.configRevision ~= mapping.configRevision then return fail(400) end
             end
         end
     end
@@ -175,9 +218,10 @@ else
     if ngx.req.get_body_file() or #(ngx.req.get_body_data() or '') > 0 then return fail(400) end
 end
 for name in pairs(headers) do
-    local session = human and (name == 'cookie' or name == 'x-csrf-token' or name == 'origin' or name == 'referer')
+    local session = human and (name == 'cookie' or name == 'x-xsrf-token' or name == 'origin')
     if not session and name ~= 'host' and name ~= 'content-length' and name ~= 'content-type' and name ~= 'authorization'
-        and not ((action == 'lot-handoffs' or labels['ouf-exchange']) and name == 'idempotency-key') then
+        and not (name == 'idempotency-key' and labels['ouf-mediation'] == 'row-model-v2')
+        and not (action == 'lot-handoffs' and name == 'x-ouf-file-hash') then
         ngx.req.clear_header(name)
     end
 end

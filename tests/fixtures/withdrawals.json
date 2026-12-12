@@ -1,0 +1,672 @@
+{
+  "synthetic": true,
+  "clock": "2026-01-01T22:15:00Z",
+  "withdrawals": [
+    {
+      "body": {
+        "eventId": "00000000-0000-4000-8000-000000000035",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione",
+        "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+        "sequence": 1,
+        "version": "71b53d4d-5072-5a7c-afc7-65281131f9c5",
+        "effectiveAt": "2026-01-02T00:00:00Z"
+      },
+      "bodyHash": "sha256:d44683fc293b614340c605efb1e13ea2d5e823acff8d2f02c4912d389dbbd428",
+      "lookup": {
+        "eventId": "00000000-0000-4000-8000-000000000035",
+        "bodyHash": "sha256:d44683fc293b614340c605efb1e13ea2d5e823acff8d2f02c4912d389dbbd428",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione"
+      },
+      "absent": {
+        "status": "ABSENT",
+        "eventId": "00000000-0000-4000-8000-000000000035",
+        "bodyHash": "sha256:d44683fc293b614340c605efb1e13ea2d5e823acff8d2f02c4912d389dbbd428"
+      },
+      "acks": {
+        "INGESTION_RUNTIME": {
+          "eventId": "00000000-0000-4000-8000-000000000035",
+          "bodyHash": "sha256:d44683fc293b614340c605efb1e13ea2d5e823acff8d2f02c4912d389dbbd428",
+          "receiptRef": "ingestion:d44683fc293b614340c605efb1e13ea2d5e823acff8d2f02c4912d389dbbd428",
+          "duplicate": false
+        },
+        "UDP": {
+          "eventId": "00000000-0000-4000-8000-000000000035",
+          "bodyHash": "sha256:d44683fc293b614340c605efb1e13ea2d5e823acff8d2f02c4912d389dbbd428",
+          "receiptRef": "00000000-0000-4000-8000-000000000130",
+          "duplicate": false
+        }
+      },
+      "replay": {
+        "INGESTION_RUNTIME": {
+          "eventId": "00000000-0000-4000-8000-000000000035",
+          "bodyHash": "sha256:d44683fc293b614340c605efb1e13ea2d5e823acff8d2f02c4912d389dbbd428",
+          "receiptRef": "ingestion:d44683fc293b614340c605efb1e13ea2d5e823acff8d2f02c4912d389dbbd428",
+          "duplicate": true
+        },
+        "UDP": {
+          "eventId": "00000000-0000-4000-8000-000000000035",
+          "bodyHash": "sha256:d44683fc293b614340c605efb1e13ea2d5e823acff8d2f02c4912d389dbbd428",
+          "receiptRef": "00000000-0000-4000-8000-000000000130",
+          "duplicate": true
+        }
+      }
+    },
+    {
+      "body": {
+        "eventId": "342c25a6-66ed-48a5-bdac-7bd07cde819e",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione",
+        "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:bc3340890e41788ff6f46a50da7e5b063a10f24fcb570ea751c9c3eefb683ded",
+        "effectiveAt": "2026-01-02T00:01:00Z",
+        "sequence": 2,
+        "version": "00000000-1111-4111-8111-111111111111"
+      },
+      "bodyHash": "sha256:90555a6e3fefc6ac357ea0de1e20581414c6631f9e52fb017745f593aef24ec8",
+      "lookup": {
+        "eventId": "342c25a6-66ed-48a5-bdac-7bd07cde819e",
+        "bodyHash": "sha256:90555a6e3fefc6ac357ea0de1e20581414c6631f9e52fb017745f593aef24ec8",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione"
+      },
+      "absent": {
+        "status": "ABSENT",
+        "eventId": "342c25a6-66ed-48a5-bdac-7bd07cde819e",
+        "bodyHash": "sha256:90555a6e3fefc6ac357ea0de1e20581414c6631f9e52fb017745f593aef24ec8"
+      },
+      "acks": {
+        "INGESTION_RUNTIME": {
+          "eventId": "342c25a6-66ed-48a5-bdac-7bd07cde819e",
+          "bodyHash": "sha256:90555a6e3fefc6ac357ea0de1e20581414c6631f9e52fb017745f593aef24ec8",
+          "receiptRef": "ingestion:90555a6e3fefc6ac357ea0de1e20581414c6631f9e52fb017745f593aef24ec8",
+          "duplicate": false
+        },
+        "UDP": {
+          "eventId": "342c25a6-66ed-48a5-bdac-7bd07cde819e",
+          "bodyHash": "sha256:90555a6e3fefc6ac357ea0de1e20581414c6631f9e52fb017745f593aef24ec8",
+          "receiptRef": "00000000-0000-4000-8000-000000000131",
+          "duplicate": false
+        }
+      },
+      "replay": {
+        "INGESTION_RUNTIME": {
+          "eventId": "342c25a6-66ed-48a5-bdac-7bd07cde819e",
+          "bodyHash": "sha256:90555a6e3fefc6ac357ea0de1e20581414c6631f9e52fb017745f593aef24ec8",
+          "receiptRef": "ingestion:90555a6e3fefc6ac357ea0de1e20581414c6631f9e52fb017745f593aef24ec8",
+          "duplicate": true
+        },
+        "UDP": {
+          "eventId": "342c25a6-66ed-48a5-bdac-7bd07cde819e",
+          "bodyHash": "sha256:90555a6e3fefc6ac357ea0de1e20581414c6631f9e52fb017745f593aef24ec8",
+          "receiptRef": "00000000-0000-4000-8000-000000000131",
+          "duplicate": true
+        }
+      }
+    }
+  ],
+  "decisions": [
+    {
+      "body": {
+        "eventId": "00000000-0000-4000-8000-000000000110",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione",
+        "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+        "sequence": 1,
+        "version": "71b53d4d-5072-5a7c-afc7-65281131f9c5",
+        "effectiveAt": "2026-01-01T22:00:00Z",
+        "producer": "ONBOARDING",
+        "operation": "PUBLISH",
+        "scope": "PUBLISH:c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+        "authorityVersion": 3,
+        "decisionRef": "00000000-0000-4000-8000-000000000033",
+        "allowed": true,
+        "configRevision": 3,
+        "freshUntil": "2026-01-02T00:00:00Z",
+        "withdrawalHead": 0
+      },
+      "bodyHash": "sha256:a50c788139318020ecfbf47477da2204f1e01a4140d147557a75a23831f84c05",
+      "lookup": {
+        "eventId": "00000000-0000-4000-8000-000000000110",
+        "bodyHash": "sha256:a50c788139318020ecfbf47477da2204f1e01a4140d147557a75a23831f84c05",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione"
+      },
+      "absent": {
+        "status": "ABSENT",
+        "eventId": "00000000-0000-4000-8000-000000000110",
+        "bodyHash": "sha256:a50c788139318020ecfbf47477da2204f1e01a4140d147557a75a23831f84c05"
+      },
+      "acks": {
+        "INGESTION_RUNTIME": {
+          "eventId": "00000000-0000-4000-8000-000000000110",
+          "bodyHash": "sha256:a50c788139318020ecfbf47477da2204f1e01a4140d147557a75a23831f84c05",
+          "receiptRef": "ingestion:a50c788139318020ecfbf47477da2204f1e01a4140d147557a75a23831f84c05",
+          "duplicate": false
+        },
+        "UDP": {
+          "eventId": "00000000-0000-4000-8000-000000000110",
+          "bodyHash": "sha256:a50c788139318020ecfbf47477da2204f1e01a4140d147557a75a23831f84c05",
+          "receiptRef": "00000000-0000-4000-8000-000000000120",
+          "duplicate": false
+        }
+      },
+      "replay": {
+        "INGESTION_RUNTIME": {
+          "eventId": "00000000-0000-4000-8000-000000000110",
+          "bodyHash": "sha256:a50c788139318020ecfbf47477da2204f1e01a4140d147557a75a23831f84c05",
+          "receiptRef": "ingestion:a50c788139318020ecfbf47477da2204f1e01a4140d147557a75a23831f84c05",
+          "duplicate": true
+        },
+        "UDP": {
+          "eventId": "00000000-0000-4000-8000-000000000110",
+          "bodyHash": "sha256:a50c788139318020ecfbf47477da2204f1e01a4140d147557a75a23831f84c05",
+          "receiptRef": "00000000-0000-4000-8000-000000000120",
+          "duplicate": true
+        }
+      }
+    },
+    {
+      "body": {
+        "eventId": "00000000-0000-4000-8000-000000000111",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione",
+        "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+        "sequence": 1,
+        "version": "71b53d4d-5072-5a7c-afc7-65281131f9c5",
+        "effectiveAt": "2026-01-01T22:00:00Z",
+        "producer": "AUTHORIZATION",
+        "operation": "MAPPING_READ",
+        "scope": "[\"MAPPING_READ\", \"c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a\", \"synthetic-i\"]",
+        "authorityVersion": 1,
+        "decisionRef": "synthetic:audit:111",
+        "allowed": true,
+        "configRevision": 3,
+        "freshUntil": "2026-01-02T00:00:00Z",
+        "withdrawalHead": 0
+      },
+      "bodyHash": "sha256:88bf1102b3d1684bf30ae40ee3f58c3481f6b2fc9e54b2c35f17192c0eae544a",
+      "lookup": {
+        "eventId": "00000000-0000-4000-8000-000000000111",
+        "bodyHash": "sha256:88bf1102b3d1684bf30ae40ee3f58c3481f6b2fc9e54b2c35f17192c0eae544a",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione"
+      },
+      "absent": {
+        "status": "ABSENT",
+        "eventId": "00000000-0000-4000-8000-000000000111",
+        "bodyHash": "sha256:88bf1102b3d1684bf30ae40ee3f58c3481f6b2fc9e54b2c35f17192c0eae544a"
+      },
+      "acks": {
+        "INGESTION_RUNTIME": {
+          "eventId": "00000000-0000-4000-8000-000000000111",
+          "bodyHash": "sha256:88bf1102b3d1684bf30ae40ee3f58c3481f6b2fc9e54b2c35f17192c0eae544a",
+          "receiptRef": "ingestion:88bf1102b3d1684bf30ae40ee3f58c3481f6b2fc9e54b2c35f17192c0eae544a",
+          "duplicate": false
+        },
+        "UDP": {
+          "eventId": "00000000-0000-4000-8000-000000000111",
+          "bodyHash": "sha256:88bf1102b3d1684bf30ae40ee3f58c3481f6b2fc9e54b2c35f17192c0eae544a",
+          "receiptRef": "00000000-0000-4000-8000-000000000121",
+          "duplicate": false
+        }
+      },
+      "replay": {
+        "INGESTION_RUNTIME": {
+          "eventId": "00000000-0000-4000-8000-000000000111",
+          "bodyHash": "sha256:88bf1102b3d1684bf30ae40ee3f58c3481f6b2fc9e54b2c35f17192c0eae544a",
+          "receiptRef": "ingestion:88bf1102b3d1684bf30ae40ee3f58c3481f6b2fc9e54b2c35f17192c0eae544a",
+          "duplicate": true
+        },
+        "UDP": {
+          "eventId": "00000000-0000-4000-8000-000000000111",
+          "bodyHash": "sha256:88bf1102b3d1684bf30ae40ee3f58c3481f6b2fc9e54b2c35f17192c0eae544a",
+          "receiptRef": "00000000-0000-4000-8000-000000000121",
+          "duplicate": true
+        }
+      }
+    },
+    {
+      "body": {
+        "eventId": "00000000-0000-4000-8000-000000000112",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione",
+        "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+        "sequence": 1,
+        "version": "71b53d4d-5072-5a7c-afc7-65281131f9c5",
+        "effectiveAt": "2026-01-01T22:00:00Z",
+        "producer": "AUTHORIZATION",
+        "operation": "MAPPING_READ",
+        "scope": "[\"MAPPING_READ\", \"c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a\", \"synthetic-u\"]",
+        "authorityVersion": 1,
+        "decisionRef": "synthetic:audit:112",
+        "allowed": true,
+        "configRevision": 3,
+        "freshUntil": "2026-01-02T00:00:00Z",
+        "withdrawalHead": 0
+      },
+      "bodyHash": "sha256:7e0e5b4261091a41a8056c6f869e87ca4f84892e9c2d2bac93b22a8c3e2fb656",
+      "lookup": {
+        "eventId": "00000000-0000-4000-8000-000000000112",
+        "bodyHash": "sha256:7e0e5b4261091a41a8056c6f869e87ca4f84892e9c2d2bac93b22a8c3e2fb656",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione"
+      },
+      "absent": {
+        "status": "ABSENT",
+        "eventId": "00000000-0000-4000-8000-000000000112",
+        "bodyHash": "sha256:7e0e5b4261091a41a8056c6f869e87ca4f84892e9c2d2bac93b22a8c3e2fb656"
+      },
+      "acks": {
+        "INGESTION_RUNTIME": {
+          "eventId": "00000000-0000-4000-8000-000000000112",
+          "bodyHash": "sha256:7e0e5b4261091a41a8056c6f869e87ca4f84892e9c2d2bac93b22a8c3e2fb656",
+          "receiptRef": "ingestion:7e0e5b4261091a41a8056c6f869e87ca4f84892e9c2d2bac93b22a8c3e2fb656",
+          "duplicate": false
+        },
+        "UDP": {
+          "eventId": "00000000-0000-4000-8000-000000000112",
+          "bodyHash": "sha256:7e0e5b4261091a41a8056c6f869e87ca4f84892e9c2d2bac93b22a8c3e2fb656",
+          "receiptRef": "00000000-0000-4000-8000-000000000122",
+          "duplicate": false
+        }
+      },
+      "replay": {
+        "INGESTION_RUNTIME": {
+          "eventId": "00000000-0000-4000-8000-000000000112",
+          "bodyHash": "sha256:7e0e5b4261091a41a8056c6f869e87ca4f84892e9c2d2bac93b22a8c3e2fb656",
+          "receiptRef": "ingestion:7e0e5b4261091a41a8056c6f869e87ca4f84892e9c2d2bac93b22a8c3e2fb656",
+          "duplicate": true
+        },
+        "UDP": {
+          "eventId": "00000000-0000-4000-8000-000000000112",
+          "bodyHash": "sha256:7e0e5b4261091a41a8056c6f869e87ca4f84892e9c2d2bac93b22a8c3e2fb656",
+          "receiptRef": "00000000-0000-4000-8000-000000000122",
+          "duplicate": true
+        }
+      }
+    },
+    {
+      "body": {
+        "eventId": "00000000-0000-4000-8000-000000000113",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione",
+        "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+        "sequence": 2,
+        "version": "71b53d4d-5072-5a7c-afc7-65281131f9c5",
+        "effectiveAt": "2026-01-01T22:30:00Z",
+        "producer": "AUTHORIZATION",
+        "operation": "MAPPING_READ",
+        "scope": "[\"MAPPING_READ\", \"c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a\", \"synthetic-i\"]",
+        "authorityVersion": 2,
+        "decisionRef": "synthetic:audit:113",
+        "allowed": false,
+        "configRevision": 3,
+        "freshUntil": "2026-01-01T22:30:00Z",
+        "withdrawalHead": 0
+      },
+      "bodyHash": "sha256:7ed0cc319e8dffc489b529eeed88c25ea4b65ae78fcee5b790e25f153f7936d6",
+      "lookup": {
+        "eventId": "00000000-0000-4000-8000-000000000113",
+        "bodyHash": "sha256:7ed0cc319e8dffc489b529eeed88c25ea4b65ae78fcee5b790e25f153f7936d6",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione"
+      },
+      "absent": {
+        "status": "ABSENT",
+        "eventId": "00000000-0000-4000-8000-000000000113",
+        "bodyHash": "sha256:7ed0cc319e8dffc489b529eeed88c25ea4b65ae78fcee5b790e25f153f7936d6"
+      },
+      "acks": {
+        "INGESTION_RUNTIME": {
+          "eventId": "00000000-0000-4000-8000-000000000113",
+          "bodyHash": "sha256:7ed0cc319e8dffc489b529eeed88c25ea4b65ae78fcee5b790e25f153f7936d6",
+          "receiptRef": "ingestion:7ed0cc319e8dffc489b529eeed88c25ea4b65ae78fcee5b790e25f153f7936d6",
+          "duplicate": false
+        },
+        "UDP": {
+          "eventId": "00000000-0000-4000-8000-000000000113",
+          "bodyHash": "sha256:7ed0cc319e8dffc489b529eeed88c25ea4b65ae78fcee5b790e25f153f7936d6",
+          "receiptRef": "00000000-0000-4000-8000-000000000123",
+          "duplicate": false
+        }
+      },
+      "replay": {
+        "INGESTION_RUNTIME": {
+          "eventId": "00000000-0000-4000-8000-000000000113",
+          "bodyHash": "sha256:7ed0cc319e8dffc489b529eeed88c25ea4b65ae78fcee5b790e25f153f7936d6",
+          "receiptRef": "ingestion:7ed0cc319e8dffc489b529eeed88c25ea4b65ae78fcee5b790e25f153f7936d6",
+          "duplicate": true
+        },
+        "UDP": {
+          "eventId": "00000000-0000-4000-8000-000000000113",
+          "bodyHash": "sha256:7ed0cc319e8dffc489b529eeed88c25ea4b65ae78fcee5b790e25f153f7936d6",
+          "receiptRef": "00000000-0000-4000-8000-000000000123",
+          "duplicate": true
+        }
+      }
+    },
+    {
+      "body": {
+        "eventId": "00000000-0000-4000-8000-000000000114",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione",
+        "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:bc3340890e41788ff6f46a50da7e5b063a10f24fcb570ea751c9c3eefb683ded",
+        "sequence": 1,
+        "version": "00000000-1111-4111-8111-111111111111",
+        "effectiveAt": "2026-01-02T00:00:15Z",
+        "producer": "ONBOARDING",
+        "operation": "PUBLISH",
+        "scope": "PUBLISH:c6599295-18f9-5351-89b1-af222e421242:1:sha256:bc3340890e41788ff6f46a50da7e5b063a10f24fcb570ea751c9c3eefb683ded",
+        "authorityVersion": 3,
+        "decisionRef": "00000000-0000-4000-8000-000000000115",
+        "allowed": true,
+        "configRevision": 3,
+        "freshUntil": "2026-01-02T01:00:00Z",
+        "withdrawalHead": 1
+      },
+      "bodyHash": "sha256:07c588bcf32c2f7aa981a87ee89430f99032f980baaa5861053ff8e3e11a1691",
+      "lookup": {
+        "eventId": "00000000-0000-4000-8000-000000000114",
+        "bodyHash": "sha256:07c588bcf32c2f7aa981a87ee89430f99032f980baaa5861053ff8e3e11a1691",
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione"
+      },
+      "absent": {
+        "status": "ABSENT",
+        "eventId": "00000000-0000-4000-8000-000000000114",
+        "bodyHash": "sha256:07c588bcf32c2f7aa981a87ee89430f99032f980baaa5861053ff8e3e11a1691"
+      },
+      "acks": {
+        "INGESTION_RUNTIME": {
+          "eventId": "00000000-0000-4000-8000-000000000114",
+          "bodyHash": "sha256:07c588bcf32c2f7aa981a87ee89430f99032f980baaa5861053ff8e3e11a1691",
+          "receiptRef": "ingestion:07c588bcf32c2f7aa981a87ee89430f99032f980baaa5861053ff8e3e11a1691",
+          "duplicate": false
+        },
+        "UDP": {
+          "eventId": "00000000-0000-4000-8000-000000000114",
+          "bodyHash": "sha256:07c588bcf32c2f7aa981a87ee89430f99032f980baaa5861053ff8e3e11a1691",
+          "receiptRef": "00000000-0000-4000-8000-000000000124",
+          "duplicate": false
+        }
+      },
+      "replay": {
+        "INGESTION_RUNTIME": {
+          "eventId": "00000000-0000-4000-8000-000000000114",
+          "bodyHash": "sha256:07c588bcf32c2f7aa981a87ee89430f99032f980baaa5861053ff8e3e11a1691",
+          "receiptRef": "ingestion:07c588bcf32c2f7aa981a87ee89430f99032f980baaa5861053ff8e3e11a1691",
+          "duplicate": true
+        },
+        "UDP": {
+          "eventId": "00000000-0000-4000-8000-000000000114",
+          "bodyHash": "sha256:07c588bcf32c2f7aa981a87ee89430f99032f980baaa5861053ff8e3e11a1691",
+          "receiptRef": "00000000-0000-4000-8000-000000000124",
+          "duplicate": true
+        }
+      }
+    }
+  ],
+  "readerByRecipient": {
+    "INGESTION_RUNTIME": "synthetic-i",
+    "UDP": "synthetic-u"
+  },
+  "sourceOrder": [
+    "tenant",
+    "sourceId",
+    "sequence"
+  ],
+  "authorityOrder": [
+    "tenant",
+    "sourceId",
+    "producer",
+    "scope",
+    "sequence"
+  ],
+  "identity": [
+    "recipient",
+    "producer",
+    "eventId"
+  ],
+  "maxPositiveLifetimeSeconds": 86400,
+  "ingestionCheck": {
+    "scopeHash": "05743dfd94cc96ab742ca3879c0e6fe191849e8cd6f8cf1620e0ad4da1e19b9a",
+    "grant": {
+      "scope": {
+        "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+        "sourceId": "prisma-gestione",
+        "typeCode": "MOD",
+        "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+        "bundleVersion": "1"
+      },
+      "withdrawalSequence": 0,
+      "expiresAt": "2026-01-02T00:00:00Z",
+      "attestationExpiresAt": "2026-01-02T21:59:00Z",
+      "bundleHash": "sha256:4352b5c8c226945d09c921f1a04b9ea52106c4e88837152af292ce303f3bc5c1",
+      "generation": "synthetic:release",
+      "reserved": true,
+      "policyVerified": true,
+      "historyVerified": true,
+      "newPractice": true,
+      "evidenceHash": "sha256:292da1823b4688aefec53c314e8e0dd318d051e9d857ef3ab285dd562a4d8c91",
+      "candidateHash": "sha256:7cd717aca936de7a3a444cbf9bad0e27c6c436e049aac600f361d304a20f7379",
+      "onboardingClient": "synthetic-o",
+      "gatewayCertificateSha256": "sha256:e53065a01645e7e75562c76829e1d15cb7caf49a9326291e8841366b41a2951d",
+      "events": {
+        "ONBOARDING": [
+          {
+            "eventId": "00000000-0000-4000-8000-000000000110",
+            "scope": {
+              "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+              "sourceId": "prisma-gestione",
+              "typeCode": "MOD",
+              "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+              "bundleVersion": "1"
+            },
+            "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+            "sourceId": "prisma-gestione",
+            "sequence": 1,
+            "version": 3,
+            "effectiveAt": "2026-01-01T22:00:00Z",
+            "revoked": false
+          }
+        ],
+        "AUTHORIZATION": [
+          {
+            "eventId": "00000000-0000-4000-8000-000000000111",
+            "scope": {
+              "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+              "sourceId": "prisma-gestione",
+              "typeCode": "MOD",
+              "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+              "bundleVersion": "1"
+            },
+            "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+            "sourceId": "prisma-gestione",
+            "sequence": 1,
+            "version": 1,
+            "effectiveAt": "2026-01-01T22:00:00Z",
+            "revoked": false
+          }
+        ]
+      }
+    },
+    "answers": [
+      {
+        "producer": "ONBOARDING",
+        "recipient": "INGESTION_RUNTIME",
+        "scope": {
+          "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+          "sourceId": "prisma-gestione",
+          "typeCode": "MOD",
+          "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+          "bundleVersion": "1"
+        },
+        "sequence": 1,
+        "version": 3,
+        "effectiveAt": "2026-01-01T22:00:00Z",
+        "expiresAt": "2026-01-02T00:00:00Z",
+        "grantHash": "sha256:e4cf371feb910399a61b82f1a395f4c6e59b2b04e02de2e1d5bfe2b5fb5a556d",
+        "allowed": true
+      },
+      {
+        "producer": "AUTHORIZATION",
+        "recipient": "INGESTION_RUNTIME",
+        "scope": {
+          "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+          "sourceId": "prisma-gestione",
+          "typeCode": "MOD",
+          "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+          "bundleVersion": "1"
+        },
+        "sequence": 1,
+        "version": 1,
+        "effectiveAt": "2026-01-01T22:00:00Z",
+        "expiresAt": "2026-01-02T00:00:00Z",
+        "grantHash": "sha256:e4cf371feb910399a61b82f1a395f4c6e59b2b04e02de2e1d5bfe2b5fb5a556d",
+        "allowed": true
+      }
+    ],
+    "denial": {
+      "grant": {
+        "scope": {
+          "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+          "sourceId": "prisma-gestione",
+          "typeCode": "MOD",
+          "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+          "bundleVersion": "1"
+        },
+        "withdrawalSequence": 0,
+        "expiresAt": "2026-01-02T00:00:00Z",
+        "attestationExpiresAt": "2026-01-02T21:59:00Z",
+        "bundleHash": "sha256:4352b5c8c226945d09c921f1a04b9ea52106c4e88837152af292ce303f3bc5c1",
+        "generation": "synthetic:release",
+        "reserved": true,
+        "policyVerified": true,
+        "historyVerified": true,
+        "newPractice": true,
+        "evidenceHash": "sha256:292da1823b4688aefec53c314e8e0dd318d051e9d857ef3ab285dd562a4d8c91",
+        "candidateHash": "sha256:7cd717aca936de7a3a444cbf9bad0e27c6c436e049aac600f361d304a20f7379",
+        "onboardingClient": "synthetic-o",
+        "gatewayCertificateSha256": "sha256:e53065a01645e7e75562c76829e1d15cb7caf49a9326291e8841366b41a2951d",
+        "events": {
+          "ONBOARDING": [
+            {
+              "eventId": "00000000-0000-4000-8000-000000000110",
+              "scope": {
+                "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+                "sourceId": "prisma-gestione",
+                "typeCode": "MOD",
+                "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+                "bundleVersion": "1"
+              },
+              "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+              "sourceId": "prisma-gestione",
+              "sequence": 1,
+              "version": 3,
+              "effectiveAt": "2026-01-01T22:00:00Z",
+              "revoked": false
+            }
+          ],
+          "AUTHORIZATION": [
+            {
+              "eventId": "00000000-0000-4000-8000-000000000111",
+              "scope": {
+                "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+                "sourceId": "prisma-gestione",
+                "typeCode": "MOD",
+                "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+                "bundleVersion": "1"
+              },
+              "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+              "sourceId": "prisma-gestione",
+              "sequence": 1,
+              "version": 1,
+              "effectiveAt": "2026-01-01T22:00:00Z",
+              "revoked": false
+            },
+            {
+              "eventId": "00000000-0000-4000-8000-000000000113",
+              "scope": {
+                "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+                "sourceId": "prisma-gestione",
+                "typeCode": "MOD",
+                "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+                "bundleVersion": "1"
+              },
+              "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+              "sourceId": "prisma-gestione",
+              "sequence": 2,
+              "version": 2,
+              "effectiveAt": "2026-01-01T22:30:00Z",
+              "revoked": true
+            }
+          ]
+        }
+      },
+      "answer": {
+        "producer": "AUTHORIZATION",
+        "recipient": "INGESTION_RUNTIME",
+        "scope": {
+          "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
+          "sourceId": "prisma-gestione",
+          "typeCode": "MOD",
+          "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:626f4a4048193e7b8cbda2a9462fd0621eb6ffdf3849e7213f44d07cb14a9f8a",
+          "bundleVersion": "1"
+        },
+        "sequence": 2,
+        "version": 2,
+        "effectiveAt": "2026-01-01T22:30:00Z",
+        "expiresAt": "2026-01-02T00:00:00Z",
+        "grantHash": "sha256:d49d7f371fa4f4c0a1225c39f1d8f17ddad53930bce9275557c50dad95df45fd",
+        "allowed": false
+      }
+    }
+  },
+  "cases": [
+    {
+      "input": "withdrawals/1 before withdrawals/0",
+      "expect": "SOURCE_BLOCKED_UNTIL_CONTIGUOUS"
+    },
+    {
+      "input": "withdrawals/0 committed at both, UDP response lost",
+      "expect": "ACK_I_ONLY_THEN_UDP_LOOKUP_REPLAY",
+      "effectsPerRecipient": 1
+    },
+    {
+      "input": "withdrawals/0 lookup before commit with proven absence",
+      "expect": "ABSENT_THEN_SAME_POST"
+    },
+    {
+      "input": "same eventId different bodyHash or sequence reused",
+      "http": 409,
+      "expect": "BLOCK"
+    },
+    {
+      "input": "decisions/1 superseded before delivery by decisions/3",
+      "expect": "DENY_IMMEDIATELY_RECONCILE_1_NEVER_SEND_STALE_ALLOW"
+    },
+    {
+      "input": "decisions/2 as grant for synthetic-i",
+      "expect": "DENY"
+    },
+    {
+      "input": "known withdrawalHead=2, local V61 prefix=1",
+      "expect": "BLOCK_SOURCE"
+    },
+    {
+      "input": "clock at freshUntil or positive TTL above 86400",
+      "expect": "DENY"
+    },
+    {
+      "input": "lookup timeout, 404, wrong hash or unknown response",
+      "expect": "NO_REPOST"
+    },
+    {
+      "input": "decisions/4 before withdrawals/0",
+      "expect": "BLOCK_UNTIL_V61_HEAD_1"
+    }
+  ],
+  "withdrawalClock": "2026-01-02T00:02:00Z",
+  "denialClock": "2026-01-01T22:30:01Z"
+}

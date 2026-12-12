@@ -22,6 +22,13 @@ def test_probe_mtls_bytes_and_no_retry(tmp_path):
         def log_message(self, *_):
             pass
 
+        def do_GET(self):
+            calls.append(self.path)
+            self.send_response(204)
+            self.send_header('Set-Cookie', 'front=ignored; Secure; Path=/')
+            self.send_header('Set-Cookie', probe.XSRF + '=fixture; Secure; Path=/')
+            self.end_headers()
+
         def do_POST(self):
             calls.append(self.path)
             status = 200
@@ -31,6 +38,14 @@ def test_probe_mtls_bytes_and_no_retry(tmp_path):
                 data = b'x' * probe.SIZES[case]
             elif case == 'above':
                 status, data = 413, b'{"code":"overflow"}'
+            elif case == 'false-positive':
+                status, data = 502, b'{"code":"overflow"}'
+            elif case == 'retry':
+                assert self.headers['Cookie'] == probe.XSRF + '=fixture'
+                assert self.headers['Origin'] == origin
+                assert self.headers['Authorization'] == 'Bearer synthetic'
+                status = 403 if self.headers['X-CSRF-TOKEN'] or self.headers['X-XSRF-TOKEN'] != 'fixture' else 204
+                data = b''
             elif case == 'rate':
                 status, data = 429, b'{"status":429}'
             self.send_response(status)
@@ -67,8 +82,16 @@ def test_probe_mtls_bytes_and_no_retry(tmp_path):
                 probe.call(case, request, profile, tmp_path)
             with pytest.raises(ValueError):
                 probe.call('above', dict(request, url=origin+'/exact'), profile, tmp_path)
+            with pytest.raises(ValueError):
+                probe.call('above', dict(request, url=origin+'/false-positive'), profile, tmp_path)
             probe.call('rate', dict(vector, url=origin+'/rate', retryAfter=17), profile, tmp_path)
-            assert calls == ['/catalog', '/below', '/exact', '/above', '/exact', '/rate']
+            assert calls == ['/catalog', '/below', '/exact', '/above', '/exact', '/false-positive', '/rate']
+            csrf = dict(vector, url=origin+'/retry', issueUrl=origin+'/issue')
+            with pytest.raises(ValueError):
+                probe.call('csrf-valid', dict(csrf, issueUrl='https://other.invalid:443/issue'), profile, tmp_path)
+            for case in ('csrf-invalid', 'csrf-legacy', 'csrf-valid'):
+                probe.call(case, csrf, profile, tmp_path)
+            assert calls[7:] == ['/issue', '/retry'] * 3
         finally:
             server.shutdown()
             worker.join()

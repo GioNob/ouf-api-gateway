@@ -1,4 +1,4 @@
-# Task 36 · Qualifica del Gateway
+# Task 36 e 44 · Qualifica del Gateway
 
 **Esito parziale. Profilo consegnato spento.** Tutte le evidenze sono locali e sintetiche. Non è stato eseguito alcun test sul sito. La catena APISIX → proprietario → MCP resta da attestare. Vedere anche [percorsi e capability](ROW_MODEL_GATEWAY.md) e [campioni per 33/37](row-model-samples.csv).
 
@@ -14,8 +14,11 @@ Grafo Git locale verificato nella direzione #154 `f94ef41` → #153 `ba37082` �
 | v2 + batch-start | 24 | sì | no |
 | `--include-row-model` con o senza batch-start | 7 | sì | sì |
 | row-model + v2 | 24 | sì | sì |
-| row-model + v2 + `--include-row-model-exchange` | 30 | sì | sì |
+| v2 + `--include-row-model-exchange` | 42 | no | no |
+| row-model + v2 + `--include-row-model-exchange` | 42 | sì | sì |
 | exchange senza v2 | generazione negata | — | — |
+
+La riga 43 è il binding storico `r4a-udp-runtime-lake-write`. Exchange lo vincola al listener privato e all’upstream HTTPS senza duplicarlo. A flag spento il binding resta invariato. In `.github/workflows/ci.yml` righe 182–191 manca il collegamento al packaging di `--include-row-model-exchange`. Coordinare il passaggio separato e subordinato a v2 con 45. Nessuna modifica al workflow o abilitazione.
 
 Il flag di firma incorpora il supporto batch. Vale sempre il consenso separato del listener `rowModelEnabled`. Il manifest MCP conserva SHA-256 `9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee`. Nessun nuovo ITEMS o run. La firma BATCH_V1 lega solo mode, discoveryKind API_SCHEMA, discoveryVersion intera 1, commandKey UUIDv4 e unitProfileRef. Il listener verifica la firma HUMAN, l'unità e la prova MCP. Authorization riceve commandKey, issueKey, unità e coppia di discriminatori su issue. Su expire riceve mandato, generazione, analisi, versione attesa, motivo, correlazione e stessa coppia. Non si aggiungono campi al protocollo storico. Verificati coppie miste o incomplete, dispatch API negato, replay senza prova fresca, scadenza, revoca e firma asset CSV/XLSX.
 
@@ -33,10 +36,10 @@ Tutte le righe private usano il profilo duale. Le identità SERVICE richiedono c
 | /read, /reconcile | MCP delegato read, anche prepare sul secondo | 64 KiB | envelope oltre limite negato, intento invariato, read dichiara massimo 1 MiB |
 | review-prepare privato | MCP delegato managed | 64 KiB | firma binding v2, storico separato a 3 MiB |
 | /codelist | Onboarding | 2 MiB | PAIR senza descrizione respinto |
-| catalog-changed/retry | HUMAN con sessione Semantic | 8192 B | doppioni e vecchio header negati, token errato respinto da Semantic simulato |
+| catalog-changed/retry | HUMAN e coppia XSRF Semantic | 8192 B | doppioni e vecchio header negati, origine e token verificati in Lua, evento esaurito controllato da Semantic simulato |
 | pubblicazione attiva, resolve pubblicazione e mapping | Ingestion o UDP | GET vuota | selettore e query chiusi, grant nativo richiesto |
 | mapping-evidence/resolve | Ingestion | GET vuota | UDP negato |
-| mapping-compatibility verso I/U | Onboarding | 2 MiB | busta unica, alias e deriva major negati, due attestazioni simulate |
+| mapping-compatibility verso I/U | Onboarding | 2 MiB | busta unica, alias e deriva major negati, attestazioni premature respinte |
 | lot-distinct/resolve | Onboarding | 2 MiB | campo, criterio, periodo e hash inoltrati |
 | lake/objects storico | Ingestion, datalake.write | 10 MiB | byte e chiave invariati, ricevuta estesa simulata |
 | lot-outcomes verso O/U, lot-handoffs verso U | Ingestion | 2 MiB | entrambi i lotti, chiave e occorrenza per handoff, zero retry |
@@ -44,17 +47,29 @@ Tutte le righe private usano il profilo duale. Le identità SERVICE richiedono c
 | decisions da O o Authorization verso I/U | SERVICE del produttore | 64 KiB | identità, scope, fonte, scadenza JWT e chiave verificati |
 | withdrawals da O verso I/U | Onboarding | 64 KiB | due bundle, gap, inversione, replica, ACK perso e conflitto provati |
 
-Il Gateway non deduce il risultato finale dall'ACK. UDP deve risolvere fonte e run sull'intake API, fornire conclusioni, decisione, occorrenza e digest dell'item. Ingestion deve controllarli prima del checkpoint. Per RAW servono ancora la risposta UDP reale con objectRef, contentHash, durable, typeCode e state e la verifica di 34 su zona, tipo, digest e stato VERIFIED o COMPACTED. La rotta storica resta invariata.
+Il Gateway non deduce il risultato finale dall'ACK. UDP deve risolvere fonte e run sull'intake API, fornire conclusioni, decisione, occorrenza e digest dell'item. Ingestion deve controllarli prima del checkpoint. Per RAW servono ancora la risposta UDP reale con objectRef, contentHash, durable, typeCode e state e la verifica di 34 su zona, tipo, digest e stato VERIFIED o COMPACTED. Il test controlla i digest del pack e del segmento sintetici. Il catalogo durevole e la rilettura restano da qualificare.
 
-## Raccordo proposto per 32, 34, 35, 36 e 37
+## Decisione 40 e mediazione 44
 
-Usare [lo stesso vettore](../tests/fixtures/row-model-exchange.json) prima di abilitare exchange. H dell'intero JSON `sha256:82ab2d2cfbd1cb4e1ad8f57e67c1a3da7e609f3ab12efc46d2e4493a798eb2b5`. Sono proposti i nomi dei campi, i path, il claim di fonte, gli scope, il limite e la risposta diretta. Non sono ancora congelati dai produttori.
+Il confronto `test_channels` esaurisce le 43 righe del vettore G, comprese le due URI parametrizzate e il solo binding RAW. Confronta metodo, chiamante, capability, limiti, header e separazione della delega. I descriptor delle rotte indicano i requisiti. La registrazione non assegna grant. Il test tenta anche di sostituire lo scope mancante con un header. IAM e la registrazione sul banco restano da provare.
 
-* POST privato `/api/internal/v1/{recipient}/row-model/{producer}/{kind}`, scope `ouf.{recipient}.{producer}.{kind}.write`. Recipient è ingestion o udp. Producer è onboarding o authorization per decisions e solo onboarding per withdrawals. Ogni binding HTTPS risolve il proprio servizio. Richiedere mTLS in ingresso, verifica del server upstream e certificato client Gateway installato da 37. Il marker NGINX da solo non prova l'identità di un client OAuth. Verificare l'associazione certificato-client e il diniego incrociato in IAM.
-* Il JWT deve portare `source_id` e `tenant_id` uguali al corpo. Sulle rotte storiche controllare sempre i grant correnti presso il destinatario, anche quando il riferimento è opaco. La chiave unica `Idempotency-Key` è eventId. Conservare i byte originali. H del corpo usa JSON canonico contrattuale, diverso dal digest dei byte della delega.
-* V61 conserva `sequence` di fonte, UUID `version` opaco ed effectiveAt. La seconda versione del vettore è lessicograficamente minore. Le decisioni hanno authoritySequence e authorityVersion separate per autorità, tenant, fonte, bundle e occorrenza. I destinatari devono negare lo scope se il flusso non è autentico, continuo o fresco. La finestra temporale del simulatore non è una policy di produzione.
-* Risposta dopo commit di ogni destinatario con `eventId,bodyHash,receiptRef,duplicate`. La ricevuta rimane stabile. Perdere un ACK lascia aperta la consegna di quel destinatario. Il Gateway non pubblica una rotta di callback e non conserva un outbox. Nessun replay automatico. Il produttore riconcilia l'effetto ambiguo e applica il budget finito persistente solo su operazioni deduplicate. Un diniego prevale su replay, cache e riarmo. Nessun riarmo attribuito al Gateway.
-* Nel simulatore SQLite un errore prima del commit annulla l'effetto. Dopo commit si perde la risposta, si riapre il DB e il replay identico ritrova la ricevuta. La stessa chiave con H diverso è un conflitto. Le prove non dimostrano continuità, fencing, budget e failover nei DB dei proprietari.
+| Vettore di test | H integrale RowJson, SHA-256 |
+|---|---|
+| [Gateway](../tests/fixtures/row-model-exchange.json) | `f440f6ce332e1e01ef1e725a4210518ddba0c3c17d5b1df54456fe500666267d` |
+| [Ritiri](../tests/fixtures/withdrawals.json) | `1763b960c939ae2fc01bcea5a45b1cde2422a2d0e189a84b3f1e053ab3a12aa6` |
+| [Lotto](../tests/fixtures/lot-control.json) | `edae37df0bc824bedebcb1478cc7983f3d3c16e5093015903e6abeee8178e9e1` |
+| [THS](../tests/fixtures/ths-api.json) | `7fd05c34cdbbe375b432066819929259581ceee7ad6c3368e6691ddde58acbe6` |
+
+* V61 ha sette campi, sequence per tenant e fonte anche al cambio bundle, version UUID opaco. V62 usa sequence per produttore, tenant, fonte e scope. PUBLISH è di Onboarding, MAPPING_READ di Authorization. I due destinatari ricevono entrambi gli stream. Ciascun proprietario verifica lettore, continuità, authorityVersion crescente, withdrawalHead, validità positiva entro 24 ore e freschezza effettiva. Un veto resta immediato. Le GET ingestion-decision distinguono i due produttori e richiedono un solo scopeHash. Il banco confronta H del grant del vettore.
+* Otto POST di controllo e otto POST di lookup condividono identità e chiave. Il simulatore SQLite distingue rollback prima del commit, risposta persa dopo commit, ABSENT, ACK duplicato stabile e conflitto. I proprietari devono verificare anche scope, H e autorità attuale per ogni riferimento opaco. Nessun reinvio automatico, callback, outbox o nuovo archivio nel Gateway. Attese, budget persistenti, revoca e riconciliazione competono ai produttori. Un ACK non prova installazione, promozione o visibilità.
+* Preflight esclude le attestazioni. Install verso U richiede quelle di I e U. Il vettore prova la forma. Mancano ancora i riferimenti e le regole native richieste da U. Il test CSV costruisce una busta di forma sintetica, non attesta la chiave tecnica. I verifica il file integrale e U ricontrolla chiave, asset, posizione, H e proiezione anche al replay.
+* La decisione di occorrenza è separata dalle decisioni di lettura. Il test confronta H senza eventId, conclusioni e terminalità dei rami. UDP deve verificare audit THS HUMAN APPROVED, run e digest nativi, serializzare gli esiti e dimostrare il definitivo per APPLIED. RETRY_AUTHORIZED resta aperto. TERMINAL_DISCARD chiude solo l’occorrenza.
+* Lupa esegue i filtri del bundle con OIDC, DER e schema APISIX simulati. Controlla il limite di richiesta e MaxResultBytes nell’envelope. I limiti di risposta 4096 B per controlli e lookup, 2 MiB per csv-evidence e 1 MiB per read sono dei proprietari. Il Gateway passa le risposte intere. La prova 413 a 1048577 byte usa il loopback TLS. Resta obbligatoria sul percorso nativo.
+* I test leggono i quattro JSON dalla directory fixture o da `OUF_ROW_MODEL_VECTORS`. Per `test_mock_schema_39` fornire `OUF_ROW_MODEL_SCHEMA_DIR` con i due export pubblicabili `schema-v5.json` e `schema-v5-description.json`. Senza export il caso risulta saltato. Il vettore G contiene i pin. Il controllo completo sulla proiezione espansa resta di 39 e Onboarding.
+
+### Esiti locali 44 sulla working tree da `a28aa4c`
+
+`python -B -m pytest -p no:cacheprovider tests/test_row_model_gateway.py tests/test_row_model_v2_gateway.py tests/test_row_model_qualification.py tests/test_row_model_probe.py` ha dato 115 passati e un caso saltato per i due export di 39 assenti. Quattro H integrali e 43 descriptor senza scarti. Entro i limiti verificati i byte inoltrati sono identici. Le prove con un byte in eccesso usano il filtro Lua per le richieste e il server sintetico per la risposta read. Il ritorno con `python -B -m tests.row_model_return` ha superato i quattro casi selezionati. Le regressioni su release, R2B e dispatch MCP hanno superato 78 casi. I conteggi PET sotto sono sottoinsiemi. Le misure D-135 più avanti appartengono alla qualifica precedente.
 
 ## Parità con giro 25
 
@@ -101,7 +116,7 @@ La prova loopback usa TLS reale, due CA effimere, server simulato e nessun APISI
 
 La suite offline verifica anche la materializzazione di tutti e quattro i backend su host e porte distinti, con issuer, discovery e host privato separati.
 
-1. Preparare separatamente il bundle e il listener. Nell'ambiente del gate APISIX esistente fornire `OUF_GATEWAY_RELEASE_BUNDLE`, `OUF_GATEWAY_RELEASE_COMMIT` e `GITHUB_RUN_ID` coerenti col generatore, `OUF_APISIX_LIVE_TEST=1`. Usare un runner Linux isolato con immagine APISIX già caricata. Il gate esistente usa IAM sintetico e verifica anche la regressione di stato. Non attesta l'intera catena.
+1. Preparare separatamente il bundle e il listener. Nell'ambiente del gate APISIX esistente fornire `OUF_GATEWAY_RELEASE_BUNDLE`, `OUF_GATEWAY_RELEASE_COMMIT` e `GITHUB_RUN_ID` coerenti col generatore, `OUF_APISIX_LIVE_TEST=1`. Usare un runner Linux isolato con immagine APISIX già caricata. Prima della prova aggiornare nel banco la fixture di `tests/test_execute_apisix_live.py` righe 826–830, ancora legata al parametro cookie precedente. Occorrono origine, pin DER dei client e claim di fonte. Il gate esistente usa IAM sintetico e verifica anche la regressione di stato. Non attesta l'intera catena.
 2. Avviare mediante il banco 37 il profilo duale con certificati sintetici, policy di fonte e pin congelati, stesso manifest, listener privato indipendente e proprietari strumentati. Confrontare identificativi, scope, certificato, H e numero di richieste dai due lati. Per il limite, predisporre tre pratiche con risposta di 1048575, 1048576 e 1048577 byte prima del controllo del proprietario. Il banco deve esporre sia la richiesta privata MCP → APISIX sia la lettura attraverso MCP che restituisce i byte osservati. Ripetere dopo riavvio controllato, con nuove credenziali valide.
 3. Il client usa il profilo sintetico temporaneo del banco e non effettua login, riavvio o provisioning. Il secondo comando di fase si usa dopo il riavvio. Confrontare dai log del banco le due istanze, una sola chiamata upstream sul 429, nessun accesso dopo revoca e zero mutazioni ripetute. In assenza di tali evidenze la qualifica resta aperta.
 
@@ -112,19 +127,20 @@ python -B -m tests.row_model_native --isolated-profile <profilo.json> --phase be
 python -B -m tests.row_model_native --isolated-profile <profilo.json> --phase after
 ```
 
-Il JSON del banco richiede `isolatedSynthetic=true`, `timeoutSeconds` positivo fino a 60, `ca` percorso PEM, `clients` mappa da nome a oggetto con percorsi `cert,key`, `phases.before` e `phases.after` mappe per nome del caso. Percorsi relativi alla cartella di profilo. Ogni caso contiene `url` HTTPS completa con porta esplicita, eventuale `client`, `headers` percorso JSON degli header sintetici e `body` percorso dei byte esatti. POST singolo, nessun redirect. Disaccoppiare host pubblico, trusted e privato. I riferimenti di installazione a issuer, realm, discovery URL, audience, chiavi, servizi, reti, CIDR, porte e client provengono dal profilo di 37, anche con IAM esterno. Non salvare i valori nel repository.
+Il JSON del banco richiede `isolatedSynthetic=true`, `timeoutSeconds` positivo fino a 60, `ca` percorso PEM, `clients` mappa da nome a oggetto con percorsi `cert,key`, `phases.before` e `phases.after` mappe per nome del caso. Percorsi relativi alla cartella di profilo. Ogni caso contiene `url` HTTPS completa con porta esplicita, eventuale `client`, `headers` percorso JSON degli header sintetici e `body` percorso dei byte esatti. Un POST per caso, preceduto solo per CSRF dal GET trusted. Nessun redirect o retry. Disaccoppiare host pubblico, trusted e privato. I riferimenti di installazione a issuer, realm, discovery URL, audience, chiavi, servizi, reti, CIDR, porte e client provengono dal profilo di 37, anche con IAM esterno. Non salvare i valori nel repository.
 
 | Caso | Preparazione e verifica |
 |---|---|
 | anonymous, status | stessa URL, stessa chiamata di stato senza credenziali e poi con bearer, 401 e 200 |
 | catalog, untrusted, expired | POST vuota con token valido, stesso token con certificato di altra CA, stesso client con token scaduto. Verificare anche la causa TLS sul server |
+| crossed | stesso bearer, URL e corpo del catalogo, certificato fidato di altro client, atteso 403 |
 | tampered | fornire delega valida sulla rotta privata. Il client ne modifica un byte e richiede 401/403 |
 | rate | preparare il 429 del proprietario e indicare retryAfter in secondi. Attesi Problem Details e header identico |
-| csrf-invalid, csrf-valid | vettori uguali con sessione, token e facoltà HUMAN. Prima il client altera il token e richiede 403, poi pretende 204 |
-| below, exact, above | ogni caso contiene due vettori private e chain. Nei primi due includere sha256 esadecimale dei byte attesi su ogni tratto, nel terzo overflowCode del proprietario. Necessario diniego esplicito 413/422/502 con codice e corpo di errore ridotto. Mai 200 parziale |
+| csrf-invalid, csrf-legacy, csrf-valid | stessa configurazione con bearer HUMAN e issueUrl HTTPS sulla stessa origine del POST. Il GET deve emettere un solo __Host-OUF-SEM-XSRF Secure con Path=/ senza Domain. Si prova il token discordante, poi il secondo header vietato, poi la coppia concorde. Attesi 403, 403, 204. La sessione del frontale rimane separata |
+| below, exact, above | ogni caso contiene due vettori private e chain. Nei primi due includere sha256 esadecimale dei byte attesi su ogni tratto, nel terzo overflowCode del proprietario. Necessario diniego esplicito 413 con codice e corpo di errore ridotto. Mai 200 parziale |
 | after | ripetere anonymous, status, catalog e le tre coppie dimensionali |
 
-I controlli su scadenza, 429 e identità richiedono riscontri dai componenti effettivi. Occorrono inoltre il vettore 39 e il confronto tra host privato e storico per review-prepare, la registrazione delle identità in 37, l'emissione della sessione da Semantic e la rotazione delle chiavi. Il superamento del solo client non chiude questi punti.
+I controlli su scadenza, 429 e identità richiedono riscontri dai componenti effettivi. Occorrono inoltre il vettore 39 e il confronto tra host privato e storico per review-prepare, la registrazione delle identità in 37, l'emissione del cookie da Semantic e la rotazione delle chiavi. Il superamento del solo client non chiude questi punti.
 
 ## Ritorno D-080
 
@@ -151,16 +167,19 @@ Spento le rotte private sono assenti. Drenaggi spento 1,350 e 1,322 s, ricaricam
 | Voce nuova | Tipo, contenuto, segreti | Cattura e ripristino |
 |---|---|---|
 | --include-row-model-exchange | booleano CLI spento, richiede v2, nessun segreto | registrare con manifest e flag precedenti, rigenerare e verificare SHA256SUMS |
-| gateway.rowModel.semanticSessionCookie | stringa obbligatoria sul duale, solo nome __Host-, nessun valore di sessione | salvare nome nel profilo e ripristinare con configurazione Semantic corrispondente |
-| iam.workloadClients.authorization e source_id | identificativo client e claim stringa di fonte del profilo exchange, nessun bearer in configurazione | conservare mapping IAM e revisione, ripristinare prima dei grant, riverificare trust e scope |
-| vettore exchange e campioni CSV | JSON e CSV sintetici, nessun segreto | conservare nel repository con revisione del test, verificare H e ranghi p99 |
+| gateway.rowModel.semanticOriginUrl | origine HTTPS esatta, senza path né slash finale, stringa senza segreti proiettata in desc. Sostituisce semanticSessionCookie. Nome cookie fisso, nessun valore salvato | acquisire revisione del frontale e profilo, ripristinare insieme e riprovare GET/POST |
+| gateway.rowModel.clientCertSha256.{role} | stringhe hex minuscole da 64 caratteri dei certificati DER foglia per onboarding, semantic, mcp, ingestion, udp e con exchange authorization. Nessuna chiave privata | salvare pin e revisione del trust privato. Drenare prima della rotazione, ripristinare mapping e certificati validi da custodia, riprovare identità incrociate |
+| iam.workloadClients.authorization, tenant_id, source_id | identificativo e mapping IAM di claim stringa. Nessun bearer nel profilo | catturare revisione e associazioni ai certificati. Ripristinare prima dei grant e verificare issuer, audience, tenant e fonte |
+| 18 binding exchange, v2 e RAW | descriptor HTTPS, host privato, nodi, porte, URI, capability e limiti. Nessun segreto, riferimenti OIDC esterni | acquisire profilo, revisione, ZIP e SHA256SUMS. Ripristinare insieme listener e binding dopo drenaggio, verificare singola via RAW e accesso storico |
+| OUF_ROW_MODEL_VECTORS, OUF_ROW_MODEL_SCHEMA_DIR, campioni CSV | percorsi e JSON/CSV di prova sintetici senza segreti, nessuna dipendenza runtime | ricreare da checkout ed export isolati, verificare H integrali e pin di G |
+| effects | SQLite effimero dei test, ID, H, ricevute, progressi sintetici senza segreti | riaprire lo stesso DB nella prova di crash. Per riprodurre rigenerare da fixture, nessun backup operativo |
 | argomenti giro25, load e return | cartella input, percorso CSV, interi seed/count/clients, ZIP e SQLite temporanei, soli dati sintetici | ricreare da checkout e pin. Nessun archivio aggiuntivo in esercizio |
-| --isolated-profile, --phase e campi del banco sopra | percorso JSON, stringa before/after, parametri TLS e casi. I file referenziati possono contenere chiavi, token e sessioni sintetiche | conservare solo schema, riferimenti e misure minimizzate. Ricreare materiale effimero nel banco isolato, nessuna cattura dei segreti |
+| --isolated-profile, --phase e campi del banco sopra | percorso JSON, stringa before/after, parametri TLS, riferimenti client, issueUrl e casi. I file referenziati possono contenere chiavi, token e sessioni sintetiche | conservare solo schema, riferimenti e misure minimizzate. Ricreare materiale effimero nel banco isolato, nessuna cattura dei segreti |
 
 | Matrice del coordinatore | Evidenza locale | Da chiudere |
 |---|---|---|
-| PET-gateway-005, riga 19 | tests/test_row_model_probe.py:14 e tests/test_row_model_qualification.py:152 | controlli positivo e negativo sul profilo installato |
-| PET-gateway-043, riga 62 | tests/test_mcp_dispatch.py:124, Problem Details, Retry-After e una chiamata. Loopback in tests/test_row_model_probe.py:14 | ripetere sul percorso composto |
-| PET-gateway-047, riga 66 | tests/test_row_model_v2_gateway.py:363, HUMAN, sessione e CSRF simulati | sessione reale, conferme THS e dinieghi completi a cura di 31/32/37/38 |
+| PET-gateway-005, riga 19 | `python -B -m pytest -p no:cacheprovider tests/test_row_model_qualification.py tests/test_row_model_probe.py` 58 passati e uno saltato (39), matrice, pin incrociati e mTLS loopback | profilo APISIX e IAM installato, dinieghi e selettori opachi ai proprietari |
+| PET-gateway-043, riga 62 | `python -B -m pytest -p no:cacheprovider tests/test_mcp_dispatch.py -k retry_after` 3 passati, più probe loopback, Problem Details 429, Retry-After e una chiamata | ripetere sul percorso composto con conteggio upstream |
+| PET-gateway-047, riga 66 | `python -B -m pytest -p no:cacheprovider tests/test_row_model_v2_gateway.py tests/test_row_model_probe.py -k "csrf or probe"` 2 passati, HUMAN, origine, coppia XSRF e dinieghi | sessione reale del frontale, validazione Semantic e conferme THS con 31/32/37/38 |
 
 Nessuna modifica alla matrice esterna. Il report locale e le prove sono predisposti per review e pubblicazione a cura del coordinatore.

@@ -79,27 +79,66 @@ V2_ROUTES = {
 }
 
 
+REF = {'type': 'string', 'pattern': r'^\S+$', 'maxLength': 512}
+COUNTER = {**POSITIVE, 'maximum': 9007199254740991}
+TIMESTAMP = {'type': 'string', 'format': 'date-time',
+             'pattern': r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z$'}
+UDP = 'ouf-udp-object-resolution'
+RAW_ID = 'r4a-udp-runtime-lake-write'
+
+
+def candidate_schema(install=False):
+    document = {'type': 'object', 'minProperties': 1}
+    approval = dict(channel={'const': 'THS'}, decisionId=UUID, configurationHash=HASH, receiptRef=REF)
+    evidence = dict(contracts={'type': 'array'}, scope=document, bundleHash=HASH, onboardingVersionId=UUID,
+                    configRevision=COUNTER, configurationHash=HASH, generation=REF, authorityPolicyRef=REF,
+                    changeRepresentationProfile=REF, sourceSchemaRef=REF, model=document, manifest=document,
+                    receiptRef=REF, nativeDecision=document,
+                    thsApproval={'oneOf': [closed(**approval), closed(**approval, version=COUNTER)]})
+    if install:
+        proof = closed(consumer={'enum': ['INGESTION_RUNTIME', 'UDP']}, attestationRef=REF,
+                       configurationHash=HASH, configRevision=COUNTER, bundleHash=HASH,
+                       compatible={'const': True}, expiresAt=TIMESTAMP)
+        evidence['attestations'] = {'type': 'array', 'minItems': 2, 'maxItems': 2, 'items': proof}
+    return closed(publication=document, mapping=document, evidence=closed(**evidence))
+
+
 def exchange_resources():
-    """Proposed private wire for joint qualification. ACK is the owner's response."""
-    ref = {'type': 'string', 'pattern': r'^\S+$', 'maxLength': 512}
-    counter = {**POSITIVE, 'maximum': 9007199254740991}
-    timestamp = {'type': 'string', 'format': 'date-time',
-                 'pattern': r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z$'}
-    common = dict(eventId=UUID, tenant=ref, sourceId=ref, bundleRef=ref, effectiveAt=timestamp)
-    withdrawal = closed(**common, sequence=counter, version=UUID)
-    for recipient, service in [('ingestion', 'ouf-ingestion-runtime'), ('udp', 'ouf-udp-object-resolution')]:
-        for producer in ('onboarding', 'authorization'):
-            decision = closed(**common, authority={'const': producer}, authoritySequence=counter,
-                              authorityVersion=counter, decisionRef=ref, decision={'enum': ['ALLOW', 'DENY']},
-                              occurrenceRef=ref, expiresAt=timestamp)
+    identity = dict(eventId=UUID, tenant=REF, sourceId=REF)
+    lookup = closed(**identity, bodyHash=HASH)
+    common = dict(**identity, bundleRef=REF)
+    withdrawal = dict(**common, effectiveAt=TIMESTAMP, sequence=COUNTER, version=UUID)
+    controls = []
+    for recipient, service in [('ingestion', 'ouf-ingestion-runtime'), ('udp', UDP)]:
+        for producer, operation in [('onboarding', 'PUBLISH'), ('authorization', 'MAPPING_READ')]:
+            decision = closed(**withdrawal, producer={'const': producer.upper()}, operation={'const': operation},
+                              scope={'type': 'string', 'pattern': r'\S', 'maxLength': 2048},
+                              authorityVersion=COUNTER, decisionRef=REF, allowed={'type': 'boolean'},
+                              configRevision=COUNTER, freshUntil=TIMESTAMP, withdrawalHead={**COUNTER, 'minimum': 0})
             channels = {'decisions': decision}
             if producer == 'onboarding':
-                channels['withdrawals'] = withdrawal
+                channels['withdrawals'] = closed(**withdrawal)
             for kind, schema in channels.items():
-                action = f'{recipient}-{producer}-{kind}'
-                uri = INTERNAL + f'{recipient}/row-model/{producer}/{kind}'
-                scope = f'ouf.{recipient}.{producer}.{kind}.write'
-                yield action, ('POST', uri, service, producer, scope), schema
+                controls.append((f'{recipient}-{producer}-{kind}', f'{recipient}/row-model/{producer}/{kind}',
+                                 service, producer, f'ouf.{recipient}.{producer}.{kind}.write', schema))
+    install = closed(**common, candidate=candidate_schema(install=True))
+    unit = closed(profileId=UUID, profileVersion=COUNTER, unitRef={'const': 'table:0'}, schemaHash=HASH)
+    install['properties']['asset'] = closed(fileHash=HASH, unitProfileRef=unit,
+                                            rowHashes={'type': 'array', 'items': HASH, 'maxItems': 10000})
+    conclusion = closed(**common, ingestionRunId=UUID, handoffId={'type': 'string', 'pattern': '^api:[0-9a-f]{64}$'},
+                        decisionRef=UUID, disposition={'enum': ['APPLIED', 'RETRY_AUTHORIZED', 'TERMINAL_DISCARD']},
+                        occurrenceRef=REF, itemSha256=BATCH['batchId'])
+    for kind, producer, schema in [('install', 'onboarding', install), ('decision', 'authorization', conclusion)]:
+        controls.append((f'udp-{producer}-{kind}', f'udp/lot-control/{producer.upper()}/{kind}',
+                         UDP, producer, f'ouf.udp.lot.{producer}.{kind}', schema))
+    for action, path, service, producer, scope, schema in controls:
+        yield action, ('POST', INTERNAL + path, service, producer, scope), schema
+        yield action + '-lookup', ('POST', INTERNAL + path + '/lookup', service, producer, scope), lookup
+    # Authorization and Onboarding have distinct authorities in the same service.
+    for owner in ('onboarding', 'authorization'):
+        yield owner + '-ingestion-decision', (
+            'GET', INTERNAL + owner + '/ingestion-decision', 'ouf-onboarding', 'ingestion',
+            f'ouf.{owner}.ingestion-decision.read'), None
 
 
 def v2_schemas():
@@ -114,16 +153,7 @@ def v2_schemas():
     occurrence = closed(ordinal=index, group=text, indices={'type': 'array', 'items': index}, node=text, step=index)
     handoff['properties']['payload'].update(required=['lotOccurrence'], properties={'lotOccurrence': occurrence})
     criterion = {'enum': ['NOTATION', 'LABEL', 'PAIR']}
-    document = {'type': 'object', 'minProperties': 1}
-    # Native documents and their hashes are checked by the consumers. Reject
-    # alternate wrappers before forwarding to either compatibility endpoint.
-    evidence = closed(**{name: {} for name in (
-        'contracts', 'scope', 'bundleHash', 'onboardingVersionId', 'configRevision', 'configurationHash',
-        'generation', 'authorityPolicyRef', 'changeRepresentationProfile', 'sourceSchemaRef', 'model',
-        'manifest', 'receiptRef', 'thsApproval', 'nativeDecision', 'attestations')})
-    evidence['properties'].update(model=document, manifest=document, scope=document,
-                                  thsApproval=document, nativeDecision=document, attestations={'type': 'array'})
-    candidate = closed(publication=document, mapping=document, evidence=evidence)
+    candidate = candidate_schema()
     return {
         'codelist': closed(analysisId=UUID, sourceId=text, profileHash=HASH,
                            catalog=closed(version=text, publicationSetId=UUID, hash=HASH),
@@ -158,6 +188,21 @@ def lua_guard(*files):
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
+def workload_bindings(installation, v2, exchange):
+    roles = ['onboarding', 'semantic', 'mcp']
+    if v2:
+        roles.extend(['ingestion', 'udp'])
+    if exchange:
+        roles.append('authorization')
+    bindings = {}
+    for role in roles:
+        client = 'mcpServer' if role == 'mcp' else role
+        bindings[f'ouf-{role}-workload'] = installation('iam.workloadClients.' + client)
+        if v2:
+            bindings[f'ouf-{role}-cert'] = installation('gateway.rowModel.clientCertSha256.' + role)
+    return bindings
+
+
 def row_model_resources(installation, resources, *, v2=False, exchange=False):
     if exchange and not v2:
         raise ValueError('private exchange requires v2')
@@ -165,15 +210,12 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
     templates = {row['id']: row['body'] for row in conversation_resources(installation, resources)
                  if row['id'] in ('mcp-source-api-prepare', 'mcp-source-api-read')}
     fetch, = fetch_resources(installation)
-    workloads = {'ouf-onboarding-workload': installation('iam.workloadClients.onboarding'),
-                 'ouf-semantic-workload': installation('iam.workloadClients.semantic'),
-                 'ouf-mcp-workload': installation('iam.workloadClients.mcpServer')}
+    workloads = workload_bindings(installation, v2, exchange)
     arguments = copy.deepcopy(ARGUMENTS)
     extra = {}
     schemas = {}
+    controls = set()
     if v2:
-        workloads.update({f'ouf-{name}-workload': installation('iam.workloadClients.' + name)
-                          for name in ('ingestion', 'udp')})
         read_v2 = copy.deepcopy(arguments['read'])
         fields = read_v2['properties']
         fields['contract'] = {'const': 'ouf.row-model.v2'}
@@ -187,9 +229,11 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
         extra = V2_ROUTES.copy()
         schemas = v2_schemas()
         if exchange:
-            workloads['ouf-authorization-workload'] = installation('iam.workloadClients.authorization')
             for action, spec, schema in exchange_resources():
-                extra[action], schemas[action] = spec, schema
+                extra[action] = spec
+                if schema is not None:
+                    controls.add(action)
+                    schemas[action] = schema
         review, = (r['body'] for r in resources if r['id'] == 'mcp-managed-file-review-prepare')
         legacy = review['plugins']['request-validation']['body_schema']['properties']['Arguments']
         arguments['managed-review-prepare'] = managed_arguments(legacy)
@@ -217,6 +261,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
             plugins = route['plugins']
             schema = plugins['request-validation']['body_schema']['properties']
             schema['Arguments'] = arguments[action]
+            if v2 and action != 'read':
+                schema['MaxResultBytes']['maximum'] = 65536
             if action == 'reconcile':
                 route['labels']['ouf-original-scope'] = 'ouf.source.api.prepare'
             path = ONBOARDING + action
@@ -240,13 +286,21 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
             plugins['openid-connect']['required_scopes'] = [scope]
             limit = 2 * 1024 * 1024
             if caller == 'human':
-                route['labels']['ouf-session-cookie'] = installation('gateway.rowModel.semanticSessionCookie')
+                route['desc'] = installation('gateway.rowModel.semanticOriginUrl')
+                route['labels']['ouf-xsrf-cookie'] = '__Host-OUF-SEM-XSRF'
                 limit = 8192
-            elif action.endswith(('-decisions', '-withdrawals')):
-                route['labels']['ouf-exchange'] = action.rsplit('-', 1)[1]
-                limit = 65536
+            elif action in controls:
+                kind = action.rsplit('-', 1)[1]
+                route['labels'].update({'ouf-exchange': kind, 'ouf-owner-response-limit': '4096'})
+                if kind != 'install':
+                    limit = 4096 if kind == 'lookup' else 65536
+            elif v2 and (method == 'GET' or action == 'catalog'):
+                # Empty requests are enforced in Lua (NGINX interprets zero as unlimited).
+                limit = 0
             elif v2 and action in ('catalog-changed', 'csv-evidence'):
                 limit = 65536
+            if action == 'csv-evidence':
+                route['labels']['ouf-owner-response-limit'] = str(2 * 1024 * 1024)
             plugins['client-control']['max_body_size'] = limit
             if action in schemas:
                 plugins['request-validation'] = dispatch_validation(schemas[action], limit)
@@ -264,7 +318,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
                                       count=installation('gateway.rateLimits.rowModel.count'),
                                       time_window=installation('gateway.rateLimits.rowModel.timeWindowSeconds'))
         pre = plugins.setdefault('serverless-pre-function', {'phase': 'rewrite', 'functions': []})
-        pre['functions'].insert(0, (LUA / 'screen_row_model.lua').read_text(encoding='utf-8'))
+        pre['functions'].insert(0, lua_guard('delegation.lua', 'source_api_json.lua', 'screen_row_model.lua'))
         if action in schemas:
             pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua'))
         upstream = route['upstream']
@@ -272,3 +326,25 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
         upstream.update(scheme='https', retries=0, pass_host='rewrite', upstream_host=host,
                         nodes=[{'host': host, 'port': installation('services.ports.' + backend), 'weight': 1}])
         yield {'kind': 'routes', 'id': route_id, 'body': route}
+
+
+def bind_row_model_raw(installation, resources):
+    """Harden the single historic binding only in the private exchange profile."""
+    route, = (r['body'] for r in resources if r['id'] == RAW_ID)
+    plugins = route['plugins']
+    if (route['uri'] != INTERNAL + 'lake/objects' or route['methods'] != ['POST']
+            or plugins['openid-connect']['required_scopes'] != ['datalake.write']
+            or plugins['client-control']['max_body_size'] != 10 * 1024 * 1024):
+        raise ValueError('unexpected RAW binding')
+    route['host'] = installation('gateway.sourceApi.internalHost')
+    route['labels'].update({'ouf-mediation': 'row-model-v2', 'ouf-action': 'raw', 'ouf-caller': 'ingestion'})
+    # Keep R2B's workload allowlist Ingestion-only, including during pin rotation.
+    bindings = workload_bindings(installation, v2=True, exchange=True)
+    route['labels'].update({key.replace('-workload', '-client'): value for key, value in bindings.items()})
+    route['upstream'].update(scheme='https', pass_host='rewrite', upstream_host=installation('services.bindings.' + UDP))
+    plugins['openid-connect'].update(set_access_token_header=False, set_id_token_header=False, set_userinfo_header=False)
+    plugins['serverless-pre-function']['functions'].insert(
+        0, lua_guard('delegation.lua', 'source_api_json.lua', 'screen_row_model.lua'))
+    plugins['serverless-post-function']['functions'].insert(
+        0, lua_guard('delegation.lua', 'source_api_json.lua', 'admit_row_model_raw.lua'))
+    plugins['response-rewrite'] = {'headers': {'set': {'Cache-Control': 'no-store'}}}

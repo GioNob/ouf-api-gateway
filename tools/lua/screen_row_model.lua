@@ -1,25 +1,66 @@
-return function(conf, ctx)
-    local labels = ctx.matched_route.value.labels
-    local headers, err = ngx.req.get_headers(0)
-    if err then return ngx.exit(400) end
-    for name, value in pairs(headers) do
-        if type(value) ~= 'string' then return ngx.exit(400) end
+local route = ctx.matched_route.value
+local labels = route.labels
+local headers, err = ngx.req.get_headers(0)
+if err then return ngx.exit(400) end
+for name, value in pairs(headers) do
+    if type(value) ~= 'string' then return ngx.exit(400) end
+end
+if ngx.var.ouf_source_api_tls_verified ~= '1' then return ngx.exit(503) end
+local v2 = labels['ouf-mediation'] == 'row-model-v2'
+local raw = labels['ouf-action'] == 'raw'
+local names = {'onboarding', 'semantic', 'mcp'}
+if v2 then
+    names = {'onboarding', 'semantic', 'mcp', 'ingestion', 'udp'}
+    if raw or labels['ouf-authorization-workload'] then names[#names+1] = 'authorization' end
+    if headers['x-ouf-file-hash'] and labels['ouf-action'] ~= 'lot-handoffs' then return ngx.exit(400) end
+    if headers['x-ouf-lake-receipt'] then
+        if not raw then return ngx.exit(400) end
+        if headers['x-ouf-lake-receipt'] ~= 'ouf.raw-receipt.v2' then return ngx.exit(406) end
+        -- The historical R2B guard strips all caller-supplied X-OUF headers next.
+        ctx.ouf_raw_receipt = headers['x-ouf-lake-receipt']
     end
-    if ngx.var.ouf_source_api_tls_verified ~= '1' then return ngx.exit(503) end
-    local names = {'onboarding', 'semantic', 'mcp'}
-    if labels['ouf-mediation'] == 'row-model-v2' then
-        names = {'onboarding', 'semantic', 'mcp', 'ingestion', 'udp'}
-        if labels['ouf-authorization-workload'] then names[#names+1] = 'authorization' end
-        if labels['ouf-caller'] ~= 'human' and ngx.var.ssl_client_verify ~= 'SUCCESS' then
-            return ngx.exit(403)
-        end
+end
+local seen, certs = {}, {}
+for _, name in ipairs(names) do
+    local client = labels['ouf-' .. name .. (raw and '-client' or '-workload')]
+    if not text(client) or client:find('%s') or seen[client] then return ngx.exit(503) end
+    seen[client] = true
+    if v2 then
+        local pin = labels['ouf-' .. name .. '-cert']
+        if not text(pin) or #pin ~= 64 or pin:find('[^0-9a-f]') or certs[pin] then return ngx.exit(503) end
+        certs[pin] = client
     end
-    local seen = {}
-    for _, name in ipairs(names) do
-        local client = labels['ouf-' .. name .. '-workload']
-        if type(client) ~= 'string' or #client == 0 or client:find('[%s%c]') or seen[client] then
-            return ngx.exit(503)
-        end
-        seen[client] = true
-    end
+end
+if not v2 then return end
+-- This is a rejection-only check. OIDC still authenticates the same bearer before access.
+if headers['idempotency-key'] and labels['ouf-caller'] and not (raw or labels['ouf-exchange']
+    or labels['ouf-action'] == 'lot-handoffs' or labels['ouf-action']:match('%-lot%-outcomes$')) then
+    return ngx.exit(400)
+end
+local auth = headers.authorization
+if type(auth) ~= 'string' or auth ~= ngx.var.http_authorization then return ngx.exit(401) end
+local payload = decode64(auth:match('^[Bb]earer%s+[^.]+%.([^.]+)%.[^.%s]+$'))
+local claims = payload and cjson.decode(payload)
+if type(claims) ~= 'table' or not unique_members(cjson, payload)
+    or not text(claims.tenant_id) or claims.tenant_id:find('%s') then return ngx.exit(403) end
+if labels['ouf-caller'] == 'human' then return end
+local client = claims.azp or claims.client_id
+if ngx.var.ssl_client_verify ~= 'SUCCESS' or not ngx.var.ssl_client_raw_cert
+    or claims.ouf_actor_type ~= 'SERVICE' or not text(client)
+    or (claims.azp ~= nil and claims.azp ~= client) or (claims.client_id ~= nil and claims.client_id ~= client)
+    or (raw and client ~= labels['ouf-ingestion-workload'])
+    or (not labels['ouf-caller'] and client ~= labels['ouf-mcp-workload']) then return ngx.exit(403) end
+local der = require('ngx.ssl').cert_pem_to_der(ngx.var.ssl_client_raw_cert)
+local digest = der and require('resty.openssl.digest').new('sha256')
+local hash = digest and digest:final(der)
+if not hash or certs[require('resty.string').to_hex(hash)] ~= client then return ngx.exit(403) end
+local action = labels['ouf-action']
+if action ~= 'catalog' and action ~= 'catalog-changed' and
+    (not text(claims.source_id) or claims.source_id:find('%s')) then return ngx.exit(403) end
+if not action and route.name == 'row-model-managed-review-prepare' then
+    local body = require('apisix.core').request.get_body(route.plugins['client-control'].max_body_size)
+    if not body then return ngx.exit(413) end
+    local envelope = cjson.decode(body)
+    if type(envelope) ~= 'table' or type(envelope.Arguments) ~= 'table'
+        or envelope.Arguments.sourceId ~= claims.source_id then return ngx.exit(403) end
 end
