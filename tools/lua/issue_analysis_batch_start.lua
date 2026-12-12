@@ -18,7 +18,13 @@ if a.unitProfileRef ~= nil then
     local ref_fields = {profileId=true,profileVersion=true,unitRef=true,schemaHash=true}
     if type(ref) ~= 'table' or type(ref.unitRef) ~= 'string' then return fail(400) end
     local file_unit = ref.unitRef ~= 'collection:0'
-    if file_unit then
+    if not file_unit and (a.discoveryKind ~= nil or a.discoveryVersion ~= nil) then
+        if not ROW_MODEL or a.discoveryKind ~= 'API_SCHEMA' or a.discoveryVersion ~= 1
+            or not unique_members(cjson, body, {discoveryVersion=true, profileVersion=true}) then
+            return fail(400)
+        end
+        allowed.discoveryKind, allowed.discoveryVersion = true, true
+    elseif file_unit then
         if ref.unitRef ~= 'table:0' and ref.unitRef ~= 'sheet:0'
             and not ref.unitRef:match('^sheet:[1-9][0-9]?[0-9]?[0-9]?$') then return fail(400) end
         allowed.assetId, allowed.profileId, allowed.schemaHash = true, true, true

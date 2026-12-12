@@ -21,6 +21,7 @@ from tools.release_family_onboarding_rest import materialize as onboarding_rest
 from tools.release_family_module_api import module_api_routes
 from tools.release_family_read_operations_mcp import materialize as read_operations
 from tools.release_family_public_mcp import public_mcp_resources
+from tools.release_family_row_model import row_model_resources
 from tools.release_family_ths_pages import materialize as ths_pages
 from tools.materialize_managed_file_mcp import materialize as managed_file
 from tools.materialize_onboarding_review import RECOVERY_PAGE_ID, RUN_ROUTES, materialize as onboarding_review
@@ -88,7 +89,7 @@ def placeholder_type(name):
     return 'string'
 
 
-def release_resources(*, include_analysis_batch_start=False):
+def release_resources(*, include_analysis_batch_start=False, include_row_model=False):
     # Exercise the same D-058 projection and materializer guards as a private
     # installation. These build-only inputs must never be distributed.
     clients = {key: 'bundle-input-' + key for key in ('mcpServer', 'semantic', 'ingestion', 'udp', 'onboarding', 'sourceOnboarding')}
@@ -179,7 +180,8 @@ def release_resources(*, include_analysis_batch_start=False):
     generic, = (r for r in managed['routes'] if r['id'] == 'mcp-generic-execution')
     resources.extend(read_operations(runtime, generic, route_resource, installation))
     resources.extend(public_mcp_resources(managed, runtime['x-ouf-installation'], installation, route_resource,
-                                          include_analysis_batch_start=include_analysis_batch_start))
+                                          include_analysis_batch_start=include_analysis_batch_start,
+                                          include_row_model=include_row_model))
     return resources
 
 
@@ -334,18 +336,21 @@ def load_retired_routes(path, resources):
 
 def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
              include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
-             include_analysis_batch_start=False):
+             include_analysis_batch_start=False, include_row_model=False):
     if not re.fullmatch(r'[0-9a-f]{40}', source_commit):
         raise ValueError('expected full Git commit SHA')
     if not re.fullmatch(r'\.github/workflows/[^/\\\r\n]+\.yml', workflow_path):
         raise ValueError('expected workflow path .github/workflows/<file>.yml')
     if not re.fullmatch(r'[0-9]+', run_id):
         raise ValueError('expected numeric workflow run ID')
-    resources = release_resources(include_analysis_batch_start=include_analysis_batch_start)
+    resources = release_resources(include_analysis_batch_start=include_analysis_batch_start,
+                                  include_row_model=include_row_model)
     if include_source_api or include_source_api_conversation or include_schema_change:
         resources.extend(source_api_resources(installation))
     if include_source_api_conversation or include_schema_change:
         resources.extend(list(conversation_resources(installation, resources, schema_change=include_schema_change)))
+    if include_row_model:
+        resources.extend(list(row_model_resources(installation, resources)))
     if include_schema_change:
         extend_revision_prepare(resources)
     if include_handoff_outcome_read:
@@ -394,12 +399,15 @@ def main():
                         help='include D-110 routes after the owners and scoped IAM grants are ready')
     parser.add_argument('--include-analysis-batch-start', action='store_true',
                         help='include the D-104 start proof for a provisioned batch listener')
+    parser.add_argument('--include-row-model', action='store_true',
+                        help='include private row-model mediation and signed starts')
     args = parser.parse_args()
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     generate(args.output, commit, args.workflow_path, args.run_id, include_source_api=args.include_source_api,
              include_source_api_conversation=args.include_source_api_conversation,
              include_handoff_outcome_read=args.include_handoff_outcome_read,
-             include_schema_change=args.include_schema_change, include_analysis_batch_start=args.include_analysis_batch_start)
+             include_schema_change=args.include_schema_change, include_analysis_batch_start=args.include_analysis_batch_start,
+             include_row_model=args.include_row_model)
 
 
 if __name__ == '__main__':

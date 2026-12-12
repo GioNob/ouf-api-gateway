@@ -115,6 +115,17 @@ def file_unit_plan_validator():
     return Draft202012Validator(schema)
 
 
+def api_discovery(value, code):
+    """Only historical bindings may omit both discriminators."""
+    if 'discoveryKind' not in value and 'discoveryVersion' not in value:
+        return {}
+    ref = value.get('unitProfileRef')
+    require(isinstance(ref, dict) and ref.get('unitRef') == 'collection:0'
+            and 'tableDiscoveryVersion' not in value and value.get('discoveryKind') == 'API_SCHEMA'
+            and type(value.get('discoveryVersion')) is int and value['discoveryVersion'] == 1, 403, code)
+    return dict(discoveryKind=value['discoveryKind'], discoveryVersion=value['discoveryVersion'])
+
+
 def verify_start(proof, config, now_ms):
     code = 'ANALYSIS_START_PROOF_DENIED'
     p = verify_binding(proof, config.start_key, START_DOMAIN, code, limit=8192)
@@ -134,7 +145,11 @@ def verify_start(proof, config, now_ms):
         require(exact(ref, 'profileId profileVersion unitRef schemaHash') and type(ref['profileVersion']) is int,
                 403, code)
         if ref['unitRef'] == 'collection:0':
-            require(exact(plan, 'mode unitProfileRef commandKey') and uuid_ref(ref['profileId'])
+            fields = 'mode unitProfileRef commandKey'
+            if api_discovery(plan, code):
+                require(getattr(config, 'row_model_enabled', False) is True, 403, code)
+                fields += ' discoveryKind discoveryVersion'
+            require(exact(plan, fields) and uuid_ref(ref['profileId'])
                     and 1 <= ref['profileVersion'] <= 2_147_483_647
                     and token(ref['schemaHash'], r'sha256:[0-9a-f]{64}'), 403, code)
         else:

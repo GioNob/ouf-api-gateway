@@ -6,7 +6,7 @@ import time
 import uuid
 
 from tools.analysis_batch_protocol import (
-    Denied, MAX_REQUEST, OPERATIONS, arguments, b64, digest, exact, hash_ref, identity_value,
+    Denied, MAX_REQUEST, OPERATIONS, api_discovery, arguments, b64, digest, exact, hash_ref, identity_value,
     mac, parse, require, sign_binding, token, uuid_ref, verify_binding, verify_start, wire,
 )
 
@@ -132,6 +132,7 @@ class BatchMandates:
     def check_installation(self, binding):
         require(all(binding[k] == getattr(self.config, k) for k in ('installation', 'issuer', 'audience', 'workload')),
                 403, 'ANALYSIS_MANDATE_BINDING_MISMATCH')
+        return api_discovery(binding, 'ANALYSIS_MANDATE_BINDING_MISMATCH')
 
     def prepare(self, request, ctx, _):
         require(exact(request, 'startProof'))
@@ -142,6 +143,7 @@ class BatchMandates:
 
     def context(self, binding, action):
         return dict(contract='ouf.analysis.batch.mandate.v1', action=action,
+                    **api_discovery(binding, 'ANALYSIS_MANDATE_BINDING_MISMATCH'),
                     **{k: binding[k] for k in ('installation', 'issuer', 'tenant', 'subject', 'client', 'workload',
                                                'startRef', 'mode', 'assetId', 'profileId', 'schemaHash', 'commandKey',
                                                'scope', 'analysisId', 'generation', 'version')})
@@ -162,7 +164,7 @@ class BatchMandates:
         require(type(request['generation']) is int and request['generation'] == 1
                 and hash_ref(request['analysisId']) and hash_ref(request['policyEpoch']))
         start = self.verify(request['startBinding'], START_BINDING)
-        self.check_installation(start)
+        discovery = self.check_installation(start)
         require(start['startRef'] == request['mandateRef'] and start['commandKey'] == request['commandKey'],
                 403, 'ANALYSIS_MANDATE_BINDING_MISMATCH')
         binding = dict(start, analysisId=request['analysisId'], generation=1, version=0)
@@ -170,9 +172,12 @@ class BatchMandates:
                                          'subject', 'client', 'workload', 'startRef', 'commandKey', 'scope', 'generation')}
         if 'unitProfileRef' in start:
             payload['unitProfileRef'] = start['unitProfileRef']
+        payload.update(discovery)
         payload.update(issueKey=start['commandKey'], expectedVersion=0, policyEpoch=request['policyEpoch'])
         ctx.update(analysisId=payload['analysisId'], generation=1, policyEpoch=payload['policyEpoch'])
         if 'startProof' in request:
+            require(not discovery or getattr(self.config, 'row_model_enabled', False) is True,
+                    403, 'ANALYSIS_START_PROOF_DENIED')
             state = self.state_proof(binding, 'issue')
             now = self.clock.checked()
             expires = state.check(self.clock, now)
@@ -240,6 +245,7 @@ class BatchMandates:
 
     def expire_at_owner(self, binding, version, reason, correlation):
         payload = {k: binding[k] for k in ('mandateRef', 'generation', 'analysisId')}
+        payload.update(api_discovery(binding, 'ANALYSIS_MANDATE_BINDING_MISMATCH'))
         return self.authorization.command('expire', dict(payload, expectedVersion=version, reason=reason,
                                                          correlationId=correlation))
 
@@ -283,6 +289,7 @@ class BatchMandates:
                 and type(request['generation']) is int and hash_ref(request['analysisId']))
         ctx.update(operation=name, correlationId=request['correlationId'])
         binding = self.mandate_binding(request, ctx)
+        require('discoveryKind' not in binding, 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
         op = OPERATIONS[name]
         args = request['arguments']
         bound = dict(operation=name, argumentsHash=arguments(name, args), attemptId=request['attemptId'])
