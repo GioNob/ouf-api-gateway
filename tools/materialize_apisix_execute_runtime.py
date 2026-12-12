@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BATCH_START_KEY_LABEL = 'ouf-analysis-start-key-env'
 
 
-def enable_analysis_batch_start(ingress, installation, start_key_env, delegation_key_env, *, use_route_labels=False):
+def enable_analysis_batch_start(ingress, installation, start_key_env, delegation_key_env, *, use_route_labels=False, row_model=False):
     if (not re.fullmatch(r'[A-Z][A-Z0-9_]{0,127}', start_key_env) or start_key_env == delegation_key_env
             or ingress.get('uri') != '/mcp' or ingress.get('methods') != ['POST']):
         raise ValueError('the BATCH_V1 start proof requires its own key on authenticated MCP ingress')
@@ -55,11 +55,15 @@ def enable_analysis_batch_start(ingress, installation, start_key_env, delegation
         "return function(conf, ctx) ngx.req.clear_header('X-OUF-Analysis-Batch-Start') end")
     access['functions'].insert(1, '\n'.join((
         'return function(conf, ctx)', constants, (lua / 'delegation.lua').read_text(encoding='utf-8'),
+        'local ROW_MODEL = ' + ('true' if row_model is True else 'false'),
+        (lua / 'source_api_json.lua').read_text(encoding='utf-8'),
         (lua / 'issue_analysis_batch_start.lua').read_text(encoding='utf-8'), 'end',
     )))
 
 
-def materialize(runtime, oidc_secret_ref, delegation_key_env, *, analysis_start_key_env=None):
+def materialize(runtime, oidc_secret_ref, delegation_key_env, *, analysis_start_key_env=None, row_model=False):
+    if row_model and not analysis_start_key_env:
+        raise ValueError('row-model requires a BATCH_V1 start signing key reference')
     installation = runtime['x-ouf-installation']
     issuer = require_https_url(installation, 'issuerUrl')
     audience = require_text(installation, 'gatewayAudience')
@@ -90,7 +94,8 @@ def materialize(runtime, oidc_secret_ref, delegation_key_env, *, analysis_start_
     plugins['serverless-pre-function']['functions'].append("return function(conf, ctx) ngx.req.clear_header('X-OUF-Delegation') end")
     plugins['serverless-post-function']['functions'].insert(0, function('issue_delegation', installation, delegation_key_env))
     if analysis_start_key_env is not None:
-        enable_analysis_batch_start(ingress, installation, analysis_start_key_env, delegation_key_env)
+        enable_analysis_batch_start(ingress, installation, analysis_start_key_env, delegation_key_env,
+                                    row_model=row_model)
     oidc = copy.deepcopy(plugins['openid-connect'])
     # Workload auth and signed delegated coarse scope are separate checks.
     oidc.pop('required_scopes', None)
@@ -119,10 +124,11 @@ def main():
     parser.add_argument('--oidc-client-secret-ref', required=True)
     parser.add_argument('--delegation-key-env', required=True)
     parser.add_argument('--analysis-start-key-env')
+    parser.add_argument('--include-row-model', action='store_true')
     parser.add_argument('--output', type=Path, required=True)
     args=parser.parse_args()
     result=materialize(json.loads(args.runtime.read_text()), args.oidc_client_secret_ref, args.delegation_key_env,
-                       analysis_start_key_env=args.analysis_start_key_env)
+                       analysis_start_key_env=args.analysis_start_key_env, row_model=args.include_row_model)
     args.output.write_text(json.dumps(result,indent=2)+'\n')
 
 if __name__=='__main__': main()

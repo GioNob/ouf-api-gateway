@@ -69,19 +69,24 @@ REGISTRATION_REF = 'gateway://sources/conversation-lab'
 BATCH_START_HEADER = 'X-OUF-Analysis-Batch-Start'
 
 
-def check_batch_start_http(request, token, installation, key):
+def check_batch_start_http(request, token, installation, key, *, row_model=False):
     settings = SimpleNamespace(installation=installation['installationId'], issuer=installation['issuerUrl'],
                                audience=installation['gatewayAudience'], workload=installation['mcpServiceIdentity'],
-                               start_key=key.encode('ascii'))
+                               start_key=key.encode('ascii'), row_model_enabled=row_model)
     auth_time = int(time.time()) - 1
     human = token(auth_time=auth_time)
     forged = {BATCH_START_HEADER: 'fixture-forged'}
     profile, asset = str(uuid4()), str(uuid4())
     schema = hashlib.sha256(b'fixture profile').hexdigest()
-    for unit, compact in ((None, False), ('collection:0', False), ('table:0', False), ('sheet:3', False),
-                          ('table:0', True), ('sheet:3', True)):
+    cases = [(None, False), ('collection:0', False), ('table:0', False), ('sheet:3', False),
+             ('table:0', True), ('sheet:3', True)]
+    if row_model:
+        cases.insert(0, ('collection:0', True))
+    for unit, compact in cases:
         plan = dict(mode='BATCH_V1', commandKey=str(uuid4()))
-        if compact:
+        if compact and unit == 'collection:0':
+            plan.update(discoveryKind='API_SCHEMA', discoveryVersion=1)
+        elif compact:
             plan.update(tableDiscoveryVersion=1, assetId=asset)
         elif unit != 'collection:0':
             plan.update(assetId=asset, profileId=profile, schemaHash=schema)
@@ -802,6 +807,13 @@ def test_real_apisix_oidc_delegation_and_execute():
             import secrets
             batch_start_key = secrets.token_hex(32)
             profile[BATCH_START_KEY] = 'ANALYSIS_START_KEY'
+        includes_rows = any(row['id'] == 'row-model-project' for row in bundle['resources'])
+        row_ids = []
+        if includes_rows:
+            row_ids = ['row-model-' + name for name in ('project', 'read', 'propose', 'catalog', 'assess',
+                                                         'attest', 'catalog-changed')]
+            profile.update({'gateway.rowModel.catalogMethod': 'GET', 'gateway.rateLimits.rowModel.count': 12,
+                            'gateway.rateLimits.rowModel.timeWindowSeconds': 60})
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
         includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
         includes_schema_change = any(row['id'] == NOTICE_READ_ID for row in bundle['resources'])
@@ -826,7 +838,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             source_bundle = Path(folder, 'source-release')
             generate(source_bundle, commit, workflow, run_id, include_source_api=True,
                       include_source_api_conversation=exercise_conversation, include_handoff_outcome_read=True,
-                      include_schema_change=exercise_schema_change, include_analysis_batch_start=bool(bundle_dir))
+                      include_schema_change=exercise_schema_change, include_analysis_batch_start=bool(bundle_dir),
+                      include_row_model=includes_rows)
         candidate = load_release_routes(source_bundle, commit, workflow, run_id, profile)
         fetch, = (route for route in candidate if route['id'] == FETCH_ID)
         release = [route for route in candidate if route['id'] != FETCH_ID]
@@ -853,7 +866,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         read_uris = {r['uri'] for r in reads}
         doc['routes'] = [r for r in doc['routes'] if r.get('uri') not in read_uris]
         optional_ids = [r['id'] for r in release if r['id'] in THS_LINK_DISPATCH_CASES]
-        assert [route['id'] for route in release] == sorted(RELEASE_ROUTE_IDS + optional_ids
+        assert [route['id'] for route in release] == sorted(RELEASE_ROUTE_IDS + row_ids + optional_ids
                                                           + [r['id'] for r in conversation] + [HANDOFF_OUTCOME_ID])
         wave2_dispatch = wave2_dispatch_cases(release)
         legacy_metadata, = (r for r in doc['routes'] if r.get('uri') == '/.well-known/oauth-protected-resource')
@@ -939,7 +952,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             check_onboarding_http(release, request, token, installation)
             check_public_mcp_http(request, token, installation)
             if bundle_dir:
-                check_batch_start_http(request, token, installation, batch_start_key)
+                check_batch_start_http(request, token, installation, batch_start_key, row_model=includes_rows)
             check_owner_http(request, token)
             check_r2b_mixed_window(request, token, installation)
             check_handoff_outcome_http(request, token, installation, handoff_replies, handoff_calls)

@@ -306,6 +306,10 @@ def application(config):
               'timeoutSeconds readinessSeconds maxResultBytes dispatchCapacity listen')
     if not isinstance(config, dict):
         raise ValueError('closed installation profile required')
+    if 'rowModelEnabled' in config:
+        if type(config['rowModelEnabled']) is not bool:
+            raise ValueError('invalid rowModelEnabled')
+        fields += ' rowModelEnabled'
     key_names = ('startKey', 'bindingKey', 'semanticReadKey', 'semanticDiscoveryKey')
     fields += ''.join(f' {name}{suffix}' for name in key_names
                       for suffix in ('File', 'Env') if name + suffix in config)
@@ -330,6 +334,7 @@ def application(config):
     timeout = positive_int(config, 'timeoutSeconds', 1, 10)
     capacity = positive_int(config, 'dispatchCapacity', 1, 64)
     settings = SimpleNamespace(installation=config['installationId'],
+                               row_model_enabled=config.get('rowModelEnabled', False),
                                issuer=config['issuer'], audience=config['audience'], workload=config['workload'],
                                start_key=keys[0], binding_key=keys[1],
                                owner_keys={'read': keys[2], 'discovery': keys[3]},
