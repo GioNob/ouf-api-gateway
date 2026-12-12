@@ -1,11 +1,19 @@
 return function(conf, ctx)
     local labels = ctx.matched_route.value.labels
-    local onboarding, semantic, mcp = labels['ouf-onboarding-workload'], labels['ouf-semantic-workload'],
-        labels['ouf-mcp-workload']
-    local function valid(client)
-        return type(client) == 'string' and #client > 0 and not client:find('[%s%c]')
+    if ngx.var.ouf_source_api_tls_verified ~= '1' then return ngx.exit(503) end
+    local names = {'onboarding', 'semantic', 'mcp'}
+    if labels['ouf-mediation'] == 'row-model-v2' then
+        names = {'onboarding', 'semantic', 'mcp', 'ingestion', 'udp'}
+        if labels['ouf-caller'] ~= 'human' and ngx.var.ssl_client_verify ~= 'SUCCESS' then
+            return ngx.exit(403)
+        end
     end
-    if ngx.var.ouf_source_api_tls_verified ~= '1'
-        or not valid(onboarding) or not valid(semantic) or not valid(mcp)
-        or onboarding == semantic or onboarding == mcp or semantic == mcp then return ngx.exit(503) end
+    local seen = {}
+    for _, name in ipairs(names) do
+        local client = labels['ouf-' .. name .. '-workload']
+        if type(client) ~= 'string' or #client == 0 or client:find('[%s%c]') or seen[client] then
+            return ngx.exit(503)
+        end
+        seen[client] = true
+    end
 end

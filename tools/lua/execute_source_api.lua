@@ -29,6 +29,13 @@ if roles == nil then return reject(403, 'SOURCE_ADMISSION_DENIED') end
 
 local e, body = ctx.ouf_source_api_envelope, ctx.ouf_source_api_body
 if not e or not body then return reject(503, 'SOURCE_UNAVAILABLE') end
+local original = route.labels['ouf-original-scope']
+if original then
+    if not scope_has(p.scope, original) then return reject(403, 'SOURCE_ADMISSION_DENIED') end
+    if e.Arguments.operation == 'PROJECT' and e.Arguments.commandKey ~= e.Arguments.analysisId then
+        return reject(400, 'INVALID_TOOL_ARGUMENTS')
+    end
+end
 local i = e.Identity
 if i.PrincipalID ~= p.principal or i.TenantID ~= p.tenant or i.ActorType ~= p.actor
     or i.AuthenticationContextRef ~= p.acr or i.ServicePrincipalID ~= p.client
