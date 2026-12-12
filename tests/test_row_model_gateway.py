@@ -44,10 +44,10 @@ def uid():
     return str(uuid4())
 
 
-def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False):
+def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, batch=True):
     directory = tmp_path_factory.mktemp('bundle')
     args = ('1' * 40, '.github/workflows/ci.yml', '11')
-    generate(directory, *args, include_analysis_batch_start=True,
+    generate(directory, *args, include_analysis_batch_start=batch,
              include_source_api_conversation=conversation, include_row_model=enabled, include_row_model_v2=v2)
     installation = dict(lua.INSTALL, installationId='fixture', revision='1')
     profile = {**ci_profile(installation, 18080), **source_api_profile(18080),
@@ -81,12 +81,14 @@ def routes(tmp_path_factory):
     return off, on
 
 
-def execute(engine, route, phases):
+def execute(engine, route, phases, *, reencode=False):
     decode = engine.modules[b'cjson.safe'][b'decode']
     ctx = decode(wire(dict(matched_route=dict(value=route))))
     for phase in phases:
         for code in route['plugins'][phase]['functions']:
             engine.lua.execute(code.encode())(None, ctx)
+        if reencode and phase == 'serverless-pre-function':
+            engine.body = json.dumps(json.loads(engine.body), separators=(',', ':')).encode()
 
 
 def sign(routes, plan, *, enabled=True, claims=None, duplicate=False):
@@ -262,8 +264,15 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
     assert route['labels']['ouf-exposure'] == 'internal' and route['host'] == 'private-host'
     assert route['upstream']['scheme'] == 'https' and route['upstream']['retries'] == 0
     plugins = route['plugins']
-    assert plugins['proxy-rewrite']['uri'] == route['uri']
-    engine = lua.Engine(claims, {'Content-Type': 'application/json', **headers}, body)
+    if route.get('vars'):
+        assert 'proxy-rewrite' not in plugins
+    elif route['id'] != 'row-model-managed-review-prepare':
+        assert plugins['proxy-rewrite']['uri'] == route['uri']
+    engine = lua.Engine(claims, {'Content-Type': 'application/json',
+                                 **{k: v for k, v in headers.items() if isinstance(v, str)}}, body, uri=route['uri'])
+    for name, value in headers.items():
+        if isinstance(value, list):
+            engine.headers[name.lower().encode()] = engine.lua.table_from([v.encode() for v in value])
     ngx = engine.lua.globals()[b'ngx']
     ngx[b'var'][b'request_uri'] = (uri or route['uri']).encode()
     ngx[b'var'][b'ouf_source_api_tls_verified'] = b'1' if tls else b'0'
@@ -285,17 +294,19 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
         validator = Draft7Validator(plugins['request-validation']['body_schema'])
         core[b'schema'] = engine.lua.table_from({b'check': lambda *_: validator.is_valid(json.loads(engine.body))})
     engine.lua.globals()[b'OWNER'] = OWNER_KEY.encode()
-    engine.lua.execute(b"os.getenv=function(name) if name=='OWNER' then return OWNER else return TEST_KEY end end")
+    engine.lua.execute(b"os.getenv=function(name) if name=='OWNER' or name=='OWNER_KEY' then return OWNER end return TEST_KEY end")
     original = engine.body
     if 'request-validation' in plugins and route['labels'].get('ouf-caller'):
         if not validator.is_valid(json.loads(original)):
             raise lua.Denied(400)
-    execute(engine, route, ('serverless-pre-function', 'serverless-post-function'))
+    execute(engine, route, ('serverless-pre-function', 'serverless-post-function'),
+            reencode='request-validation' in plugins and route['labels']['ouf-mediation'] == 'row-model-v2')
     assert engine.body == original
     return engine
 
 
-def delegated(routes, action, args, *, corrupt=False, scope=None, tenant=TENANT, result_limit=1048576, **options):
+def delegated(routes, action, args, *, corrupt=False, scope=None, tenant=TENANT, result_limit=1048576,
+              client=MCP, **options):
     route = routes[True]['row-model-' + action]
     read = action in ('read', 'reconcile')
     cap = 'ouf.source.api.' + ('read' if read else 'prepare')
@@ -310,7 +321,7 @@ def delegated(routes, action, args, *, corrupt=False, scope=None, tenant=TENANT,
     headers = {'X-OUF-Delegation': proof, 'X-OUF-Source-Api-Receipt': 'forged',
                'X-Correlation-ID': body['CorrelationID'], 'Idempotency-Key': body['IdempotencyKey'],
                'X-Tool-Attempt-ID': body['AttemptID']}
-    engine = mediate(route, dict(lua.workload(), tenant_id=tenant), body, headers, **options)
+    engine = mediate(route, dict(lua.workload(), tenant_id=tenant, azp=client), body, headers, **options)
     assert b'authorization' not in engine.headers and b'x-ouf-delegation' not in engine.headers
     receipt = verify_binding(engine.headers[b'x-ouf-source-api-receipt'].decode(), OWNER_KEY.encode(),
                              'ouf-source-api-owner-v1', 'bad')

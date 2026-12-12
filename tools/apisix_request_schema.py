@@ -11,6 +11,7 @@ from tools.mcp_dispatch_contract import (
 def verify_dispatch_arguments(resources):
     """Check every released execute route against its declaration, including nested constraints."""
     from tools.release_family_read_operations_mcp import ROUTES, arguments as read_arguments
+    from tools.release_family_row_model import MANAGED_REVIEW, managed_arguments
     from tools.release_family_source_api import NOTICE_READ_ID, REVISION_ID, dispatch_declarations, schema_change_revision_arguments
     schema_change = any(item['id'] == NOTICE_READ_ID for item in resources)
     source_api = dispatch_declarations(schema_change=schema_change) if any(
@@ -61,6 +62,10 @@ def verify_dispatch_arguments(resources):
         expected = inline_dispatch_schema({'properties': {'Arguments': envelope_refs(arguments)}})
         actual = schema['properties']['Arguments']
         expected_args = expected['properties']['Arguments']
+        if route_id == MANAGED_REVIEW:
+            if capability != 'ouf.managed-source.onboarding.review.prepare':
+                raise ValueError(f'{route_id}: unexpected managed review capability')
+            expected_args = managed_arguments(expected_args)
         if schema_change and route_id == REVISION_ID:
             expected_args = schema_change_revision_arguments(expected_args)
         if json.dumps(actual, sort_keys=True) != json.dumps(expected_args, sort_keys=True):

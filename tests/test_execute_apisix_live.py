@@ -820,7 +820,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             profile.update({'gateway.rowModel.catalogMethod': 'GET', 'gateway.rateLimits.rowModel.count': 12,
                             'gateway.rateLimits.rowModel.timeWindowSeconds': 60})
             if includes_v2:
-                row_ids.extend('row-model-' + name for name in ('reconcile', *V2_ROUTES))
+                row_ids.extend('row-model-' + name for name in ('reconcile', 'managed-review-prepare', *V2_ROUTES))
                 profile.pop('gateway.rowModel.catalogMethod')
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
         includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
@@ -895,7 +895,8 @@ def test_real_apisix_oidc_delegation_and_execute():
         doc['routes'].extend((fetch, wrong_name))
         probes[FETCH_PATH] = source_stack[1].body({'resource': 'COLLECTIONS'})
         probes.update({route['uri']: {} for route in conversation if route['id'].startswith('source-api-control-')})
-        changed_routes = {route['uri']: route for route in release if route.get('uri') in wave2_dispatch}
+        changed_routes = {route['uri']: route for route in release if route.get('uri') in wave2_dispatch
+                          and route['id'] not in row_ids}
         assert changed_routes.keys() == wave2_dispatch.keys()
         if bundle_dir:
             # Qualify the rest of the JSON dispatch materializers alongside the release artifact.
