@@ -45,12 +45,12 @@ def uid():
 
 
 def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, batch=True, exchange=False,
-                   overrides=None):
+                   overrides=None, periodic_lots=False):
     directory = tmp_path_factory.mktemp('bundle')
     args = ('1' * 40, '.github/workflows/ci.yml', '11')
     generate(directory, *args, include_analysis_batch_start=batch,
              include_source_api_conversation=conversation, include_row_model=enabled, include_row_model_v2=v2,
-             include_row_model_exchange=exchange)
+             include_row_model_exchange=exchange, include_periodic_lots=periodic_lots)
     installation = dict(lua.INSTALL, installationId='fixture', revision='1')
     profile = {**ci_profile(installation, 18080), **source_api_profile(18080),
                BATCH_START_KEY: 'START', 'gateway.sourceApi.internalHost': 'private-host',

@@ -19,6 +19,7 @@ from tools.release_family_row_model import RAW_ID, exchange_resources
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = '.github/workflows/ci.yml'
 EXCHANGE = 'OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE'
+PERIODIC = 'OUF_GATEWAY_INCLUDE_PERIODIC_LOTS'
 RUN_ID = '55'
 FILES = ('bundle.json', 'manifest.json', 'SHA256SUMS')
 
@@ -37,7 +38,9 @@ def workflow_packager(tmp_path_factory):
     step, = (step for step in steps if step.get('name') == 'Generate Gateway release bundle from the tested checkout')
     assert step['env'][EXCHANGE] == '${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE }}'
 
-    def run(value=None, *, v2=False):
+    assert step['env'][PERIODIC] == '${{ vars.OUF_GATEWAY_INCLUDE_PERIODIC_LOTS }}'
+
+    def run(value=None, *, v2=False, periodic=None):
         runner_temp = tmp_path_factory.mktemp('candidate')
         env = {key: value for key, value in os.environ.items() if key not in step['env']}
         env.update(RUNNER_TEMP=runner_temp.as_posix(), GITHUB_RUN_ID=RUN_ID,
@@ -46,6 +49,8 @@ def workflow_packager(tmp_path_factory):
             env['OUF_GATEWAY_INCLUDE_ROW_MODEL_V2'] = 'true'
         if value is not None:
             env[EXCHANGE] = value
+        if periodic is not None:
+            env[PERIODIC] = periodic
         script = 'python3() { "$PACKAGING_TEST_PYTHON" -B "$@"; }\n' + step['run']
         result = subprocess.run([bash, '--noprofile', '--norc', '-e', '-c', script],
                                 cwd=ROOT, env=env, capture_output=True, check=False)

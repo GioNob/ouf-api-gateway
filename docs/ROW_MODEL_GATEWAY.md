@@ -9,6 +9,7 @@ The Gateway signs the HUMAN start and mediates calls between owners. MCP must ob
 | `OUF_GATEWAY_INCLUDE_ROW_MODEL` | Unset. Only the literal `true` passes `--include-row-model` to the release generator. |
 | `OUF_GATEWAY_INCLUDE_ROW_MODEL_V2` | Unset. Literal `true` adds `--include-row-model-v2` for dual private mediation. It grants no start authority. |
 | `OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE` | Non-secret CI string. Unset, empty or literal `false` leaves exchange off. Literal `true` passes `--include-row-model-exchange` and requires v2. Any other value fails packaging. |
+| `OUF_GATEWAY_INCLUDE_PERIODIC_LOTS` | Non-secret CI string. Unset, empty or literal `false` leaves the scheduler routes out. Only literal `true` passes `--include-periodic-lots`. Other values fail packaging. Both v2 and exchange must already be selected. |
 | `--include-row-model` | Off. The bundle adds seven private routes and enables the signed start on authenticated MCP ingress. The standalone execute materializer supports the ingress portion with `--analysis-start-key-env`. Fetch and D-109 conversation have independent release flags. |
 | `rowModelEnabled` | Optional boolean, false in the absence of a setting in `ouf.analysis.batch.installation.v2`. Controls new starts and fresh issue proofs. |
 | `gateway.rowModel.catalogMethod` | The v1-only installation selects GET or POST. Use POST with an empty body for Semantic. The dual profile fixes POST. |
@@ -18,6 +19,7 @@ The Gateway signs the HUMAN start and mediates calls between owners. MCP must ob
 |---|---|---|
 | D-081 candidate bundle with exchange selected | Existing `bundle.json`, `manifest.json` and `SHA256SUMS`. Includes 18 private routes and the private binding of the existing RAW route. Contains route policies and installation placeholders, including secret reference placeholders. Contains no secret values. | Preserve the three files together with the source commit, workflow run and trusted bundle digest. Verify the saved candidate offline before handing it to Deploy. Restore from the saved predecessor bundle and its matching profile through the approved Deploy process. Drain or isolate pending work first. |
 | Exchange switch and private installation bindings | CI boolean string and profile values for private host, upstream hosts and ports, issuer, audience, discovery, workload clients, DER certificate pins and quotas. Includes the existing OIDC secret reference. | Record the switch with the build provenance and capture the versioned profile and certificate pins in installation custody. Restore the matching profile with current trust evidence and resolve the OIDC reference from custody. Require the complete profile and current IAM grants before admitting traffic. |
+| Periodic overlay on the D-081 archive and exchange bindings | Eight POST policies and two restricted GET policies in the same three files. Uses the exchange profile plus the configured `gateway.sourceApi.fetchScope`. The archive contains placeholders, including the OIDC reference, and no secret values, jobs or proofs. | Capture all three switches, the archive, trusted digest, inventory and matching profile version. Stop new slots, drain or isolate pending work and preserve revocation, ACK and reconciliation before restoring the predecessor with its profile. Recheck current trust and IAM before reopening. |
 
 Use the existing installation's internal source host, issuer, audience, OIDC discovery, workload clients, independent signing key references and owner service bindings and ports. Require three distinct client identities from `iam.workloadClients.onboarding`, `iam.workloadClients.semantic` and `iam.workloadClients.mcpServer`. Restrict access to the private data plane. Use the verified HTTPS upstream profile from [source API mediation](SOURCE_API_ADAPTER.md) with trust covering both owners and matching service names. The guard requires the NGINX TLS verification marker. Never derive it from a client header.
 
@@ -99,6 +101,58 @@ v2. The signed start, source API, conversation and handoff outcome options keep
 their existing controls. The periodic-lot profile is a separate opt-in in C7.
 Keep the profile closed until the installed artifact and owner grants are verified.
 
+### Periodic private calls (C1–C5, C7)
+
+For the periodic candidate, append `--include-periodic-lots` to the v2 and
+exchange generation command below. Run the same `verify-exchange` command.
+Expect 26 inventory entries plus the existing RAW binding. With the switch
+off expect 18 plus RAW. The eight additions are POSTs under `/api/internal/v1/`.
+
+| Relative path | SERVICE caller | Only token scope | Max request bytes |
+|---|---|---|---:|
+| `udp/mapping-compatibility/installed/ONBOARDING` | Onboarding | `ouf.udp.lot.onboarding.installed.read` | 4096 |
+| `udp/mapping-compatibility/installed/AUTHORIZATION` | Authorization | `ouf.udp.lot.authorization.installed.read` | 4096 |
+| `udp/lot-head/INGESTION` | Ingestion | `ouf.udp.lot.ingestion.head.read` | 4096 |
+| `udp/lot-head/ONBOARDING` | Onboarding | `ouf.udp.lot.onboarding.head.read` | 4096 |
+| `udp/lot-head/AUTHORIZATION` | Authorization | `ouf.udp.lot.authorization.head.read` | 4096 |
+| `ingestion/lot-preflights` | Onboarding | `ouf.ingestion.lot-preflight.write` | 65536 |
+| `onboarding/lot-grants` | Ingestion | `ouf.onboarding.lot-grant.request` | 65536 |
+| `onboarding/source-api/run-receipts/{sourceId}` | Ingestion | `ouf.source.api.run-receipt.report` | 65536 |
+
+Use the existing private host and six distinct exchange workload identities
+and certificate pins. Source fetch keeps its own scope and release switch.
+The periodic option alone grants no fetch, start or public MCP access.
+Use these channels only for an authorized API_SCHEMA, PULL, v2, FULL_SNAPSHOT
+practice. Owners verify eligibility, installation, time and live authority.
+The Gateway compares the incoming DER certificate to the caller pin. Ingestion
+separately verifies the Gateway certificate named in the preflight against
+its authenticated connection. The receipt carries its source on the path.
+Onboarding must resolve its publication and verify tenant and source.
+
+POSTs have no query. The five UDP reads carry no idempotency key. For
+INSTALLED send tenant, sourceId, bundleRef, candidateHash and the UDP
+attestationRef UUID. Both callers independently require those five fields
+and `state: "INSTALLED"` in the authenticated reply. CHECK, INSTALL ACK and
+event lookup do not prove installation. For head, request scope and
+partitionKey. An unavailable or denied head never proves sequence zero.
+
+The three writes require `Idempotency-Key` equal to the RowJson hash of
+the closed request. The Gateway restores the original bytes. Owners retain
+logical slot deduplication and reconcile uncertain commits. Ingestion reads
+both existing decision GETs with one exact scope each and the same literal
+`scopeHash` (64 lowercase hex digits, no prefix). It must verify the two
+producers, current vetoes and the same immutable grant hash before use.
+Keep those checks active through checkpoint reconciliation.
+
+As for exchange, `ouf-owner-response-limit` declares the owner bound.
+Onboarding enforces 1 MiB before returning the grant, receipt or either
+decision. Require explicit 413 on overflow and a bounded reader. Gateway
+passes status, body and Retry-After with no cache or upstream retry. It
+does not validate proofs or buffer response bodies to enforce the owner
+limit. Leave the feature off until the composed exercise demonstrates
+those controls, including current authority after an outage. No Gateway
+SQL migration, durable retry worker or new incident store is involved.
+
 ### Offline packaging and inventory
 
 From one checkout, use the same release options for both directories, then add
@@ -125,8 +179,8 @@ matches the private v2 and exchange resources and RAW binding against the local
 route family. The expected digest binds the complete `bundle.json`. The offline
 report does not authenticate the CI run or establish installed readiness.
 
-The JSON inventory lists the 8 deliveries, 8 lookups and 2 GETs sorted by route
-ID, plus a separate `raw` entry with its negotiated header. It includes the source
+The JSON inventory lists the 8 deliveries, 8 lookups, 2 GETs and any selected
+periodic POSTs sorted by route ID, plus a separate `raw` entry with its negotiated header. It includes the source
 commit, digests of the bundle, manifest and resource list, and a digest for each
 listed resource. `exchangeSha256` is SHA-256 over the canonical Gateway JSON of
 the object containing `routes` and `raw`. The per-resource digest uses the full
@@ -231,6 +285,19 @@ optional routes through approved Deploy. Keep the previous profile for v1.
 | Authenticated SCHEMA transport | Existing `source_api_adapter.py` | Two SCHEMA responses, exact bytes, fixed native READY pin, different projection hashes and denied altered request |
 
 The tests use synthetic peers and the shared [contract](../contracts/ouf.row-model.v1/CONTRATTO.md). They do not establish live APISIX, IAM, certificate, owner persistence or end-to-end outage behavior. No ITEMS call or run belongs to this flow.
+
+For task 56, run `python -B -m pytest -p no:cacheprovider tests/test_row_model_periodic.py`.
+The [synthetic C8 fixture](../tests/fixtures/row-model-periodic.json) supplies
+30 independent expected digests. The suite checks private routing, caller and
+certificate swaps, exact scopes and nested identity (PET-gateway-005),
+original requests and zero proxy retries (PET-gateway-043), and rejection of
+HUMAN credentials on scheduler routes (PET-gateway-047). Set
+`OUF_APISIX_LIVE_TEST=1` with the local APISIX test image to include the
+two isolated routing cases. They use no network outside container loopback
+and check denial without upstream trust and absence on a second host.
+They cannot establish authenticated success. Supply the actual run ID,
+candidate digest and exercise results to the matrix coordinator before
+claiming qualification.
 
 | PET ID | CI or offline evidence | Exercise or operational evidence still needed |
 |---|---|---|

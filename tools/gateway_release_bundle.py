@@ -22,7 +22,9 @@ from tools.release_family_onboarding_rest import materialize as onboarding_rest
 from tools.release_family_module_api import module_api_routes
 from tools.release_family_read_operations_mcp import materialize as read_operations
 from tools.release_family_public_mcp import public_mcp_resources
-from tools.release_family_row_model import RAW_ID, bind_row_model_raw, exchange_resources, row_model_resources
+from tools.release_family_row_model import (
+    RAW_ID, bind_row_model_raw, exchange_resources, periodic_resources, row_model_resources,
+)
 from tools.release_family_ths_pages import materialize as ths_pages
 from tools.materialize_managed_file_mcp import materialize as managed_file
 from tools.materialize_onboarding_review import RECOVERY_PAGE_ID, RUN_ROUTES, materialize as onboarding_review
@@ -348,7 +350,7 @@ def validate_provenance(source_commit, workflow_path, run_id):
         raise ValueError('expected numeric workflow run ID')
 
 
-def verify_exchange(output, expected_bundle_sha256=None):
+def verify_exchange(output, expected_bundle_sha256=None, *, periodic_lots=None):
     """Verify the packaged exchange against the trusted checkout and inventory it."""
     payload = (output / 'bundle.json').read_bytes()
     manifest_payload = (output / 'manifest.json').read_bytes()
@@ -383,12 +385,21 @@ def verify_exchange(output, expected_bundle_sha256=None):
     base = release_resources()
     bind_row_model_raw(installation, base)
     raw, = (resource for resource in base if resource['id'] == RAW_ID)
+    routes = {resource['id']: resource for resource in resources if resource['kind'] == 'routes'}
+    periodic_ids = {'row-model-' + action for action, _, _ in periodic_resources()}
+    if periodic_lots is None:
+        periodic_lots = bool(periodic_ids & routes.keys())
     expected_routes = {resource['id']: resource for resource in
-                       row_model_resources(installation, base, v2=True, exchange=True)}
+                       row_model_resources(installation, base, v2=True, exchange=True, periodic_lots=periodic_lots)}
     exchange_ids = {'row-model-' + action for action, _, _ in exchange_resources()}
     if len(exchange_ids) != 18 or not exchange_ids <= expected_routes.keys():
         raise ValueError('incomplete exchange route definitions')
-    routes = {resource['id']: resource for resource in resources if resource['kind'] == 'routes'}
+    if len(periodic_ids) != 8 or periodic_ids & exchange_ids or (periodic_lots and not periodic_ids <= expected_routes.keys()):
+        raise ValueError('incomplete periodic route definitions')
+    if periodic_lots:
+        exchange_ids.update(periodic_ids)
+    if {key for key in routes if key.startswith('row-model-')} - expected_routes.keys():
+        raise ValueError('unexpected row-model route in release')
     for expected in [raw, *expected_routes.values()]:
         route_id = expected['id']
         if route_id not in routes:
@@ -412,9 +423,11 @@ def verify_exchange(output, expected_bundle_sha256=None):
 def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
              include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
              include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
-             include_row_model_exchange=False):
-    if type(include_row_model_exchange) is not bool or type(include_row_model_v2) is not bool:
-        raise ValueError('row-model exchange and v2 options must be booleans')
+             include_row_model_exchange=False, include_periodic_lots=False):
+    if any(type(flag) is not bool for flag in (include_row_model_exchange, include_row_model_v2, include_periodic_lots)):
+        raise ValueError('row-model exchange, periodic and v2 options must be booleans')
+    if include_periodic_lots and not (include_row_model_exchange and include_row_model_v2):
+        raise ValueError('--include-periodic-lots requires --include-row-model-v2 and --include-row-model-exchange')
     if include_row_model_exchange and not include_row_model_v2:
         raise ValueError('private exchange requires --include-row-model-v2')
     validate_provenance(source_commit, workflow_path, run_id)
@@ -425,8 +438,9 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     if include_source_api_conversation or include_schema_change:
         resources.extend(list(conversation_resources(installation, resources, schema_change=include_schema_change)))
     if include_row_model or include_row_model_v2:
-        resources.extend(list(row_model_resources(installation, resources, v2=include_row_model_v2,
-                                                  exchange=include_row_model_exchange)))
+        resources.extend(list(row_model_resources(
+            installation, resources, v2=include_row_model_v2, exchange=include_row_model_exchange,
+            periodic_lots=include_periodic_lots)))
     if include_row_model_exchange:
         bind_row_model_raw(installation, resources)
     if include_schema_change:
@@ -459,7 +473,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         for name, content in [('bundle.json', payload), ('manifest.json', manifest_payload), ('SHA256SUMS', sums)]:
             (staged / name).write_bytes(content)
         if include_row_model_exchange:
-            verify_exchange(staged, manifest['bundleSha256'])
+            verify_exchange(staged, manifest['bundleSha256'], periodic_lots=include_periodic_lots)
         for name in ('bundle.json', 'manifest.json', 'SHA256SUMS'):
             (staged / name).replace(output / name)
 
@@ -498,7 +512,11 @@ def main():
                         help='publish the private v1/v2 routes without enabling new signed starts')
     parser.add_argument('--include-row-model-exchange', action='store_true',
                         help='requires --include-row-model-v2 (18 private routes and RAW negotiation)')
+    parser.add_argument('--include-periodic-lots', action='store_true',
+                        help='add eight private scheduler routes to the v2 exchange profile')
     args = parser.parse_args()
+    if args.include_periodic_lots and not (args.include_row_model_exchange and args.include_row_model_v2):
+        parser.error('--include-periodic-lots requires --include-row-model-v2 and --include-row-model-exchange')
     if args.include_row_model_exchange and not args.include_row_model_v2:
         parser.error('--include-row-model-exchange requires --include-row-model-v2')
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
@@ -507,7 +525,7 @@ def main():
              include_handoff_outcome_read=args.include_handoff_outcome_read,
              include_schema_change=args.include_schema_change, include_analysis_batch_start=args.include_analysis_batch_start,
              include_row_model=args.include_row_model, include_row_model_v2=args.include_row_model_v2,
-             include_row_model_exchange=args.include_row_model_exchange)
+             include_row_model_exchange=args.include_row_model_exchange, include_periodic_lots=args.include_periodic_lots)
 
 
 if __name__ == '__main__':

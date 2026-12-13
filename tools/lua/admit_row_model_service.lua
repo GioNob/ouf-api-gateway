@@ -42,6 +42,99 @@ else
     elseif client ~= labels['ouf-' .. caller .. '-workload'] then return fail(403) end
 end
 
+-- BEGIN PERIODIC
+-- This section is packaged only on the C1 POSTs and their two decision GETs.
+local fetch = labels['ouf-fetch-scope']
+if labels['ouf-mediation'] ~= 'row-model-v2' or not text(labels['ouf-authorization-workload'])
+    or not text(fetch) or fetch:find('%s') or fetch == labels['ouf-capability'] then return fail(503) end
+if claims.scope ~= labels['ouf-capability'] then return fail(403) end
+if method == 'POST' then
+    local uri = ngx.var.request_uri
+    if action == 'run-receipt' then
+        if not ngx.re.find(uri, route.vars[1][3], 'j') or uri:find('/%.%.?$') then return fail(400) end
+        if uri:match('([^/]+)$') ~= claims.source_id then return fail(403) end
+    elseif uri ~= route.uri then return fail(400) end
+
+    -- Require the original bytes and closed document saved before request-validation.
+    local doc, body = ctx.ouf_row_document, ctx.ouf_row_body
+    if not doc or not body then return fail(503) end
+    if type(headers['content-type']) ~= 'string'
+        or headers['content-type']:match('^%s*([^;%s]+)') ~= 'application/json'
+        or not ngx.re.find(body, [[\A.*\z]], 'jsu') then return fail(400) end
+    local function bound(scope)
+        return scope.tenant == claims.tenant_id and scope.sourceId == claims.source_id
+    end
+    if (doc.tenant and not bound(doc)) or (doc.scope and not bound(doc.scope))
+        or (doc.lot and (not bound(doc.lot.scope) or not bound(doc.base.scope)))
+        or (doc.onboardingClient and doc.onboardingClient ~= labels['ouf-onboarding-workload']) then
+        return fail(403)
+    end
+    local key = headers['idempotency-key']
+    if labels['ouf-exchange'] == 'periodic-write' then
+        -- Reject numeric aliases before hashing. Escaped quotes must not end a string.
+        local tokens = body:gsub('\\.', ''):gsub('"[^"]*"', '')
+        for token in tokens:gmatch('[^%s{}:,]+') do
+            if token ~= 'true' and token ~= 'null' and token ~= '0' and token ~= '-0'
+                and not token:match('^[1-9]%d*$') then return fail(400) end
+        end
+        -- RowJson over these closed objects only. Keys are ASCII, no arrays or floats.
+        -- Use required names so the four nulls at origin always participate in H.
+        local escapes = {['"']='\\"', ['\\']='\\\\', ['\b']='\\b', ['\f']='\\f',
+                         ['\n']='\\n', ['\r']='\\r', ['\t']='\\t'}
+        local function quote(s)
+            return '"' .. s:gsub('[%z\1-\31"\\]', function(c)
+                return escapes[c] or string.format('\\u%04x', c:byte())
+            end) .. '"'
+        end
+        local function canonical(value, schema)
+            if value == nil or value == cjson.null then return 'null' end
+            if type(value) == 'string' then return quote(value) end
+            if type(value) == 'boolean' then return tostring(value) end
+            if type(value) == 'number' then return value == 0 and '0' or string.format('%.0f', value) end
+            local fields = {}
+            for _, name in ipairs(schema.required) do
+                fields[#fields+1] = quote(name) .. ':' .. canonical(value[name], schema.properties[name])
+            end
+            table.sort(fields)
+            return '{' .. table.concat(fields, ',') .. '}'
+        end
+        local function hash(raw)
+            local digest = require('resty.openssl.digest').new('sha256')
+            local result = digest and digest:final(raw)
+            if not result then return fail(503) end
+            return 'sha256:' .. require('resty.string').to_hex(result)
+        end
+        local schema = route.plugins['request-validation'].body_schema
+        if not same(key, hash(canonical(doc, schema))) then return fail(400) end
+        if action == 'lot-preflight' then
+            if doc.expiresAt ~= doc.attestationExpiresAt then return fail(400) end
+        elseif action == 'lot-grant' then
+            local lot, base = doc.lot, doc.base
+            for name, value in pairs(lot.scope) do
+                if base.scope[name] ~= value then return fail(403) end
+            end
+            if lot.partitionKey ~= base.partitionKey or lot.lotId == lot.ingestionRunId
+                or lot.sequenceNo ~= base.sequenceNo + 1 or lot.baseVisibleHash ~= base.visibleHash
+                or doc.commandHash ~= hash('{"lot":' .. canonical(lot, schema.properties.lot) .. '}') then
+                return fail(400)
+            end
+            for _, name in ipairs({'lotId', 'ingestionRunId', 'visibleHash', 'outcomeHash'}) do
+                if (base[name] == cjson.null) ~= (base.sequenceNo == 0) then return fail(400) end
+            end
+            if base.sequenceNo > 0 and base.visibleHash ~= hash('["visible",' .. quote(base.outcomeHash) .. ']')
+                then return fail(400) end
+        elseif action ~= 'run-receipt' then return fail(503) end
+    elseif key or caller:upper() ~= uri:match('/([^/]+)$') then return fail(400) end
+    -- request-validation may have reset Content-Length to its own encoding.
+    -- Restore the saved body and let NGINX compute the original length.
+    ngx.req.set_body_data(body)
+    for name in pairs(headers) do
+        if name ~= 'host' and name ~= 'content-length' and name ~= 'content-type'
+            and name ~= 'authorization' and name ~= 'idempotency-key' then ngx.req.clear_header(name) end
+    end
+    return
+end
+-- END PERIODIC
 if action == 'publication-active' or action == 'handoff-read' then
     -- Compare the raw target too. Reject aliases, extra segments and query overrides.
     if not ngx.re.find(ngx.var.request_uri, route.vars[1][3], 'j')
