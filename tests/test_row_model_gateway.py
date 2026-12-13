@@ -268,8 +268,13 @@ def test_revocation_remains_effective_after_restart(routes):
     assert peers.request('issue', issue) == peers.view
 
 
+def assert_private_host(route, internal='private-host', exchange='exchange.invalid'):
+    assert route['labels']['ouf-exposure'] == 'internal'
+    assert route['host'] == (exchange if route['id'] == 'row-model-handoff-read' else internal)
+
+
 def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=None, certificate=None):
-    assert route['labels']['ouf-exposure'] == 'internal' and route['host'] == 'private-host'
+    assert_private_host(route)
     assert route['upstream']['scheme'] == 'https' and route['upstream']['retries'] == 0
     plugins = route['plugins']
     if route.get('vars'):

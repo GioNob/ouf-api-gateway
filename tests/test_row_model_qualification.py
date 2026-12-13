@@ -2,6 +2,7 @@
 from copy import deepcopy
 import base64
 from contextlib import nullcontext
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import sqlite3
 import subprocess
 import sys
 from unittest.mock import Mock, patch
+from urllib.parse import unquote
 from zipfile import ZipFile
 
 import pytest
@@ -61,7 +63,7 @@ def test_profiles_and_anonymous_status(profiles, tmp_path_factory):
         with pytest.raises(Denied, match='401'):
             gw.execute(engine, endpoint, ('serverless-post-function',))
         for r in rows:
-            assert r['host'] == 'private-host' and r['labels']['ouf-exposure'] == 'internal'
+            gw.assert_private_host(r)
             assert not any(x in r['uri'].lower() for x in ('/items', '/runs', '/mcp'))
             assert r['upstream']['scheme'] == 'https' and r['upstream']['retries'] == 0
             assert r['upstream']['upstream_host'] != r['host']
@@ -169,7 +171,7 @@ def assert_channels(profile):
         routes.remove(route)
         plugins, labels = route['plugins'], route['labels']
         assert route['methods'] == [channel['method']]
-        assert route['host'] == 'private-host' and labels['ouf-exposure'] == 'internal'
+        gw.assert_private_host(route)
         assert route['upstream']['retries'] == 0 and route['upstream']['scheme'] == 'https'
         assert plugins['response-rewrite'] == {'headers': {'set': {'Cache-Control': 'no-store'}}}
         assert plugins['client-control']['max_body_size'] == channel['maxRequestBytes']
@@ -269,48 +271,116 @@ def test_ci_exchange_variants(tmp_path):
     assert len(digests) == 2
 
 
-@pytest.mark.parametrize('signed,exchange', [(False, False), (False, True), (True, True)])
-def test_handoff_read_hosts(tmp_path, signed, exchange):
-    """Compare the optional R2B read in a release and on the live gate's listener."""
-    args = ('1' * 40, '.github/workflows/ci.yml', '75')
+def handoff_get_routes(routes):
+    """Include even broader prefixes and literals anywhere under handoffs/."""
+    for route in routes.values():
+        if not route.get('status', 1) or 'GET' not in route.get('methods', ['GET']):
+            continue
+        for uri in route.get('uris') or [route['uri']]:
+            if uri.startswith(v2.POINT) or (uri.endswith('*') and v2.POINT.startswith(uri[:-1])):
+                yield route['id']
+                break
 
-    def release(name, dual, *, gate=False):
+
+def handoff_matches(routes, host, suffix, method='GET'):
+    """Evaluate every candidate before priority. APISIX uri is the decoded path."""
+    path = unquote(v2.POINT + suffix)
+    matches = []
+    for route in routes.values():
+        if not route.get('status', 1) or method not in route.get('methods', [method]):
+            continue
+        patterns = route.get('uris') or [route['uri']]
+        if not any(path.startswith(p[:-1]) if p.endswith('*') else path == p for p in patterns):
+            continue
+        if host not in route.get('hosts', [route.get('host', host)]):
+            continue
+        for field, op, value in route.get('vars', []):
+            if (field, op) == ('uri', '~~'):
+                if not re.search(value, path):
+                    break
+            elif (field, op) == ('host', '~='):
+                if host == value:
+                    break
+            else:
+                pytest.fail(f'Unhandled handoff selector {field} {op}')
+        else:
+            matches.append(route['id'])
+    return matches
+
+
+@pytest.mark.parametrize('signed,dual,exchange,historical', product([False, True], repeat=4))
+def test_handoff_read_hosts(tmp_path, signed, dual, exchange, historical):
+    args = ('1' * 40, '.github/workflows/ci.yml', '75')
+    private = 'row-model-handoff-read'
+    internal_host = 'private-host'
+    exchange_host = 'exchange.invalid'
+
+    def release(name, v2_enabled, exchange_enabled, *, gate=False):
         root = tmp_path / name
         gw.generate(root, *args, include_analysis_batch_start=True, include_source_api=gate,
-                    include_source_api_conversation=gate, include_handoff_outcome_read=True,
-                    include_row_model=dual and signed, include_row_model_v2=dual,
-                    include_row_model_exchange=dual and exchange)
-        return gw.resolve_routes(root, args, v2=dual, exchange=dual and exchange, overrides=RATE_PROFILE)
+                    include_source_api_conversation=gate, include_handoff_outcome_read=historical or gate,
+                    include_row_model=signed, include_row_model_v2=v2_enabled,
+                    include_row_model_exchange=exchange_enabled)
+        return gw.resolve_routes(root, args, v2=v2_enabled, exchange=exchange_enabled,
+                                 overrides=RATE_PROFILE if historical or gate else None)
 
-    def point_reads(profile):
-        return [r for r in profile.values() if r.get('uri') == v2.POINT + '*' and 'GET' in r['methods']]
+    if exchange and not dual:
+        with pytest.raises(ValueError, match='requires --include-row-model-v2'):
+            release('candidate', dual, exchange)
+        assert not (tmp_path / 'candidate').exists()
+        return
 
-    previous = release('historical', False)[HISTORIC_READ]
-    routes = release('dual', True)
-    private = routes['row-model-handoff-read']
-    historical = routes[HISTORIC_READ]
-    reads = point_reads(routes)
-    assert {r['id'] for r in reads} == {HISTORIC_READ, private['id']}
-    assert point_reads(release('gate', True, gate=True)) == reads
-    assert private['host'] == 'private-host' and private['priority'] == 1
-    assert 'host' not in historical and historical.get('priority', 0) == 0
-    assert all('hosts' not in r and r['methods'] == ['GET'] for r in reads)
-    target = v2.POINT + handoff_id('R1')
-    for route in reads:
-        selector = route['vars'][0]
-        assert selector[:2] == ['uri', '~~'] and re.fullmatch(selector[2], target)
-    # Both URI selectors accept the very same ID. Require disjoint host matches
-    # before priority is considered and preserve the entire original R2B policy.
-    assert historical['vars'] == previous['vars'] + [['host', '~=', private['host']]]
-    assert dict(historical, vars=previous['vars']) == previous
-    assert len(private['vars']) == 1
-    assert not re.fullmatch(private['vars'][0][2], v2.POINT + 'legacy-handoff')
-    assert re.fullmatch(historical['vars'][0][2], v2.POINT + 'legacy-handoff')
+    routes = release('candidate', dual, exchange)
+    expected_reads = ({HISTORIC_READ} if historical else set()) | ({private} if dual else set())
+    assert set(handoff_get_routes(routes)) == expected_reads
+    for name in expected_reads:
+        assert routes[name]['methods'] == ['GET'] and routes[name]['uri'] == v2.POINT + '*'
+        assert 'hosts' not in routes[name]
+    api_id = handoff_id('R1')
+    valid_api = [api_id, api_id.replace(':', '%3A')]
+    legacy = ['legacy-handoff', 'outcomes-1', 'api:', 'api:bad', 'api:' + 'A' * 64, api_id[:-1], api_id + '0']
+    for host in (internal_host, 'legacy.invalid', exchange_host):
+        for suffix in legacy + valid_api:
+            expected = [HISTORIC_READ] if historical else []
+            if dual and host == exchange_host:
+                expected = [private] if suffix in valid_api else []
+            assert handoff_matches(routes, host, suffix) == expected, (host, suffix)
+        for suffix in ('', 'outcomes', 'item;ignored', api_id + '/history', 'item%2Fchild'):
+            assert handoff_matches(routes, host, suffix) == [], (host, suffix)
+        assert handoff_matches(routes, host, api_id, 'POST') == []
+
+    if not dual:
+        return
+    assert routes[private]['host'] == exchange_host
+    # Compare the entire historical policy for every ID, including the gate
+    # which adds R2B even when the release did not request it.
+    gate = release('gate', True, exchange, gate=True)
+    assert set(handoff_get_routes(gate)) == {private, HISTORIC_READ}
+    assert gate[private] == routes[private]
+    if historical:
+        assert gate[HISTORIC_READ] == routes[HISTORIC_READ]
+    previous = release('baseline', False, False, gate=not historical)[HISTORIC_READ]
+    assert 'host' not in previous and 'hosts' not in previous
+    assert gate[HISTORIC_READ] == dict(previous, vars=previous['vars'] + [['host', '~=', exchange_host]])
+    target = v2.POINT + api_id
     v2.forward((None, routes), 'handoff-read', target=target)
+    for options in (dict(mtls=False), dict(certificate='udp')):
+        with pytest.raises(Denied, match='403'):
+            v2.forward((None, routes), 'handoff-read', target=target, **options)
     with pytest.raises(Denied, match='400'):
         v2.forward((None, routes), 'handoff-read', target=target, headers={'Idempotency-Key': 'idem'})
-    with pytest.raises(Denied, match='403'):
-        v2.forward((None, routes), 'handoff-read', target=target, mtls=False)
+    with pytest.raises(Denied, match='400'):
+        v2.forward((None, routes), 'handoff-read', target=target.replace(':', '%3A'))
+
+
+def test_handoff_read_coincident_hosts_fail_closed(tmp_path):
+    args = ('1' * 40, '.github/workflows/ci.yml', '75')
+    gw.generate(tmp_path, *args, include_row_model_v2=True, include_handoff_outcome_read=True)
+    routes = gw.resolve_routes(tmp_path, args, v2=True, exchange=False,
+                               overrides={**RATE_PROFILE, 'gateway.rowModel.exchangeHost': 'private-host'})
+    for suffix in ('legacy-handoff', handoff_id('R1')):
+        assert handoff_matches(routes, 'private-host', suffix) == []
+        assert handoff_matches(routes, 'legacy.invalid', suffix) == [HISTORIC_READ]
 
 
 def candidate():
@@ -885,6 +955,7 @@ def test_external_issuer_and_separate_hosts(tmp_path_factory):
     bindings = {name: (name + '.invalid', 31000+i) for i, name in enumerate(owners)}
     overrides = {'gateway.issuerUrl': issuer, 'caddy.oidcDiscoveryUrl': discovery,
                  'gateway.sourceApi.internalHost': 'mediation.invalid',
+                 'gateway.rowModel.exchangeHost': 'exchange-alt.invalid',
                  'gateway.rowModel.semanticOriginUrl': 'https://trusted-alt.invalid:9999',
                  **{'services.bindings.'+k: h for k, (h, _) in bindings.items()},
                  **{'services.ports.'+k: p for k, (_, p) in bindings.items()}}
@@ -896,7 +967,8 @@ def test_external_issuer_and_separate_hosts(tmp_path_factory):
             continue
         config = route['plugins']['openid-connect']
         assert config['claim_validator']['issuer']['valid_issuers'] == [issuer]
-        assert config['discovery'] == discovery and route['host'] == 'mediation.invalid'
+        assert config['discovery'] == discovery
+        gw.assert_private_host(route, 'mediation.invalid', 'exchange-alt.invalid')
         node, = route['upstream']['nodes']
         assert route['upstream']['upstream_host'] == node['host']
         seen.add((node['host'], node['port']))

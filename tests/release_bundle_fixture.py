@@ -347,6 +347,7 @@ def row_model_profile(*, v2, exchange):
     if not v2:
         return {**profile, 'gateway.rowModel.catalogMethod': 'GET'}
     profile['gateway.rowModel.semanticOriginUrl'] = 'https://trusted.invalid:9443'
+    profile['gateway.rowModel.exchangeHost'] = 'exchange.invalid'
     roles = ['onboarding', 'semantic', 'mcp', 'ingestion', 'udp']
     if exchange:
         profile['iam.workloadClients.authorization'] = 'test-authorization'

@@ -75,8 +75,8 @@ def test_v2_only_has_no_signed_start_or_public_extension(tmp_path_factory, route
     baseline = gw.release_routes(tmp_path_factory, False, conversation=False, batch=False)
     private = gw.release_routes(tmp_path_factory, False, conversation=False, v2=True, batch=False)
     assert {key: private[key] for key in baseline} == baseline
-    assert all(private[k]['host'] == 'private-host' and private[k]['labels']['ouf-exposure'] == 'internal'
-               for k in private.keys() - baseline.keys())
+    for k in private.keys() - baseline.keys():
+        gw.assert_private_host(private[k])
     assert sha256(MANIFEST.read_bytes()).hexdigest() == '9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee'
     assert b'rowModelBinding' not in MANIFEST.read_bytes()
     batch = gw.release_routes(tmp_path_factory, False, conversation=False)

@@ -36,7 +36,9 @@ Usare due eventi `pull_request` con lo stesso SHA di testa, per esempio apertura
 
 Dopo i controlli, confrontare `gateway-release-options-<runId>/gateway-release-options.json` con `manifest.json` di `gateway-release-bundle-<runId>` su `sourceCommit`, `workflowPath`, `runId` e `bundleSha256`. Il manifest CI elenca in `options` i flag passati al publisher. Il manifest di rilascio v3 mantiene il formato chiuso. Verificare `SHA256SUMS` e il Lua di `public-mcp-endpoint` in `bundle.json`. Il letterale è `local ROW_MODEL = false` in (a) e `local ROW_MODEL = true` in (b). Entrambe le varianti includono i 43 canali.
 
-La lettura storica R2B richiede separatamente `OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ=true`. Se manca, il gate APISIX la aggiunge solo al bundle di prova. Con v2 entrambe le letture accettano `GET /api/internal/v1/handoffs/api:<64 hex>`. Verificare che i client R2B usino un host interno distinto da `gateway.sourceApi.internalHost`. Su quest’ultimo il publisher riserva la lettura a row-model e impedisce il ripiego su R2B anche per ID fuori formato.
+La lettura storica R2B richiede separatamente `OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ=true`. Se manca, il gate APISIX la aggiunge solo al bundle di prova. Su `gateway.sourceApi.internalHost` verificare la lettura R2B sia di `legacy-handoff` sia di `api:<64 hex>`, anche con i due punti codificati.
+
+Con v2 configurare sempre `gateway.rowModel.exchangeHost`, anche se i 18 canali opzionali sono spenti. Entrambi i contratti accettano la stessa GET con ID API. Per la sola lettura puntuale row-model usare quindi un nome privato esatto, in minuscolo e distinto da tutti gli host storici, con mTLS. Su questo host gli ID fuori formato devono dare 404 senza ripiego su R2B. Se i due nomi coincidono, entrambe le letture restano bloccate su quel nome. Verificare la separazione dei listener prima dell’attivazione.
 
 ## Matrice dei confini
 
