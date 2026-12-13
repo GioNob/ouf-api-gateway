@@ -221,13 +221,13 @@ def ordered_resources(resources):
     return sorted(resources, key=lambda item: (RESOURCE_KINDS.index(item['kind']), item['id']))
 
 
-def check_public_retirement_value(literal, location, *, path=False):
-    # Only literal paths can contain dotted filenames. Never interpret a
-    # regex, authority or free-form metadata as a path.
+def check_public_retirement_value(literal, location, *, allow_dotted=False):
+    # Literal paths and resource IDs may contain dotted public names.
+    # Dots, underscores and other punctuation can also delimit an IPv4.
     dns = r'(?<![\w-])(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*(?![\w-]|\.[\w-])'
-    ipv4 = r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])'
+    ipv4 = r'(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)'
     if ('//' in literal or '\\' in literal or re.search(ipv4, literal)
-            or (not path and re.search(dns, literal, re.IGNORECASE))):
+            or (not allow_dotted and re.search(dns, literal, re.IGNORECASE))):
         raise ValueError(f'{location}: installation URL, domain or IP is not public retirement metadata')
     for token in re.findall(r'[a-fA-F0-9:]+', literal):
         if token.count(':') >= 2:
@@ -241,12 +241,12 @@ def check_public_retirement_value(literal, location, *, path=False):
 def check_public_path(value, location):
     if not re.fullmatch(r'/[A-Za-z0-9._~/-]*\*?', value):
         raise ValueError(f'{location}: invalid public retirement path')
-    check_public_retirement_value(value, location, path=True)
+    check_public_retirement_value(value, location, allow_dotted=True)
 
 
 def check_public_conditions(conditions, location):
-    # Closed subset of APISIX vars. Keep the two legacy URI regexes verbatim,
-    # including their UUID character classes. Never accept arbitrary PCRE.
+    # Preserve both legacy and governed UUID classes verbatim. The executor
+    # compares literal APISIX conditions, not equivalent regexes.
     for condition in conditions:
         if not isinstance(condition, list) or len(condition) != 3:
             raise ValueError(f'{location}: invalid public retirement condition')
@@ -258,7 +258,7 @@ def check_public_conditions(conditions, location):
                 check_public_path(value, location)
                 continue
             if operator == '~~' and re.fullmatch(
-                    r'\^/(?:[A-Za-z0-9_/-]|\[0-9A-Fa-f\]\{(?:4|8|12)\})+\$', value):
+                    r'\^/(?:[A-Za-z0-9_/-]|\[0-9(?:A-Fa-f|a-fA-F)\]\{(?:4|8|12)\})+\$', value):
                 check_public_retirement_value(value, location)
                 continue
         if operator == '==' and re.fullmatch(r'arg_[A-Za-z0-9_]+', name):
@@ -358,6 +358,7 @@ def load_retired_routes(path, resources):
         resource_id = entry['id']
         if not isinstance(resource_id, str) or not RESOURCE_ID.fullmatch(resource_id):
             raise ValueError(f'{location}: invalid retired route ID')
+        check_public_retirement_value(resource_id, f'{location}.id', allow_dotted=True)
         if resource_id in seen:
             raise ValueError(f'{location}: duplicate retired route ID: {resource_id}')
         if retired and resource_id < retired[-1]['id']:
@@ -374,6 +375,7 @@ def load_retired_routes(path, resources):
             continue
         if not isinstance(replacement, str) or replacement not in route_ids:
             raise ValueError(f'{location}: supersededBy must identify a routes resource in the bundle')
+        check_public_retirement_value(replacement, f'{location}.supersededBy', allow_dotted=True)
         route_vars = entry['vars']
         # The executor deletes only a live route whose vars equal these literal APISIX conditions.
         if (not isinstance(route_vars, list) or not route_vars

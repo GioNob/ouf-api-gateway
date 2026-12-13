@@ -113,12 +113,46 @@ MATCH = {'uri': '/old', 'uris': None, 'methods': ['POST'], 'host': None, 'hosts'
 OBSOLETE = {'kind': 'routes', 'id': 'old', 'supersededBy': None, 'reason': 'Unused route', 'match': MATCH}
 
 
+@pytest.mark.parametrize('case', ['retired-id', 'obsolete-id', 'filename', 'reason'])
+def test_retirement_ipv4_stops_generation(tmp_path, monkeypatch, case):
+    address = str(IPv4Address(bytes([192, 0, 2, 7])))
+    entry = {
+        'retired-id': RETIREMENT | {'id': address},
+        'obsolete-id': OBSOLETE | {'id': f'old_{address}'},
+        'filename': OBSOLETE | {'match': MATCH | {'uri': f'/docs/report.{address}.json'}},
+        'reason': OBSOLETE | {'reason': f'Removed endpoint {address}.'},
+    }[case]
+    assert_retirement_denied(tmp_path, monkeypatch, [entry], 'installation URL, domain or IP')
+
+
+def test_retirement_denies_ipv4_even_in_known_replacement_id(tmp_path):
+    address = str(IPv4Address(bytes([192, 0, 2, 7])))
+    config = tmp_path / 'retired.json'
+    config.write_text(json.dumps([RETIREMENT | {'supersededBy': address}]), encoding='utf-8')
+    with pytest.raises(ValueError, match='supersededBy.*installation URL, domain or IP'):
+        gateway_release_bundle.load_retired_routes(config, [{'kind': 'routes', 'id': address}])
+
+
+@pytest.mark.parametrize('hex_class', ['[0-9A-Fa-f]', '[0-9a-fA-F]'])
+def test_public_uuid_selector_is_preserved_verbatim(tmp_path, hex_class):
+    uuid = '-'.join(f'{hex_class}{{{size}}}' for size in (8, 4, 4, 4, 12))
+    variables = [['uri', '~~', f'^/api/trusted-human/v1/ingestion/runs/{uuid}$']]
+    entries = [RETIREMENT | {'id': 'execute-ouf.operations.summary', 'vars': variables},
+               OBSOLETE | {'match': MATCH | {'vars': variables}}]
+    config = tmp_path / 'retired.json'
+    config.write_text(json.dumps(entries), encoding='utf-8')
+    resources = [{'kind': 'routes', 'id': 'replacement', 'body': {'uri': '/current'}}]
+    replacement, obsolete = gateway_release_bundle.load_retired_routes(config, resources)
+    assert replacement['vars'] == obsolete['match']['vars'] == variables
+
+
 @pytest.mark.parametrize('obsolete', [False, True])
 @pytest.mark.parametrize('condition', [
     ['host', '~~', r'^private\.invalid$'],
     ['http_host', '~~', '^private[.]invalid$'],
     ['remote_addr', '~~', '^' + re.escape(str(IPv4Address(bytes([192, 0, 2, 7])))) + '$'],
     ['uri', '~~', r'^/private\.invalid$'],
+    ['uri', '~~', '^/legacy/[0-9a-fA-G]{8}$'],
     ['arg_query', '~~', r'^private\x2einvalid$'],
     ['uri', '==', '/ok', 'extra'],
     ['unknown', '==', 'value'],
