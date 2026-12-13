@@ -16,6 +16,11 @@ def outcome_resource(installation, predecessor):
     body = copy.deepcopy(write)
     body.update(name=ROUTE_ID, uri=PATH_PREFIX + '*', methods=['GET'], status=1,
                 vars=[['uri', '~~', '^' + PATH_PREFIX + r'(?!outcomes$)[^/;]+$']])
+    # Both readers accept api:<sha256>. Reserve the private host for v2,
+    # including malformed IDs that must never fall back to the R2B guard.
+    for item in predecessor:
+        if item['id'] == 'row-model-handoff-read':
+            body['vars'].append(['host', '~=', item['body']['host']])
     labels = body['labels']
     labels.pop('ouf-udp-workload', None)
     labels['ouf-ingestion-workload'] = installation('iam.workloadClients.ingestion')

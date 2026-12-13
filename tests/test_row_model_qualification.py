@@ -5,6 +5,7 @@ from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -18,6 +19,7 @@ import yaml
 from tests import test_row_model_gateway as gw, test_row_model_v2_gateway as v2
 from tests import test_source_api_conversation as source
 from tests.test_execute_delegation import Denied, Engine, human, workload
+from tests.test_release_family_handoff_outcomes import RATE_PROFILE, ROUTE_ID as HISTORIC_READ, handoff_id
 from tools import source_api_adapter as adapter
 from tools.analysis_batch_store import BatchMandateAudit
 from tools.mcp_dispatch_contract import MANIFEST
@@ -256,6 +258,7 @@ def test_ci_exchange_variants(tmp_path):
             options.append('--include-row-model')
         assert sorted(manifest['options']) == sorted(options)
         routes = gw.resolve_routes(bundle, (commit, workflow, run_id), v2=True, exchange=True)
+        assert HISTORIC_READ not in routes and 'row-model-handoff-read' in routes
         endpoint = routes.pop('public-mcp-endpoint')
         hooks = endpoint['plugins']['serverless-post-function']['functions']
         assert [line for hook in hooks for line in hook.splitlines() if 'local ROW_MODEL =' in line] == [
@@ -264,6 +267,50 @@ def test_ci_exchange_variants(tmp_path):
         private.append(routes)
     assert private[0] == private[1]
     assert len(digests) == 2
+
+
+@pytest.mark.parametrize('signed,exchange', [(False, False), (False, True), (True, True)])
+def test_handoff_read_hosts(tmp_path, signed, exchange):
+    """Compare the optional R2B read in a release and on the live gate's listener."""
+    args = ('1' * 40, '.github/workflows/ci.yml', '75')
+
+    def release(name, dual, *, gate=False):
+        root = tmp_path / name
+        gw.generate(root, *args, include_analysis_batch_start=True, include_source_api=gate,
+                    include_source_api_conversation=gate, include_handoff_outcome_read=True,
+                    include_row_model=dual and signed, include_row_model_v2=dual,
+                    include_row_model_exchange=dual and exchange)
+        return gw.resolve_routes(root, args, v2=dual, exchange=dual and exchange, overrides=RATE_PROFILE)
+
+    def point_reads(profile):
+        return [r for r in profile.values() if r.get('uri') == v2.POINT + '*' and 'GET' in r['methods']]
+
+    previous = release('historical', False)[HISTORIC_READ]
+    routes = release('dual', True)
+    private = routes['row-model-handoff-read']
+    historical = routes[HISTORIC_READ]
+    reads = point_reads(routes)
+    assert {r['id'] for r in reads} == {HISTORIC_READ, private['id']}
+    assert point_reads(release('gate', True, gate=True)) == reads
+    assert private['host'] == 'private-host' and private['priority'] == 1
+    assert 'host' not in historical and historical.get('priority', 0) == 0
+    assert all('hosts' not in r and r['methods'] == ['GET'] for r in reads)
+    target = v2.POINT + handoff_id('R1')
+    for route in reads:
+        selector = route['vars'][0]
+        assert selector[:2] == ['uri', '~~'] and re.fullmatch(selector[2], target)
+    # Both URI selectors accept the very same ID. Require disjoint host matches
+    # before priority is considered and preserve the entire original R2B policy.
+    assert historical['vars'] == previous['vars'] + [['host', '~=', private['host']]]
+    assert dict(historical, vars=previous['vars']) == previous
+    assert len(private['vars']) == 1
+    assert not re.fullmatch(private['vars'][0][2], v2.POINT + 'legacy-handoff')
+    assert re.fullmatch(historical['vars'][0][2], v2.POINT + 'legacy-handoff')
+    v2.forward((None, routes), 'handoff-read', target=target)
+    with pytest.raises(Denied, match='400'):
+        v2.forward((None, routes), 'handoff-read', target=target, headers={'Idempotency-Key': 'idem'})
+    with pytest.raises(Denied, match='403'):
+        v2.forward((None, routes), 'handoff-read', target=target, mtls=False)
 
 
 def candidate():

@@ -711,8 +711,8 @@ def test_real_apisix_oidc_delegation_and_execute():
         if path.split('?')[0] in R2B_CASES:
             headers.update({'X-OUF-Gateway-Verified': 'true', 'X-OUF-Tenant-ID': 'forged-tenant',
                             'X-OUF-Service-Principal': installation['ingestionServiceIdentity']})
-        if path == review_uri:
-            # Exercise the historical dispatch on a host distinct from private review.
+        if path == review_uri or path.startswith(HANDOFF_PREFIX):
+            # Historical clients use a different host. Private probes override it below.
             headers['Host'] = 'legacy.invalid'
         if bearer:headers['Authorization']='Bearer '+bearer
         headers.update(extra_headers or {})
@@ -980,6 +980,13 @@ def test_real_apisix_oidc_delegation_and_execute():
             check_owner_http(request, token)
             check_r2b_mixed_window(request, token, installation, exchange=includes_exchange)
             check_handoff_outcome_http(request, token, installation, handoff_replies, handoff_calls)
+            if includes_v2:
+                # The fixture's Idempotency-Key is forbidden on the private GET.
+                private = {'Host': profile['gateway.sourceApi.internalHost']}
+                before = len(handoff_calls)
+                assert request('GET', HANDOFF_PREFIX + 'api:' + 'a' * 64, extra_headers=private)[0] == 400
+                assert request('GET', HANDOFF_PREFIX + 'legacy-handoff', extra_headers=private)[0] == 404
+                assert len(handoff_calls) == before
             for uri, (owner, accepted, rejected) in wave2_dispatch.items():
                 schema = changed_routes[uri]['plugins']['request-validation']['body_schema']
                 route_id = changed_routes[uri]['id']

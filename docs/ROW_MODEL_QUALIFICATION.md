@@ -36,6 +36,8 @@ Usare due eventi `pull_request` con lo stesso SHA di testa, per esempio apertura
 
 Dopo i controlli, confrontare `gateway-release-options-<runId>/gateway-release-options.json` con `manifest.json` di `gateway-release-bundle-<runId>` su `sourceCommit`, `workflowPath`, `runId` e `bundleSha256`. Il manifest CI elenca in `options` i flag passati al publisher. Il manifest di rilascio v3 mantiene il formato chiuso. Verificare `SHA256SUMS` e il Lua di `public-mcp-endpoint` in `bundle.json`. Il letterale è `local ROW_MODEL = false` in (a) e `local ROW_MODEL = true` in (b). Entrambe le varianti includono i 43 canali.
 
+La lettura storica R2B richiede separatamente `OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ=true`. Se manca, il gate APISIX la aggiunge solo al bundle di prova. Con v2 entrambe le letture accettano `GET /api/internal/v1/handoffs/api:<64 hex>`. Verificare che i client R2B usino un host interno distinto da `gateway.sourceApi.internalHost`. Su quest’ultimo il publisher riserva la lettura a row-model e impedisce il ripiego su R2B anche per ID fuori formato.
+
 ## Matrice dei confini
 
 Tutte le righe private usano il profilo duale. Le identità SERVICE richiedono client distinto, scope specifico, tenant e mTLS. HUMAN delegato richiede MCP, contesto HUMAN e ricevuta su metodo, path, capability e SHA-256 dei byte. Gli scope esatti e i prefissi sono nella [tabella delle rotte](ROW_MODEL_GATEWAY.md). Gli esiti indicano i controlli locali su Python/Lua e controparti simulate. **Nativa APISIX/IAM da eseguire per ogni riga.**
