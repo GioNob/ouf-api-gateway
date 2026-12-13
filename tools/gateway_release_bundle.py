@@ -242,17 +242,29 @@ def check_public_retirement_value(value, location):
             raise ValueError(f'{location}: installation IPv6 address is not public retirement metadata')
 
 
-def retirement_selector(body):
+def route_selector(body):
     uris = set(body.get('uris') or [])
     if body.get('uri'):
         uris.add(body['uri'])
     host_values = list(body.get('hosts') or [])
     if body.get('host'):
         host_values.append(body['host'])
-    # A projected or wildcard host cannot prove two public selectors disjoint.
+    # A projected or wildcard host cannot prove two selectors disjoint.
     hosts = {host.lower() for host in host_values} if all(
         isinstance(host, str) and '*' not in host for host in host_values) else set()
     return uris, set(body.get('methods') or []), hosts
+
+
+def selectors_overlap(left, right):
+    uris, methods, hosts = left
+    other_uris, other_methods, other_hosts = right
+    if methods and other_methods and methods.isdisjoint(other_methods):
+        return False
+    if hosts and other_hosts and hosts.isdisjoint(other_hosts):
+        return False
+    # An APISIX trailing wildcard can cover the same request as a literal URI.
+    return any(a == b or (a.endswith('*') and b.startswith(a[:-1])) or (b.endswith('*') and a.startswith(b[:-1]))
+               for a in uris for b in other_uris)
 
 
 def check_obsolete_route(match, resources, location):
@@ -272,18 +284,9 @@ def check_obsolete_route(match, resources, location):
         if match[field] is not None and type(match[field]) is not kind:
             raise ValueError(f'{location}: invalid type for match.{field}')
 
-    uris, methods, hosts = retirement_selector(match)
+    selector = route_selector(match)
     for resource in resources:
-        if resource['kind'] != 'routes':
-            continue
-        other_uris, other_methods, other_hosts = retirement_selector(resource['body'])
-        if methods and other_methods and methods.isdisjoint(other_methods):
-            continue
-        if hosts and other_hosts and hosts.isdisjoint(other_hosts):
-            continue
-        # An APISIX trailing wildcard can cover the same request as a literal URI.
-        if any(a == b or (a.endswith('*') and b.startswith(a[:-1])) or (b.endswith('*') and a.startswith(b[:-1]))
-               for a in uris for b in other_uris):
+        if resource['kind'] == 'routes' and selectors_overlap(selector, route_selector(resource['body'])):
             raise ValueError(f'{location}: obsolete selector overlaps bundle route {resource["id"]}')
 
 
@@ -406,6 +409,15 @@ def verify_exchange(output, expected_bundle_sha256=None, *, periodic_lots=None):
             raise ValueError(f'missing private release route: {route_id}')
         if canonical(routes[route_id]) != canonical(expected):
             raise ValueError(f'unexpected private release route: {route_id}')
+
+    protected = {key: route_selector(routes[key]['body']) for key in sorted(exchange_ids | {RAW_ID})}
+    for route_id, route in routes.items():
+        if route_id in protected:
+            continue
+        selector = route_selector(route['body'])
+        for private_id, private_selector in protected.items():
+            if selectors_overlap(selector, private_selector):
+                raise ValueError(f'release route {route_id} overlaps private release route: {private_id}')
 
     def describe(resource):
         body = resource['body']

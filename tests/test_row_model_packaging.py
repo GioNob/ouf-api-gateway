@@ -59,14 +59,27 @@ def workflow_packager(tmp_path_factory):
     return run
 
 
-@pytest.mark.parametrize('v2', [False, True], ids=['historical', 'v2'])
-def test_unset_empty_and_false_preserve_bundle_bytes(workflow_packager, v2):
+# Manifest digests from c41bd1b with the CI batch option, sourceCommit '1' * 40 and runId 55.
+@pytest.mark.parametrize(('v2', 'baseline'), [
+    (False, '6c36ac83ec13790624f7db2c7abca6b99edb3e9b79c6380a783420afe2d87f81'),
+    (True, '4b2626e76df8344b6ae2db93c583f22506b1b84528c48779a8069f64a919a55e'),
+], ids=['historical', 'v2'])
+def test_unset_empty_and_false_preserve_bundle_bytes(workflow_packager, v2, baseline):
     runs = [workflow_packager(value, v2=v2) for value in (None, '', 'false')]
     for result, _ in runs:
         assert result.returncode == 0, result.stderr
     absent, empty, disabled = [directory for _, directory in runs]
     assert all((absent / name).read_bytes() == (empty / name).read_bytes() == (disabled / name).read_bytes()
                for name in FILES)
+    payload = (absent / 'bundle.json').read_bytes()
+    bundle = json.loads(payload)
+    manifest = json.loads((absent / 'manifest.json').read_bytes())
+    assert manifest['sourceCommit'] == bundle['sourceCommit']
+    assert manifest['bundleSha256'] == sha256(payload)
+    # Normalize only the checkout SHA and the digest that depends on it.
+    bundle['sourceCommit'] = manifest['sourceCommit'] = '1' * 40
+    manifest['bundleSha256'] = sha256(canonical_json(bundle))
+    assert sha256(canonical_json(manifest)) == baseline
     assert cli('verify-exchange', str(disabled)).returncode != 0
 
 
@@ -173,26 +186,54 @@ def test_generator_rejects_non_boolean_exchange(tmp_path, value):
     assert not list(tmp_path.iterdir())
 
 
+def write_rehashed(candidate, output, bundle):
+    bundle['resourcesSha256'] = sha256(canonical_json(bundle['resources']))
+    payload = canonical_json(bundle)
+    manifest = json.loads((candidate / 'manifest.json').read_bytes())
+    manifest.update(resourcesSha256=bundle['resourcesSha256'], bundleSha256=sha256(payload))
+    manifest_payload = canonical_json(manifest)
+    (output / 'bundle.json').write_bytes(payload)
+    (output / 'manifest.json').write_bytes(manifest_payload)
+    (output / 'SHA256SUMS').write_bytes(
+        f"{manifest['bundleSha256']}  bundle.json\n{sha256(manifest_payload)}  manifest.json\n".encode())
+
+
+@pytest.mark.parametrize(('target', 'selector', 'overlaps'), [
+    ('row-model-authorization-ingestion-decision', lambda uri: dict(uri=uri, methods=['GET']), True),
+    ('row-model-udp-onboarding-install-lookup', lambda uri: dict(uris=['/unrelated', uri], methods=['POST']), True),
+    ('row-model-ingestion-onboarding-decisions', lambda uri: dict(uri=uri[:-1] + '*', methods=['POST']), True),
+    (RAW_ID, lambda uri: dict(uris=['/unrelated', uri.rsplit('/', 1)[0] + '/*']), True),
+    (RAW_ID, lambda uri: dict(uri=uri, methods=['GET']), False),
+    (RAW_ID, lambda uri: dict(uri=uri + '/*'), False),
+], ids=['exact', 'uris', 'prefix', 'raw-prefix-all-methods', 'other-method', 'other-prefix'])
+def test_competing_route(candidate, tmp_path, target, selector, overlaps):
+    bundle = json.loads((candidate / 'bundle.json').read_bytes())
+    original, = (r['body'] for r in bundle['resources'] if r['id'] == target)
+    # Keep a working upstream but omit the private host and authentication plugins.
+    body = {'upstream': original['upstream'], **selector(original['uri'])}
+    bundle['resources'].append({'kind': 'routes', 'id': 'foreign-route', 'body': body})
+    bundle['resources'] = release.ordered_resources(bundle['resources'])
+    write_rehashed(candidate, tmp_path, bundle)
+    if overlaps:
+        with pytest.raises(ValueError, match='foreign-route'):
+            release.verify_exchange(tmp_path)
+    else:
+        release.verify_exchange(tmp_path)
+
+
 @pytest.mark.parametrize('rehashed', [False, True], ids=['checksum-mismatch', 'rehashed-raw'])
 def test_tampered_bundle_is_rejected(candidate, tmp_path, rehashed):
-    for name in FILES:
-        shutil.copyfile(candidate / name, tmp_path / name)
-    path = tmp_path / 'bundle.json'
     if rehashed:
-        bundle = json.loads(path.read_bytes())
+        bundle = json.loads((candidate / 'bundle.json').read_bytes())
         raw, = (resource for resource in bundle['resources'] if resource['id'] == RAW_ID)
         functions = raw['body']['plugins']['serverless-pre-function']['functions']
         functions[0] = functions[0].replace('ouf.raw-receipt.v2', 'disabled-receipt')
-        bundle['resourcesSha256'] = sha256(canonical_json(bundle['resources']))
-        path.write_bytes(canonical_json(bundle))
-        manifest_path = tmp_path / 'manifest.json'
-        manifest = json.loads(manifest_path.read_bytes())
-        manifest.update(resourcesSha256=bundle['resourcesSha256'], bundleSha256=sha256(path.read_bytes()))
-        manifest_path.write_bytes(canonical_json(manifest))
-        (tmp_path / 'SHA256SUMS').write_bytes(
-            f"{manifest['bundleSha256']}  bundle.json\n{sha256(manifest_path.read_bytes())}  manifest.json\n".encode())
+        write_rehashed(candidate, tmp_path, bundle)
         error = b'unexpected private release route: ' + RAW_ID.encode()
     else:
+        for name in FILES:
+            shutil.copyfile(candidate / name, tmp_path / name)
+        path = tmp_path / 'bundle.json'
         path.write_bytes(path.read_bytes() + b' ')
         error = b'release SHA256SUMS mismatch'
     result = cli('verify-exchange', str(tmp_path))

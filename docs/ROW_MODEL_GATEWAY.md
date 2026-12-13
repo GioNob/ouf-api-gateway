@@ -176,7 +176,11 @@ run `verify-exchange` with the trusted source checkout for the artifact and the
 `bundleSha256` from release provenance obtained separately from the directory
 being checked. It checks the on-disk hashes, manifest and placeholders, then
 matches the private v2 and exchange resources and RAW binding against the local
-route family. The expected digest binds the complete `bundle.json`. The offline
+route family. It rejects competing routes whose methods and `uri` or `uris`
+overlap an exchange or RAW binding, including trailing wildcards. Omitted
+methods match all methods. A different host cannot rule out a conflict while
+the private host is an installation placeholder.
+The expected digest binds the complete `bundle.json`. The offline
 report does not authenticate the CI run or establish installed readiness.
 
 The JSON inventory lists the 8 deliveries, 8 lookups, 2 GETs and any selected
