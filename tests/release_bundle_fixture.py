@@ -342,6 +342,20 @@ def development_upload_media_types():
     return yaml.safe_load(path.read_bytes())['values']['gateway.managedUploadMediaTypes']
 
 
+def row_model_profile(*, v2, exchange):
+    profile = {'gateway.rateLimits.rowModel.count': 12, 'gateway.rateLimits.rowModel.timeWindowSeconds': 60}
+    if not v2:
+        return {**profile, 'gateway.rowModel.catalogMethod': 'GET'}
+    profile['gateway.rowModel.semanticOriginUrl'] = 'https://trusted.invalid:9443'
+    roles = ['onboarding', 'semantic', 'mcp', 'ingestion', 'udp']
+    if exchange:
+        profile['iam.workloadClients.authorization'] = 'test-authorization'
+        roles.append('authorization')
+    for role in roles:
+        profile['gateway.rowModel.clientCertSha256.' + role] = sha256(role.encode())
+    return profile
+
+
 def source_api_profile(port):
     return {
         'gateway.sourceApi.internalHost': '127.0.0.1', 'gateway.sourceApi.fetchScope': 'ouf.source.api.fetch',

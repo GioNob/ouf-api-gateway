@@ -18,9 +18,23 @@ Grafo Git locale verificato nella direzione #154 `f94ef41` → #153 `ba37082` �
 | row-model + v2 + `--include-row-model-exchange` | 42 | sì | sì |
 | exchange senza v2 | generazione negata | — | — |
 
-La riga 43 è il binding storico `r4a-udp-runtime-lake-write`. Exchange lo vincola al listener privato e all’upstream HTTPS senza duplicarlo. A flag spento il binding resta invariato. In `.github/workflows/ci.yml` righe 182–191 manca il collegamento al packaging di `--include-row-model-exchange`. Coordinare il passaggio separato e subordinato a v2 con 45. Nessuna modifica al workflow o abilitazione.
+La riga 43 è il binding storico `r4a-udp-runtime-lake-write`. Exchange lo vincola al listener privato e all’upstream HTTPS senza duplicarlo. A flag spento il binding resta invariato.
 
 Il flag di firma incorpora il supporto batch. Vale sempre il consenso separato del listener `rowModelEnabled`. Il manifest MCP conserva SHA-256 `9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee`. Nessun nuovo ITEMS o run. La firma BATCH_V1 lega solo mode, discoveryKind API_SCHEMA, discoveryVersion intera 1, commandKey UUIDv4 e unitProfileRef. Il listener verifica la firma HUMAN, l'unità e la prova MCP. Authorization riceve commandKey, issueKey, unità e coppia di discriminatori su issue. Su expire riceve mandato, generazione, analisi, versione attesa, motivo, correlazione e stessa coppia. Non si aggiungono campi al protocollo storico. Verificati coppie miste o incomplete, dispatch API negato, replay senza prova fresca, scadenza, revoca e firma asset CSV/XLSX.
+
+### Packaging CI · passi 0 e 6
+
+Il job `config-contract` di [ci.yml](../.github/workflows/ci.yml) aggiunge sempre `--include-analysis-batch-start`. Per ciascuna variabile Actions solo il valore letterale `true` aggiunge il flag corrispondente. Una variabile assente resta spenta. Il publisher rifiuta exchange senza v2.
+
+| Variabile Actions | Opzione del publisher | (a) Passo 0 | (b) Passo 6 |
+|---|---|---|---|
+| `OUF_GATEWAY_INCLUDE_ROW_MODEL_V2` | `--include-row-model-v2` | `true` | `true` |
+| `OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE` | `--include-row-model-exchange` | `true` | `true` |
+| `OUF_GATEWAY_INCLUDE_ROW_MODEL` | `--include-row-model` | `false` | `true` |
+
+Usare due eventi `pull_request` con lo stesso SHA di testa, per esempio apertura e successiva riapertura della PR prima del merge. Impostare le variabili prima di ciascun evento, lasciando invariati gli altri flag. Conservare due `runId` distinti. Un nuovo tentativo dello stesso run può sovrascrivere gli artefatti. Su `push` la CI esegue i controlli senza pubblicare il bundle.
+
+Dopo i controlli, confrontare `gateway-release-options-<runId>/gateway-release-options.json` con `manifest.json` di `gateway-release-bundle-<runId>` su `sourceCommit`, `workflowPath`, `runId` e `bundleSha256`. Il manifest CI elenca in `options` i flag passati al publisher. Il manifest di rilascio v3 mantiene il formato chiuso. Verificare `SHA256SUMS` e il Lua di `public-mcp-endpoint` in `bundle.json`. Il letterale è `local ROW_MODEL = false` in (a) e `local ROW_MODEL = true` in (b). Entrambe le varianti includono i 43 canali.
 
 ## Matrice dei confini
 
@@ -116,7 +130,7 @@ La prova loopback usa TLS reale, due CA effimere, server simulato e nessun APISI
 
 La suite offline verifica anche la materializzazione di tutti e quattro i backend su host e porte distinti, con issuer, discovery e host privato separati.
 
-1. Preparare separatamente il bundle e il listener. Nell'ambiente del gate APISIX esistente fornire `OUF_GATEWAY_RELEASE_BUNDLE`, `OUF_GATEWAY_RELEASE_COMMIT` e `GITHUB_RUN_ID` coerenti col generatore, `OUF_APISIX_LIVE_TEST=1`. Usare un runner Linux isolato con immagine APISIX già caricata. Prima della prova aggiornare nel banco la fixture di `tests/test_execute_apisix_live.py` righe 826–830, ancora legata al parametro cookie precedente. Occorrono origine, pin DER dei client e claim di fonte. Il gate esistente usa IAM sintetico e verifica anche la regressione di stato. Non attesta l'intera catena.
+1. Preparare separatamente il bundle e il listener. Nell'ambiente del gate APISIX esistente fornire `OUF_GATEWAY_RELEASE_BUNDLE`, `OUF_GATEWAY_RELEASE_COMMIT` e `GITHUB_RUN_ID` coerenti col generatore, `OUF_APISIX_LIVE_TEST=1`. Usare un runner Linux isolato con immagine APISIX già caricata. Il gate CI usa origine, pin e IAM sintetici e verifica anche la regressione di stato. Il diniego senza mTLS non attesta il percorso positivo sul listener privato.
 2. Avviare mediante il banco 37 il profilo duale con certificati sintetici, policy di fonte e pin congelati, stesso manifest, listener privato indipendente e proprietari strumentati. Confrontare identificativi, scope, certificato, H e numero di richieste dai due lati. Per il limite, predisporre tre pratiche con risposta di 1048575, 1048576 e 1048577 byte prima del controllo del proprietario. Il banco deve esporre sia la richiesta privata MCP → APISIX sia la lettura attraverso MCP che restituisce i byte osservati. Ripetere dopo riavvio controllato, con nuove credenziali valide.
 3. Il client usa il profilo sintetico temporaneo del banco e non effettua login, riavvio o provisioning. Il secondo comando di fase si usa dopo il riavvio. Confrontare dai log del banco le due istanze, una sola chiamata upstream sul 429, nessun accesso dopo revoca e zero mutazioni ripetute. In assenza di tali evidenze la qualifica resta aperta.
 

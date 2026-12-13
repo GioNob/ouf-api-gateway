@@ -5,11 +5,15 @@ from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
+import subprocess
+import sys
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 import pytest
+import yaml
 
 from tests import test_row_model_gateway as gw, test_row_model_v2_gateway as v2
 from tests import test_source_api_conversation as source
@@ -149,10 +153,14 @@ def vectors(name='row-model-exchange'):
 
 
 def test_channels(profiles):
-    expected = vectors()['channels']
-    routes = [r for k, r in profiles[-1].items() if k.startswith('row-model-') or k == RAW_ID]
-    assert len(routes) == len(expected) == 43
     assert len(profiles[-1].keys() - profiles[3].keys()) == 18
+    assert_channels(profiles[-1])
+
+
+def assert_channels(profile):
+    expected = vectors()['channels']
+    routes = [r for k, r in profile.items() if k.startswith('row-model-') or k == RAW_ID]
+    assert len(routes) == len(expected) == 43
     for channel in expected:
         uri = channel['uri'].replace('{sourceId}/active', '*').replace('{handoffId}', '*')
         route, = (r for r in routes if r['uri'] == uri)
@@ -198,6 +206,64 @@ def test_channels(profiles):
                 assert labels['ouf-xsrf-cookie'] == channel['cookie'] and channel['sameOrigin']
                 assert all(channel[k].lower() in guards for k in ('equalHeader', 'denyHeader'))
     assert not routes
+
+
+def ci_package(root, run_id, *, signed='', v2='', exchange=''):
+    """Run the actual packaging step with synthetic Actions variables and no inherited opt-ins."""
+    workflow = Path('.github/workflows/ci.yml')
+    steps = yaml.safe_load(workflow.read_bytes())['jobs']['config-contract']['steps']
+    step, = (s for s in steps if 'tools.gateway_release_bundle' in s.get('run', ''))
+    env = dict(os.environ, RUNNER_TEMP=root.as_posix(), GITHUB_RUN_ID=run_id, PYTHON=sys.executable)
+    for key, expression in step['env'].items():
+        assert expression == '${{ vars.' + key + ' }}'
+        env[key] = ''
+    settings = {'OUF_GATEWAY_INCLUDE_ROW_MODEL': signed, 'OUF_GATEWAY_INCLUDE_ROW_MODEL_V2': v2,
+                'OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE': exchange}
+    assert settings.keys() <= step['env'].keys()
+    env.update(settings)
+    # Git Bash on Windows may not have a python3 alias.
+    script = 'python3() { "$PYTHON" "$@"; }\n' + step['run']
+    return subprocess.run([shutil.which('bash'), '-e', '-c', script], env=env, capture_output=True, text=True)
+
+
+def test_ci_exchange_requires_v2_and_literal_true(tmp_path):
+    failed = ci_package(tmp_path, '750', exchange='true')
+    assert failed.returncode == 2 and '--include-row-model-exchange requires --include-row-model-v2' in failed.stderr
+    assert not list(tmp_path.iterdir())
+    default = ci_package(tmp_path, '751', exchange='TRUE')
+    assert default.returncode == 0, default.stderr
+    manifest = json.loads((tmp_path / 'gateway-release-options.json').read_bytes())
+    assert manifest['options'] == ['--include-analysis-batch-start']
+
+
+def test_ci_exchange_variants(tmp_path):
+    workflow = '.github/workflows/ci.yml'
+    commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+    private = []
+    digests = set()
+    for run_id, literal in [('752', 'false'), ('753', 'true')]:
+        root = tmp_path / run_id
+        result = ci_package(root, run_id, signed=literal, v2='true', exchange='true')
+        assert result.returncode == 0, result.stderr
+        bundle = root / 'gateway-release-bundle'
+        manifest = json.loads((root / 'gateway-release-options.json').read_bytes())
+        release = json.loads((bundle / 'manifest.json').read_bytes())
+        for key in ('runId', 'sourceCommit', 'workflowPath', 'bundleSha256'):
+            assert manifest[key] == release[key]
+        digests.add(manifest['bundleSha256'])
+        options = ['--include-analysis-batch-start', '--include-row-model-v2', '--include-row-model-exchange']
+        if literal == 'true':
+            options.append('--include-row-model')
+        assert sorted(manifest['options']) == sorted(options)
+        routes = gw.resolve_routes(bundle, (commit, workflow, run_id), v2=True, exchange=True)
+        endpoint = routes.pop('public-mcp-endpoint')
+        hooks = endpoint['plugins']['serverless-post-function']['functions']
+        assert [line for hook in hooks for line in hook.splitlines() if 'local ROW_MODEL =' in line] == [
+            'local ROW_MODEL = ' + literal]
+        assert_channels(routes)
+        private.append(routes)
+    assert private[0] == private[1]
+    assert len(digests) == 2
 
 
 def candidate():

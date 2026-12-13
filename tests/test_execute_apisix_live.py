@@ -39,14 +39,14 @@ from tests.test_release_family_onboarding_mcp import check_onboarding_http, repl
 from tests.test_release_family_semantic_mcp import check_denied_dispatch, check_owner_receipt
 from tests.release_bundle_fixture import (ONBOARDING_IDS, READ_OPERATIONS_IDS, SEMANTIC_MCP_IDS, R2B_ROUTE_IDS,
                                           RELEASE_ROUTE_IDS, SEARCH_IDS, THS_OWNER_IDS, THS_RECOVERY_IDS,
-                                          ci_profile, load_release_routes, source_api_profile)
+                                          ci_profile, load_release_routes, row_model_profile, source_api_profile)
 from tests.public_mcp_fixture import LEGACY_METADATA_PROBE, check_public_mcp_http
 from tests.test_release_family_ths_owner_api import HTTP_CASES, check_owner_http
 from tests.test_schema_change_routes import EVENTS, NOTICE_ID_VALUE, event, predecessor_event
 from tools.release_family_handoff_outcomes import PATH_PREFIX as HANDOFF_PREFIX, ROUTE_ID as HANDOFF_OUTCOME_ID
 from tools.analysis_batch_protocol import verify_start
 from tools.release_family_public_mcp import BATCH_START_KEY, PUBLIC_IDS
-from tools.release_family_row_model import V2_ROUTES
+from tools.release_family_row_model import MANAGED_REVIEW, V2_ROUTES
 from tools.release_family_source_api import (
     ADAPTER, CONTROL_PATHS, DELTA_ID, FETCH_ID, FETCH_PATH, NOTICE_ID, NOTICE_HUMAN_READ_ID,
     NOTICE_READ_CAPABILITY, NOTICE_READ_ID, NOTICE_READ_OWNER_PATH, NOTICE_READ_PATH, REVISION_ID, dispatch_declarations,
@@ -422,7 +422,7 @@ def check_schema_change_http(routes, request, post, token, profile, owner_calls,
     assert claims['bodyHash'] == hashlib.sha256(wire).hexdigest()
 
 
-def check_r2b_mixed_window(request, token, installation):
+def check_r2b_mixed_window(request, token, installation, *, exchange=False):
     """GW-51D-LIVE. Observe ordering and quotas on the installed APISIX routes."""
     ingestion = installation['ingestionServiceIdentity']
     udp = installation['udpServiceIdentity']
@@ -439,6 +439,11 @@ def check_r2b_mixed_window(request, token, installation):
             return request(method, target, payload, bearer, with_headers=True)
 
         assert request(method, target, body)[0] == 401
+        if exchange and path == '/api/internal/v1/lake/objects':
+            # The private RAW binding now requires mTLS even for the correct workload.
+            bearer = token('SERVICE', azp=ingestion, scope=scope, source_id='source-a')
+            assert request(method, target, {'sourceId': 'source-a', 'idempotencyKey': 'idem'}, bearer)[0] == 403
+            continue
         wrong_aud = token('SERVICE', azp=ingestion, scope=scope, aud='other-resource')
         assert request(method, target, body, wrong_aud)[0] in (401, 403)
         assert call(granted='other.scope')[0] == 403
@@ -706,6 +711,9 @@ def test_real_apisix_oidc_delegation_and_execute():
         if path.split('?')[0] in R2B_CASES:
             headers.update({'X-OUF-Gateway-Verified': 'true', 'X-OUF-Tenant-ID': 'forged-tenant',
                             'X-OUF-Service-Principal': installation['ingestionServiceIdentity']})
+        if path == review_uri:
+            # Exercise the historical dispatch on a host distinct from private review.
+            headers['Host'] = 'legacy.invalid'
         if bearer:headers['Authorization']='Bearer '+bearer
         headers.update(extra_headers or {})
         if proof:headers['X-OUF-Delegation']=proof
@@ -818,15 +826,11 @@ def test_real_apisix_oidc_delegation_and_execute():
         if includes_rows:
             row_ids = ['row-model-' + name for name in ('project', 'read', 'propose', 'catalog', 'assess',
                                                          'attest', 'catalog-changed')]
-            profile.update({'gateway.rowModel.catalogMethod': 'GET', 'gateway.rateLimits.rowModel.count': 12,
-                            'gateway.rateLimits.rowModel.timeWindowSeconds': 60})
+            profile.update(row_model_profile(v2=includes_v2, exchange=includes_exchange))
             if includes_v2:
                 row_ids.extend('row-model-' + name for name in ('reconcile', 'managed-review-prepare', *V2_ROUTES))
-                profile.pop('gateway.rowModel.catalogMethod')
-                profile['gateway.rowModel.semanticSessionCookie'] = '__Host-test-sem-session'
                 if includes_exchange:
                     from tools.release_family_row_model import exchange_resources
-                    profile['iam.workloadClients.authorization'] = 'test-authorization'
                     row_ids.extend('row-model-' + name for name, _, _ in exchange_resources())
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
         includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
@@ -856,6 +860,7 @@ def test_real_apisix_oidc_delegation_and_execute():
                       include_row_model=signed_rows, include_row_model_v2=includes_v2,
                       include_row_model_exchange=includes_exchange)
         candidate = load_release_routes(source_bundle, commit, workflow, run_id, profile)
+        review_uri = next((r['uri'] for r in candidate if r['id'] == MANAGED_REVIEW), None)
         fetch, = (route for route in candidate if route['id'] == FETCH_ID)
         release = [route for route in candidate if route['id'] != FETCH_ID]
         conversation_ids = set(dispatch_declarations(schema_change=exercise_schema_change)) | {NOTICE_ID, NOTICE_HUMAN_READ_ID} | {
@@ -973,7 +978,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             if batch_start_key:
                 check_batch_start_http(request, token, installation, batch_start_key, row_model=signed_rows)
             check_owner_http(request, token)
-            check_r2b_mixed_window(request, token, installation)
+            check_r2b_mixed_window(request, token, installation, exchange=includes_exchange)
             check_handoff_outcome_http(request, token, installation, handoff_replies, handoff_calls)
             for uri, (owner, accepted, rejected) in wave2_dispatch.items():
                 schema = changed_routes[uri]['plugins']['request-validation']['body_schema']
@@ -1073,6 +1078,12 @@ def test_real_apisix_oidc_delegation_and_execute():
                 assert len(upload_calls) == 2
                 for route in doc['routes']:
                     if not is_dispatch(route) or route['id'] == 'mcp-managed-file-upload':
+                        continue
+                    if route['id'] == MANAGED_REVIEW:
+                        # The private listener denies this client before dispatch validation.
+                        status, _ = request('POST', review_uri, {}, token('SERVICE', source_id='source-a'),
+                                            extra_headers={'Host': route['host']})
+                        assert status == 403
                         continue
                     schema = route['plugins']['request-validation']['body_schema']
                     invalid = dispatch_body(schema, ['private-source-value'])

@@ -15,7 +15,7 @@ from jsonschema import Draft7Validator, FormatChecker
 
 from tests import test_execute_delegation as lua
 from tests import test_source_api_conversation as source
-from tests.release_bundle_fixture import ci_profile, load_release_routes, source_api_profile
+from tests.release_bundle_fixture import ci_profile, load_release_routes, row_model_profile, source_api_profile
 from tools import source_api_adapter as adapter
 from tools.analysis_batch_mandate import BatchMandates, Clock, MANDATE_BINDING, START_BINDING
 from tools.analysis_batch_protocol import START_DOMAIN, digest, parse, sign_binding, verify_binding, wire
@@ -51,6 +51,10 @@ def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, ba
     generate(directory, *args, include_analysis_batch_start=batch,
              include_source_api_conversation=conversation, include_row_model=enabled, include_row_model_v2=v2,
              include_row_model_exchange=exchange)
+    return resolve_routes(directory, args, v2=v2, exchange=exchange, overrides=overrides)
+
+
+def resolve_routes(directory, args, *, v2, exchange, overrides=None):
     installation = dict(lua.INSTALL, installationId='fixture', revision='1')
     profile = {**ci_profile(installation, 18080), **source_api_profile(18080),
                BATCH_START_KEY: 'START', 'gateway.sourceApi.internalHost': 'private-host',
@@ -59,12 +63,7 @@ def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, ba
                'gateway.sourceApi.schemaNoticeScope': 'ingestion.schema.notice',
                'gateway.rateLimits.sourceApiNotices.count': 12,
                'gateway.rateLimits.sourceApiNotices.timeWindowSeconds': 60,
-               'gateway.rowModel.semanticOriginUrl': 'https://trusted.invalid:9443',
-               **{'gateway.rowModel.clientCertSha256.' + role: digest(role.encode())
-                  for role in ('onboarding', 'semantic', 'mcp', 'ingestion', 'udp', 'authorization')},
-               'iam.workloadClients.authorization': 'test-authorization',
-               'gateway.rowModel.catalogMethod': 'GET', 'gateway.rateLimits.rowModel.count': 12,
-               'gateway.rateLimits.rowModel.timeWindowSeconds': 60}
+               **row_model_profile(v2=v2, exchange=exchange)}
     placeholders = json.loads((directory / 'manifest.json').read_bytes())['placeholders']
     if overrides:
         assert overrides.keys() <= set(placeholders)
