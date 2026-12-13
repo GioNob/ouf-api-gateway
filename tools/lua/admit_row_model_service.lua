@@ -44,9 +44,8 @@ end
 
 -- BEGIN PERIODIC
 -- This section is packaged only on the C1 POSTs and their two decision GETs.
-local fetch = labels['ouf-fetch-scope']
-if labels['ouf-mediation'] ~= 'row-model-v2' or not text(labels['ouf-authorization-workload'])
-    or not text(fetch) or fetch:find('%s') or fetch == labels['ouf-capability'] then return fail(503) end
+-- The preceding profile guard checks fetch against all C1 scopes, including both GETs.
+if labels['ouf-mediation'] ~= 'row-model-v2' or not text(labels['ouf-authorization-workload']) then return fail(503) end
 if claims.scope ~= labels['ouf-capability'] then return fail(403) end
 if method == 'POST' then
     local uri = ngx.var.request_uri

@@ -23,7 +23,7 @@ from tools.release_family_module_api import module_api_routes
 from tools.release_family_read_operations_mcp import materialize as read_operations
 from tools.release_family_public_mcp import public_mcp_resources
 from tools.release_family_row_model import (
-    RAW_ID, bind_row_model_raw, exchange_resources, periodic_resources, row_model_resources,
+    RAW_ID, bind_row_model_raw, exchange_resources, periodic_resources, periodic_scope_guard, row_model_resources,
 )
 from tools.release_family_ths_pages import materialize as ths_pages
 from tools.materialize_managed_file_mcp import materialize as managed_file
@@ -35,7 +35,9 @@ from tools.materialize_source_revision import materialize as revision_prepare
 from tools.materialize_resolution_ths import UDP, materialize as resolution
 from tools.materialize_semantic_human_runtime import materialize
 from tools.release_family_ths_owner_api import owner_routes, recovery_resources
-from tools.release_family_source_api import conversation_resources, extend_revision_prepare, resources as source_api_resources
+from tools.release_family_source_api import (
+    FETCH_ID, conversation_resources, extend_revision_prepare, resources as source_api_resources,
+)
 from tools.apisix_request_schema import verify_dispatch_arguments
 from tools import release_family_semantic_mcp as semantic_mcp
 from tools.mcp_dispatch_contract import SEARCH_BINDINGS, THS_LINK_ROUTE_KEYS
@@ -353,6 +355,14 @@ def validate_provenance(source_commit, workflow_path, run_id):
         raise ValueError('expected numeric workflow run ID')
 
 
+def fetch_resource(periodic_lots):
+    resource, = source_api_resources(installation)
+    if periodic_lots:
+        functions = resource['body']['plugins']['serverless-post-function']['functions']
+        functions.insert(0, periodic_scope_guard(fetch=True))
+    return resource
+
+
 def verify_exchange(output, expected_bundle_sha256=None, *, periodic_lots=None):
     """Verify the packaged exchange against the trusted checkout and inventory it."""
     payload = (output / 'bundle.json').read_bytes()
@@ -401,6 +411,8 @@ def verify_exchange(output, expected_bundle_sha256=None, *, periodic_lots=None):
         raise ValueError('incomplete periodic route definitions')
     if periodic_lots:
         exchange_ids.update(periodic_ids)
+        if FETCH_ID in routes:
+            expected_routes[FETCH_ID] = fetch_resource(periodic_lots)
     if {key for key in routes if key.startswith('row-model-')} - expected_routes.keys():
         raise ValueError('unexpected row-model route in release')
     for expected in [raw, *expected_routes.values()]:
@@ -446,7 +458,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     resources = release_resources(include_analysis_batch_start=include_analysis_batch_start,
                                   include_row_model=include_row_model)
     if include_source_api or include_source_api_conversation or include_schema_change:
-        resources.extend(source_api_resources(installation))
+        resources.append(fetch_resource(include_periodic_lots))
     if include_source_api_conversation or include_schema_change:
         resources.extend(list(conversation_resources(installation, resources, schema_change=include_schema_change)))
     if include_row_model or include_row_model_v2:

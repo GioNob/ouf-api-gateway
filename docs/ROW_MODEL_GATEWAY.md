@@ -19,7 +19,7 @@ The Gateway signs the HUMAN start and mediates calls between owners. MCP must ob
 |---|---|---|
 | D-081 candidate bundle with exchange selected | Existing `bundle.json`, `manifest.json` and `SHA256SUMS`. Includes 18 private routes and the private binding of the existing RAW route. Contains route policies and installation placeholders, including secret reference placeholders. Contains no secret values. | Preserve the three files together with the source commit, workflow run and trusted bundle digest. Verify the saved candidate offline before handing it to Deploy. Restore from the saved predecessor bundle and its matching profile through the approved Deploy process. Drain or isolate pending work first. |
 | Exchange switch and private installation bindings | CI boolean string and profile values for private host, upstream hosts and ports, issuer, audience, discovery, workload clients, DER certificate pins and quotas. Includes the existing OIDC secret reference. | Record the switch with the build provenance and capture the versioned profile and certificate pins in installation custody. Restore the matching profile with current trust evidence and resolve the OIDC reference from custody. Require the complete profile and current IAM grants before admitting traffic. |
-| Periodic overlay on the D-081 archive and exchange bindings | Eight POST policies and two restricted GET policies in the same three files. Uses the exchange profile plus the configured `gateway.sourceApi.fetchScope`. The archive contains placeholders, including the OIDC reference, and no secret values, jobs or proofs. | Capture all three switches, the archive, trusted digest, inventory and matching profile version. Stop new slots, drain or isolate pending work and preserve revocation, ACK and reconciliation before restoring the predecessor with its profile. Recheck current trust and IAM before reopening. |
+| Periodic overlay on the D-081 archive and exchange bindings | Eight POST policies and two restricted GET policies in the same three files. These policies and the optional fetch route check `gateway.sourceApi.fetchScope` against all ten C1 scopes. The archive contains placeholders, including the OIDC reference, and no secret values, jobs or proofs. | Capture all three switches, the separate fetch selection, archive, trusted digest, inventory and matching profile version. Stop new slots, drain or isolate pending work and preserve revocation, ACK and reconciliation before restoring the predecessor with its profile. Recheck current trust and IAM before reopening. |
 
 Use the existing installation's internal source host, issuer, audience, OIDC discovery, workload clients, independent signing key references and owner service bindings and ports. Require three distinct client identities from `iam.workloadClients.onboarding`, `iam.workloadClients.semantic` and `iam.workloadClients.mcpServer`. Restrict access to the private data plane. Use the verified HTTPS upstream profile from [source API mediation](SOURCE_API_ADAPTER.md) with trust covering both owners and matching service names. The guard requires the NGINX TLS verification marker. Never derive it from a client header.
 
@@ -121,6 +121,10 @@ off expect 18 plus RAW. The eight additions are POSTs under `/api/internal/v1/`.
 
 Use the existing private host and six distinct exchange workload identities
 and certificate pins. Source fetch keeps its own scope and release switch.
+When periodic lots are enabled, the resolved `gateway.sourceApi.fetchScope`
+must differ from all eight POST and both GET scopes. A collision stops all
+ten channels and the bundled fetch, if present, with 503 before forwarding.
+Restore a distinct scope and matching IAM configuration before resuming.
 The periodic option alone grants no fetch, start or public MCP access.
 Use these channels only for an authorized API_SCHEMA, PULL, v2, FULL_SNAPSHOT
 practice. Owners verify eligibility, installation, time and live authority.
@@ -295,7 +299,10 @@ The [synthetic C8 fixture](../tests/fixtures/row-model-periodic.json) supplies
 30 independent expected digests. The suite checks private routing, caller and
 certificate swaps, exact scopes and nested identity (PET-gateway-005),
 original requests and zero proxy retries (PET-gateway-043), and rejection of
-HUMAN credentials on scheduler routes (PET-gateway-047). Set
+HUMAN credentials on scheduler routes (PET-gateway-047). The offline proxy
+fixture dispatches the grant POST and both GETs through the packaged Lua
+to synthetic peers. It compares status and bytes, then checks the two replies
+against the grant on the consumer side. Set
 `OUF_APISIX_LIVE_TEST=1` with the local APISIX test image to include the
 two isolated routing cases. They use no network outside container loopback
 and check denial without upstream trust and absence on a second host.

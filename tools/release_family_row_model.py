@@ -186,6 +186,22 @@ def periodic_resources():
                           'ingestion', 'ouf.source.api.run-receipt.report'), receipt
 
 
+def periodic_scope_guard(*, fetch=False):
+    """Compare the resolved fetch binding with the entire C1 family before forwarding."""
+    scopes = {spec[-1] for _, spec, _ in periodic_resources()}
+    scopes.update(spec[-1] for action, spec, _ in exchange_resources() if action.endswith('-ingestion-decision'))
+    reserved = ', '.join(f'[{json.dumps(scope)}]=true' for scope in sorted(scopes))
+    binding = "route.plugins['openid-connect'].required_scopes[1]" if fetch else "route.labels['ouf-fetch-scope']"
+    return f"""return function(conf, ctx)
+    local route = ctx.matched_route.value
+    local fetch = {binding}
+    local reserved = {{{reserved}}}
+    if type(fetch) ~= 'string' or #fetch == 0 or #fetch > 4096 or fetch:find('[%s%c]') or reserved[fetch] then
+        return ngx.exit(503)
+    end
+end"""
+
+
 def v2_schemas():
     text = {'type': 'string', 'pattern': r'\S'}
     value = closed(code={'type': 'string'})
@@ -297,6 +313,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, pe
         arguments['managed-review-prepare'] = managed_arguments(legacy)
     guard = lua_guard('delegation.lua', 'source_api_json.lua', 'admit_row_model_service.lua')
     if periodic_lots:
+        scope_guard = periodic_scope_guard()
         periodic_guard = lua_guard('delegation.lua', 'source_api_json.lua', 'admit_row_model_service.lua', periodic=True)
     for action in (*arguments, *SERVICES, *extra):
         route_id = 'row-model-' + action
@@ -377,7 +394,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, pe
             plugins['client-control']['max_body_size'] = limit
             if action in schemas:
                 plugins['request-validation'] = dispatch_validation(schemas[action], limit)
-            plugins['serverless-post-function']['functions'] = [periodic_guard if scheduler else guard]
+            plugins['serverless-post-function']['functions'] = [scope_guard, periodic_guard] if scheduler else [guard]
         route.update(name=route_id, uri=path)
         route['labels'].update(workloads)
         route['labels'].update({'ouf-exposure': 'internal', 'ouf-mediation': 'row-model-v2' if v2 else 'row-model-v1'})

@@ -1,17 +1,19 @@
 """C1/C8. Exercise the packaged private routes with synthetic owner data only."""
+import base64
 import json
 import os
 import subprocess
 import time
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import yaml
 
 from tests import test_row_model_gateway as gw
 from tests.test_execute_delegation import Denied, workload
-from tests.test_row_model_packaging import FILES, WORKFLOW, workflow_packager
+from tests.test_row_model_packaging import FILES, WORKFLOW, workflow_packager, write_rehashed
 from tools import gateway_release_bundle as release
 from tools.mcp_dispatch_contract import MANIFEST
 from tools.release_family_row_model import INTERNAL, exchange_resources
@@ -81,7 +83,10 @@ def test_private_delta_and_distinct_fetch(profiles):
     old, new = profiles
     assert new.keys() - old.keys() == {'row-model-' + name for name in POSTS}
     assert all(new[key] == row for key, row in old.items()
-               if key not in {'row-model-' + d for d in DECISIONS})
+               if key != 'source-api-fetch' and key not in {'row-model-' + d for d in DECISIONS})
+    fetch = deepcopy(new['source-api-fetch'])
+    fetch['plugins']['serverless-post-function']['functions'].pop(0)
+    assert fetch == old['source-api-fetch']
     assert gw.digest(MANIFEST.read_bytes()) == '9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee'
     assert new['source-api-fetch']['plugins']['openid-connect']['required_scopes'] == [FETCH]
     for name in POSTS.keys() | DECISIONS:
@@ -148,6 +153,17 @@ def test_missing_periodic_route_prevents_publication(tmp_path, monkeypatch):
         release.generate(tmp_path, '1' * 40, WORKFLOW, '56', include_periodic_lots=True,
                          include_row_model_v2=True, include_row_model_exchange=True)
     assert not list(tmp_path.iterdir())
+
+
+def test_rehashed_bundle_cannot_drop_fetch_guard(tmp_path):
+    release.generate(tmp_path, '1' * 40, WORKFLOW, '56', include_periodic_lots=True, include_source_api=True,
+                     include_row_model_v2=True, include_row_model_exchange=True)
+    bundle = json.loads((tmp_path / 'bundle.json').read_bytes())
+    fetch, = (r['body'] for r in bundle['resources'] if r['id'] == 'source-api-fetch')
+    fetch['plugins']['serverless-post-function']['functions'].pop(0)
+    write_rehashed(tmp_path, tmp_path, bundle)
+    with pytest.raises(ValueError, match='unexpected private release route: source-api-fetch'):
+        release.verify_exchange(tmp_path)
 
 
 @pytest.mark.parametrize('periodic,v2,exchange', [
@@ -315,6 +331,45 @@ def test_grant_rejects_inconsistent_request_even_with_new_key(profiles):
         send(profiles, 'run-receipt', doc=dict(V['receipt'], positionConfirmed=False))
 
 
+def fetch_receipt(route):
+    scope, = route['plugins']['openid-connect']['required_scopes']
+    engine = gw.lua.Engine(dict(token(route, I, scope), iat=999), body=V['Q'], uri=route['uri'])
+    engine.headers[b'content-length'] = str(len(engine.body)).encode()
+    ngx = engine.lua.globals()[b'ngx']
+    ngx[b'encode_base64'] = lambda data, unpadded: base64.b64encode(data).rstrip(b'=')
+    ngx[b'var'][b'request_uri'] = route['uri'].encode()
+    ngx[b'var'][b'ouf_source_api_tls_verified'] = b'1'
+    ngx[b'req'][b'get_method'] = lambda: b'POST'
+    ngx[b'req'][b'get_body_file'] = lambda: None
+    gw.execute(engine, route, ('serverless-post-function',))
+    return engine.headers[b'x-ouf-source-fetch-receipt']
+
+
+def test_colliding_profile_blocks_all_c1_and_fetch(tmp_path_factory, profiles):
+    assert fetch_receipt(profiles[1]['source-api-fetch'])
+    collision = POSTS['lot-grant'][2]
+    routes = gw.release_routes(tmp_path_factory, False, v2=True, exchange=True, periodic_lots=True,
+                               overrides={'iam.workloadClients.onboarding': V['P']['onboardingClient'],
+                                          'gateway.sourceApi.fetchScope': collision})
+    assert routes['source-api-fetch']['plugins']['openid-connect']['required_scopes'] == [collision]
+    admitted = []
+    for name in [*POSTS, *sorted(DECISIONS), 'source-api-fetch']:
+        try:
+            if name in POSTS:
+                send((None, routes), name)
+            elif name in DECISIONS:
+                route = routes['row-model-' + name]
+                gw.mediate(route, token(route, I, route['labels']['ouf-capability']), None, {},
+                           uri=route['uri'] + '?scopeHash=' + PINS['P.scope'][7:])
+            else:
+                fetch_receipt(routes[name])
+        except Denied as exc:
+            assert str(exc) == '503'
+        else:
+            admitted.append(name)
+    assert admitted == []
+
+
 @pytest.mark.parametrize('name', sorted(POSTS.keys() | DECISIONS))
 def test_profile_incomplete_or_colliding(profiles, name):
     route = deepcopy(profiles[1]['row-model-' + name])
@@ -334,24 +389,99 @@ def test_profile_incomplete_or_colliding(profiles, name):
                            uri=route['uri'] + '?scopeHash=' + PINS['P.scope'][7:])
 
 
-@pytest.mark.parametrize('slot', ['first', 'second', 'third'])
-def test_two_decisions_same_grant_hash(profiles, slot):
+def decision_fixtures(slot):
+    # C8 compresses the later slots. Expand from the frozen pins independently of the mediated grant.
+    replies = {O: dict(V['first']['O']), A: dict(V['first']['A'])}
+    if slot != 'first':
+        for reply in replies.values():
+            reply['grantHash'] = PINS[slot + '.grant']
+    return replies
+
+
+def decision_exchange(profiles, slot, replies, authorization_status=200):
+    def wire(document):
+        return json.dumps(document, indent=2).encode() + b'\n'
+
     request = V[slot]['request']
-    admitted = send(profiles, 'lot-grant', doc=request)
-    grant = {**V['first']['grant'], **json.loads(admitted.body)}
+    pair = dict(grant={**V['first']['grant'], **request}, command={'lot': request['lot']})
+    query = '?scopeHash=' + PINS['P.scope'][7:]
+    targets = {owner: INTERNAL + owner + '/ingestion-decision' + query for owner in (O, A)}
+    issuer = Mock(return_value=(200, wire(pair)))
+    peers = {
+        ('POST', INTERNAL + 'onboarding/lot-grants'): issuer,
+        ('GET', targets[O]): Mock(return_value=(200, wire(replies[O]))),
+        ('GET', targets[A]): Mock(return_value=(authorization_status, wire(replies[A]))),
+    }
+    calls = []
+
+    def dispatch(method, target, headers, body):
+        assert headers[b'authorization']
+        calls.append((method, target))
+        return peers[method, target](body)
+
+    issued = send(profiles, 'lot-grant', doc=request, upstream=dispatch)
+    assert (issued.response_status, issued.response_body) == issuer.return_value
+    assert json.loads(issuer.call_args.args[0]) == request
+    grant = json.loads(issued.response_body)['grant']
+    received = []
+    for owner in (O, A):
+        route = profiles[1]['row-model-' + owner + '-ingestion-decision']
+        claims = token(route, I, f'ouf.{owner}.ingestion-decision.read')
+        result = gw.mediate(route, claims, None, {}, uri=targets[owner], upstream=dispatch)
+        peer = peers['GET', targets[owner]]
+        peer.assert_called_once_with(b'')
+        assert (result.response_status, result.response_body) == peer.return_value
+        received.append((result.response_status, result.response_body))
+    assert calls == list(peers)
+    return grant, received
+
+
+def assert_c8_assents(slot, grant, received):
+    # Consumer-side evidence only. Gateway must also pass through a veto or a stale answer intact.
     expected = H(grant)
     assert expected == PINS[slot + '.grant']
-    seen = []
-    for owner, producer in [(O, 'O'), (A, 'A')]:
+    for (status, raw), producer in zip(received, ('ONBOARDING', 'AUTHORIZATION'), strict=True):
+        assert status == 200, 'status'
+        reply = json.loads(raw)
+        assert reply['producer'] == producer, 'producers'
+        assert reply['grantHash'] == expected, 'hash'
+        assert reply['allowed'] is True, 'deny'
+        assert H(reply) == PINS[slot + '.' + producer[0]], 'stale'
+
+
+@pytest.mark.parametrize('fault', ['hash', 'producers', 'deny', 'stale', 'status'])
+def test_decision_proof_detects_bad_upstream(profiles, fault):
+    slot = 'third'
+    replies = decision_fixtures(slot)
+    if fault == 'hash':
+        replies[A]['grantHash'] = PINS['second.grant']
+    elif fault == 'producers':
+        replies[O], replies[A] = replies[A], replies[O]
+    elif fault == 'deny':
+        replies[A] = V['deny']
+    elif fault == 'stale':
+        replies[A]['version'] -= 1
+    grant, received = decision_exchange(profiles, slot, replies, 503 if fault == 'status' else 200)
+    with pytest.raises(AssertionError, match=fault):
+        assert_c8_assents(slot, grant, received)
+
+
+@pytest.mark.parametrize('slot', ['first', 'second', 'third'])
+def test_two_decisions_same_grant_hash(profiles, slot):
+    grant, received = decision_exchange(profiles, slot, decision_fixtures(slot))
+    assert_c8_assents(slot, grant, received)
+    for changes in [dict(dueAt='2026-01-15T09:10:00Z'), dict(udpInstalled=V['proof']),
+                    dict(capabilities=grant['capabilities'][::-1]), dict(sourceCapability='other')]:
+        assert H(dict(grant, **changes)) != H(grant)
+
+
+def test_decision_rejects_bad_query_credentials_or_body(profiles):
+    for owner in (O, A):
         route = profiles[1]['row-model-' + owner + '-ingestion-decision']
         scope = f'ouf.{owner}.ingestion-decision.read'
         claims = token(route, I, scope)
         prefix = INTERNAL + owner + '/ingestion-decision?scopeHash='
         target = prefix + PINS['P.scope'][7:]
-        assert not gw.mediate(route, claims, None, {}, uri=target).body
-        response = dict(V['first'][producer], grantHash=expected)
-        assert H(response) == PINS[slot + '.' + producer]
-        seen.append((response['producer'], response['grantHash']))
         for bad in [prefix + PINS['P.scope'], target + '&scopeHash=' + PINS['P.scope'][7:],
                     target[:-1], target + '0', target.replace('scopeHash', 'scope%48ash'), target + '?']:
             with pytest.raises(Denied, match='400'):
@@ -360,14 +490,9 @@ def test_two_decisions_same_grant_hash(profiles, slot):
                      dict(scope=f'ouf.{A if owner == O else O}.ingestion-decision.read')]:
             with pytest.raises(Denied, match='403'):
                 gw.mediate(route, dict(claims, **args), None, {}, uri=target)
-        for body, headers in [(V['Q'], {}), (None, {'Idempotency-Key': expected})]:
+        for body, headers in [(V['Q'], {}), (None, {'Idempotency-Key': PINS['first.grant']})]:
             with pytest.raises(Denied, match='400'):
                 gw.mediate(route, claims, body, headers, uri=target)
-    assert seen == [('ONBOARDING', expected), ('AUTHORIZATION', expected)]
-    # Only the consumer sees both authenticated responses. Its original H cannot cover a changed grant.
-    for changes in [dict(dueAt='2026-01-15T09:10:00Z'), dict(udpInstalled=V['proof']),
-                    dict(capabilities=grant['capabilities'][::-1]), dict(sourceCapability='other')]:
-        assert H(dict(grant, **changes)) != expected
 
 
 @pytest.mark.skipif(os.environ.get('OUF_APISIX_LIVE_TEST') != '1', reason='requires local Docker and APISIX image')
