@@ -93,6 +93,18 @@ def test_missing_picker_issue_stops_release(tmp_path, monkeypatch):
     assert not output.exists()
 
 
+def test_build_only_inputs_cannot_escape_through_retirements(tmp_path, monkeypatch):
+    source = tmp_path / 'retired.json'
+    source.write_text(json.dumps([RETIREMENT | {'vars': [['uri', '==', 'BUNDLE_INPUT_SENTINEL']]}]), encoding='utf-8')
+    monkeypatch.setattr(gateway_release_bundle, 'RETIRED_ROUTES_PATH', source)
+    monkeypatch.setattr(gateway_release_bundle, 'release_resources', lambda: [
+        {'kind': 'routes', 'id': 'replacement', 'body': {'uri': '/current'}}])
+    output = tmp_path / 'release'
+    with pytest.raises(ValueError, match='unconverted installation input'):
+        generate(output, '1' * 40, '.github/workflows/ci.yml', '20')
+    assert not output.exists()
+
+
 RETIREMENT = {'kind': 'routes', 'id': 'legacy', 'supersededBy': 'replacement',
               'vars': [['uri', '~~', '^/legacy$']], 'reason': 'Duplicate route'}
 MATCH = {'uri': '/old', 'uris': None, 'methods': ['POST'], 'host': None, 'hosts': None,
@@ -106,6 +118,8 @@ OBSOLETE = {'kind': 'routes', 'id': 'old', 'supersededBy': None, 'reason': 'Unus
     pytest.param([RETIREMENT | {'vars': []}], 'vars must be a non-empty list', id='empty-vars'),
     pytest.param([RETIREMENT | {'vars': 'uri'}], 'vars must be a non-empty list', id='non-list-vars'),
     pytest.param([RETIREMENT | {'vars': [['uri', 1]]}], 'vars must be a non-empty list', id='non-string-condition'),
+    pytest.param([RETIREMENT | {'vars': [['host', '==', 'private.invalid']]}],
+                 'installation URL, domain or IP', id='replacement-domain'),
     pytest.param([RETIREMENT, RETIREMENT | {'id': 'earlier'}], 'sorted by ID', id='order'),
     pytest.param([RETIREMENT, RETIREMENT], 'duplicate retired route ID', id='duplicate'),
     pytest.param([RETIREMENT | {'kind': 'services'}], 'kind must be routes', id='kind'),

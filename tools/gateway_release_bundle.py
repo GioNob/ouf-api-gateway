@@ -327,6 +327,7 @@ def load_retired_routes(path, resources):
         if (not isinstance(route_vars, list) or not route_vars
                 or not all(isinstance(c, list) and c and all(isinstance(x, str) for x in c) for c in route_vars)):
             raise ValueError(f'{location}: vars must be a non-empty list of APISIX string conditions')
+        check_public_retirement_value(route_vars, f'{location}.vars')
         retired.append({'kind': 'routes', 'id': resource_id, 'supersededBy': replacement, 'vars': route_vars})
     return retired
 
@@ -351,8 +352,6 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     resources = ordered_resources(resources)
     verify_dispatch_arguments(resources)
     encoded = canonical(resources)
-    if b'bundle-input-' in encoded or b'BUNDLE_INPUT_' in encoded or b'installation://' in encoded:
-        raise ValueError('unconverted installation input')
     names = sorted(set(placeholder_names(resources)))
     resources_sha256 = digest(encoded)
     retired = load_retired_routes(RETIRED_ROUTES_PATH, resources)
@@ -366,6 +365,10 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                 'bundleSha256': digest(payload), 'resourcesSha256': resources_sha256, 'retiredSha256': retired_sha256,
                 'placeholders': names}
     manifest_payload = canonical(manifest)
+    # Cover retirements and provenance as well as active resource bodies.
+    for data in (payload, manifest_payload):
+        if any(marker in data for marker in (b'bundle-input-', b'BUNDLE_INPUT_', b'installation://')):
+            raise ValueError('unconverted installation input')
     sums = (f"{manifest['bundleSha256']}  bundle.json\n"
             f"{digest(manifest_payload)}  manifest.json\n").encode('ascii')
     # Install the checksums last so validation detects an interrupted replacement.
