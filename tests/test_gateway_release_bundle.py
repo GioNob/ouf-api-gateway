@@ -1,5 +1,6 @@
 import json
 import re
+from ipaddress import IPv4Address
 from urllib.parse import urlsplit
 
 import pytest
@@ -95,7 +96,7 @@ def test_missing_picker_issue_stops_release(tmp_path, monkeypatch):
 
 def test_build_only_inputs_cannot_escape_through_retirements(tmp_path, monkeypatch):
     source = tmp_path / 'retired.json'
-    source.write_text(json.dumps([RETIREMENT | {'vars': [['uri', '==', 'BUNDLE_INPUT_SENTINEL']]}]), encoding='utf-8')
+    source.write_text(json.dumps([RETIREMENT | {'vars': [['uri', '==', '/BUNDLE_INPUT_SENTINEL']]}]), encoding='utf-8')
     monkeypatch.setattr(gateway_release_bundle, 'RETIRED_ROUTES_PATH', source)
     monkeypatch.setattr(gateway_release_bundle, 'release_resources', lambda: [
         {'kind': 'routes', 'id': 'replacement', 'body': {'uri': '/current'}}])
@@ -110,6 +111,37 @@ RETIREMENT = {'kind': 'routes', 'id': 'legacy', 'supersededBy': 'replacement',
 MATCH = {'uri': '/old', 'uris': None, 'methods': ['POST'], 'host': None, 'hosts': None,
          'vars': None, 'remote_addrs': None, 'priority': None, 'filter_func': None, 'status': 0, 'labels': {}}
 OBSOLETE = {'kind': 'routes', 'id': 'old', 'supersededBy': None, 'reason': 'Unused route', 'match': MATCH}
+
+
+@pytest.mark.parametrize('obsolete', [False, True])
+@pytest.mark.parametrize('condition', [
+    ['host', '~~', r'^private\.invalid$'],
+    ['http_host', '~~', '^private[.]invalid$'],
+    ['remote_addr', '~~', '^' + re.escape(str(IPv4Address(bytes([192, 0, 2, 7])))) + '$'],
+    ['uri', '~~', r'^/private\.invalid$'],
+    ['arg_query', '~~', r'^private\x2einvalid$'],
+    ['uri', '==', '/ok', 'extra'],
+    ['unknown', '==', 'value'],
+])
+def test_non_public_conditions_stop_generation(tmp_path, monkeypatch, obsolete, condition):
+    variables = [*RETIREMENT['vars'], condition]
+    entry = (OBSOLETE | {'match': MATCH | {'vars': variables}} if obsolete
+             else RETIREMENT | {'vars': variables})
+    assert_retirement_denied(tmp_path, monkeypatch, [entry], 'public retirement')
+
+
+def test_public_dotted_paths_and_capabilities_are_preserved(tmp_path):
+    variables = [['uri', '==', '/docs/index.html'], ['arg_capability', '==', 'ouf.system.status']]
+    match = MATCH | {'uri': '/docs/index.html', 'uris': ['/execute/ouf.system.status'],
+                     'labels': {'ouf-capability': 'ouf.system.status', 'capability': 'ouf.system.status'},
+                     'vars': variables}
+    entries = [RETIREMENT | {'vars': variables}, OBSOLETE | {'match': match}]
+    config = tmp_path / 'retired.json'
+    config.write_text(json.dumps(entries), encoding='utf-8')
+    resources = [{'kind': 'routes', 'id': 'replacement', 'body': {'uri': '/current'}}]
+    replacement, obsolete = gateway_release_bundle.load_retired_routes(config, resources)
+    assert replacement['vars'] == variables
+    assert obsolete == entries[1]
 
 
 @pytest.mark.parametrize('entries, error', [
@@ -150,6 +182,10 @@ OBSOLETE = {'kind': 'routes', 'id': 'old', 'supersededBy': None, 'reason': 'Unus
                  'installation IPv6', id='ipv6-vars'),
     pytest.param([OBSOLETE | {'match': MATCH | {'labels': {'origin': 'https://fixture'}}}],
                  'installation URL, domain or IP', id='label-url'),
+    pytest.param([OBSOLETE | {'match': MATCH | {'labels': {'ouf-capability': 'private.invalid'}}}],
+                 'installation URL, domain or IP', id='unknown-capability'),
+    pytest.param([RETIREMENT | {'vars': [['arg_origin', '==', 'ouf.system.status']]}],
+                 'installation URL, domain or IP', id='capability-used-as-origin'),
     pytest.param([OBSOLETE | {'match': MATCH | {'hosts': ['fixture.invalid']}}],
                  'installation URL, domain or IP', id='domain'),
     pytest.param([OBSOLETE | {'match': MATCH | {'host': '*.fixture.invalid'}}],
@@ -160,6 +196,10 @@ OBSOLETE = {'kind': 'routes', 'id': 'old', 'supersededBy': None, 'reason': 'Unus
 ])
 def test_invalid_retirements_stop_bundle_generation(tmp_path, monkeypatch, entries, error):
     """GW-51D3-RETIRED-VALIDATION / GW-60J-04."""
+    assert_retirement_denied(tmp_path, monkeypatch, entries, error)
+
+
+def assert_retirement_denied(tmp_path, monkeypatch, entries, error):
     config = tmp_path / 'retired-routes.json'
     config.write_text(json.dumps(entries), encoding='utf-8')
     monkeypatch.setattr(gateway_release_bundle, 'RETIRED_ROUTES_PATH', config)

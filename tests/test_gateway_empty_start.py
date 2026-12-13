@@ -2,7 +2,9 @@
 import json
 import ssl
 import subprocess
-from contextlib import closing
+from contextlib import ExitStack, closing
+from functools import partial
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from ipaddress import IPv4Address, ip_network
 from pathlib import Path
@@ -17,12 +19,14 @@ from tests.release_bundle_fixture import (
     MODULE_API_QUOTAS, RATE_CLASSES, READ_KEYS, THS_QUOTAS, THS_RATE_CLASSES,
     load_release_routes,
 )
-from tests.source_api_vertical_fixture import LoopbackPinnedConnection, make_pki
+from tests.source_api_vertical_fixture import make_pki
+from tools import gateway_release_bundle
 from tools import gateway_operational_collector as collector
 from tools.compile_config import compile_config
 from tools.gateway_release_bundle import ROOT, generate
 from tools.operational_incidents import SQLiteOperationalIncidentStore
 from tools.release_family_public_mcp import oauth_profile_values
+from tools.semantic_provider_relay import PinnedHTTPSConnection
 
 BUILD = ('2' * 40, '.github/workflows/ci.yml', '20')
 # Independent consumers for every service, including the two MCP listeners.
@@ -43,6 +47,12 @@ PATHS = {
     'recovery': '/internal/capabilities/v1/recovery',
     'authorizationBundle': '/internal/capabilities/v1/authorization/policy-bundle/active',
 }
+INBOUND = {
+    'gateway': ('mcp-generic-execution', 'POST'),
+    'authorizationBundle': ('mcp-authorization-policy-bundle-read', 'GET'),
+    'recovery': ('mcp-generic-recovery', 'POST'),
+}
+TEST_ROLES = (*MCP, 'gateway', 'authorizationBundle')
 KEYS = (*READ_KEYS, 'gateway.delegationKeyEnv', 'gateway.sourceRevisionOwnerKeyEnv',
         'gateway.semanticProposalOwnerKeyEnv', 'gateway.semanticDiscoveryOwnerKeyEnv',
         'gateway.semanticReadOwnerKeyEnv', 'gateway.oidcClientSecretRef')
@@ -71,8 +81,30 @@ def test_rebuild_from_checkout(artifact, tmp_path):
         assert all(marker not in data for data in files.values())
     bundle = json.loads(files['bundle.json'])
     retired = json.loads((ROOT / 'ouf-config/release/retired-routes.json').read_bytes())
-    assert bundle['retired'] == [{k: v for k, v in row.items() if k != 'reason'} for row in retired]
-    assert {row['supersededBy'] for row in retired} <= {r['id'] for r in bundle['resources']}
+    check_retirements(bundle, retired)
+
+
+def check_retirements(bundle, retired):
+    route_ids = {r['id'] for r in bundle['resources'] if r['kind'] == 'routes'}
+    for row, published in zip(retired, bundle['retired'], strict=True):
+        if row['supersededBy'] is None:
+            assert published == row
+        else:
+            assert row['supersededBy'] in route_ids
+            assert published == {k: v for k, v in row.items() if k != 'reason'}
+
+
+def test_rebuild_with_obsolete_route(tmp_path, monkeypatch):
+    retired = json.loads(gateway_release_bundle.RETIRED_ROUTES_PATH.read_bytes())
+    obsolete = dict(kind='routes', id='obsolete-test', supersededBy=None, reason='Unused route',
+                    match=dict(uri='/retired-test', uris=None, methods=['GET'], host=None, hosts=None,
+                               vars=None, remote_addrs=None, priority=None, filter_func=None, status=0, labels={}))
+    retired = sorted([*retired, obsolete], key=lambda row: row['id'])
+    source = tmp_path / 'retired.json'
+    source.write_text(json.dumps(retired), encoding='utf-8')
+    monkeypatch.setattr(gateway_release_bundle, 'RETIRED_ROUTES_PATH', source)
+    generate(tmp_path / 'release', *BUILD)
+    check_retirements(json.loads((tmp_path / 'release/bundle.json').read_bytes()), retired)
 
 
 def projection(remote, kind, *, revision=1):
@@ -131,8 +163,7 @@ def projection(remote, kind, *, revision=1):
                            network=network, addresses=addresses)
 
 
-def destinations(site):
-    """Validate both directions before giving the simulated proxy any routes."""
+def check_listeners(site):
     listeners = set()
     for role, ep in site.endpoints.items():
         host, port = ep['hostId'], ep['listenPort']
@@ -152,13 +183,64 @@ def destinations(site):
     upstreams = {(site.values['services.bindings.' + s], site.values['services.ports.' + s]) for s in CONSUMERS}
     if len(upstreams) != len(CONSUMERS):
         raise ValueError('GATEWAY_LISTENER services')
-    return {role: ep['internalOrigin'] + ep['path'] for role, ep in site.endpoints.items()}
+
+
+def destinations(site, routes, *, roles=(*PATHS, *MCP)):
+    """Require materialized internal routes, even when the source compiles."""
+    check_listeners(site)
+    urls = {}
+    for role in roles:
+        ep = site.endpoints[role]
+        if role in INBOUND:
+            route_id, method = INBOUND[role]
+            route = routes.get(route_id, {})
+            if (route.get('uri') != ep['path'] or route.get('methods') != [method]
+                    or route.get('labels', {}).get('ouf-exposure') != 'internal'
+                    or route.get('status', 1) != 1):
+                raise ValueError(f'GATEWAY_ROUTE {role}')
+        urls[role] = ep['internalOrigin'] + ep['path']
+    return urls
 
 
 def materialize(directory, site):
     routes = load_release_routes(directory, *BUILD, site.values, bindings=site.bindings)
     assert '$installation' not in json.dumps(routes)
     return {route['id']: route for route in routes}
+
+
+def test_runtime_bindings_blocked_for_installers(artifact):
+    routes = materialize(artifact, projection(True, 'existing-iam'))
+    status = routes['mcp-generic-execution']
+    lua = routes['execute-ouf.gateway.operations.incidents']['plugins']['serverless-post-function']
+    assert 'os.getenv(DELEGATION_KEY_ENV)' in json.dumps(lua)
+    assert 'os.getenv(RECEIPT_KEY_ENV)' in json.dumps(lua)
+    assert status['plugins']['openid-connect']['client_secret'].startswith('$ENV://')
+    register = (ROOT / 'docs/CONFIGURATION_REGISTER.md').read_text(encoding='utf-8')
+    assert 'BLOCKED · 15 e 22 · C1' in register
+
+
+def test_recovery_requires_materialized_route(artifact):
+    site = projection(True, 'existing-iam')
+    routes = materialize(artifact, site)
+    assert all(r.get('uri') != PATHS['recovery'] for r in routes.values())
+    with pytest.raises(ValueError, match='GATEWAY_ROUTE recovery'):
+        destinations(site, routes)
+    register = (ROOT / 'docs/CONFIGURATION_REGISTER.md').read_text(encoding='utf-8')
+    assert 'BLOCKED · 15 e 22 · MCP_GATEWAY_RECOVERY_ENDPOINT' in register
+
+
+@pytest.mark.parametrize('role,route_id', [('gateway', 'mcp-generic-execution'),
+                                          ('authorizationBundle', 'mcp-authorization-policy-bundle-read')])
+def test_missing_gateway_listener_route_denied(artifact, role, route_id):
+    site = projection(True, 'existing-iam')
+    routes = materialize(artifact, site)
+    route = routes.pop(route_id)
+    for override in (None, {'status': 0}, {'labels': {'ouf-exposure': 'public'}},
+                     {'uri': PATHS['recovery']}, {'methods': ['DELETE']}):
+        if override is not None:
+            routes[route_id] = route | override
+        with pytest.raises(ValueError, match=f'GATEWAY_ROUTE {role}'):
+            destinations(site, routes, roles=(role,))
 
 
 @pytest.mark.parametrize('kind', ['keycloak-ouf', 'existing-iam'])
@@ -169,18 +251,17 @@ def test_private_projections_and_status_owner(artifact, kind):
     for remote, revision in ((False, 1), (True, 1), (True, 2)):
         site = projection(remote, kind, revision=revision)
         iam_before = json.dumps(site.iam, sort_keys=True)
-        urls = destinations(site)
         routes = materialize(artifact, site)
+        urls = destinations(site, routes, roles=TEST_ROLES)
         if not remote:
             local_routes, local_urls = routes, urls
         elif revision == 1:
             # Moving only MCP changes the proxy destinations, not the APISIX listeners.
             assert routes == local_routes
             assert {k for k in urls if urls[k] != local_urls[k]} == set(MCP)
-        assert len({urlsplit(urls[k]).netloc for k in PATHS}) == len(PATHS)
+        assert len({urlsplit(url).netloc for url in urls.values()}) == len(TEST_ROLES)
         assert urlsplit(urls['gateway']).path == routes['mcp-generic-execution']['uri']
         assert urlsplit(urls['authorizationBundle']).path == routes['mcp-authorization-policy-bundle-read']['uri']
-        assert urlsplit(urls['recovery']).path == compiled['mcp-generic-recovery']['uri']
         assert not any('analysis-mandates' in name for name in site.values)
         for route in routes.values():
             if 'upstream' in route:
@@ -278,67 +359,125 @@ def test_remote_listener_rejected(defect):
         for prefix in ('services.bindings.', 'services.ports.'):
             site.values[prefix + MCP[1]] = site.values[prefix + MCP[0]]
     with pytest.raises(ValueError, match='GATEWAY_LISTENER'):
-        destinations(site)
+        check_listeners(site)
+
+
+class Listener(BaseHTTPRequestHandler):
+    """One allowed authority, method and path per simulated listener."""
+
+    def log_message(self, *args):
+        pass
+
+    def handle_request(self):
+        received = self.headers['Host'], self.command, self.path
+        status = 403
+        if received == self.server.expected:
+            self.server.seen.append(received)
+            status = self.server.forward() if self.server.forward else 204
+        self.send_response(status)
+        self.end_headers()
+
+    do_GET = do_POST = handle_request
+
+
+def start_listener(stack, server, expected, *, tls=None, forward=None):
+    server.expected = expected
+    server.seen = []
+    server.forward = forward
+    if tls:
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
+    worker = Thread(target=server.serve_forever, args=(0.02,), daemon=True)
+    worker.start()
+    stack.callback(worker.join, timeout=3)
+    stack.callback(server.shutdown)
 
 
 def test_proxy_to_remote_mcp_over_tls(artifact, tmp_path):
-    site = projection(True, 'existing-iam')
-    targets = destinations(site)
-    routes = materialize(artifact, site)
-    # Empty Admin API simulation. Only these internal routes enter its inventory.
-    admin = {}
-    proxies = {}
-    for service in MCP:
-        route = routes[CONSUMERS[service]]
-        assert route['labels']['ouf-exposure'] == 'internal'
-        admin[route['uri']] = route
-        listener = site.values['services.bindings.' + service], site.values['services.ports.' + service]
-        proxies[listener] = urlsplit(targets[service])
-    assert '/mcp' not in admin and PATHS['recovery'] not in admin
-
-    seen = []
-
-    class Backend(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-        def do_POST(self):
-            seen.append((self.headers['Host'], self.path))
-            self.send_response(204)
-            self.end_headers()
-
-    name = site.hosts[site.mcp_host]
-    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    with TemporaryDirectory(dir=tmp_path) as directory:
-        ca, cert, key = make_pki(Path(directory), name)
-        server_context.load_cert_chain(cert, key)
-        client_context = ssl.create_default_context(cafile=str(ca))
-    # Transport is pinned to loopback. Keep the projected Host, SNI and CA checks.
     loopback = str(IPv4Address(bytes([127, 0, 0, 1])))
-    with HTTPServer((loopback, 0), Backend) as server:
-        server.socket = server_context.wrap_socket(server.socket, server_side=True)
-        worker = Thread(target=server.serve_forever, args=(0.05,), daemon=True)
-        worker.start()
-        try:
-            for route in admin.values():
-                node, = route['upstream']['nodes']
-                target = proxies[node['host'], node['port']]
-                path = route['plugins']['proxy-rewrite']['uri']
-                for hostname, context in [('other.invalid', client_context),
-                                          (target.hostname, ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))]:
-                    with closing(LoopbackPinnedConnection(hostname, target.port, loopback, 3, context)) as client:
-                        client.loopback_port = server.server_port
-                        with pytest.raises(ssl.SSLCertVerificationError):
-                            client.request('POST', path)
-                with closing(LoopbackPinnedConnection(target.hostname, target.port, loopback, 3, client_context)) as client:
-                    client.loopback_port = server.server_port
-                    client.request('POST', path)
-                    assert client.getresponse().status == 204
-        finally:
-            server.shutdown()
-            worker.join(timeout=3)
-    assert seen == [(urlsplit(targets[service]).netloc, '/api/internal/v1/mcp/operations/' + operation)
-                    for service, operation in zip(MCP, ('status', 'summary'))]
+    with ExitStack() as stack:
+        # Reserve independent ephemeral ports *before* projecting and resolving the bundle.
+        def reserve():
+            return stack.enter_context(HTTPServer((loopback, 0), Listener))
+
+        services = {service: reserve() for service in CONSUMERS}
+        listeners = {role: reserve() for role in TEST_ROLES}
+        site = projection(True, 'existing-iam')
+        for service, server in services.items():
+            site.values['services.ports.' + service] = server.server_port
+        for role, server in listeners.items():
+            ep = site.endpoints[role]
+            ep.update(listenPort=server.server_port, internalOrigin=f"https://{ep['tlsName']}:{server.server_port}")
+        routes = materialize(artifact, site)
+        admin = {key: routes[key] for key in CONSUMERS.values()}
+        assert all(r['labels']['ouf-exposure'] == 'internal' for r in admin.values())
+        urls = destinations(site, admin, roles=TEST_ROLES)
+        targets = {role: urlsplit(url) for role, url in urls.items()}
+
+        trust = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        contexts = {}
+        for name in site.hosts.values():
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            with TemporaryDirectory(dir=tmp_path) as directory:
+                ca, cert, key = make_pki(Path(directory), name)
+                context.load_cert_chain(cert, key)
+                trust.load_verify_locations(cafile=str(ca))
+            contexts[name] = context
+
+        requests = {
+            MCP[0]: ('POST', '/api/internal/v1/mcp/operations/status'),
+            MCP[1]: ('POST', '/api/internal/v1/mcp/operations/summary'),
+            'gateway': ('POST', PATHS['gateway']),
+            'authorizationBundle': ('GET', PATHS['authorizationBundle']),
+        }
+        for role, server in listeners.items():
+            target = targets[role]
+            assert target.port == server.server_port
+            start_listener(stack, server, (target.netloc, *requests[role]), tls=contexts[target.hostname])
+
+        def send_tls(target, method, path, context=trust):
+            # Pin only the synthetic DNS answer. Host, SNI and port come from the URL.
+            with closing(PinnedHTTPSConnection(target.hostname, target.port, loopback, 3, context)) as client:
+                client.request(method, path)
+                return client.getresponse().status
+
+        for service, server in services.items():
+            route = admin[CONSUMERS[service]]
+            method, = route['methods']
+            path = route['plugins']['proxy-rewrite']['uri']
+            authority = f"{site.values['services.bindings.' + service]}:{server.server_port}"
+            forward = None
+            if service in MCP:
+                forward = partial(send_tls, targets[service], method, path)
+            start_listener(stack, server, (authority, method, path), forward=forward)
+
+        for index, (service, consumer) in enumerate(CONSUMERS.items()):
+            route = admin[consumer]
+            assert route['upstream']['scheme'] == 'http'
+            node, = route['upstream']['nodes']
+            assert node['port'] == services[service].server_port
+            method, = route['methods']
+            path = route['plugins']['proxy-rewrite']['uri']
+            other = tuple(services.values())[(index + 1) % len(services)]
+            for port, expected in [(node['port'], 204), (other.server_port, 403)]:
+                with closing(HTTPConnection(loopback, port, timeout=3)) as client:
+                    client.request(method, path, headers={'Host': f"{node['host']}:{port}"})
+                    assert client.getresponse().status == expected
+
+        for role, target in targets.items():
+            method, path = requests[role]
+            if role in INBOUND:
+                assert send_tls(target, method, target.path) == 204
+            # Swap ports on the same host: TLS still succeeds, the other role must refuse.
+            pair = MCP if role in MCP else ('gateway', 'authorizationBundle')
+            other = targets[pair[1 - pair.index(role)]]
+            assert send_tls(other, method, path) == 403
+            wrong_host = site.hosts['edge' if role in MCP else site.mcp_host]
+            with pytest.raises(ssl.SSLCertVerificationError):
+                send_tls(target._replace(netloc=f'{wrong_host}:{target.port}'), method, path)
+            with pytest.raises(ssl.SSLCertVerificationError):
+                send_tls(target, method, path, ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+        for server in (*services.values(), *listeners.values()):
+            assert server.seen == [server.expected]
 
 
 def test_empty_collectors_restart_and_recover(tmp_path, monkeypatch):

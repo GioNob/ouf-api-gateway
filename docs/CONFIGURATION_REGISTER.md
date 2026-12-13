@@ -16,9 +16,10 @@ segreto in custodia cifrata. Le prove indicate sono locali e sintetiche.
 
 ## Binding per 15 e 22
 
-La fonte per ogni versione è `bundle.json.placeholders`. Per la build base
-passare in `gateway.values` tutte le chiavi dichiarate, compresi i metadati
-delle rotte pubbliche. L'ingresso pubblico resta chiuso. Nessun opt-in T2.
+La fonte per ogni versione è `bundle.json.placeholders`. La prova in memoria
+di `gateway.values` copre le chiavi dichiarate, compresi i metadati delle
+rotte pubbliche. L'ingresso pubblico resta chiuso. Nessun opt-in T2.
+I due blocchi seguenti impediscono di consegnare un piano applicabile.
 
 - `installationId` e `revision` sono stringhe nel bundle. La revisione del profilo è un intero positivo da rappresentare in decimale.
 - `gateway.issuerUrl` e `caddy.oidcDiscoveryUrl` sono URL. `gateway.requiredAudience`, `gateway.managedUploadMediaTypes`, `gateway.publicApiHost`, `gateway.publicMcpChallenge` e `gateway.publicMcpMetadataJson` sono stringhe. Usare issuer, audience e client espliciti in entrambe le modalità IAM.
@@ -31,10 +32,16 @@ delle rotte pubbliche. L'ingresso pubblico resta chiuso. Nessun opt-in T2.
 | `authorizationPolicyRead`, `moduleApiOnboarding`, `moduleApiPreflight`, `onboardingMcp`, `publicMcp`, `publicMcpMetadata`, `readOperationsMcp`, `semanticMcp`, `semanticRestApi` | `.count`, `.timeWindowSeconds` |
 | `thsApprovals`, `thsAuthorization`, `thsIdentityPreflight`, `thsIngestionReadiness`, `thsInstallation`, `thsOnboardingRest`, `thsSemantic` | `.count`, `.timeWindowSeconds` |
 
-In questa proiezione `gateway.oidcClientSecretRef` usa il riferimento APISIX
-`$ENV://<nome>`. I campi della tabella seguente contengono nomi di variabili
-autorizzati per scopo. Il custode risolve separatamente i riferimenti.
-Nessun contenuto di chiave nel profilo.
+**BLOCKED · 15 e 22 · C1** — Segreti a runtime. Nel bundle v3 il Lua di
+delega e verifica delle ricevute usa `os.getenv`. Anche il riferimento
+APISIX `$ENV://<nome>` per `gateway.oidcClientSecretRef` dipende dall'ambiente.
+La fixture verifica solo nomi sintetici e tipi (`test_runtime_bindings_blocked_for_installers`).
+I file privati da soli non alimentano questi consumatori. È vietato copiare
+i valori in ambiente, argomenti, piano o ricevute. Tenere sospesi attivazione
+e traffico fino a quando Gateway e 15 avranno qualificato la lettura da bind
+privati in sola lettura per OIDC e tutte le chiavi elencate, inclusi i dinieghi
+con file assente o errato e la rotazione. A quel punto 22 potrà validare la
+proiezione con i riferimenti del custode.
 
 | Uso | Campi di tipo `secret` oltre al riferimento OIDC |
 |---|---|
@@ -61,12 +68,23 @@ di APISIX per gli upstream HTTP v3. Tra host richiede HTTPS, DNS instradabile,
 flusso autorizzato, CA e SAN verificati. La configurazione e il collaudo del
 proxy reale spettano a 15. Nella direzione inversa associare ogni client
 all'origine interna HTTPS del proprio listener. Verificare ciascuna rotta e
-relativa autorizzazione prima di ammettere il traffico.
+relativa autorizzazione prima di ammettere il traffico. La prova locale usa
+porte effimere distinte per gli upstream HTTP e i quattro listener HTTPS di
+stato, aggregazione, esecuzione e lettura delle policy. Le richieste incrociate
+devono fallire. Il test esclude recovery e non prova APISIX reale.
+
+**BLOCKED · 15 e 22 · MCP_GATEWAY_RECOVERY_ENDPOINT** — Il compilato descrive
+`mcp-generic-recovery`, assente dalle risorse del bundle base. Il percorso
+in tabella identifica il requisito. Non proiettarlo, riutilizzare il listener
+di esecuzione o dichiarare pronto MCP. Prima dello sblocco occorrono un
+responsabile della pubblicazione, la rotta interna attiva riletta dall'Admin
+API, il listener dedicato e prove di TLS e autorizzazione con dinieghi.
+`test_recovery_requires_materialized_route` verifica il rifiuto del lotto completo.
 
 | Client MCP | Ruolo | Percorso |
 |---|---|---|
 | `MCP_GATEWAY_ENDPOINT` | `gateway` | `/internal/capabilities/v1/execute` |
-| `MCP_GATEWAY_RECOVERY_ENDPOINT` | `recovery` | `/internal/capabilities/v1/recovery` |
+| `MCP_GATEWAY_RECOVERY_ENDPOINT` | `recovery` · **BLOCKED** | `/internal/capabilities/v1/recovery` |
 | `MCP_AUTHORIZATION_BUNDLE_ENDPOINT` | `authorizationBundle` | `/internal/capabilities/v1/authorization/policy-bundle/active` |
 
 ## Precondizioni degli store
