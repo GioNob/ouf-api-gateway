@@ -16,6 +16,11 @@ def outcome_resource(installation, predecessor):
     body = copy.deepcopy(write)
     body.update(name=ROUTE_ID, uri=PATH_PREFIX + '*', methods=['GET'], status=1,
                 vars=[['uri', '~~', '^' + PATH_PREFIX + r'(?!outcomes$)[^/;]+$']])
+    # Exclude only the dedicated exchange host, including malformed IDs.
+    # The source API host retains the complete historical selector.
+    for item in predecessor:
+        if item['id'] == 'row-model-handoff-read':
+            body['vars'].append(['host', '~=', item['body']['host']])
     labels = body['labels']
     labels.pop('ouf-udp-workload', None)
     labels['ouf-ingestion-workload'] = installation('iam.workloadClients.ingestion')

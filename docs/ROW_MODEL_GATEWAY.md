@@ -11,6 +11,7 @@ The Gateway signs the HUMAN start and mediates calls between owners. MCP must ob
 | `--include-row-model` | Off. The bundle adds seven private routes and enables the signed start on authenticated MCP ingress. The standalone execute materializer supports the ingress portion with `--analysis-start-key-env`. Fetch and D-109 conversation have independent release flags. |
 | `rowModelEnabled` | Optional boolean, false in the absence of a setting in `ouf.analysis.batch.installation.v2`. Controls new starts and fresh issue proofs. |
 | `gateway.rowModel.catalogMethod` | The v1-only installation selects GET or POST. Use POST with an empty body for Semantic. The dual profile fixes POST. |
+| `gateway.rowModel.exchangeHost` | Required for v2, including profiles without the optional exchange routes. Dedicated private hostname for the row-model handoff point read. No default. |
 | `gateway.rateLimits.rowModel.count`, `gateway.rateLimits.rowModel.timeWindowSeconds` | Required installation integers for the independent limit on each private route. |
 
 Use the existing installation's internal source host, issuer, audience, OIDC discovery, workload clients, independent signing key references and owner service bindings and ports. Require three distinct client identities from `iam.workloadClients.onboarding`, `iam.workloadClients.semantic` and `iam.workloadClients.mcpServer`. Restrict access to the private data plane. Use the verified HTTPS upstream profile from [source API mediation](SOURCE_API_ADAPTER.md) with trust covering both owners and matching service names. The guard requires the NGINX TLS verification marker. Never derive it from a client header.
@@ -60,6 +61,15 @@ ITEMS request, database migration or Gateway retry queue.
 | POST `/api/internal/v1/udp/lot-handoffs` | Ingestion | `udp.candidate.write` |
 | GET `/api/internal/v1/handoff-outcomes` | Ingestion | `udp.candidate.write` |
 | GET `/api/internal/v1/handoffs/{handoffId}` | Ingestion | `udp.candidate.write` |
+
+Provision `gateway.rowModel.exchangeHost` as an exact lowercase private hostname
+distinct from `gateway.sourceApi.internalHost` and every historical R2B ingress.
+Route only the row-model point read above to this host. Both readers accept the
+same GET with an `api:` ID. R2B retains its original selector on historical
+hosts and excludes the exchange host whenever v2 is present. Invalid selectors
+there cannot fall through to R2B. If the two configured hosts coincide, both
+point reads are blocked on that host. Keep the other channels on their existing
+hosts. Restrict the exchange listener to its own host and verify client mTLS.
 
 The dual profile fixes `/catalog` to POST with an empty body. It accepts both model
 versions on `/assess`, `/attest` and `/read`. Only the v2 read branch admits the
@@ -116,7 +126,7 @@ and lookup, 2 MiB for CSV evidence). Owners enforce response size before
 success. Require 413 for a read above 1 MiB. The proxy preserves ACK, ABSENT,
 429 and Retry-After. It never truncates the entity to claim success.
 
-Configure inbound workload mTLS on the private host. Dual routes require
+Configure inbound workload mTLS on both private hosts. Dual routes require
 `ssl_client_verify=SUCCESS` and a unique SHA-256 pin of the DER leaf from
 `ssl_client_raw_cert`. Bind `gateway.rowModel.clientCertSha256.{role}` to
 `iam.workloadClients.{role}` for onboarding, semantic, ingestion, udp and mcp

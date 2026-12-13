@@ -1,4 +1,4 @@
-"""Opt-in row-model routes on the private source API host only."""
+"""Opt-in row-model routes on private installation hosts."""
 import copy
 import json
 from pathlib import Path
@@ -313,6 +313,12 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
             route.update(priority=1, vars=[['uri', '~~', SELECTORS[action]]])
         elif route_id != MANAGED_REVIEW:
             plugins['proxy-rewrite'] = {'uri': path}
+        if action == 'handoff-read':
+            # R2B already accepts the same GET and api:<sha256> on the source
+            # host. Keep this binding stable even without the optional 18 routes.
+            route['host'] = installation('gateway.rowModel.exchangeHost')
+            # Fail closed if the two installation hosts coincide.
+            route['vars'].append(['host', '~=', fetch['body']['host']])
         plugins['response-rewrite'] = {'headers': {'set': {'Cache-Control': 'no-store'}}}
         plugins['limit-count'].update(key_type='constant', key=route_id,
                                       count=installation('gateway.rateLimits.rowModel.count'),
