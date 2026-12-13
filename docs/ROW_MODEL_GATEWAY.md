@@ -8,10 +8,16 @@ The Gateway signs the HUMAN start and mediates calls between owners. MCP must ob
 |---|---|
 | `OUF_GATEWAY_INCLUDE_ROW_MODEL` | Unset. Only the literal `true` passes `--include-row-model` to the release generator. |
 | `OUF_GATEWAY_INCLUDE_ROW_MODEL_V2` | Unset. Literal `true` adds `--include-row-model-v2` for dual private mediation. It grants no start authority. |
+| `OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE` | Non-secret CI string. Unset, empty or literal `false` leaves exchange off. Literal `true` passes `--include-row-model-exchange` and requires v2. Any other value fails packaging. |
 | `--include-row-model` | Off. The bundle adds seven private routes and enables the signed start on authenticated MCP ingress. The standalone execute materializer supports the ingress portion with `--analysis-start-key-env`. Fetch and D-109 conversation have independent release flags. |
 | `rowModelEnabled` | Optional boolean, false in the absence of a setting in `ouf.analysis.batch.installation.v2`. Controls new starts and fresh issue proofs. |
 | `gateway.rowModel.catalogMethod` | The v1-only installation selects GET or POST. Use POST with an empty body for Semantic. The dual profile fixes POST. |
 | `gateway.rateLimits.rowModel.count`, `gateway.rateLimits.rowModel.timeWindowSeconds` | Required installation integers for the independent limit on each private route. |
+
+| Archive or binding | Type, contents and secrets | Capture and restore |
+|---|---|---|
+| D-081 candidate bundle with exchange selected | Existing `bundle.json`, `manifest.json` and `SHA256SUMS`. Includes 18 private routes and the private binding of the existing RAW route. Contains route policies and installation placeholders, including secret reference placeholders. Contains no secret values. | Preserve the three files together with the source commit, workflow run and trusted bundle digest. Verify the saved candidate offline before handing it to Deploy. Restore from the saved predecessor bundle and its matching profile through the approved Deploy process. Drain or isolate pending work first. |
+| Exchange switch and private installation bindings | CI boolean string and profile values for private host, upstream hosts and ports, issuer, audience, discovery, workload clients, DER certificate pins and quotas. Includes the existing OIDC secret reference. | Record the switch with the build provenance and capture the versioned profile and certificate pins in installation custody. Restore the matching profile with current trust evidence and resolve the OIDC reference from custody. Require the complete profile and current IAM grants before admitting traffic. |
 
 Use the existing installation's internal source host, issuer, audience, OIDC discovery, workload clients, independent signing key references and owner service bindings and ports. Require three distinct client identities from `iam.workloadClients.onboarding`, `iam.workloadClients.semantic` and `iam.workloadClients.mcpServer`. Restrict access to the private data plane. Use the verified HTTPS upstream profile from [source API mediation](SOURCE_API_ADAPTER.md) with trust covering both owners and matching service names. The guard requires the NGINX TLS verification marker. Never derive it from a client header.
 
@@ -87,9 +93,49 @@ and 3 MiB ceiling. Verify host separation and priority before enabling the dual 
 The [43-channel matrix](../tests/fixtures/row-model-exchange.json) covers the 24
 dual routes, 18 exchange routes and the **existing** lake write. The generator
 rejects `--include-row-model-exchange` without `--include-row-model-v2`.
-Both are off by default. Exchange adds no start signature, callback, public
-entry or IAM grant. The release workflow still needs a separate packaging
-switch. Keep the profile closed until the installed artifact is verified.
+Both are off by default. The release workflow passes the exchange switch only
+when its repository variable is `true`. The generator independently checks for
+v2. The signed start, source API, conversation and handoff outcome options keep
+their existing controls. The periodic-lot profile is a separate opt-in in C7.
+Keep the profile closed until the installed artifact and owner grants are verified.
+
+### Offline packaging and inventory
+
+From one checkout, use the same release options for both directories, then add
+only exchange to the second command. This example keeps the existing CI batch
+option and stages v2 in both bundles to isolate the exchange difference. Use
+an unset v2 option as well to reproduce the original default CI profile.
+
+```bash
+python -B -m tools.gateway_release_bundle --output "$BUNDLE_WITHOUT_EXCHANGE" \
+  --workflow-path .github/workflows/ci.yml --run-id "$RUN_ID" \
+  --include-analysis-batch-start --include-row-model-v2
+python -B -m tools.gateway_release_bundle --output "$BUNDLE_WITH_EXCHANGE" \
+  --workflow-path .github/workflows/ci.yml --run-id "$RUN_ID" \
+  --include-analysis-batch-start --include-row-model-v2 --include-row-model-exchange
+python -B -m tools.gateway_release_bundle verify-exchange "$BUNDLE_WITH_EXCHANGE" \
+  --expected-bundle-sha256 "$TRUSTED_BUNDLE_SHA256" > "$EXCHANGE_INVENTORY"
+```
+
+The generator checks the staged files before replacing the output. For task 67,
+run `verify-exchange` with the trusted source checkout for the artifact and the
+`bundleSha256` from release provenance obtained separately from the directory
+being checked. It checks the on-disk hashes, manifest and placeholders, then
+matches the private v2 and exchange resources and RAW binding against the local
+route family. It rejects competing routes whose methods and `uri` or `uris`
+overlap an exchange or RAW binding, including trailing wildcards. Omitted
+methods match all methods. A different host cannot rule out a conflict while
+the private host is an installation placeholder.
+The expected digest binds the complete `bundle.json`. The offline
+report does not authenticate the CI run or establish installed readiness.
+
+The JSON inventory lists the 8 deliveries, 8 lookups and 2 GETs sorted by route
+ID, plus a separate `raw` entry with its negotiated header. It includes the source
+commit, digests of the bundle, manifest and resource list, and a digest for each
+listed resource. `exchangeSha256` is SHA-256 over the canonical Gateway JSON of
+the object containing `routes` and `raw`. The per-resource digest uses the full
+canonical `{kind,id,body}`. All digests are lowercase hex. The inventory is written
+to stdout, outside the existing three-file archive format.
 
 | Method and path under `/api/internal/v1/` | Caller | Scope |
 |---|---|---|
@@ -189,3 +235,9 @@ optional routes through approved Deploy. Keep the previous profile for v1.
 | Authenticated SCHEMA transport | Existing `source_api_adapter.py` | Two SCHEMA responses, exact bytes, fixed native READY pin, different projection hashes and denied altered request |
 
 The tests use synthetic peers and the shared [contract](../contracts/ouf.row-model.v1/CONTRATTO.md). They do not establish live APISIX, IAM, certificate, owner persistence or end-to-end outage behavior. No ITEMS call or run belongs to this flow.
+
+| PET ID | CI or offline evidence | Exercise or operational evidence still needed |
+|---|---|---|
+| PET-gateway-005 | `python -B -m pytest -p no:cacheprovider tests/test_row_model_packaging.py tests/test_row_model_qualification.py tests/test_row_model_probe.py` checks packaged private bindings, synthetic certificate and client denials, and mTLS loopback. | Positive control and denied client on the installed APISIX profile. Verify certificate pins, current IAM and owner authorization with 56 and 67. |
+| PET-gateway-043 | `python -B -m pytest -p no:cacheprovider tests/test_mcp_dispatch.py -k retry_after` checks Problem Details, `Retry-After` and one dispatch. `tests/test_row_model_probe.py` covers the loopback transport with no retry. | Observe the 429 and count calls on the composed exchange path. |
+| PET-gateway-047 | `python -B -m pytest -p no:cacheprovider tests/test_row_model_v2_gateway.py tests/test_row_model_probe.py` exercises synthetic HUMAN, origin and XSRF denials. | Capture the THS exercise with a real front-end session, the Semantic owner checks and HUMAN-only decisions. |

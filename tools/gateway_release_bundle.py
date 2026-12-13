@@ -6,6 +6,7 @@ import ipaddress
 import json
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from tools.release_family_onboarding_rest import materialize as onboarding_rest
 from tools.release_family_module_api import module_api_routes
 from tools.release_family_read_operations_mcp import materialize as read_operations
 from tools.release_family_public_mcp import public_mcp_resources
-from tools.release_family_row_model import bind_row_model_raw, row_model_resources
+from tools.release_family_row_model import RAW_ID, bind_row_model_raw, exchange_resources, row_model_resources
 from tools.release_family_ths_pages import materialize as ths_pages
 from tools.materialize_managed_file_mcp import materialize as managed_file
 from tools.materialize_onboarding_review import RECOVERY_PAGE_ID, RUN_ROUTES, materialize as onboarding_review
@@ -239,17 +240,29 @@ def check_public_retirement_value(value, location):
             raise ValueError(f'{location}: installation IPv6 address is not public retirement metadata')
 
 
-def retirement_selector(body):
+def route_selector(body):
     uris = set(body.get('uris') or [])
     if body.get('uri'):
         uris.add(body['uri'])
     host_values = list(body.get('hosts') or [])
     if body.get('host'):
         host_values.append(body['host'])
-    # A projected or wildcard host cannot prove two public selectors disjoint.
+    # A projected or wildcard host cannot prove two selectors disjoint.
     hosts = {host.lower() for host in host_values} if all(
         isinstance(host, str) and '*' not in host for host in host_values) else set()
     return uris, set(body.get('methods') or []), hosts
+
+
+def selectors_overlap(left, right):
+    uris, methods, hosts = left
+    other_uris, other_methods, other_hosts = right
+    if methods and other_methods and methods.isdisjoint(other_methods):
+        return False
+    if hosts and other_hosts and hosts.isdisjoint(other_hosts):
+        return False
+    # An APISIX trailing wildcard can cover the same request as a literal URI.
+    return any(a == b or (a.endswith('*') and b.startswith(a[:-1])) or (b.endswith('*') and a.startswith(b[:-1]))
+               for a in uris for b in other_uris)
 
 
 def check_obsolete_route(match, resources, location):
@@ -269,18 +282,9 @@ def check_obsolete_route(match, resources, location):
         if match[field] is not None and type(match[field]) is not kind:
             raise ValueError(f'{location}: invalid type for match.{field}')
 
-    uris, methods, hosts = retirement_selector(match)
+    selector = route_selector(match)
     for resource in resources:
-        if resource['kind'] != 'routes':
-            continue
-        other_uris, other_methods, other_hosts = retirement_selector(resource['body'])
-        if methods and other_methods and methods.isdisjoint(other_methods):
-            continue
-        if hosts and other_hosts and hosts.isdisjoint(other_hosts):
-            continue
-        # An APISIX trailing wildcard can cover the same request as a literal URI.
-        if any(a == b or (a.endswith('*') and b.startswith(a[:-1])) or (b.endswith('*') and a.startswith(b[:-1]))
-               for a in uris for b in other_uris):
+        if resource['kind'] == 'routes' and selectors_overlap(selector, route_selector(resource['body'])):
             raise ValueError(f'{location}: obsolete selector overlaps bundle route {resource["id"]}')
 
 
@@ -334,18 +338,98 @@ def load_retired_routes(path, resources):
     return retired
 
 
-def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
-             include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
-             include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
-             include_row_model_exchange=False):
-    if include_row_model_exchange and not include_row_model_v2:
-        raise ValueError('private exchange requires --include-row-model-v2')
+def release_checksums(bundle_sha256, manifest_sha256):
+    return f'{bundle_sha256}  bundle.json\n{manifest_sha256}  manifest.json\n'.encode('ascii')
+
+
+def validate_provenance(source_commit, workflow_path, run_id):
     if not re.fullmatch(r'[0-9a-f]{40}', source_commit):
         raise ValueError('expected full Git commit SHA')
     if not re.fullmatch(r'\.github/workflows/[^/\\\r\n]+\.yml', workflow_path):
         raise ValueError('expected workflow path .github/workflows/<file>.yml')
     if not re.fullmatch(r'[0-9]+', run_id):
         raise ValueError('expected numeric workflow run ID')
+
+
+def verify_exchange(output, expected_bundle_sha256=None):
+    """Verify the packaged exchange against the trusted checkout and inventory it."""
+    payload = (output / 'bundle.json').read_bytes()
+    manifest_payload = (output / 'manifest.json').read_bytes()
+    bundle_sha256, manifest_sha256 = digest(payload), digest(manifest_payload)
+    if expected_bundle_sha256 is not None and bundle_sha256 != expected_bundle_sha256:
+        raise ValueError('bundle.json does not match the expected bundle SHA-256')
+    if (output / 'SHA256SUMS').read_bytes() != release_checksums(bundle_sha256, manifest_sha256):
+        raise ValueError('release SHA256SUMS mismatch')
+
+    bundle, manifest = json.loads(payload), json.loads(manifest_payload)
+    if payload != canonical(bundle) or manifest_payload != canonical(manifest):
+        raise ValueError('release bundle or manifest is not canonical JSON')
+    resources = bundle['resources']
+    resources_sha256 = digest(canonical(resources))
+    retired_sha256 = digest(canonical(bundle['retired']))
+    source_commit = bundle['sourceCommit']
+    validate_provenance(source_commit, manifest['workflowPath'], manifest['runId'])
+    if (bundle['schema'] != BUNDLE_SCHEMA or manifest['schema'] != MANIFEST_SCHEMA
+            or bundle['sourceRepository'] != SOURCE_REPOSITORY
+            or manifest['sourceRepository'] != SOURCE_REPOSITORY or manifest['sourceCommit'] != source_commit
+            or manifest['bundleSha256'] != bundle_sha256
+            or bundle['resourcesSha256'] != resources_sha256 or manifest['resourcesSha256'] != resources_sha256
+            or bundle['retiredSha256'] != retired_sha256 or manifest['retiredSha256'] != retired_sha256):
+        raise ValueError('release bundle and manifest are inconsistent')
+    names = sorted(set(placeholder_names(resources)))
+    if (manifest['placeholders'] != names
+            or bundle['placeholders'] != [{'name': name, 'type': placeholder_type(name)} for name in names]):
+        raise ValueError('release placeholders are inconsistent')
+    if resources != ordered_resources(resources):
+        raise ValueError('release resources are out of order')
+
+    base = release_resources()
+    bind_row_model_raw(installation, base)
+    raw, = (resource for resource in base if resource['id'] == RAW_ID)
+    expected_routes = {resource['id']: resource for resource in
+                       row_model_resources(installation, base, v2=True, exchange=True)}
+    exchange_ids = {'row-model-' + action for action, _, _ in exchange_resources()}
+    if len(exchange_ids) != 18 or not exchange_ids <= expected_routes.keys():
+        raise ValueError('incomplete exchange route definitions')
+    routes = {resource['id']: resource for resource in resources if resource['kind'] == 'routes'}
+    for expected in [raw, *expected_routes.values()]:
+        route_id = expected['id']
+        if route_id not in routes:
+            raise ValueError(f'missing private release route: {route_id}')
+        if canonical(routes[route_id]) != canonical(expected):
+            raise ValueError(f'unexpected private release route: {route_id}')
+
+    protected = {key: route_selector(routes[key]['body']) for key in sorted(exchange_ids | {RAW_ID})}
+    for route_id, route in routes.items():
+        if route_id in protected:
+            continue
+        selector = route_selector(route['body'])
+        for private_id, private_selector in protected.items():
+            if selectors_overlap(selector, private_selector):
+                raise ValueError(f'release route {route_id} overlaps private release route: {private_id}')
+
+    def describe(resource):
+        body = resource['body']
+        return {'id': resource['id'], 'method': body['methods'][0], 'uri': body['uri'],
+                'caller': body['labels']['ouf-caller'],
+                'scope': body['plugins']['openid-connect']['required_scopes'][0],
+                'sha256': digest(canonical(resource))}
+
+    exchange = {'routes': [describe(routes[route_id]) for route_id in sorted(exchange_ids)],
+                'raw': {**describe(routes[RAW_ID]), 'negotiation': {'X-OUF-Lake-Receipt': 'ouf.raw-receipt.v2'}}}
+    return {'sourceCommit': source_commit, 'bundleSha256': bundle_sha256, 'manifestSha256': manifest_sha256,
+            'resourcesSha256': resources_sha256, 'exchangeSha256': digest(canonical(exchange)), **exchange}
+
+
+def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
+             include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
+             include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
+             include_row_model_exchange=False):
+    if type(include_row_model_exchange) is not bool or type(include_row_model_v2) is not bool:
+        raise ValueError('row-model exchange and v2 options must be booleans')
+    if include_row_model_exchange and not include_row_model_v2:
+        raise ValueError('private exchange requires --include-row-model-v2')
+    validate_provenance(source_commit, workflow_path, run_id)
     resources = release_resources(include_analysis_batch_start=include_analysis_batch_start,
                                   include_row_model=include_row_model)
     if include_source_api or include_source_api_conversation or include_schema_change:
@@ -379,19 +463,34 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                 'bundleSha256': digest(payload), 'resourcesSha256': resources_sha256, 'retiredSha256': retired_sha256,
                 'placeholders': names}
     manifest_payload = canonical(manifest)
-    sums = (f"{manifest['bundleSha256']}  bundle.json\n"
-            f"{digest(manifest_payload)}  manifest.json\n").encode('ascii')
+    sums = release_checksums(manifest['bundleSha256'], digest(manifest_payload))
     # Install the checksums last so validation detects an interrupted replacement.
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as staging:
+        staged = Path(staging)
         for name, content in [('bundle.json', payload), ('manifest.json', manifest_payload), ('SHA256SUMS', sums)]:
-            staged = Path(staging) / name
-            staged.write_bytes(content)
-            staged.replace(output / name)
+            (staged / name).write_bytes(content)
+        if include_row_model_exchange:
+            verify_exchange(staged, manifest['bundleSha256'])
+        for name in ('bundle.json', 'manifest.json', 'SHA256SUMS'):
+            (staged / name).replace(output / name)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] == ['verify-exchange']:
+        parser = argparse.ArgumentParser(prog=f'{sys.argv[0]} verify-exchange', description=verify_exchange.__doc__)
+        parser.add_argument('directory', type=Path)
+        parser.add_argument('--expected-bundle-sha256', help='bundle digest from a trusted release manifest')
+        args = parser.parse_args(sys.argv[2:])
+        try:
+            inventory = verify_exchange(args.directory, args.expected_bundle_sha256)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            parser.exit(1, f'exchange verification failed: {exc}\n')
+        sys.stdout.buffer.write(canonical(inventory) + b'\n')
+        return
+
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     epilog='Use verify-exchange DIRECTORY for offline verification and inventory.')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--workflow-path', required=True)
     parser.add_argument('--run-id', required=True)
