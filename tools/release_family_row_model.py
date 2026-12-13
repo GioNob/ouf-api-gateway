@@ -41,8 +41,10 @@ INTERNAL = '/api/internal/v1/'
 RETRY = '/trusted-human/v1/semantic/row-model/catalog-changed/retry'
 CONFIG_READ = 'ouf.onboarding.configuration.read'
 PUBLICATIONS = '/api/onboarding/v1/runtime/publications/'
+RUN_RECEIPTS = INTERNAL + 'onboarding/source-api/run-receipts/'
 MANAGED_REVIEW = 'row-model-managed-review-prepare'
 SELECTORS = {
+    'run-receipt': '^' + RUN_RECEIPTS + r'[A-Za-z0-9_.:-]{1,160}$',
     'publication-active': '^' + PUBLICATIONS + r'[A-Za-z0-9_.:-]{1,160}/active$',
     'handoff-read': '^' + INTERNAL + r'handoffs/api:[0-9a-f]{64}$',
 }
@@ -141,6 +143,65 @@ def exchange_resources():
             f'ouf.{owner}.ingestion-decision.read'), None
 
 
+def periodic_resources():
+    """C1. Only the eight private POSTs. The two decision GETs belong to exchange."""
+    identifier = {**UUID, 'not': {'enum': ['00000000-0000-0000-0000-000000000000']}}
+    ref = {'type': 'string', 'pattern': r'\S'}
+    instant = {**TIMESTAMP, 'pattern': r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$'}
+    yes = {'type': 'boolean', 'const': True}
+    index = {**COUNTER, 'minimum': 0}
+    identity = dict(tenant=ref, sourceId=ref, bundleRef=ref)
+    scope = closed(**identity, typeCode=ref, bundleVersion=ref)
+    query = closed(**identity, candidateHash=HASH, attestationRef=identifier)
+    head = closed(scope=scope, partitionKey=ref)
+    for role in ('onboarding', 'authorization', 'ingestion'):
+        if role != 'ingestion':
+            yield f'udp-installed-{role}', (
+                'POST', INTERNAL + 'udp/mapping-compatibility/installed/' + role.upper(), UDP, role,
+                f'ouf.udp.lot.{role}.installed.read'), query
+        yield f'udp-lot-head-{role}', (
+            'POST', INTERNAL + 'udp/lot-head/' + role.upper(), UDP, role, f'ouf.udp.lot.{role}.head.read'), head
+
+    preflight = closed(scope=scope, withdrawalSequence=index, expiresAt=instant, attestationExpiresAt=instant,
+                       bundleHash=HASH, generation=ref, reserved=yes, policyVerified=yes, historyVerified=yes,
+                       newPractice=yes, candidateHash=HASH, evidenceHash=HASH, onboardingClient=ref,
+                       gatewayCertificateSha256=HASH)
+    yield 'lot-preflight', ('POST', INTERNAL + 'ingestion/lot-preflights', 'ouf-ingestion-runtime',
+                            'onboarding', 'ouf.ingestion.lot-preflight.write'), preflight
+
+    def nullable(field):
+        return {'oneOf': [field, {'type': 'null'}]}
+
+    lot = closed(scope=scope, bundleHash=HASH, revision=COUNTER, partitionKey=ref, lotId=identifier,
+                 ingestionRunId=identifier, sequenceNo=COUNTER, baseVisibleHash=nullable(HASH))
+    base = closed(scope=scope, partitionKey=ref, sequenceNo=index, lotId=nullable(identifier),
+                  ingestionRunId=nullable(identifier), outcomeHash=nullable(HASH), visibleHash=nullable(HASH))
+    grant_request = closed(publicationId=identifier, receiptId=identifier, dueAt=instant, scopeId=identifier,
+                           snapshotGeneration=COUNTER, lot=lot, base=base, commandHash=HASH)
+    yield 'lot-grant', ('POST', INTERNAL + 'onboarding/lot-grants', 'ouf-onboarding',
+                        'ingestion', 'ouf.onboarding.lot-grant.request'), grant_request
+    receipt = closed(publicationId=identifier, publicationRef=ref, receiptId=identifier, runId=identifier,
+                     confirmedCheckpointRef=ref, positionConfirmed=yes, udpHandoffConfirmed=yes)
+    yield 'run-receipt', ('POST', RUN_RECEIPTS + '*', 'ouf-onboarding',
+                          'ingestion', 'ouf.source.api.run-receipt.report'), receipt
+
+
+def periodic_scope_guard(*, fetch=False):
+    """Compare the resolved fetch binding with the entire C1 family before forwarding."""
+    scopes = {spec[-1] for _, spec, _ in periodic_resources()}
+    scopes.update(spec[-1] for action, spec, _ in exchange_resources() if action.endswith('-ingestion-decision'))
+    reserved = ', '.join(f'[{json.dumps(scope)}]=true' for scope in sorted(scopes))
+    binding = "route.plugins['openid-connect'].required_scopes[1]" if fetch else "route.labels['ouf-fetch-scope']"
+    return f"""return function(conf, ctx)
+    local route = ctx.matched_route.value
+    local fetch = {binding}
+    local reserved = {{{reserved}}}
+    if type(fetch) ~= 'string' or #fetch == 0 or #fetch > 4096 or fetch:find('[%s%c]') or reserved[fetch] then
+        return ngx.exit(503)
+    end
+end"""
+
+
 def v2_schemas():
     text = {'type': 'string', 'pattern': r'\S'}
     value = closed(code={'type': 'string'})
@@ -183,8 +244,13 @@ def managed_arguments(legacy):
                   unitProfileRef=unit, rowModelBinding=closed(contract={'const': 'ouf.row-model.v2'}, **BATCH))
 
 
-def lua_guard(*files):
+def lua_guard(*files, periodic=False):
     source = '\n'.join((LUA / name).read_text(encoding='utf-8') for name in files)
+    if 'admit_row_model_service.lua' in files and not periodic:
+        # Keep the existing Lua bytes and release fingerprints for all other channels.
+        before, extension = source.split('-- BEGIN PERIODIC\n')
+        _, after = extension.split('-- END PERIODIC\n')
+        source = before + after
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
@@ -203,7 +269,9 @@ def workload_bindings(installation, v2, exchange):
     return bindings
 
 
-def row_model_resources(installation, resources, *, v2=False, exchange=False):
+def row_model_resources(installation, resources, *, v2=False, exchange=False, periodic_lots=False):
+    if type(periodic_lots) is not bool or (periodic_lots and (v2 is not True or exchange is not True)):
+        raise ValueError('periodic lots require v2 and private exchange')
     if exchange and not v2:
         raise ValueError('private exchange requires v2')
     # Use the same OIDC/dispatch templates without publishing unrelated D-109 routes.
@@ -215,6 +283,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
     extra = {}
     schemas = {}
     controls = set()
+    periodic = set()
     if v2:
         read_v2 = copy.deepcopy(arguments['read'])
         fields = read_v2['properties']
@@ -234,10 +303,18 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
                 if schema is not None:
                     controls.add(action)
                     schemas[action] = schema
+        if periodic_lots:
+            for action, spec, schema in periodic_resources():
+                periodic.add(action)
+                extra[action] = spec
+                schemas[action] = schema
         review, = (r['body'] for r in resources if r['id'] == 'mcp-managed-file-review-prepare')
         legacy = review['plugins']['request-validation']['body_schema']['properties']['Arguments']
         arguments['managed-review-prepare'] = managed_arguments(legacy)
     guard = lua_guard('delegation.lua', 'source_api_json.lua', 'admit_row_model_service.lua')
+    if periodic_lots:
+        scope_guard = periodic_scope_guard()
+        periodic_guard = lua_guard('delegation.lua', 'source_api_json.lua', 'admit_row_model_service.lua', periodic=True)
     for action in (*arguments, *SERVICES, *extra):
         route_id = 'row-model-' + action
         if route_id == MANAGED_REVIEW:
@@ -285,7 +362,20 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
             plugins = route['plugins']
             plugins['openid-connect']['required_scopes'] = [scope]
             limit = 2 * 1024 * 1024
-            if caller == 'human':
+            scheduler = action in periodic or (periodic_lots and action.endswith('-ingestion-decision'))
+            if scheduler:
+                route['labels']['ouf-fetch-scope'] = installation('gateway.sourceApi.fetchScope')
+                if backend == 'ouf-onboarding':
+                    route['labels']['ouf-owner-response-limit'] = str(1024 * 1024)
+                if method == 'GET':
+                    limit = 0
+                elif backend == UDP:
+                    limit = 4096
+                else:
+                    # Permit a key through screen_row_model only for the three writes.
+                    route['labels']['ouf-exchange'] = 'periodic-write'
+                    limit = 65536
+            elif caller == 'human':
                 route['desc'] = installation('gateway.rowModel.semanticOriginUrl')
                 route['labels']['ouf-xsrf-cookie'] = '__Host-OUF-SEM-XSRF'
                 limit = 8192
@@ -304,7 +394,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
             plugins['client-control']['max_body_size'] = limit
             if action in schemas:
                 plugins['request-validation'] = dispatch_validation(schemas[action], limit)
-            plugins['serverless-post-function']['functions'] = [guard]
+            plugins['serverless-post-function']['functions'] = [scope_guard, periodic_guard] if scheduler else [guard]
         route.update(name=route_id, uri=path)
         route['labels'].update(workloads)
         route['labels'].update({'ouf-exposure': 'internal', 'ouf-mediation': 'row-model-v2' if v2 else 'row-model-v1'})

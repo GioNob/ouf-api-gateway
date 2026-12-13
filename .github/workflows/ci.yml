@@ -182,6 +182,7 @@ jobs:
           OUF_GATEWAY_INCLUDE_ROW_MODEL: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_V2: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_V2 }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE }}
+          OUF_GATEWAY_INCLUDE_PERIODIC_LOTS: ${{ vars.OUF_GATEWAY_INCLUDE_PERIODIC_LOTS }}
           OUF_GATEWAY_INCLUDE_SOURCE_API: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API }}
           OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION }}
           OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE }}
@@ -194,6 +195,11 @@ jobs:
             ''|false) ;;
             true) options+=(--include-row-model-exchange) ;;
             *) echo 'OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE must be true or false' >&2; exit 1 ;;
+          esac
+          case "${OUF_GATEWAY_INCLUDE_PERIODIC_LOTS:-}" in
+            ''|false) ;;
+            true) options+=(--include-periodic-lots) ;;
+            *) echo 'OUF_GATEWAY_INCLUDE_PERIODIC_LOTS must be true or false' >&2; exit 1 ;;
           esac
           if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API" == 'true' ]]; then options+=(--include-source-api); fi
           if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION" == 'true' ]]; then options+=(--include-source-api-conversation); fi

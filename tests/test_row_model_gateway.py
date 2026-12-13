@@ -45,12 +45,12 @@ def uid():
 
 
 def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, batch=True, exchange=False,
-                   overrides=None):
+                   overrides=None, periodic_lots=False):
     directory = tmp_path_factory.mktemp('bundle')
     args = ('1' * 40, '.github/workflows/ci.yml', '11')
     generate(directory, *args, include_analysis_batch_start=batch,
              include_source_api_conversation=conversation, include_row_model=enabled, include_row_model_v2=v2,
-             include_row_model_exchange=exchange)
+             include_row_model_exchange=exchange, include_periodic_lots=periodic_lots)
     installation = dict(lua.INSTALL, installationId='fixture', revision='1')
     profile = {**ci_profile(installation, 18080), **source_api_profile(18080),
                BATCH_START_KEY: 'START', 'gateway.sourceApi.internalHost': 'private-host',
@@ -269,7 +269,7 @@ def test_revocation_remains_effective_after_restart(routes):
     assert peers.request('issue', issue) == peers.view
 
 
-def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=None, certificate=None):
+def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=None, certificate=None, upstream=None):
     assert route['labels']['ouf-exposure'] == 'internal' and route['host'] == 'private-host'
     assert route['upstream']['scheme'] == 'https' and route['upstream']['retries'] == 0
     plugins = route['plugins']
@@ -318,6 +318,14 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
     execute(engine, route, ('serverless-pre-function', 'serverless-post-function'),
             reencode='request-validation' in plugins and route['labels']['ouf-mediation'] == 'row-model-v2')
     assert engine.body == original
+    if upstream is not None:
+        # Model only transparent proxying to a synthetic peer after the packaged Lua admits the request.
+        assert plugins['response-rewrite'] == {'headers': {'set': {'Cache-Control': 'no-store'}}}
+        assert 'proxy-cache' not in plugins and 'redirect' not in plugins
+        path, sep, query = ngx[b'var'][b'request_uri'].decode().partition('?')
+        target = plugins.get('proxy-rewrite', {}).get('uri', path) + sep + query
+        engine.response_status, engine.response_body = upstream(ngx[b'req'][b'get_method']().decode(), target,
+                                                                 engine.headers, engine.body)
     return engine
 
 
