@@ -41,6 +41,7 @@ BUNDLE_SCHEMA = 'ouf.gateway-release-bundle.v3'
 MANIFEST_SCHEMA = 'ouf.gateway-release-manifest.v3'
 SOURCE_REPOSITORY = 'GioNob/ouf-api-gateway'
 RETIRED_ROUTES_PATH = ROOT / 'ouf-config/release/retired-routes.json'
+PUBLIC_CAPABILITIES = frozenset(p.stem for p in (ROOT / 'ouf-config/capabilities').glob('*.yaml'))
 MATCH_FIELDS = {'uri', 'uris', 'methods', 'host', 'hosts', 'vars', 'remote_addrs',
                 'priority', 'filter_func', 'status', 'labels'}
 RESOURCE_KINDS = ('upstreams', 'services', 'plugin_configs', 'plugin_metadata', 'global_rules', 'routes')
@@ -220,12 +221,13 @@ def ordered_resources(resources):
     return sorted(resources, key=lambda item: (RESOURCE_KINDS.index(item['kind']), item['id']))
 
 
-def check_public_retirement_value(value, location):
-    # Scan keys as well as values, including nested labels and literal vars.
-    literal = json.dumps(value, ensure_ascii=False)
+def check_public_retirement_value(literal, location, *, allow_dotted=False):
+    # Literal paths and resource IDs may contain dotted public names.
+    # Dots, underscores and other punctuation can also delimit an IPv4.
     dns = r'(?<![\w-])(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*(?![\w-]|\.[\w-])'
-    ipv4 = r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])'
-    if '//' in literal or re.search(dns, literal, re.IGNORECASE) or re.search(ipv4, literal):
+    ipv4 = r'(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)'
+    if ('//' in literal or '\\' in literal or re.search(ipv4, literal)
+            or (not allow_dotted and re.search(dns, literal, re.IGNORECASE))):
         raise ValueError(f'{location}: installation URL, domain or IP is not public retirement metadata')
     for token in re.findall(r'[a-fA-F0-9:]+', literal):
         if token.count(':') >= 2:
@@ -234,6 +236,56 @@ def check_public_retirement_value(value, location):
             except ValueError:
                 continue
             raise ValueError(f'{location}: installation IPv6 address is not public retirement metadata')
+
+
+def check_public_path(value, location):
+    if not re.fullmatch(r'/[A-Za-z0-9._~/-]*\*?', value):
+        raise ValueError(f'{location}: invalid public retirement path')
+    check_public_retirement_value(value, location, allow_dotted=True)
+
+
+def check_public_conditions(conditions, location):
+    # Preserve both legacy and governed UUID classes verbatim. The executor
+    # compares literal APISIX conditions, not equivalent regexes.
+    for condition in conditions:
+        if not isinstance(condition, list) or len(condition) != 3:
+            raise ValueError(f'{location}: invalid public retirement condition')
+        name, operator, value = condition
+        if not isinstance(name, str) or type(value) not in (str, int):
+            raise ValueError(f'{location}: invalid public retirement condition')
+        if name == 'uri' and isinstance(value, str):
+            if operator == '==':
+                check_public_path(value, location)
+                continue
+            if operator == '~~' and re.fullmatch(
+                    r'\^/(?:[A-Za-z0-9_/-]|\[0-9(?:A-Fa-f|a-fA-F)\]\{(?:4|8|12)\})+\$', value):
+                check_public_retirement_value(value, location)
+                continue
+        if operator == '==' and re.fullmatch(r'arg_[A-Za-z0-9_]+', name):
+            if name != 'arg_capability' or value not in PUBLIC_CAPABILITIES:
+                check_public_retirement_value(str(value), location)
+            continue
+        check_public_retirement_value(str(value), location)
+        raise ValueError(f'{location}: unsupported public retirement condition')
+
+
+def check_public_match(match, location):
+    if match['host'] or match['hosts'] or match['remote_addrs'] or match['filter_func']:
+        raise ValueError(f'{location}: installation URL, domain or IP is not public retirement metadata')
+    if match['uri'] is not None:
+        check_public_path(match['uri'], location)
+    for uri in match['uris'] or []:
+        check_public_path(uri, location)
+    for method in match['methods'] or []:
+        if not re.fullmatch('[A-Z]+', method):
+            raise ValueError(f'{location}: invalid public retirement method')
+    for key, value in (match['labels'] or {}).items():
+        check_public_retirement_value(key, location)
+        if not isinstance(value, str):
+            raise ValueError(f'{location}: invalid public retirement label')
+        if key not in ('ouf-capability', 'capability') or value not in PUBLIC_CAPABILITIES:
+            check_public_retirement_value(value, location)
+    check_public_conditions(match['vars'] or [], f'{location}.vars')
 
 
 def retirement_selector(body):
@@ -254,7 +306,6 @@ def check_obsolete_route(match, resources, location):
         raise ValueError(f'{location}: match must contain exactly {", ".join(sorted(MATCH_FIELDS))}')
     if any(placeholder_names(match)):
         raise ValueError(f'{location}: match must contain literal values, not installation placeholders')
-    check_public_retirement_value(match, f'{location}.match')
     for field in ('uri', 'host', 'filter_func'):
         if match[field] is not None and not isinstance(match[field], str):
             raise ValueError(f'{location}: match.{field} must be a string or null')
@@ -266,6 +317,7 @@ def check_obsolete_route(match, resources, location):
         if match[field] is not None and type(match[field]) is not kind:
             raise ValueError(f'{location}: invalid type for match.{field}')
 
+    check_public_match(match, f'{location}.match')
     uris, methods, hosts = retirement_selector(match)
     for resource in resources:
         if resource['kind'] != 'routes':
@@ -306,6 +358,7 @@ def load_retired_routes(path, resources):
         resource_id = entry['id']
         if not isinstance(resource_id, str) or not RESOURCE_ID.fullmatch(resource_id):
             raise ValueError(f'{location}: invalid retired route ID')
+        check_public_retirement_value(resource_id, f'{location}.id', allow_dotted=True)
         if resource_id in seen:
             raise ValueError(f'{location}: duplicate retired route ID: {resource_id}')
         if retired and resource_id < retired[-1]['id']:
@@ -322,11 +375,13 @@ def load_retired_routes(path, resources):
             continue
         if not isinstance(replacement, str) or replacement not in route_ids:
             raise ValueError(f'{location}: supersededBy must identify a routes resource in the bundle')
+        check_public_retirement_value(replacement, f'{location}.supersededBy', allow_dotted=True)
         route_vars = entry['vars']
         # The executor deletes only a live route whose vars equal these literal APISIX conditions.
         if (not isinstance(route_vars, list) or not route_vars
                 or not all(isinstance(c, list) and c and all(isinstance(x, str) for x in c) for c in route_vars)):
             raise ValueError(f'{location}: vars must be a non-empty list of APISIX string conditions')
+        check_public_conditions(route_vars, f'{location}.vars')
         retired.append({'kind': 'routes', 'id': resource_id, 'supersededBy': replacement, 'vars': route_vars})
     return retired
 
@@ -351,8 +406,6 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     resources = ordered_resources(resources)
     verify_dispatch_arguments(resources)
     encoded = canonical(resources)
-    if b'bundle-input-' in encoded or b'BUNDLE_INPUT_' in encoded or b'installation://' in encoded:
-        raise ValueError('unconverted installation input')
     names = sorted(set(placeholder_names(resources)))
     resources_sha256 = digest(encoded)
     retired = load_retired_routes(RETIRED_ROUTES_PATH, resources)
@@ -366,6 +419,10 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                 'bundleSha256': digest(payload), 'resourcesSha256': resources_sha256, 'retiredSha256': retired_sha256,
                 'placeholders': names}
     manifest_payload = canonical(manifest)
+    # Cover retirements and provenance as well as active resource bodies.
+    for data in (payload, manifest_payload):
+        if any(marker in data for marker in (b'bundle-input-', b'BUNDLE_INPUT_', b'installation://')):
+            raise ValueError('unconverted installation input')
     sums = (f"{manifest['bundleSha256']}  bundle.json\n"
             f"{digest(manifest_payload)}  manifest.json\n").encode('ascii')
     # Install the checksums last so validation detects an interrupted replacement.

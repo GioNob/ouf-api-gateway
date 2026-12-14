@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -267,7 +268,34 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def load_release_routes(directory, commit, workflow_path, run_id, profile):
+def check_installation_values(types, values, bindings):
+    """Check a private projection against independently provisioned binding names."""
+    if types.keys() != values.keys() or set(bindings) != {k for k, v in types.items() if v == 'secret'}:
+        raise ValueError('GATEWAY_FIELDS gateway.values')
+    for name, kind in types.items():
+        value = values[name]
+        if kind == 'integer':
+            valid = type(value) is int and value > 0
+            if name.startswith('services.ports.'):
+                valid = valid and value <= 65535
+        else:
+            valid = isinstance(value, str) and bool(value.strip()) and value == value.strip()
+            if valid and kind == 'secret':
+                prefix = r'\$ENV://' if name == 'gateway.oidcClientSecretRef' else ''
+                valid = re.fullmatch(prefix + r'[A-Z_][A-Z0-9_]*', value) and value == bindings[name]
+            if valid and kind == 'url':
+                try:
+                    url = urlsplit(value)
+                    valid = (url.scheme == 'https' and url.hostname and url.port != 0
+                             and url.username is None and not url.query and not url.fragment
+                             and not re.search(r'[\s\\\x00-\x1f]', value))
+                except ValueError:
+                    valid = False
+        if not valid:
+            raise ValueError(f'GATEWAY_VALUE gateway.values.{name}')
+
+
+def load_release_routes(directory, commit, workflow_path, run_id, profile, *, bindings=None):
     assert {p.name for p in directory.iterdir()} == {'bundle.json', 'manifest.json', 'SHA256SUMS'}
     payload = (directory / 'bundle.json').read_bytes()
     manifest_payload = (directory / 'manifest.json').read_bytes()
@@ -305,6 +333,8 @@ def load_release_routes(directory, commit, workflow_path, run_id, profile):
         assert re.fullmatch(r'[A-Za-z][A-Za-z0-9_.-]{0,127}', entry['name'])
         assert entry['type'] in {'string', 'url', 'secret', 'integer'}
         placeholder_types[entry['name']] = entry['type']
+    if bindings is not None:
+        check_installation_values(placeholder_types, profile, bindings)
     used = set()
 
     def resolve(value):
