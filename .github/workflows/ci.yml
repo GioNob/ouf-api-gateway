@@ -70,15 +70,6 @@ jobs:
   config-contract:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    services:
-      source-api-rate:
-        image: postgres:17-alpine
-        env: {POSTGRES_DB: source_api, POSTGRES_USER: source_api, POSTGRES_PASSWORD: ci-only-password}
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U source_api -d source_api" --health-interval 5s --health-timeout 5s --health-retries 12
-    env:
-      OUF_SOURCE_API_TEST_RATE_DSN: postgresql://source_api:ci-only-password@127.0.0.1:5432/source_api
     steps:
       - uses: actions/checkout@v4
         with:
@@ -100,7 +91,37 @@ jobs:
       - run: PYTHONPATH="$PWD" AUTHORIZATION_PAIRWISE_ROOT="$PWD/.pairwise/authorization" pytest -q tests/test_authorization_gateway_pairwise.py
       - name: Install ripgrep (no longer preinstalled on GitHub-hosted runners)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
-      - run: bash scripts/verify.sh
+      - name: Verify Gateway with a fresh PostgreSQL rate store
+        shell: bash
+        run: |
+          set -euo pipefail
+          admin=$(openssl rand -hex 32)
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$admin"
+          echo "::add-mask::$password"
+          pg=$(POSTGRES_PASSWORD="$admin" docker run --rm -d -e POSTGRES_PASSWORD \
+            -p 127.0.0.1::5432 postgres:17-alpine)
+          trap 'docker rm -f "$pg" >/dev/null' EXIT
+          # Only the final server accepts TCP connections during image startup.
+          timeout 60s bash -c 'until docker exec "$1" pg_isready -q -h localhost -U postgres; do sleep 1; done' _ "$pg"
+          RATE_PASSWORD="$password" docker exec -i -e RATE_PASSWORD "$pg" psql -X -v ON_ERROR_STOP=1 -U postgres <<'SQL'
+          \getenv password RATE_PASSWORD
+          CREATE ROLE gateway_rate LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'password';
+          CREATE DATABASE gateway_rate OWNER gateway_rate TEMPLATE template0;
+          REVOKE ALL ON DATABASE gateway_rate FROM PUBLIC;
+          \connect gateway_rate
+          CREATE SCHEMA ouf_source_api AUTHORIZATION gateway_rate;
+          SQL
+          address=$(docker port "$pg" 5432/tcp)
+          export OUF_SOURCE_API_TEST_RATE_DSN="postgresql://gateway_rate:$password@$address/gateway_rate"
+          bash scripts/verify.sh --junitxml="$RUNNER_TEMP/gateway-tests.xml"
+      - name: Require Gateway cold start, restart and PET evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Gateway $(git rev-parse HEAD) · run $GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT · Linux · bash scripts/verify.sh" >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/check_gateway_qualification.py "$RUNNER_TEMP/gateway-tests.xml" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Generate Gateway release bundle from the tested checkout
         env:
           OUF_GATEWAY_INCLUDE_SOURCE_API: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API }}

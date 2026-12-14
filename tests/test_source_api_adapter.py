@@ -683,12 +683,21 @@ def test_rate_store_classifies_structured_errors(env, error_state, diagnostic_st
     assert env.network.lookups == [] and env.vertical.requests == []
 
 
-def test_shared_rate_limit_across_replicas_and_restart(env):
+@pytest.fixture(scope='module')
+def require_rate_database():
+    # Check before the function-scoped POSIX fixture can skip the test.
+    if not os.environ.get('OUF_SOURCE_API_TEST_RATE_DSN', '').strip():
+        if os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS'):
+            pytest.fail('OUF_SOURCE_API_TEST_RATE_DSN is required in CI', pytrace=False)
+        pytest.skip('requires a disposable PostgreSQL database')
+    if fcntl is None:
+        pytest.fail('configured PostgreSQL qualification requires POSIX locks', pytrace=False)
+
+
+def test_shared_rate_limit_across_replicas_and_restart(require_rate_database, env):
     from psycopg import OperationalError, connect
 
-    dsn = os.environ.get('OUF_SOURCE_API_TEST_RATE_DSN')
-    if not dsn:
-        pytest.skip('requires a disposable PostgreSQL database')
+    dsn = os.environ['OUF_SOURCE_API_TEST_RATE_DSN']
     with connect(dsn, autocommit=True) as conn:
         conn.execute((ROOT / 'ops' / 'source-api-rate-quota.sql').read_text(encoding='utf-8'))
     installation = str(uuid.uuid4())
