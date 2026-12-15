@@ -204,6 +204,62 @@ def test_legacy_and_api(routes):
         assert leaf['properties']['target']['oneOf'][1]['additionalProperties'] is False
 
 
+def projection_mutations(value, path=()):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            yield from projection_mutations(child, (*path, key))
+    elif isinstance(value, list) and value:
+        for index, child in enumerate(value):
+            yield from projection_mutations(child, (*path, index))
+    else:
+        if value == []:
+            changed = [{'field': 'titolo', 'in': ['Uno']}] if path[-1] == 'when' else ['titolo']
+        else:
+            changed = {'OPEN': 'ANONYMOUS', 'RESTRICTED': 'OPEN', 'FORWARD': 'INVERSE',
+                       'PROPERTY': 'IDENTITY', 'LOCAL_KEY': 'PROPERTY', 'IDENTITY': 'TEXT_NFC_TRIM_V1',
+                       'INCLUDE': 'EXCLUDE', 'FIT': 'ABSTAIN'}.get(value, value + 'x')
+        yield pytest.param(path, changed, id='/'.join(map(str, path)))
+
+
+@pytest.mark.parametrize('action', (*CHECKS, INSTALL))
+@pytest.mark.parametrize('path,changed', projection_mutations({
+    name: {key: VECTORS[name]['revision2']['mapping'][key] for key in ('groups', 'include')}
+    for name in ('V1', 'V2')
+}))
+def test_projection_field(routes, action, path, changed):
+    revision = deepcopy(VECTORS[path[0]]['revision2'])
+    node = revision['mapping']
+    for key in path[1:-1]:
+        node = node[key]
+    node[path[-1]] = changed
+    with pytest.raises(Denied, match='400'):
+        send(routes[1], action, documents(revision)[action])
+
+
+@pytest.mark.parametrize('action', (*CHECKS, INSTALL))
+def test_ordered_projection(routes, action):
+    revision = deepcopy(VECTORS['V1']['revision2'])
+    plan = revision['evidence']['model']['plan']
+    mapping = revision['mapping']
+    plan['groups'].append(dict(id='other', action='EXCLUDE', when=[], reason='Other rows'))
+    mapping['groups'] = deepcopy(plan['groups'])
+    plan['leaves'][1]['alternatives'] = [dict(target=plan['leaves'][1]['target'], fact='x',
+                                              scope='LOT', unknown='x', reason='Alternative')]
+    plan['leaves'].insert(1, dict(field='other', action='EXCLUDE', verdict='ABSTAIN', reason='Unused',
+                                  dataAccessLabel='OPEN', policyRef='urn:ouf:csv:access:v1',
+                                  accessReason='Public', evidenceRefs=['file'],
+                                  alternatives=[], dependsOn=[]))
+    body = documents(revision)[action]
+    assert json.loads(send(routes[1], action, body).body) == body
+    mapping['groups'].reverse()
+    with pytest.raises(Denied, match='400'):
+        send(routes[1], action, body)
+    mapping['groups'].reverse()
+    mapping['include'][1]['transformations'] = ['SPACES_V1']
+    with pytest.raises(Denied, match='400'):
+        send(routes[1], action, body)
+
+
 def test_candidate_and_transport_guards(routes):
     new = routes[1]
     revision = VECTORS['V2']['revision2']

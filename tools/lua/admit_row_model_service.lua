@@ -415,28 +415,29 @@ if method == 'POST' and action ~= 'catalog' then
                 return false
             end
             if has_local(mapping.include) or has_local(child(plan, 'leaves')) then
-                if type(mapping.include) ~= 'table' or type(child(plan, 'leaves')) ~= 'table'
+                if type(child(plan, 'leaves')) ~= 'table' or type(plan.groups) ~= 'table'
                     or evidence.changeRepresentationProfile ~= 'FULL_SNAPSHOT' then return fail(400) end
-                local index = 0
+                local function equal(expected, actual)
+                    if type(expected) ~= 'table' then return expected == actual end
+                    if type(actual) ~= 'table' then return false end
+                    for key, value in pairs(expected) do
+                        if not equal(value, actual[key]) then return false end
+                    end
+                    for key in pairs(actual) do
+                        if expected[key] == nil then return false end
+                    end
+                    return true
+                end
+                local expected = {groups = plan.groups, include = {}}
                 for _, leaf in ipairs(plan.leaves) do
                     if leaf.action == 'INCLUDE' then
-                        index = index + 1
-                        local entry = mapping.include[index]
-                        if not entry or entry.field ~= leaf.field or entry.target.role ~= leaf.target.role
-                            or entry.dataAccessLabel ~= leaf.dataAccessLabel then return fail(400) end
+                        local entry = {}
+                        for key, value in pairs(leaf) do entry[key] = value end
+                        entry.alternatives = {}
+                        expected.include[#expected.include + 1] = entry
                     end
                 end
-                if index ~= #mapping.include or #mapping.groups ~= #plan.groups then return fail(400) end
-                for i, group in ipairs(plan.groups) do
-                    local copy = mapping.groups[i]
-                    if copy.id ~= group.id or copy.action ~= group.action then return fail(400) end
-                    if group.action == 'INCLUDE' then
-                        if #copy.key ~= #group.key then return fail(400) end
-                        for j, field in ipairs(group.key) do
-                            if copy.key[j] ~= field then return fail(400) end
-                        end
-                    end
-                end
+                if not equal(expected, {groups = mapping.groups, include = mapping.include}) then return fail(400) end
             end
 -- END CSV_LOCAL_KEY
             local source = evidence.model.source
