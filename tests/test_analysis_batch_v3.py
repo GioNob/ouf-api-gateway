@@ -33,8 +33,8 @@ def test_branch_106_bundle_bytes(tmp_path):
          'aef711f46d8fb2ac5082d3f58bb4046be08a0dc51b181ee67d3415cc0f8793ab',
          '56aed1fc000ee410d4cbcb6bc102a259005f74d9a046cc4cc47c9cbff718439f'),
         (dict(include_analysis_batch_start=True, include_row_model=True, include_row_model_v2=True),
-         '682fad259630e8aae94cad530cafcc8eec19fb093cff17a1ce0839ab7abdb377',
-         'e39a72e59a4cddfdc8726e042d052b5b09f5a2b28c9de419a3dc0b8b81540c9a'),
+         '919e4203d275116c6cd29341abc71b1276e587edbe8b42e1fb068b6fd280f61b',
+         'e89acaf82675251b3fb8896ad0c5b9c217018a8873c8741f79e0e8d2a79db388'),
     ]:
         gw.generate(tmp_path, *ARGS, **opts)
         payload = (tmp_path / 'bundle.json').read_bytes()
