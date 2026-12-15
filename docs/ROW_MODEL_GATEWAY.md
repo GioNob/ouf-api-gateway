@@ -280,12 +280,9 @@ technical key and verify the whole file. Exchange binds the existing RAW
 route to the private host and HTTPS upstream, with the original 10 MiB
 encoded limit. Only RAW may negotiate X-OUF-Lake-Receipt with value
 `ouf.raw-receipt.v2`. This header is mandatory for technical `raw:` keys.
-API and CSV share that negotiation. On RAW, the optional OIDC claim
-`ouf_source_mode=CSV` on the source-bound Ingestion token requires both
-the negotiated receipt and `sourceObjectId = sha256:<raw key suffix>`.
-Without signed CSV evidence the Gateway treats the object ID as opaque,
-including IDs starting with `sha256:`. Until the issuer supplies this claim,
-the CSV identity check applies at handoff and at the owner.
+API and CSV share that negotiation. On RAW the object ID is opaque, including
+IDs starting with `sha256:`. The CSV identity check applies at handoff and at
+the owner.
 Historical writes without negotiation retain the three-field receipt.
 Require pack and segment proof for COMPACTED at the owner. A lost ACK never triggers an automatic resend here.
 

@@ -564,8 +564,8 @@ def test_real_apisix_loads_entire_csv_bundle(tmp_path, tmp_path_factory):
     mounts = [part for file in ('config.yaml', 'apisix.yaml')
               for part in ('-v', f'{tmp_path / file}:/usr/local/apisix/conf/{file}:ro')]
     container = subprocess.check_output(
-        ['docker', 'run', '--pull=never', '--network=none', '-d', '-e', 'OIDC_SECRET=fixture-only',
-         *mounts, 'apache/apisix:3.18.0-debian'], timeout=60, text=True).strip()
+        ['docker', 'run', '--network=none', '-d', '-e', 'OIDC_SECRET=fixture-only',
+         *mounts, 'apache/apisix:3.18.0-debian'], timeout=180, text=True).strip()
     # No trust marker in this isolated container. A matched route stops at
     # the first rewrite gate, before OIDC, without contacting any owner.
     targets = [routes['row-model-' + name]['uri'] for name in ('assess', 'attest', 'propose', 'lot-grant')]
