@@ -2,15 +2,19 @@
 from pathlib import Path
 
 
-def lua_source(name, *, csv=False):
-    source = (Path(__file__).with_name('lua') / name).read_text(encoding='utf-8')
-    prefix, *blocks = source.split('-- BEGIN CSV\n')
+def _select(name, source, marker, enabled):
+    prefix, *blocks = source.split(f'-- BEGIN {marker}\n')
     for block in blocks:
-        branches, rest = block.split('-- END CSV\n', 1)
+        branches, rest = block.split(f'-- END {marker}\n', 1)
         current, separator, previous = branches.partition('--[[ LEGACY\n')
         if separator:
             if not previous.endswith('--]]\n'):
                 raise ValueError(f'{name}: malformed legacy Lua block')
             previous = previous[:-5]
-        prefix += (current if csv else previous) + rest
+        prefix += (current if enabled else previous) + rest
     return prefix
+
+
+def lua_source(name, *, csv=False, batch_v3=False):
+    source = (Path(__file__).with_name('lua') / name).read_text(encoding='utf-8')
+    return _select(name, _select(name, source, 'CSV', csv), 'M8', batch_v3)

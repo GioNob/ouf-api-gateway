@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from ops.apisix.deploy_semantic_human import validate
+from tools.analysis_batch_protocol import INSTALLATIONS, INSTALLATION_V2
 from tools.apply_installation_projection import apply_projection
 from tools.compile_config import compile_config
 from tools.delegation_functions import INSTALLATION_LABELS
@@ -89,7 +90,12 @@ def placeholder_type(name):
     return 'string'
 
 
-def release_resources(*, include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False):
+def release_resources(*, include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
+                      analysis_batch_contract=INSTALLATION_V2):
+    if analysis_batch_contract not in INSTALLATIONS:
+        raise ValueError('unknown analysis batch contract')
+    if analysis_batch_contract != INSTALLATION_V2 and not (include_analysis_batch_start or include_row_model):
+        raise ValueError('analysis batch v3 requires signed starts')
     # Exercise the same D-058 projection and materializer guards as a private
     # installation. These build-only inputs must never be distributed.
     clients = {key: 'bundle-input-' + key for key in ('mcpServer', 'semantic', 'ingestion', 'udp', 'onboarding', 'sourceOnboarding')}
@@ -181,6 +187,7 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     resources.extend(read_operations(runtime, generic, route_resource, installation, csv=include_row_model_v2))
     resources.extend(public_mcp_resources(managed, runtime['x-ouf-installation'], installation, route_resource,
                                           include_analysis_batch_start=include_analysis_batch_start,
+                                          analysis_batch_contract=analysis_batch_contract,
                                           include_row_model=include_row_model, include_row_model_v2=include_row_model_v2))
     return resources
 
@@ -359,7 +366,7 @@ end"""
 def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
              include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
              include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
-             include_row_model_exchange=False):
+             include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2):
     if include_row_model_exchange and not include_row_model_v2:
         raise ValueError('private exchange requires --include-row-model-v2')
     if not re.fullmatch(r'[0-9a-f]{40}', source_commit):
@@ -369,6 +376,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     if not re.fullmatch(r'[0-9]+', run_id):
         raise ValueError('expected numeric workflow run ID')
     resources = release_resources(include_analysis_batch_start=include_analysis_batch_start,
+                                  analysis_batch_contract=analysis_batch_contract,
                                   include_row_model=include_row_model, include_row_model_v2=include_row_model_v2)
     if include_source_api or include_source_api_conversation or include_schema_change:
         fetch, = source_api_resources(installation)
@@ -433,6 +441,8 @@ def main():
                         help='include D-110 routes after the owners and scoped IAM grants are ready')
     parser.add_argument('--include-analysis-batch-start', action='store_true',
                         help='include the D-104 start proof for a provisioned batch listener')
+    parser.add_argument('--analysis-batch-contract', choices=INSTALLATIONS, default=INSTALLATION_V2,
+                        help='match the installation contract of the batch listener')
     parser.add_argument('--include-row-model', action='store_true',
                         help='include private row-model mediation and signed starts')
     parser.add_argument('--include-row-model-v2', action='store_true',
@@ -447,6 +457,7 @@ def main():
              include_source_api_conversation=args.include_source_api_conversation,
              include_handoff_outcome_read=args.include_handoff_outcome_read,
              include_schema_change=args.include_schema_change, include_analysis_batch_start=args.include_analysis_batch_start,
+             analysis_batch_contract=args.analysis_batch_contract,
              include_row_model=args.include_row_model, include_row_model_v2=args.include_row_model_v2,
              include_row_model_exchange=args.include_row_model_exchange)
 

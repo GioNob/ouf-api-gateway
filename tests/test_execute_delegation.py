@@ -62,8 +62,11 @@ class Engine:
         self.modules[b'apisix.core'] = self.lua.table_from({
             b'request': self.lua.table_from({b'get_body': lambda limit: self.body if len(self.body) <= limit else None})
         })
+        is_array = self.lua.eval(b'function(v, mt) return getmetatable(v) == mt end')
         def primitive(v):
             if isinstance(v,bytes): return v.decode()
+            if hasattr(v,'items') and is_array(v, array_mt):
+                return [primitive(v[i]) for i in range(1, len(v)+1)]
             if hasattr(v,'items'): return {primitive(k):primitive(val) for k,val in v.items()}
             return v
         array_mt = self.lua.table()

@@ -81,7 +81,32 @@ else
         if not text(a[k]) or #a[k] > 64 then return fail(400) end
     end
 end
+-- BEGIN M8
+-- Decode the bearer already verified by OIDC with array metatables. A
+-- JSON object (including {}) is never an authentication method array.
+local auth = ngx.var.http_authorization
+local payload = type(auth) == 'string' and auth:match('^[Bb]earer%s+[^%.%s]+%.([^%.%s]+)%.[^%.%s]+$')
+local jwt = payload and decode64(payload)
+if not jwt or not unique_members(cjson, jwt) then return fail(403) end
+local claims = wire.decode(jwt)
+if type(claims) ~= 'table' or type(claims.acr) ~= 'string' or #claims.acr < 1
+    or #claims.acr > 512 or claims.acr:find('[^!-~]') then return fail(403) end
+local methods = claims.amr
+if methods == nil then methods = setmetatable({}, wire.array_mt) end
+if type(methods) ~= 'table' or getmetatable(methods) ~= wire.array_mt or #methods > 16 then
+    return fail(403)
+end
+local seen = {}
+for _, method in ipairs(methods) do
+    if type(method) ~= 'string' or #method < 1 or #method > 64
+        or method:find('[^!-~]') or seen[method] then return fail(403) end
+    seen[method] = true
+end
+table.sort(methods)
+--[[ LEGACY
 local claims = jwt_claims()
+--]]
+-- END M8
 local now = ngx.time()
 if type(claims) ~= 'table' or claims.iss ~= ISSUER or not audience_has(claims.aud, AUDIENCE)
     or claims.ouf_actor_type ~= 'HUMAN' or type(claims.exp) ~= 'number' or claims.exp <= now then return fail(403) end
@@ -104,11 +129,22 @@ if plan.tableDiscoveryVersion and plan.unitProfileRef.unitRef == 'table:0' then
     table_mandate = true
 end
 -- END CSV
+-- BEGIN M8
+local raw = wire.encode({
+    v=2, acr=claims.acr, amr=methods,
+--[[ LEGACY
 local raw = cjson.encode({
+--]]
+-- END M8
 -- BEGIN CSV
     tableMandate=table_mandate,
 -- END CSV
+-- BEGIN M8
+    installation=INSTALLATION, issuer=ISSUER, audience=AUDIENCE, workload=MCP_WORKLOAD,
+--[[ LEGACY
     v=1, installation=INSTALLATION, issuer=ISSUER, audience=AUDIENCE, workload=MCP_WORKLOAD,
+--]]
+-- END M8
     tenant=claims.tenant_id, subject=claims.sub, client=client, actor='HUMAN', scope=claims.scope,
     iat=now, exp=math.min(claims.exp, now+60), authTime=authenticated_at, plan=plan,
 })
@@ -116,6 +152,11 @@ if not raw then return fail(503) end
 local encoded = encode64(raw)
 if #encoded > 8192 then return fail(403) end
 local hmac = require('resty.openssl.hmac').new(key, 'sha256')
+-- BEGIN M8
+local signature = hmac and hmac:final('ouf-analysis-batch-start-v2.' .. encoded)
+--[[ LEGACY
 local signature = hmac and hmac:final('ouf-analysis-batch-start-v1.' .. encoded)
+--]]
+-- END M8
 if not signature then return fail(503) end
 ngx.req.set_header('X-OUF-Analysis-Batch-Start', encoded .. '.' .. encode64(signature))
