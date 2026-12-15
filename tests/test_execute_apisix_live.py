@@ -71,10 +71,11 @@ REGISTRATION_REF = 'gateway://sources/conversation-lab'
 BATCH_START_HEADER = 'X-OUF-Analysis-Batch-Start'
 
 
-def check_batch_start_http(request, token, installation, key, *, row_model=False):
+def check_batch_start_http(request, token, installation, key, *, row_model=False, row_model_v2=False):
     settings = SimpleNamespace(installation=installation['installationId'], issuer=installation['issuerUrl'],
                                audience=installation['gatewayAudience'], workload=installation['mcpServiceIdentity'],
-                               start_key=key.encode('ascii'), row_model_enabled=row_model)
+                               start_key=key.encode('ascii'), row_model_enabled=row_model,
+                               row_model_v2_enabled=row_model_v2)
     auth_time = int(time.time()) - 1
     human = token(auth_time=auth_time, scope='mcp.connect ouf.managed-source.preview')
     forged = {BATCH_START_HEADER: 'fixture-forged'}
@@ -1060,7 +1061,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             check_onboarding_http(release, request, token, installation)
             check_public_mcp_http(request, token, installation)
             if batch_start_key:
-                check_batch_start_http(request, token, installation, batch_start_key, row_model=signed_rows)
+                check_batch_start_http(request, token, installation, batch_start_key, row_model=signed_rows,
+                                       row_model_v2=includes_v2)
             check_owner_http(request, token)
             if includes_v2:
                 # Same wildcard IDs, two distinct boundaries. Only the THS client may reach the owner.

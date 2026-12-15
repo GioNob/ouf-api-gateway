@@ -23,7 +23,7 @@ ARGS = ('1' * 40, '.github/workflows/ci.yml', '33')
 
 def test_shared_bytes():
     manifest = (ROOT / 'impronte.json').read_bytes()
-    assert sha256(manifest).hexdigest() == '884668fabcd37720fe16bb45b29d7b1d3eeb86e0e92b35538a7b89911b27c9a2'
+    assert sha256(manifest).hexdigest() == '7aabb1cc7a05feab2e8b6ca2ac4688175248d6141369d44295d6697893cb5c02'
     for name, digest in json.loads(manifest).items():
         path = (v2.ROOT if name.endswith('.schema.json') else ROOT) / name
         assert 'sha256:' + sha256(path.read_bytes()).hexdigest() == digest
