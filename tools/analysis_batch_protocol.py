@@ -17,6 +17,13 @@ TTL_MS = 24 * 60 * 60 * 1000
 MAX_REQUEST = 65536
 ROOT = Path(__file__).resolve().parents[1]
 START_DOMAIN = 'ouf-analysis-batch-start-v1'
+INSTALLATION_V2 = 'ouf.analysis.batch.installation.v2'
+INSTALLATION_V3 = 'ouf.analysis.batch.installation.v3'
+INSTALLATIONS = (INSTALLATION_V2, INSTALLATION_V3)
+
+
+def local_profile(config):
+    return getattr(config, 'contract', INSTALLATION_V2) == INSTALLATION_V3
 
 
 class Denied(Exception):
@@ -129,12 +136,20 @@ def api_discovery(value, code):
 
 def verify_start(proof, config, now_ms):
     code = 'ANALYSIS_START_PROOF_DENIED'
-    p = verify_binding(proof, config.start_key, START_DOMAIN, code, limit=8192)
+    local = local_profile(config)
+    domain = 'ouf-analysis-batch-start-v2' if local else START_DOMAIN
+    p = verify_binding(proof, config.start_key, domain, code, limit=8192)
     fields = 'v installation issuer audience workload tenant subject client actor scope iat exp authTime plan'
+    if local:
+        fields += ' acr amr'
+        methods = p.get('amr') if isinstance(p, dict) else None
+        require(isinstance(methods, list) and len(methods) <= 16
+                and all(token(m, r'[\x21-\x7e]{1,64}') for m in methods)
+                and methods == sorted(set(methods)) and identity_value(p.get('acr')), 403, code)
     if isinstance(p, dict) and p.get('tableMandate') is True:
         fields += ' tableMandate'
     require(exact(p, fields)
-            and type(p['v']) is int and p['v'] == 1 and p['installation'] == config.installation
+            and type(p['v']) is int and p['v'] == (2 if local else 1) and p['installation'] == config.installation
             and p['issuer'] == config.issuer and p['audience'] == config.audience and p['workload'] == config.workload
             and p['actor'] == 'HUMAN' and all(identity_value(p[k]) for k in ('tenant', 'subject', 'client'))
             and type(p['iat']) is int and type(p['exp']) is int

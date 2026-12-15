@@ -7,17 +7,19 @@ import ssl
 import threading
 import time
 import uuid
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
+from tools.analysis_batch_clock import synchronized
 from tools.analysis_batch_mandate import (
     AUTHORIZATION_INVALID, AUTHORIZATION_TLS, AUTHORIZATION_UNAVAILABLE, DISCOVERY_BINDING_HEADER,
     UNAVAILABLE, BatchMandates, Clock,
 )
 from tools.analysis_batch_protocol import (
-    Denied, MAX_REQUEST, digest, exact, hash_ref, identity_value, parse, require,
+    Denied, INSTALLATIONS, INSTALLATION_V3, MAX_REQUEST, digest, exact, hash_ref, identity_value, local_profile, parse, require,
     signing_key, token, uuid_ref, wire,
 )
 from tools.analysis_batch_store import BatchMandateAudit
@@ -65,7 +67,7 @@ class HTTPS:
         finally:
             connection.close()
 
-    def post(self, path, body, headers, limit, failure, *, invalid=None, tls_failure=None):
+    def post(self, path, body, headers, limit, failure, *, invalid=None, tls_failure=None, before_send=None):
         connection = self.connection()
         started = time.monotonic()
         timer = None
@@ -86,6 +88,8 @@ class HTTPS:
             timer = threading.Timer(remaining, interrupt)
             timer.daemon = True
             timer.start()
+            if before_send is not None:
+                before_send()
             connection.request('POST', path, body, headers)
             with connection.getresponse() as response:
                 data = response.read(limit + 1)
@@ -106,9 +110,10 @@ class HTTPS:
                 timer.cancel()
             connection.close()
 
-    def evidence(self, body):
+    def evidence(self, body, *, before_send=None):
         headers = {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}
-        status, raw, headers = self.post(self.path or '/', body, headers, MAX_REQUEST, UNAVAILABLE)
+        status, raw, headers = self.post(self.path or '/', body, headers, MAX_REQUEST, UNAVAILABLE,
+                                         before_send=before_send)
         if status in (429, 503):
             raise Denied(status, UNAVAILABLE, headers.get('Retry-After'))
         if status in (401, 403):
@@ -119,8 +124,8 @@ class HTTPS:
         except Denied as exc:
             raise Denied(503, UNAVAILABLE) from exc
 
-    def send(self, path, body, headers, limit):
-        return self.post(path, body, headers, limit, 'ANALYSIS_OWNER_OUTCOME_UNCERTAIN')
+    def send(self, path, body, headers, limit, *, before_send=None):
+        return self.post(path, body, headers, limit, 'ANALYSIS_OWNER_OUTCOME_UNCERTAIN', before_send=before_send)
 
 
 # Authorization owns the atomic transitions. A replay may return a terminal
@@ -139,7 +144,7 @@ class Authorization(HTTPS):
     def __init__(self, config, timeout):
         super().__init__(config, timeout, origin=True)
 
-    def command(self, action, payload, bearer=None):
+    def command(self, action, payload, bearer=None, *, before_send=None):
         body = wire(payload)
         require(len(body) <= AUTHORIZATION_LIMIT, 413, 'ANALYSIS_AUTHORIZATION_REQUEST_TOO_LARGE')
         headers = {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}
@@ -147,7 +152,8 @@ class Authorization(HTTPS):
             headers['Authorization'] = bearer
         status, raw, response_headers = self.post(AUTHORIZATION_PATH + action, body, headers,
                                                   AUTHORIZATION_LIMIT, AUTHORIZATION_UNAVAILABLE,
-                                                  invalid=AUTHORIZATION_INVALID, tls_failure=AUTHORIZATION_TLS)
+                                                  invalid=AUTHORIZATION_INVALID, tls_failure=AUTHORIZATION_TLS,
+                                                  before_send=before_send)
         try:
             view = parse(raw)
         except Denied as exc:
@@ -255,7 +261,11 @@ class Handler(BaseHTTPRequestHandler):
                 clock = self.server.api.clock
                 clock.checked()
                 ready = clock.monotonic() < self.server.ready_until
+                if local_profile(self.server.api.config):
+                    ready = ready and clock.mcp_ready()
             except Denied:
+                if local_profile(self.server.api.config):
+                    self.server.ready_until = 0
                 ready = False
             self.reply(204 if ready else 503)
         else:
@@ -318,10 +328,12 @@ def positive_int(config, field, lower, upper):
 
 
 def application(config):
-    fields = ('contract installationId issuer audience workload authorization rights mcpState semantic clockSkewMs '
+    fields = ('contract installationId issuer audience workload authorization mcpState semantic clockSkewMs '
               'timeoutSeconds readinessSeconds maxResultBytes dispatchCapacity listen')
-    if not isinstance(config, dict):
+    if not isinstance(config, dict) or config.get('contract') not in INSTALLATIONS:
         raise ValueError('closed installation profile required')
+    local = config['contract'] == INSTALLATION_V3
+    fields += ' localClock' if local else ' rights'
     for flag in ('rowModelEnabled', 'rowModelV2Enabled'):
         if flag in config:
             if type(config[flag]) is not bool:
@@ -330,8 +342,15 @@ def application(config):
     key_names = ('startKey', 'bindingKey', 'semanticReadKey', 'semanticDiscoveryKey')
     fields += ''.join(f' {name}{suffix}' for name in key_names
                       for suffix in ('File', 'Env') if name + suffix in config)
-    if not (exact(config, fields) or exact(config, fields + ' store')) or config['contract'] != 'ouf.analysis.batch.installation.v2':
+    if not (exact(config, fields) or exact(config, fields + ' store')):
         raise ValueError('closed installation profile required')
+    skew = positive_int(config, 'clockSkewMs', 100, 10_000)
+    probe = None
+    if local:
+        source = config['localClock']
+        if not exact(source, 'mode maxErrorMs') or source['mode'] != 'linux-adjtimex':
+            raise ValueError('invalid localClock')
+        probe = partial(synchronized, positive_int(source, 'maxErrorMs', 1, skew))
     if not all(identity_value(config[k]) for k in ('installationId', 'issuer', 'audience', 'workload')):
         raise ValueError('installation identities required')
     keys = []
@@ -350,7 +369,7 @@ def application(config):
     port = positive_int(listener, 'port', 1, 65535)
     timeout = positive_int(config, 'timeoutSeconds', 1, 10)
     capacity = positive_int(config, 'dispatchCapacity', 1, 64)
-    settings = SimpleNamespace(installation=config['installationId'],
+    settings = SimpleNamespace(contract=config['contract'], installation=config['installationId'],
                                row_model_enabled=config.get('rowModelEnabled', False),
                                row_model_v2_enabled=config.get('rowModelV2Enabled', False),
                                issuer=config['issuer'], audience=config['audience'], workload=config['workload'],
@@ -359,9 +378,9 @@ def application(config):
                                max_result_bytes=positive_int(config, 'maxResultBytes', 1, 264192))
     audit = BatchMandateAudit(config['store'], settings.installation) if 'store' in config else None
     api = BatchMandates(settings, audit, Authorization(config['authorization'], timeout),
-                        HTTPS(config['rights'], timeout), HTTPS(config['mcpState'], timeout),
+                        None if local else HTTPS(config['rights'], timeout), HTTPS(config['mcpState'], timeout),
                         HTTPS(config['semantic'], timeout, origin=True),
-                        Clock(positive_int(config, 'clockSkewMs', 100, 10_000)))
+                        Clock(skew, synchronized=probe))
     server = Listener((listener['host'], port), api, tls_context(listener, server=True),
                       {listener['mcpCertSha256']: 'mcp', listener['humanRelayCertSha256']: 'human'}, timeout, capacity)
     return server, positive_int(config, 'readinessSeconds', 1, 300)
@@ -372,8 +391,17 @@ def monitor_readiness(server, interval, stop):
     while not stop.is_set():
         try:
             api = server.api
+            started = api.clock.begin_probe()
             api.authorization.reachable()
-            api.clock.evidence(api.receipt_context, dict(action='clock', installation=api.config.installation))
+            if local_profile(api.config):
+                # MCP only attests real work. Never synthesize a job or send
+                # the v2 rights-only action=clock to the evidence endpoint.
+                api.clock.checked()
+                api.mcp_state.reachable()
+                api.clock.checked()
+                api.clock.confirm_probe(started)
+            else:
+                api.clock.evidence(api.receipt_context, dict(action='clock', installation=api.config.installation))
         except (Denied, OSError):
             if not paused:
                 LOG.warning('ANALYSIS_DEPENDENCY_READINESS_UNVERIFIED')

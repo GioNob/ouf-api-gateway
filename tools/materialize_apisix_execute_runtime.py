@@ -6,6 +6,7 @@ import json
 import re
 from pathlib import Path
 
+from tools.analysis_batch_protocol import INSTALLATIONS, INSTALLATION_V2, INSTALLATION_V3
 from tools.apisix_request_schema import dispatch_validation
 from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS, function
@@ -16,7 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BATCH_START_KEY_LABEL = 'ouf-analysis-start-key-env'
 
 
-def enable_analysis_batch_start(ingress, installation, start_key_env, delegation_key_env, *, use_route_labels=False, row_model=False, row_model_v2=False):
+def enable_analysis_batch_start(ingress, installation, start_key_env, delegation_key_env, *, use_route_labels=False,
+                                row_model=False, row_model_v2=False, analysis_batch_contract=INSTALLATION_V2):
+    if analysis_batch_contract not in INSTALLATIONS:
+        raise ValueError('unknown analysis batch contract')
     if (not re.fullmatch(r'[A-Z][A-Z0-9_]{0,127}', start_key_env) or start_key_env == delegation_key_env
             or ingress.get('uri') != '/mcp' or ingress.get('methods') != ['POST']):
         raise ValueError('the BATCH_V1 start proof requires its own key on authenticated MCP ingress')
@@ -58,11 +62,15 @@ def enable_analysis_batch_start(ingress, installation, start_key_env, delegation
         'return function(conf, ctx)', constants, (lua / 'delegation.lua').read_text(encoding='utf-8'),
         'local ROW_MODEL = ' + ('true' if row_model is True else 'false'),
         lua_source('source_api_json.lua'),
-        lua_source('issue_analysis_batch_start.lua', csv=row_model and row_model_v2), 'end',
+        lua_source('issue_analysis_batch_start.lua', csv=row_model and row_model_v2,
+                   batch_v3=analysis_batch_contract == INSTALLATION_V3), 'end',
     )))
 
 
-def materialize(runtime, oidc_secret_ref, delegation_key_env, *, analysis_start_key_env=None, row_model=False):
+def materialize(runtime, oidc_secret_ref, delegation_key_env, *, analysis_start_key_env=None, row_model=False,
+                analysis_batch_contract=INSTALLATION_V2):
+    if analysis_batch_contract != INSTALLATION_V2 and not analysis_start_key_env:
+        raise ValueError('analysis batch contract requires a start key')
     if row_model and not analysis_start_key_env:
         raise ValueError('row-model requires a BATCH_V1 start signing key reference')
     installation = runtime['x-ouf-installation']
@@ -96,7 +104,7 @@ def materialize(runtime, oidc_secret_ref, delegation_key_env, *, analysis_start_
     plugins['serverless-post-function']['functions'].insert(0, function('issue_delegation', installation, delegation_key_env))
     if analysis_start_key_env is not None:
         enable_analysis_batch_start(ingress, installation, analysis_start_key_env, delegation_key_env,
-                                    row_model=row_model)
+                                    row_model=row_model, analysis_batch_contract=analysis_batch_contract)
     oidc = copy.deepcopy(plugins['openid-connect'])
     # Workload auth and signed delegated coarse scope are separate checks.
     oidc.pop('required_scopes', None)
@@ -125,11 +133,13 @@ def main():
     parser.add_argument('--oidc-client-secret-ref', required=True)
     parser.add_argument('--delegation-key-env', required=True)
     parser.add_argument('--analysis-start-key-env')
+    parser.add_argument('--analysis-batch-contract', choices=INSTALLATIONS, default=INSTALLATION_V2)
     parser.add_argument('--include-row-model', action='store_true')
     parser.add_argument('--output', type=Path, required=True)
     args=parser.parse_args()
     result=materialize(json.loads(args.runtime.read_text()), args.oidc_client_secret_ref, args.delegation_key_env,
-                       analysis_start_key_env=args.analysis_start_key_env, row_model=args.include_row_model)
+                       analysis_start_key_env=args.analysis_start_key_env, row_model=args.include_row_model,
+                       analysis_batch_contract=args.analysis_batch_contract)
     args.output.write_text(json.dumps(result,indent=2)+'\n')
 
 if __name__=='__main__': main()
