@@ -74,6 +74,14 @@ def test_pattern_without_an_exact_lua_form_is_rejected():
         apisix_dialect({'type': 'string', 'pattern': r'^[\u0041]+$'})
 
 
+@pytest.mark.parametrize('schema', [{'pattern': r'^[\u0041]$'}, {'patternProperties': {r'^[\u0041]$': {}}}])
+def test_final_gate_covers_every_embedded_schema(schema):
+    from tools.apisix_request_schema import reject_untranslated_patterns
+
+    with pytest.raises(ValueError, match='late-route'):
+        reject_untranslated_patterns([{'id': 'late-route', 'body': {'plugins': [{'deep': schema}]}}])
+
+
 def evaluate(tmp_path, schemas, corpus):
     work = tmp_path / 'work'
     work.mkdir()
@@ -86,8 +94,8 @@ def evaluate(tmp_path, schemas, corpus):
         '--entrypoint', '/usr/local/openresty/bin/resty', APISIX_IMAGE,
         '-I', '/usr/local/apisix', '-I', '/usr/local/apisix/deps/share/lua/5.1',
         '/parity.lua', '/w/schemas.yaml', '/w/cases.json',
-    ], capture_output=True, text=True, timeout=600)
-    lines = [line.split('\t') for line in output.stdout.splitlines()]
+    ], capture_output=True, encoding='utf-8', timeout=600)
+    lines = [line.split('\t') for line in output.stdout.rstrip('\n').split('\n')]
     assert lines and lines[-1] == ['DONE', str(len(corpus))], output.stderr[-4000:]
     assert len(lines) == len(corpus) + 1
     return lines[:-1]

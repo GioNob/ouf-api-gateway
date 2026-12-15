@@ -13,6 +13,7 @@ def verify_dispatch_arguments(resources):
     """Check every released execute route against its declaration, including nested constraints."""
     from tools.release_family_read_operations_mcp import ROUTES, arguments as read_arguments
     from tools.release_family_row_model import MANAGED_REVIEW, PRIVATE_EXECUTE, managed_arguments, private_arguments
+    reject_untranslated_patterns(resources)
     from tools.release_family_source_api import NOTICE_READ_ID, REVISION_ID, dispatch_declarations, schema_change_revision_arguments
     csv = any(r['id'] == 'row-model-reconcile' for r in resources)
     schema_change = any(item['id'] == NOTICE_READ_ID for item in resources)
@@ -86,6 +87,22 @@ def verify_dispatch_arguments(resources):
             expected_args = schema_change_revision_arguments(expected_args)
         if json.dumps(actual, sort_keys=True) != json.dumps(expected_args, sort_keys=True):
             raise ValueError(f'{route_id}: Arguments differ from {capability} contract')
+
+
+def reject_untranslated_patterns(resources):
+    """One gate over the final routes, whatever path embedded each schema."""
+    pending = [(item['id'], item['body']) for item in resources]
+    while pending:
+        owner, node = pending.pop()
+        if isinstance(node, list):
+            pending.extend((owner, child) for child in node)
+        elif isinstance(node, dict):
+            patterns = [node['pattern']] if isinstance(node.get('pattern'), str) else []
+            if isinstance(node.get('patternProperties'), dict):
+                patterns += node['patternProperties']
+            if any('\\u' in pattern for pattern in patterns):
+                raise ValueError(f'{owner}: pattern without an exact APISIX Lua form')
+            pending.extend((owner, child) for child in node.values())
 
 
 def dispatch_validation(schema, request_limit):
