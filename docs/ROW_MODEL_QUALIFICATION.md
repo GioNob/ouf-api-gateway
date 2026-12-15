@@ -10,17 +10,19 @@ Grafo Git locale verificato nella direzione #154 `f94ef41` → #153 `ba37082` �
 |---|---:|---|---|
 | nessuno | 0 | no | no |
 | `--include-analysis-batch-start` | 0 | sì | no |
-| `--include-row-model-v2` | 24 | no | no |
-| v2 + batch-start | 24 | sì | no |
+| `--include-row-model-v2` | 31 | no | no |
+| v2 + batch-start | 31 | sì | no |
 | `--include-row-model` con o senza batch-start | 7 | sì | sì |
-| row-model + v2 | 24 | sì | sì |
-| v2 + `--include-row-model-exchange` | 42 | no | no |
-| row-model + v2 + `--include-row-model-exchange` | 42 | sì | sì |
+| row-model + v2 | 31 | sì | sì |
+| v2 + `--include-row-model-exchange` | 56 | no | no |
+| row-model + v2 + `--include-row-model-exchange` | 56 | sì | sì |
 | exchange senza v2 | generazione negata | — | — |
 
-La riga 43 è il binding storico `r4a-udp-runtime-lake-write`. Exchange lo vincola al listener privato e all’upstream HTTPS senza duplicarlo. A flag spento il binding resta invariato.
+Il task 106 aggiunge sette rotte private v2 per apertura, pin, documento congelato, termini, assessment HUMAN, adozione e lettura puntuale. La proposta CSV condivide la rotta di proposta API, con autorizzazione e limite distinti. I vettori congelati delle ondate precedenti conservano la loro numerazione. La suite dedicata si trova in `tests/test_csv_discovery_gateway.py`. Il mandato tabellare richiede entrambi i flag nel bundle e nel listener (`rowModelEnabled` e `rowModelV2Enabled`).
 
-Il flag di firma incorpora il supporto batch. Vale sempre il consenso separato del listener `rowModelEnabled`. Il manifest MCP conserva SHA-256 `9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee`. Nessun nuovo ITEMS o run. La firma BATCH_V1 lega solo mode, discoveryKind API_SCHEMA, discoveryVersion intera 1, commandKey UUIDv4 e unitProfileRef. Il listener verifica la firma HUMAN, l'unità e la prova MCP. Authorization riceve commandKey, issueKey, unità e coppia di discriminatori su issue. Su expire riceve mandato, generazione, analisi, versione attesa, motivo, correlazione e stessa coppia. Non si aggiungono campi al protocollo storico. Verificati coppie miste o incomplete, dispatch API negato, replay senza prova fresca, scadenza, revoca e firma asset CSV/XLSX.
+La riga 43 del vettore storico è il binding `r4a-udp-runtime-lake-write`. Exchange lo vincola al listener privato e all’upstream HTTPS senza duplicarlo. A flag spento il binding resta invariato.
+
+Il flag di firma incorpora il supporto batch. Vale sempre il consenso separato del listener `rowModelEnabled`. Il manifest MCP conserva SHA-256 `9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee`. Nessun nuovo ITEMS o run. Per la verticale API la firma BATCH_V1 lega solo mode, discoveryKind API_SCHEMA, discoveryVersion intera 1, commandKey UUIDv4 e unitProfileRef. Il listener verifica la firma HUMAN, l'unità e la prova MCP. Authorization riceve commandKey, issueKey, unità e coppia di discriminatori su issue. Su expire riceve mandato, generazione, analisi, versione attesa, motivo, correlazione e stessa coppia. Non si aggiungono campi al protocollo storico. Verificati coppie miste o incomplete, dispatch API negato, replay senza prova fresca, scadenza, revoca e firma asset CSV/XLSX.
 
 ### Packaging CI · passi 0 e 6
 
@@ -38,7 +40,7 @@ Dopo i controlli, confrontare `gateway-release-options-<runId>/gateway-release-o
 
 La lettura storica R2B richiede separatamente `OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ=true`. Se manca, il gate APISIX la aggiunge solo al bundle di prova. Su `gateway.sourceApi.internalHost` verificare la lettura R2B sia di `legacy-handoff` sia di `api:<64 hex>`, anche con i due punti codificati.
 
-Con v2 configurare sempre `gateway.rowModel.exchangeHost`, anche se i 18 canali opzionali sono spenti. Entrambi i contratti accettano la stessa GET con ID API. Per la sola lettura puntuale row-model usare quindi un nome privato esatto, in minuscolo e distinto da tutti gli host storici, con mTLS. Su questo host gli ID fuori formato devono dare 404 senza ripiego su R2B. Se i due nomi coincidono, entrambe le letture restano bloccate su quel nome. Verificare la separazione dei listener prima dell’attivazione.
+Con v2 configurare sempre `gateway.rowModel.exchangeHost`, anche se i 25 canali opzionali sono spenti. Entrambi i contratti accettano la stessa GET con ID API. Per la sola lettura puntuale row-model usare quindi un nome privato esatto, in minuscolo e distinto da tutti gli host storici, con mTLS. Su questo host gli ID fuori formato devono dare 404 senza ripiego su R2B. Se i due nomi coincidono, entrambe le letture restano bloccate su quel nome. Verificare la separazione dei listener prima dell’attivazione.
 
 ## Matrice dei confini
 
@@ -50,8 +52,13 @@ Tutte le righe private usano il profilo duale. Le identità SERVICE richiedono c
 | POST /catalog | Onboarding | vuoto | accetta vuoto, nega oggetto |
 | /assess, /attest | Onboarding, Semantic rispettivamente | 2 MiB | pin e byte conservati, rifiuto versione estranea e osservazioni SCHEMA |
 | /catalog-changed, /csv-evidence | Semantic | 64 KiB | eccesso negato, controllo snapshot CSV presso Onboarding |
-| /project, /propose | MCP delegato prepare | 64 KiB | rifiuto capability, path e delega errati |
-| /read, /reconcile | MCP delegato read, anche prepare sul secondo | 64 KiB | envelope oltre limite negato, intento invariato, read dichiara massimo 1 MiB |
+| GET /pin, /source | MCP o Semantic | vuoto | stessa coppia profilo/versione e stessa fonte, documento fino a 2 MiB |
+| /terms | Onboarding | 2 MiB | fino a 512 IRI distinti in ordine UTF-16 |
+| /semantic/discovery/assess | MCP con delega HUMAN | 64 KiB | contesto separato e firma della busta |
+| /propose CSV | MCP delegato managed | 2 MiB | ammette nomi di colonna omonimi di chiavi sensibili |
+| /read, /reconcile CSV | MCP delegato managed read | 64 KiB | massimo 2 MiB sulla risposta completa |
+| /project, /propose API | MCP delegato prepare | 64 KiB | rifiuto capability, path e delega errati |
+| /read, /reconcile API | MCP delegato read, anche prepare sul secondo | 64 KiB | envelope oltre limite negato, intento invariato, read dichiara massimo 1 MiB |
 | review-prepare privato | MCP delegato managed | 64 KiB | firma binding v2, storico separato a 3 MiB |
 | /codelist | Onboarding | 2 MiB | PAIR senza descrizione respinto |
 | catalog-changed/retry | HUMAN e coppia XSRF Semantic | 8192 B | doppioni e vecchio header negati, origine e token verificati in Lua, evento esaurito controllato da Semantic simulato |
@@ -188,7 +195,7 @@ Spento le rotte private sono assenti. Drenaggi spento 1,350 e 1,322 s, ricaricam
 | gateway.rowModel.semanticOriginUrl | origine HTTPS esatta, senza path né slash finale, stringa senza segreti proiettata in desc. Sostituisce semanticSessionCookie. Nome cookie fisso, nessun valore salvato | acquisire revisione del frontale e profilo, ripristinare insieme e riprovare GET/POST |
 | gateway.rowModel.clientCertSha256.{role} | stringhe hex minuscole da 64 caratteri dei certificati DER foglia per onboarding, semantic, mcp, ingestion, udp e con exchange authorization. Nessuna chiave privata | salvare pin e revisione del trust privato. Drenare prima della rotazione, ripristinare mapping e certificati validi da custodia, riprovare identità incrociate |
 | iam.workloadClients.authorization, tenant_id, source_id | identificativo e mapping IAM di claim stringa. Nessun bearer nel profilo | catturare revisione e associazioni ai certificati. Ripristinare prima dei grant e verificare issuer, audience, tenant e fonte |
-| 18 binding exchange, v2 e RAW | descriptor HTTPS, host privato, nodi, porte, URI, capability e limiti. Nessun segreto, riferimenti OIDC esterni | acquisire profilo, revisione, ZIP e SHA256SUMS. Ripristinare insieme listener e binding dopo drenaggio, verificare singola via RAW e accesso storico |
+| 25 binding exchange, v2 e RAW | descriptor HTTPS, host privato, nodi, porte, URI, capability e limiti. Nessun segreto, riferimenti OIDC esterni | acquisire profilo, revisione, ZIP e SHA256SUMS. Ripristinare insieme listener e binding dopo drenaggio, verificare singola via RAW e accesso storico |
 | OUF_ROW_MODEL_VECTORS, OUF_ROW_MODEL_SCHEMA_DIR, campioni CSV | percorsi e JSON/CSV di prova sintetici senza segreti, nessuna dipendenza runtime | ricreare da checkout ed export isolati, verificare H integrali e pin di G |
 | effects | SQLite effimero dei test, ID, H, ricevute, progressi sintetici senza segreti | riaprire lo stesso DB nella prova di crash. Per riprodurre rigenerare da fixture, nessun backup operativo |
 | argomenti giro25, load e return | cartella input, percorso CSV, interi seed/count/clients, ZIP e SQLite temporanei, soli dati sintetici | ricreare da checkout e pin. Nessun archivio aggiuntivo in esercizio |

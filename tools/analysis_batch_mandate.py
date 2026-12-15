@@ -6,6 +6,7 @@ import time
 import uuid
 
 from tools.analysis_batch_protocol import (
+    ASSESS, ROW_CLASSES, TABLE_OPERATIONS, canonical, table_arguments, table_plan,
     Denied, MAX_REQUEST, OPERATIONS, api_discovery, arguments, b64, digest, exact, hash_ref, identity_value,
     mac, parse, require, sign_binding, token, uuid_ref, verify_binding, verify_start, wire,
 )
@@ -127,12 +128,33 @@ class BatchMandates:
             asset = '' if ref['unitRef'] == 'collection:0' else plan['assetId']
             plan = dict(plan, assetId=asset, profileId=ref['profileId'],
                         schemaHash=ref['schemaHash'].removeprefix('sha256:'))
+        # Older proofs could already contain tableDiscoveryVersion without A
+        # ever granting table operations. Never upgrade those signed bindings.
+        if p.get('tableMandate') is True and table_plan(plan, self.config):
+            fields['tableMandate'] = True
         return dict(**fields, **plan, startRef=str(start_ref))
 
     def check_installation(self, binding):
         require(all(binding[k] == getattr(self.config, k) for k in ('installation', 'issuer', 'audience', 'workload')),
                 403, 'ANALYSIS_MANDATE_BINDING_MISMATCH')
-        return api_discovery(binding, 'ANALYSIS_MANDATE_BINDING_MISMATCH')
+        return self.discovery(binding)
+
+    @staticmethod
+    def discovery(binding):
+        api = api_discovery(binding, 'ANALYSIS_MANDATE_BINDING_MISMATCH')
+        if binding.get('tableMandate') is True:
+            require(not api and binding.get('tableDiscoveryVersion') == 1
+                    and binding['unitProfileRef']['unitRef'] == 'table:0', 403, 'ANALYSIS_MANDATE_BINDING_MISMATCH')
+            return {'tableDiscoveryVersion': 1}
+        return api
+
+    @staticmethod
+    def checked_view(binding, view):
+        require((binding.get('tableMandate') is True) == ('tableDiscoveryVersion' in view)
+                and binding['analysisId'] == view['analysisId']
+                and ('expiresAtMs' not in binding or view['expiresAtMs'] <= binding['expiresAtMs']),
+                502, AUTHORIZATION_INVALID)
+        return view
 
     def prepare(self, request, ctx, _):
         require(exact(request, 'startProof'))
@@ -143,7 +165,7 @@ class BatchMandates:
 
     def context(self, binding, action):
         return dict(contract='ouf.analysis.batch.mandate.v1', action=action,
-                    **api_discovery(binding, 'ANALYSIS_MANDATE_BINDING_MISMATCH'),
+                    **self.discovery(binding),
                     **{k: binding[k] for k in ('installation', 'issuer', 'tenant', 'subject', 'client', 'workload',
                                                'startRef', 'mode', 'assetId', 'profileId', 'schemaHash', 'commandKey',
                                                'scope', 'analysisId', 'generation', 'version')})
@@ -176,7 +198,8 @@ class BatchMandates:
         payload.update(issueKey=start['commandKey'], expectedVersion=0, policyEpoch=request['policyEpoch'])
         ctx.update(analysisId=payload['analysisId'], generation=1, policyEpoch=payload['policyEpoch'])
         if 'startProof' in request:
-            require(not discovery or getattr(self.config, 'row_model_enabled', False) is True,
+            require((not discovery or getattr(self.config, 'row_model_enabled', False) is True)
+                    and (not start.get('tableMandate') or table_plan(start, self.config)),
                     403, 'ANALYSIS_START_PROOF_DENIED')
             state = self.state_proof(binding, 'issue')
             now = self.clock.checked()
@@ -188,7 +211,7 @@ class BatchMandates:
             payload['proof'] = dict(actorType='HUMAN', mode='BATCH_V1', phase='FIRST_ROUND',
                                     authenticatedAtMs=p['authTime'] * 1000, observedAtMs=now,
                                     validUntilMs=min(expires, now + 30_000, p['exp'] * 1000))
-        view = self.authorization.command('issue', payload)
+        view = self.checked_view(binding, self.authorization.command('issue', payload))
         if view['state'] == 'ACTIVE':
             view = dict(view, mandateBinding=self.sign(MANDATE_BINDING, {**start, **view,
                                                                         'policyEpoch': payload['policyEpoch']}))
@@ -206,7 +229,8 @@ class BatchMandates:
     def read(self, request, ctx, _):
         require(exact(request, 'mandateRef generation mandateBinding') and type(request['generation']) is int)
         binding = self.mandate_binding(request, ctx)
-        return self.authorization.command('read', {k: binding[k] for k in ('mandateRef', 'generation')})
+        view = self.authorization.command('read', {k: binding[k] for k in ('mandateRef', 'generation')})
+        return self.checked_view(binding, view)
 
     def revoke(self, request, ctx, bearer):
         require(exact(request, 'mandateRef generation expectedVersion'))
@@ -245,9 +269,9 @@ class BatchMandates:
 
     def expire_at_owner(self, binding, version, reason, correlation):
         payload = {k: binding[k] for k in ('mandateRef', 'generation', 'analysisId')}
-        payload.update(api_discovery(binding, 'ANALYSIS_MANDATE_BINDING_MISMATCH'))
-        return self.authorization.command('expire', dict(payload, expectedVersion=version, reason=reason,
-                                                         correlationId=correlation))
+        payload.update(self.discovery(binding))
+        payload.update(expectedVersion=version, reason=reason, correlationId=correlation)
+        return self.checked_view(binding, self.authorization.command('expire', payload))
 
     def admitted_claims(self, admitted, binding):
         claims = admitted['receiptContext']
@@ -282,17 +306,28 @@ class BatchMandates:
         return work
 
     def dispatch(self, request, ctx, _):
-        require(exact(request, 'mandateRef generation analysisId mandateBinding operation arguments attemptId correlationId'))
-        name = request['operation']
-        require(isinstance(name, str) and name in OPERATIONS, 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
+        fields = 'mandateRef generation analysisId mandateBinding operation arguments attemptId correlationId'
+        require(isinstance(request, dict))
+        name = request.get('operation')
+        require(exact(request, fields + (' tableContext' if name == ASSESS else '')))
+        require(isinstance(name, str) and name in TABLE_OPERATIONS, 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
         require(uuid_ref(request['attemptId'], v4=True) and uuid_ref(request['correlationId'], v4=True)
                 and type(request['generation']) is int and hash_ref(request['analysisId']))
         ctx.update(operation=name, correlationId=request['correlationId'])
         binding = self.mandate_binding(request, ctx)
         require('discoveryKind' not in binding, 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
-        op = OPERATIONS[name]
-        args = request['arguments']
-        bound = dict(operation=name, argumentsHash=arguments(name, args), attemptId=request['attemptId'])
+        table = binding.get('tableMandate') is True
+        require(not table or table_plan(binding, self.config), 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
+        operations = TABLE_OPERATIONS if table else OPERATIONS
+        require(name in operations, 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
+        op = operations[name]
+        args, context = request['arguments'], request.get('tableContext')
+        if table:
+            require(op.scope in binding['scope'], 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
+            fingerprint = table_arguments(name, args, context, binding)
+        else:
+            fingerprint = arguments(name, args)
+        bound = dict(operation=name, argumentsHash=fingerprint, attemptId=request['attemptId'])
         if 'requestId' in args:
             bound['requestId'] = args['requestId']
         state = self.state_proof(binding, 'dispatch', **bound)
@@ -302,7 +337,11 @@ class BatchMandates:
             self.expire_at_owner(binding, binding['version'], phase, request['correlationId'])
             raise Denied(403, 'ANALYSIS_MANDATE_EXPIRED')
         require(state.value['policyEpoch'] == binding['policyEpoch'], 403, 'ANALYSIS_POLICY_EPOCH_CHANGED')
-        work = self.discovery_work(binding, state.value, name, bound) if op.family == 'discovery' else None
+        work = None
+        if table:
+            require(hash_ref(state.value.get('workRef')), 503, EVIDENCE)
+        if op.family == 'discovery' and name not in (ROW_CLASSES, ASSESS):
+            work = self.discovery_work(binding, state.value, name, bound)
         idem = request['attemptId']
         owner_arguments_hash = bound['argumentsHash']
         if name == DISCOVERY_REQUEST:
@@ -310,14 +349,14 @@ class BatchMandates:
             namespace = [work[k] for k in ('installation', 'analysisId', 'mandateRef', 'workRef')]
             idem = 'analysis-batch-v1:' + mac(self.config.binding_key, 'ouf-analysis-discovery-key-v1', b64(wire(namespace)))
             args = dict(args, idempotencyKey=idem)
-            owner_arguments_hash = digest(wire(args))
+            owner_arguments_hash = digest(canonical(args) if table else wire(args))
         admission = {k: binding[k] for k in ('mandateRef', 'generation', 'analysisId', 'workload', 'policyEpoch')}
         admission.update(bound, argumentsHash=owner_arguments_hash,
                          expectedVersion=binding['version'], correlationId=request['correlationId'])
         state.check(self.clock, self.clock.checked())
-        admitted = self.authorization.command('admit', admission)
+        admitted = self.checked_view(binding, self.authorization.command('admit', admission))
         claims = self.admitted_claims(admitted, binding)
-        body, headers = self.owner_call(op, args, idem, admission, claims)
+        body, headers = self.owner_call(op, args, idem, admission, claims, context, table=table)
         now = self.clock.checked()
         expires = min(admitted['expiresAtMs'], state.check(self.clock, now), claims['validUntilMs'])
         header, value = op.receipt(self.config.owner_keys[op.family], self.config.audience, claims, body, now, expires)
@@ -334,11 +373,13 @@ class BatchMandates:
                                                                      dict(work, requestId=result['requestId']))}
         return status, data, headers
 
-    def owner_call(self, op, args, idem, admission, claims):
+    def owner_call(self, op, args, idem, admission, claims, context, *, table):
         correlation, attempt = admission['correlationId'], admission['attemptId']
-        body = wire(dict(
+        encode = canonical if table else wire
+        body = encode(dict(
             GatewayBindingRef='capability://' + op.capability, CapabilityID=op.capability, Owner='semantic',
             OperationClass=op.operation_class, Arguments=args, AuthorizationDecisionRef=claims['decisionRef'],
+            **({'TableContext': context} if context is not None else {}),
             Identity=dict(ServicePrincipalID=claims['client'], PrincipalID=claims['subject'], TenantID=claims['tenant'],
                           ActorType=claims['actorType'], AuthenticationContextRef=claims['acr']),
             CorrelationID=correlation, IdempotencyKey=idem, AttemptID=attempt,

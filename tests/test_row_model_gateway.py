@@ -185,6 +185,7 @@ class Peers:
         server = SimpleNamespace(api=self.api, pins={digest(cert): 'mcp'} if pinned else {}, data=BoundedSemaphore())
         Handler(conn, ('fixture', 0), server)
         head, raw = out.getvalue().split(b'\r\n\r\n')
+        self.last_headers = {k.lower(): v for k, v in (line.decode().split(': ', 1) for line in head.splitlines()[1:])}
         assert int(head.split()[1]) == status, raw
         return parse(raw)
 
@@ -279,8 +280,15 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
     plugins = route['plugins']
     if route.get('vars'):
         assert 'proxy-rewrite' not in plugins
-    elif route['id'] != 'row-model-managed-review-prepare':
-        assert plugins['proxy-rewrite']['uri'] == route['uri']
+    else:
+        owners = {
+            'row-model-managed-review-prepare': '/api/internal/v1/onboarding/managed-file-mcp/review-prepare',
+            'row-model-create': '/api/internal/v1/onboarding/managed-file-mcp/create',
+            'row-model-adopt': '/api/semantic/v1/proposal-commands/adopt',
+            'row-model-discovery-assess': '/api/internal/v1/semantic/discovery/assess',
+            'row-model-get': '/api/internal/v1/semantic/consultation/get',
+        }
+        assert plugins['proxy-rewrite']['uri'] == owners.get(route['id'], route['uri'])
     claims = {key: value for key, value in claims.items() if value is not None}
     engine = lua.Engine(claims, {'Content-Type': 'application/json',
                                  **{k: v for k, v in headers.items() if isinstance(v, str)}}, body, uri=route['uri'])
@@ -317,7 +325,7 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
         validator = Draft7Validator(plugins['request-validation']['body_schema'], format_checker=FormatChecker())
         core[b'schema'] = engine.lua.table_from({b'check': lambda *_: validator.is_valid(json.loads(engine.body))})
     engine.lua.globals()[b'OWNER'] = OWNER_KEY.encode()
-    engine.lua.execute(b"os.getenv=function(name) if name=='OWNER' or name=='OWNER_KEY' then return OWNER end return TEST_KEY end")
+    engine.lua.execute(b"os.getenv=function(name) if name=='OWNER' or name=='OWNER_KEY' or name=='DISCOVERY_KEY' then return OWNER end return TEST_KEY end")
     original = engine.body
     execute(engine, route, ('serverless-pre-function', 'serverless-post-function'),
             reencode='request-validation' in plugins and route['labels']['ouf-mediation'] == 'row-model-v2')
@@ -326,10 +334,13 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
 
 
 def delegated(routes, action, args, *, corrupt=False, scope=None, tenant=TENANT, result_limit=None,
-              client=MCP, **options):
+              client=MCP, csv_source=None, **options):
     route = routes[True]['row-model-' + action]
     read = action in ('read', 'reconcile')
     cap = 'ouf.source.api.' + ('read' if read else 'prepare')
+    if csv_source:
+        assert read
+        cap = 'ouf.managed-source.onboarding.read'
     proof = lua.proof(dict(lua.human(), tenant_id=tenant, scope=scope or cap))
     if corrupt:
         proof = ('x' if proof[0] != 'x' else 'y') + proof[1:]
@@ -341,7 +352,10 @@ def delegated(routes, action, args, *, corrupt=False, scope=None, tenant=TENANT,
     headers = {'X-OUF-Delegation': proof, 'X-OUF-Source-Api-Receipt': 'forged',
                'X-Correlation-ID': body['CorrelationID'], 'Idempotency-Key': body['IdempotencyKey'],
                'X-Tool-Attempt-ID': body['AttemptID']}
-    engine = mediate(route, dict(lua.workload(), tenant_id=tenant, azp=client, source_id=MODELS[0]['source']['sourceId']), body, headers, **options)
+    claims = dict(lua.workload(), tenant_id=tenant, azp=client, source_id=csv_source or MODELS[0]['source']['sourceId'])
+    if route['labels']['ouf-mediation'] == 'row-model-v2':
+        claims['scope'] = cap
+    engine = mediate(route, claims, body, headers, **options)
     assert b'authorization' not in engine.headers and b'x-ouf-delegation' not in engine.headers
     receipt = verify_binding(engine.headers[b'x-ouf-source-api-receipt'].decode(), OWNER_KEY.encode(),
                              'ouf-source-api-owner-v1', 'bad')

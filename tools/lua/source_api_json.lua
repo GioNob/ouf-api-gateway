@@ -1,6 +1,11 @@
 -- cjson decodes duplicate members with last-value-wins. Reject them before
 -- signing the original bytes so neither parser sees an overwritten argument.
+-- BEGIN CSV
+local function unique_members(cjson, raw, integers, safe_numbers, capture)
+--[[ LEGACY
 local function unique_members(cjson, raw, integers)
+--]]
+-- END CSV
     local stack, pos = {}, 1
     while pos <= #raw do
         local char = raw:sub(pos, pos)
@@ -19,11 +24,28 @@ local function unique_members(cjson, raw, integers)
                 if integers and integers[key] and not raw:find('^%s*[1-9]%d*%s*[,}]', after+1) then
                     return false
                 end
+-- BEGIN CSV
+                if capture and #stack == 1 and key == 'Arguments' then
+                    capture.first = raw:find('%S', after+1)
+                end
+-- END CSV
                 object[key] = true
             end
+-- BEGIN CSV
+        elseif safe_numbers and (char == '-' or char:match('%d')) then
+            -- Inspect the original token before cjson rounds it to a double.
+            local last = raw:find('[,%s}%]]', pos)
+            local number = raw:sub(pos, last and last - 1 or #raw)
+            if not number:match('^%-?%d+$') or number:match('^%-?0%d')
+                or math.abs(tonumber(number)) > 9007199254740991 then return false end
+            pos = (last or (#raw + 1)) - 1
+-- END CSV
         elseif char == '{' or char == '[' then
             stack[#stack+1] = {}
         elseif char == '}' or char == ']' then
+-- BEGIN CSV
+            if capture and #stack == 2 and capture.first and not capture.last then capture.last = pos end
+-- END CSV
             stack[#stack] = nil
         end
         pos = pos + 1

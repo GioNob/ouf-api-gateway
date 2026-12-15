@@ -21,7 +21,7 @@ from tools.release_family_onboarding_rest import materialize as onboarding_rest
 from tools.release_family_module_api import module_api_routes
 from tools.release_family_read_operations_mcp import materialize as read_operations
 from tools.release_family_public_mcp import public_mcp_resources
-from tools.release_family_row_model import bind_row_model_raw, row_model_resources
+from tools.release_family_row_model import bind_row_model_raw, lot_scope_guard, row_model_resources
 from tools.release_family_ths_pages import materialize as ths_pages
 from tools.materialize_managed_file_mcp import materialize as managed_file
 from tools.materialize_onboarding_review import RECOVERY_PAGE_ID, RUN_ROUTES, materialize as onboarding_review
@@ -89,7 +89,7 @@ def placeholder_type(name):
     return 'string'
 
 
-def release_resources(*, include_analysis_batch_start=False, include_row_model=False):
+def release_resources(*, include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False):
     # Exercise the same D-058 projection and materializer guards as a private
     # installation. These build-only inputs must never be distributed.
     clients = {key: 'bundle-input-' + key for key in ('mcpServer', 'semantic', 'ingestion', 'udp', 'onboarding', 'sourceOnboarding')}
@@ -178,10 +178,10 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     resources.extend(route_resource(route, 'ouf-onboarding') for route in
                      onboarding_mcp(runtime, managed, secret_ref, delegation, onboarding, installation))
     generic, = (r for r in managed['routes'] if r['id'] == 'mcp-generic-execution')
-    resources.extend(read_operations(runtime, generic, route_resource, installation))
+    resources.extend(read_operations(runtime, generic, route_resource, installation, csv=include_row_model_v2))
     resources.extend(public_mcp_resources(managed, runtime['x-ouf-installation'], installation, route_resource,
                                           include_analysis_batch_start=include_analysis_batch_start,
-                                          include_row_model=include_row_model))
+                                          include_row_model=include_row_model, include_row_model_v2=include_row_model_v2))
     return resources
 
 
@@ -347,9 +347,12 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     if not re.fullmatch(r'[0-9]+', run_id):
         raise ValueError('expected numeric workflow run ID')
     resources = release_resources(include_analysis_batch_start=include_analysis_batch_start,
-                                  include_row_model=include_row_model)
+                                  include_row_model=include_row_model, include_row_model_v2=include_row_model_v2)
     if include_source_api or include_source_api_conversation or include_schema_change:
-        resources.extend(source_api_resources(installation))
+        fetch, = source_api_resources(installation)
+        if include_row_model_exchange:
+            fetch['body']['plugins']['serverless-post-function']['functions'].insert(0, lot_scope_guard(fetch=True))
+        resources.append(fetch)
     if include_source_api_conversation or include_schema_change:
         resources.extend(list(conversation_resources(installation, resources, schema_change=include_schema_change)))
     if include_row_model or include_row_model_v2:
@@ -410,7 +413,7 @@ def main():
     parser.add_argument('--include-row-model-v2', action='store_true',
                         help='publish the private v1/v2 routes without enabling new signed starts')
     parser.add_argument('--include-row-model-exchange', action='store_true',
-                        help='requires --include-row-model-v2 (18 private routes and RAW negotiation)')
+                        help='requires --include-row-model-v2 (25 private routes and RAW negotiation)')
     args = parser.parse_args()
     if args.include_row_model_exchange and not args.include_row_model_v2:
         parser.error('--include-row-model-exchange requires --include-row-model-v2')

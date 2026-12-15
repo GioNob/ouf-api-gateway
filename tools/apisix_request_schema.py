@@ -11,7 +11,7 @@ from tools.mcp_dispatch_contract import (
 def verify_dispatch_arguments(resources):
     """Check every released execute route against its declaration, including nested constraints."""
     from tools.release_family_read_operations_mcp import ROUTES, arguments as read_arguments
-    from tools.release_family_row_model import MANAGED_REVIEW, managed_arguments
+    from tools.release_family_row_model import MANAGED_REVIEW, PRIVATE_EXECUTE, managed_arguments, private_arguments
     from tools.release_family_source_api import NOTICE_READ_ID, REVISION_ID, dispatch_declarations, schema_change_revision_arguments
     schema_change = any(item['id'] == NOTICE_READ_ID for item in resources)
     source_api = dispatch_declarations(schema_change=schema_change) if any(
@@ -48,9 +48,22 @@ def verify_dispatch_arguments(resources):
         if route_id in ONBOARDING_DISPATCH and capability != ONBOARDING_DISPATCH[route_id]:
             raise ValueError(f'{route_id}: unexpected Onboarding dispatch capability')
         if route_id in ROUTES:
-            expected = apisix_dialect(read_arguments(ROUTES[route_id]))
+            csv = any(r['id'] == 'row-model-reconcile' for r in resources)
+            expected = apisix_dialect(read_arguments(ROUTES[route_id], csv=csv))
             if capability != ROUTES[route_id] or json.dumps(schema['properties']['Arguments'], sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError(f'{route_id}: read operation differs from its dispatch contract')
+            continue
+        action = route_id.removeprefix('row-model-')
+        if route_id.startswith('row-model-') and action in PRIVATE_EXECUTE:
+            template_id = PRIVATE_EXECUTE[action][0]
+            template, = (r['body'] for r in resources if r['id'] == template_id)
+            original = template['plugins']['request-validation']['body_schema']
+            fields = apisix_dialect({'properties': private_arguments(action)})['properties']
+            expected_cap = fields.get('CapabilityID', original['properties']['CapabilityID'])['const']
+            if (capability != expected_cap
+                    or schema['properties'] != {**original['properties'], **fields}
+                    or schema['required'] != original['required'] + (['TableContext'] if 'TableContext' in fields else [])):
+                raise ValueError(f'{route_id}: unexpected private table envelope')
             continue
         if route_id in PICKER_ROUTES:
             target, field, _ = PICKER_ROUTES[route_id]
@@ -132,17 +145,32 @@ def apisix_dialect(schema):
     An empty `required` constrains nothing and is dropped. Any other empty
     array keyword has no exact equivalent for that validator and is rejected.
     """
-    def walk(node):
+    def walk(node, hidden=False, resolving=()):
         if not isinstance(node, dict):
             return node
+        # APISIX 3.18's store.lua skips every key named "enum", even
+        # in a properties map. Such references never acquire a base URI.
+        if hidden and '$ref' in node:
+            ref = node['$ref']
+            if not ref.startswith('#/') or ref in resolving:
+                raise ValueError('unresolvable reference below enum')
+            target = schema
+            for part in ref[2:].split('/'):
+                key = part.replace('~1', '/').replace('~0', '~')
+                target = target[int(key)] if isinstance(target, list) else target[key]
+            expanded = walk(target, True, (*resolving, ref))
+            siblings = {k: v for k, v in node.items() if k != '$ref'}
+            return {'allOf': [expanded, walk(siblings, True, resolving)]} if siblings else expanded
         result = {}
         for key, value in node.items():
             if key in SCHEMA_MAPS and isinstance(value, dict):
-                result[key] = {name: walk(child) for name, child in value.items()}
+                result[key] = {name: walk(child, hidden or name == 'enum', resolving)
+                               for name, child in value.items()}
             elif key in SCHEMA_LISTS and isinstance(value, list):
-                result[key] = [walk(child) for child in value]
+                result[key] = [walk(child, hidden, resolving) for child in value]
             elif key in SCHEMA_VALUES:
-                result[key] = [walk(child) for child in value] if isinstance(value, list) else walk(value)
+                result[key] = ([walk(child, hidden, resolving) for child in value]
+                               if isinstance(value, list) else walk(value, hidden, resolving))
             else:
                 result[key] = value
         names = result.get('propertyNames')

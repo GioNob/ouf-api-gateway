@@ -60,7 +60,7 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def parse(raw):
+def parse(raw, *, integers_only=False):
     def closed(pairs):
         result = dict(pairs)
         require(len(result) == len(pairs))
@@ -70,7 +70,8 @@ def parse(raw):
         raise Denied(400, 'ANALYSIS_MANDATE_INVALID')
 
     try:
-        return json.loads(raw.decode('utf-8'), object_pairs_hook=closed, parse_constant=invalid)
+        return json.loads(raw.decode('utf-8'), object_pairs_hook=closed, parse_constant=invalid,
+                          parse_float=invalid if integers_only else float)
     except (ValueError, RecursionError) as exc:
         raise Denied(400, 'ANALYSIS_MANDATE_INVALID') from exc
 
@@ -129,7 +130,10 @@ def api_discovery(value, code):
 def verify_start(proof, config, now_ms):
     code = 'ANALYSIS_START_PROOF_DENIED'
     p = verify_binding(proof, config.start_key, START_DOMAIN, code, limit=8192)
-    require(exact(p, 'v installation issuer audience workload tenant subject client actor scope iat exp authTime plan')
+    fields = 'v installation issuer audience workload tenant subject client actor scope iat exp authTime plan'
+    if isinstance(p, dict) and p.get('tableMandate') is True:
+        fields += ' tableMandate'
+    require(exact(p, fields)
             and type(p['v']) is int and p['v'] == 1 and p['installation'] == config.installation
             and p['issuer'] == config.issuer and p['audience'] == config.audience and p['workload'] == config.workload
             and p['actor'] == 'HUMAN' and all(identity_value(p[k]) for k in ('tenant', 'subject', 'client'))
@@ -161,6 +165,8 @@ def verify_start(proof, config, now_ms):
     else:
         require(exact(plan, 'mode assetId profileId schemaHash commandKey') and uuid_ref(plan['assetId'])
                 and uuid_ref(plan['profileId']) and hash_ref(plan['schemaHash']), 403, code)
+    if p.get('tableMandate'):
+        require(table_plan(plan, config) and 'ouf.managed-source.preview' in p['scope'], 403, code)
     return p
 
 
@@ -204,6 +210,68 @@ OPERATIONS = {
     'semantic.discovery.status': Operation('ouf.semantic.discovery.status', 'ouf.semantic.discovery', 'READ', 'discovery', 'status'),
     'semantic.discovery.candidates': Operation('ouf.semantic.discovery.candidates', 'ouf.semantic.discovery', 'READ', 'discovery', 'candidates'),
 }
+
+
+ROW_CLASSES = 'semantic.discovery.row-classes'
+ASSESS = 'semantic.discovery.assess'
+TABLE_OPERATIONS = {
+    **OPERATIONS,
+    ROW_CLASSES: Operation('ouf.' + ROW_CLASSES, 'ouf.semantic.discovery', 'READ', 'discovery', 'row-classes'),
+    ASSESS: Operation('ouf.' + ASSESS, 'ouf.semantic.discovery', 'COMMAND', 'discovery', 'assess'),
+}
+
+
+def table_plan(plan, config):
+    return (getattr(config, 'row_model_enabled', False) is True
+            and getattr(config, 'row_model_v2_enabled', False) is True
+            and plan.get('tableDiscoveryVersion') == 1
+            and plan['unitProfileRef']['unitRef'] == 'table:0')
+
+
+def canonical(value):
+    """Table schemas have only fixed ASCII keys. Values retain their UTF-8 bytes."""
+    try:
+        return json.dumps(value, separators=(',', ':'), sort_keys=True, ensure_ascii=False,
+                          allow_nan=False).encode('utf-8')
+    except (ValueError, RecursionError) as exc:
+        raise Denied(400, 'ANALYSIS_ARGUMENTS_INVALID') from exc
+
+
+@cache
+def table_validator(action):
+    schema = json.loads((ROOT / 'schemas' / f'semantic-table-{action}-v1.json').read_bytes())
+    return Draft202012Validator(schema, format_checker=FormatChecker())
+
+
+def table_arguments(name, args, context, binding):
+    code = 'ANALYSIS_ARGUMENTS_INVALID'
+    op = TABLE_OPERATIONS[name]
+    envelope = {'Arguments': args}
+    if name == ASSESS:
+        envelope['TableContext'] = context
+    # JSON Schema considers 1.0 an integer. The table wire does not.
+    parse(canonical(envelope), integers_only=True)
+    if op.action in ('request', 'row-classes', 'assess'):
+        require(table_validator(op.action).is_valid(envelope), 400, code)
+    else:
+        arguments(name, args)
+    if op.action == 'request':
+        require(args['intent'].strip() and len(args['rowClass'].encode('utf-16-le')) <= 1024, 400, code)
+    if name in (ROW_CLASSES, ASSESS):
+        profile = (args if name == ROW_CLASSES else context)['profile']
+        ref = binding['unitProfileRef']
+        require(args['analysisId'] == binding['analysisId'] and profile['schemaHash'] == binding['schemaHash']
+                and all(profile[k] == ref[k] for k in ('profileId', 'profileVersion', 'unitRef')), 400, code)
+    if name == ROW_CLASSES:
+        summary = args['profileSummary']
+        for i, column in enumerate(summary['columns']):
+            require(column['ordinal'] == i and column['nonNullCount'] <= summary['rowCount'], 400, code)
+    if name == ASSESS:
+        target = context['targetProfile']
+        require(target['invalidCount'] <= target['nonNullCount']
+                and context['targetContextDigest'] == digest(canonical(target))
+                and all(target[k] == args['target'][k] for k in ('ordinal', 'subjectRef')), 400, code)
+    return digest(canonical(args))
 
 
 @cache

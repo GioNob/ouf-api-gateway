@@ -123,6 +123,18 @@ class HTTPS:
         return self.post(path, body, headers, limit, 'ANALYSIS_OWNER_OUTCOME_UNCERTAIN')
 
 
+# Authorization owns the atomic transitions. A replay may return a terminal
+# state, but it can never admit work or turn that state back into ACTIVE.
+MANDATE_VERSIONS = {'ACTIVE': 1, 'REVOKED': 2, 'EXPIRED': 2}
+RESULT_STATES = {
+    'issue': tuple(MANDATE_VERSIONS),
+    'read': tuple(MANDATE_VERSIONS),
+    'admit': ('ACTIVE',),
+    'expire': ('EXPIRED', 'REVOKED'),
+    'revoke': ('REVOKED',),
+}
+
+
 class Authorization(HTTPS):
     def __init__(self, config, timeout):
         super().__init__(config, timeout, origin=True)
@@ -145,6 +157,10 @@ class Authorization(HTTPS):
                     and view['code'] in AUTHORIZATION_ERRORS.get(status, ()), 502, AUTHORIZATION_INVALID)
             raise Denied(status, view['code'], response_headers.get('Retry-After') if status == 503 else None)
         fields = 'mandateRef generation version state analysisId expiresAtMs'
+        if isinstance(view, dict) and 'tableDiscoveryVersion' in view:
+            require(type(view['tableDiscoveryVersion']) is int and view['tableDiscoveryVersion'] == 1,
+                    502, AUTHORIZATION_INVALID)
+            fields += ' tableDiscoveryVersion'
         if action == 'admit':
             fields += ' receiptContext'
         require(exact(view, fields)
@@ -152,12 +168,10 @@ class Authorization(HTTPS):
                 and type(view['generation']) is int and view['generation'] == payload['generation']
                 and type(view['version']) is int and type(view['expiresAtMs']) is int
                 and 0 < view['expiresAtMs'] <= 2**63 - 1
-                and view['state'] in ('ACTIVE', 'REVOKED', 'EXPIRED')
-                and view['version'] == (1 if view['state'] == 'ACTIVE' else 2)
+                and view['state'] in RESULT_STATES[action]
+                and view['version'] == MANDATE_VERSIONS[view['state']]
                 and all(view[k] == payload[k] for k in ('mandateRef', 'analysisId') if k in payload)
-                and (action != 'admit' or (view['state'] == 'ACTIVE' and view['version'] == payload['expectedVersion']))
-                and (action != 'revoke' or view['state'] == 'REVOKED')
-                and (action != 'expire' or view['state'] in ('REVOKED', 'EXPIRED')),
+                and (action != 'admit' or view['version'] == payload['expectedVersion']),
                 502, AUTHORIZATION_INVALID)
         return view
 
@@ -264,7 +278,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             lengths = self.headers.get_all('Content-Length', [])
             authorizations = self.headers.get_all('Authorization', [])
-            require(len(lengths) == 1 and token(lengths[0], r'[1-9][0-9]{0,5}')
+            names = [name.lower() for name in self.headers]
+            require(len(names) == len(set(names)) and not any(k.startswith('x-ouf-') for k in names)
+                    and len(lengths) == 1 and token(lengths[0], r'[1-9][0-9]{0,5}')
                     and int(lengths[0]) <= MAX_REQUEST and not self.headers.get_all('Transfer-Encoding')
                     and not self.headers.get_all('Content-Encoding') and len(authorizations) <= 1
                     and self.headers.get('Content-Type') == 'application/json',
@@ -306,10 +322,11 @@ def application(config):
               'timeoutSeconds readinessSeconds maxResultBytes dispatchCapacity listen')
     if not isinstance(config, dict):
         raise ValueError('closed installation profile required')
-    if 'rowModelEnabled' in config:
-        if type(config['rowModelEnabled']) is not bool:
-            raise ValueError('invalid rowModelEnabled')
-        fields += ' rowModelEnabled'
+    for flag in ('rowModelEnabled', 'rowModelV2Enabled'):
+        if flag in config:
+            if type(config[flag]) is not bool:
+                raise ValueError(f'invalid {flag}')
+            fields += ' ' + flag
     key_names = ('startKey', 'bindingKey', 'semanticReadKey', 'semanticDiscoveryKey')
     fields += ''.join(f' {name}{suffix}' for name in key_names
                       for suffix in ('File', 'Env') if name + suffix in config)
@@ -335,6 +352,7 @@ def application(config):
     capacity = positive_int(config, 'dispatchCapacity', 1, 64)
     settings = SimpleNamespace(installation=config['installationId'],
                                row_model_enabled=config.get('rowModelEnabled', False),
+                               row_model_v2_enabled=config.get('rowModelV2Enabled', False),
                                issuer=config['issuer'], audience=config['audience'], workload=config['workload'],
                                start_key=keys[0], binding_key=keys[1],
                                owner_keys={'read': keys[2], 'discovery': keys[3]},

@@ -1,4 +1,4 @@
-# Private API schema discovery
+# Private API and CSV discovery
 
 The Gateway signs the HUMAN start and mediates calls between owners. MCP must obtain an active mandate for its batch before projecting a new, eligible practice. MCP checks mandate state, expiration, version, policy epoch and revocation. Each owner rechecks current authority and source policy. Only THS can promote a candidate. The Gateway neither approves a model nor starts ingestion.
 
@@ -10,6 +10,7 @@ The Gateway signs the HUMAN start and mediates calls between owners. MCP must ob
 | `OUF_GATEWAY_INCLUDE_ROW_MODEL_V2` | Unset. Literal `true` adds `--include-row-model-v2` for dual private mediation. It grants no start authority. |
 | `--include-row-model` | Off. The bundle adds seven private routes and enables the signed start on authenticated MCP ingress. The standalone execute materializer supports the ingress portion with `--analysis-start-key-env`. Fetch and D-109 conversation have independent release flags. |
 | `rowModelEnabled` | Optional boolean, false in the absence of a setting in `ouf.analysis.batch.installation.v2`. Controls new starts and fresh issue proofs. |
+| `rowModelV2Enabled` | Optional listener boolean, false by default. Both listener flags and both row-model bundle flags are needed for a new six-operation table mandate. |
 | `gateway.rowModel.catalogMethod` | The v1-only installation selects GET or POST. Use POST with an empty body for Semantic. The dual profile fixes POST. |
 | `gateway.rowModel.exchangeHost` | Required for v2, including profiles without the optional exchange routes. Dedicated private hostname for the row-model handoff point read. No default. |
 | `gateway.rateLimits.rowModel.count`, `gateway.rateLimits.rowModel.timeWindowSeconds` | Required installation integers for the independent limit on each private route. |
@@ -33,20 +34,92 @@ Paths use `/api/internal/v2/onboarding/row-model` and `/api/internal/v1/semantic
 
 SERVICE calls use distinct Client Credentials. OIDC and the access guard check the caller and scope before forwarding its bearer for native authorization. The Gateway removes caller-supplied identity headers. The POST ceiling is 2 MiB. Onboarding and Semantic own generation checks, deduplication, catalog and manifest verification, and invalidation. The Gateway has zero upstream retries. Durable pause, finite budgets and reconciliation remain with the originating owners. Never reissue a mutation after an uncertain result without the owner's reconciliation or proven idempotency.
 
+## CSV table discovery
+
+Enable both row-model release flags and both listener flags together for CSV mandates.
+Use the v2 private host for the seven CSV extensions and the dual routes. Do not send legacy calls to this host.
+The existing public manifest and the historical dispatch schemas remain unchanged.
+
+On the M8 listener a signed HUMAN start needs `ouf.managed-source.preview` and
+`tableDiscoveryVersion=1` for `table:0`. Only the dual signer sets `tableMandate` on a fresh proof.
+The listener carries this marker into the opaque binding. A historical proof
+cannot acquire new rights during a rollout. Existing compact D-129 bindings retain their four operations.
+Authorization stores the discriminator and returns it in mandate views. A mismatch
+blocks forwarding. The listener rechecks MCP work and current Authorization admission
+on every dispatch. It never keeps a HUMAN bearer for a worker.
+
+| M8 operation | Class | Required HUMAN scope |
+|---|---|---|
+| `semantic.search.batch` | READ | `ouf.semantic.search` |
+| `semantic.discovery.request` | COMMAND | `ouf.semantic.discovery` |
+| `semantic.discovery.status`, `semantic.discovery.candidates` | READ | `ouf.semantic.discovery` |
+| `semantic.discovery.row-classes` | READ | `ouf.semantic.discovery` |
+| `semantic.discovery.assess` | COMMAND | `ouf.semantic.discovery` |
+
+For assessment, MCP sends `tableContext` alongside `arguments`. The signed owner
+envelope uses `TableContext` alongside `Arguments`. Only the latter enters
+`argumentsHash`. The receipt covers the entire outgoing envelope. The interactive
+adoption command carries `assessRef`, `analysisId` and `commandKey`, with the profile
+digest, catalog hash and row class in `TableContext`. Only status and candidates
+require the prior asynchronous job binding.
+
+Create binds the asset and unit before mapping. The owner resolves the profile
+against the token tenant, practice, active version and current rights. The CSV branch of
+`/api/internal/v2/onboarding/row-model/propose` requires
+`ouf.managed-source.onboarding.review.prepare`, a matching HUMAN delegation and a
+certificate-bound workload. It admits a 2 MiB execute envelope with six arguments.
+The canonical v2 basis excludes result and requires a CSV unit at `table:0`.
+Only column names under `projection.columns` and `observed.columns` are dynamic keys.
+The Gateway still scans their values for credentials.
+
+CSV `read` and `reconcile` require `ouf.managed-source.onboarding.read`. Their
+request envelopes fit 64 KiB. Both declare at most 2 MiB for the full result.
+The read identifies the practice and frozen unit. Reconciliation carries only
+`batchId`, `analysisId`, `operation=PROPOSE`, `commandKey` and `requestHash`.
+Onboarding resolves that pair to the authorized practice, then matches the
+persisted revision by the same key and H(proposal arguments). The API branch
+keeps the original rights and result ceilings of 1 MiB and 64 KiB respectively.
+
+Both GETs require the exact query `profileId=<lowercase UUID>&profileVersion=<positive int32>`
+in that order, with no escapes, duplicate parameters or leading zeroes. Semantic
+can read only the technical pin. MCP supplies `X-OUF-Delegation` for both reads.
+The Gateway verifies the HUMAN proof for the tenant and pin scope, strips
+incoming receipts and forwards the service bearer plus its own
+`X-OUF-Source-Api-Receipt` using the existing `ouf-source-api-owner-v1` domain.
+The signed method is `GET`, `path` includes the literal question mark and raw
+query, and `bodyHash` is the SHA-256 hex digest of the empty body. There is no
+idempotency key. Onboarding must verify this exact target and current holder.
+Onboarding bounds the frozen document at 2 MiB. MCP checks its hash against
+the closed pin. Onboarding requests up to 512 distinct release IRIs in UTF-16
+order on `terms`. Semantic resolves the whole list or returns 422
+`SEM_TERM_NOT_IN_RELEASE`. No partial list is synthesized by the Gateway.
+
+Use one exact SERVICE scope per call between Onboarding and Semantic. Omit
+`Idempotency-Key` on these exchanges, on private GETs and on compatibility checks.
+Catalog takes zero bytes. Keep release, profile and callback deduplication at the owners.
+Offline coverage is in `tests/test_csv_discovery_gateway.py`.
+
 ## Wave 2 private release
 
 `OUF_GATEWAY_INCLUDE_ROW_MODEL_V2` is unset by default. Only literal `true` adds
 `--include-row-model-v2`. This release option stages the seven private routes above
-and the seventeen below. It leaves the signed
+and the twenty-four below. It leaves the signed
 start and listener switches independent. Keep the owner flags off until the complete
 profile has been qualified. There is no public MCP manifest change, automatic run,
 ITEMS request, database migration or Gateway retry queue.
 
 | Method and path | Admitted caller | Required scope |
 |---|---|---|
+| GET `/api/internal/v2/onboarding/row-model/pin` | MCP with HUMAN delegation or Semantic | `ouf.onboarding.row-model.pin.read` |
+| GET `/api/internal/v2/onboarding/row-model/source` | MCP with HUMAN delegation | `ouf.onboarding.row-model.pin.read` |
+| POST `/api/internal/v1/semantic/row-model/terms` | Onboarding | `ouf.semantic.row-model.read` |
+| POST `/internal/capabilities/v1/execute/semantic/discovery/assess` | MCP with HUMAN delegation | `ouf.semantic.discovery` |
+| POST `/internal/capabilities/v1/execute/managed.file/create` | MCP with HUMAN delegation | `ouf.managed-source.onboarding.create` |
+| POST `/internal/capabilities/v1/execute/semantic/discovery/adopt` | MCP with HUMAN delegation | `ouf.semantic.discovery` |
+| POST `/internal/capabilities/v1/execute/semantic/get` | MCP with HUMAN delegation | `ouf.semantic.consultation.read` |
 | POST `/api/internal/v1/semantic/row-model/codelist` | Onboarding | `ouf.semantic.row-model.assess` |
 | POST `/api/internal/v2/onboarding/row-model/csv-evidence` | Semantic | `ouf.onboarding.row-model.evidence.read` |
-| POST `/api/internal/v2/onboarding/row-model/reconcile` | MCP with HUMAN delegation | `ouf.source.api.read` plus original `ouf.source.api.prepare` |
+| POST `/api/internal/v2/onboarding/row-model/reconcile` | MCP with HUMAN delegation | API requires `ouf.source.api.read` plus `ouf.source.api.prepare`. CSV requires `ouf.managed-source.onboarding.read` |
 | POST `/internal/capabilities/v1/execute/managed.file/review-prepare` | MCP with HUMAN delegation | `ouf.managed-source.onboarding.review.prepare` |
 | POST `/trusted-human/v1/semantic/row-model/catalog-changed/retry` | HUMAN | `ouf.semantic.row-model.retry` |
 | GET `/api/onboarding/v1/runtime/publications/resolve` | Ingestion or UDP | `ouf.onboarding.configuration.read` |
@@ -74,7 +147,7 @@ hosts. Restrict the exchange listener to its own host and verify client mTLS.
 The dual profile fixes `/catalog` to POST with an empty body. It accepts both model
 versions on `/assess`, `/attest` and `/read`. Only the v2 read branch admits the
 contract's table references. Onboarding checks the version pinned at opening. The
-existing private MCP envelope is limited to 65536 bytes. The exact path, capability
+API proposal envelope is limited to 65536 bytes. The exact path, capability
 and bytes are bound by the Source API receipt. PROJECT reconciliation uses the model
 UUID. PROPOSE uses the original command key. The intent hash in Arguments is distinct
 from the envelope and receipt digests. MCP must remain paused on UNKNOWN or PENDING.
@@ -94,8 +167,11 @@ and 3 MiB ceiling. Verify host separation and priority before enabling the dual 
 
 ## Private exchange (decision 40)
 
-The [43-channel matrix](../tests/fixtures/row-model-exchange.json) covers the 24
-dual routes, 18 exchange routes and the **existing** lake write. The generator
+The frozen [43-channel matrix](../tests/fixtures/row-model-exchange.json) covers the 24
+original dual routes, 18 exchange routes and the **existing** lake write.
+The seven discovery additions bring v2 to 31 routes. Exchange adds the
+18 original channels and seven CSV publication and execution routes for
+56 row-model routes in total, plus the existing lake write. The generator
 rejects `--include-row-model-exchange` without `--include-row-model-v2`.
 Both are off by default. Exchange adds no start signature, callback, public
 entry or IAM grant. The release workflow still needs a separate packaging
@@ -109,6 +185,18 @@ switch. Keep the profile closed until the installed artifact is verified.
 | POST `udp/lot-control/AUTHORIZATION/decision` | Authorization | `ouf.udp.lot.authorization.decision` |
 | GET `{producer}/ingestion-decision?scopeHash={hash}` | Ingestion | `ouf.{producer}.ingestion-decision.read` |
 | POST `lake/objects` | Ingestion | `datalake.write` |
+| POST `ingestion/lot-preflights` | Onboarding | `ouf.ingestion.lot-preflight.write` |
+| POST `udp/mapping-compatibility/installed/{producer}` | ONBOARDING or AUTHORIZATION | `ouf.udp.lot.{producer}.installed.read` |
+| POST `udp/lot-head/{reader}` | ONBOARDING, AUTHORIZATION or INGESTION | `ouf.udp.lot.{reader}.head.read` |
+| POST `onboarding/lot-grants` | Ingestion | `ouf.onboarding.lot-grant.request` |
+
+Use uppercase roles in the five UDP read paths and lowercase roles in scopes.
+Those reads have a 4096-byte limit and forbid Idempotency-Key. The two
+writes allow 65536 bytes and require the canonical SHA-256 of the whole
+request as Idempotency-Key. The CSV grant request contains publicationId,
+lot, base and commandHash. The latter hashes the object containing only lot.
+Retain the original bytes and key for reconciliation at the owner. Never
+infer visibility from an installation ACK. Provision a distinct fetch scope.
 
 Recipients are `ingestion` and `udp`. Producers are `onboarding` and
 `authorization`. The two GETs terminate at the Onboarding service under
@@ -134,11 +222,20 @@ Configure inbound workload mTLS on both private hosts. Dual routes require
 hexadecimal, distinct clients and distinct pins. Drain before rotating the
 single pin per role. Validate upstream TLS separately. The certificate must
 match the same azp or client_id authenticated by OIDC. If both occur they
-must agree. Source operations require tenant_id and source_id, including
-opaque selectors. The owner resolves the reference and checks tenant, source,
-run and current grant before use. Delegated calls retain the signed HUMAN
-context and native owner authorization. Catalog and catalog invalidation
-are tenant-wide.
+must agree. Every v2 SERVICE call requires `tenant_id` and one exact scope.
+API sources, publication and execution still require `source_id`, including for
+opaque selectors. Catalog, terms and catalog invalidation are tenant-wide.
+
+Under D-147 a workload may omit `source_id` on private CSV draft operations
+only. This covers the table execute bindings, CSV propose/read/reconcile,
+pin, source, CSV evidence, counted codelist and v2 CSV assess/attest with
+`table:0`. The Gateway checks a supplied claim wherever the request identifies
+the source. Counts are necessary for CSV codelist but cannot establish mode.
+Semantic must resolve the current CSV pin before accepting a claimless call.
+Onboarding and Semantic enforce the live THS rule and any specific DENY on
+the resolved source before protected reads or effects. Missing authority or
+rule denies access. Neither the service token nor the receipt grants access
+on its own.
 
 Before retry the trusted Semantic GET issues `__Host-OUF-SEM-XSRF`.
 Set `gateway.rowModel.semanticOriginUrl` to its exact HTTPS origin without
@@ -148,15 +245,17 @@ and duplicate cookies. Only the XSRF cookie is forwarded. Any front-end
 session stays at the front end. Semantic verifies the pair, tenant and
 exhausted event, and owns the new finite budget and audit. Only a UUID
 eventId and a nonblank reason of 1-512 characters within 8192 bytes are
-admitted. The GET is outside the 43 routes. Onboarding THS remains separate.
+admitted. The GET is outside the private exchange. Onboarding THS remains separate.
 
 The dual profile caps `csv-evidence` and `catalog-changed` at 65536 request bytes.
 Other nonempty SERVICE POSTs allow 2 MiB. CODELIST keeps ten fields, with PAIR
 descriptions in values and the attested relationship outside the command.
 Compatibility consumers validate the native candidate, frozen configuration and
 proofs and issue separate attestations. The Gateway checks explicit tenant and
-source consistency and preserves the candidate bytes. Preflight requires
-exactly publication, mapping and evidence without attestations. SCHEMA
+source consistency and preserves the candidate bytes. CHECK requires
+publication, mapping and evidence without attestations. CSV also requires
+asset with fileHash, unitProfileRef and parallel rowHashes and rowGroups
+arrays. INSTALL repeats the identical asset next to the attested candidate. SCHEMA
 requires the THS version and configuration hash. CSV uses the native decision
 ID and hash without version. Install requires both distinct consumer proofs,
 plus asset for CSV. Native validation and INSTALLED remain owner evidence. Only Ingestion can resolve
@@ -180,8 +279,25 @@ API handoffs use handoffId. Only CSV carries X-OUF-File-Hash and a
 technical key and verify the whole file. Exchange binds the existing RAW
 route to the private host and HTTPS upstream, with the original 10 MiB
 encoded limit. Only RAW may negotiate X-OUF-Lake-Receipt with value
-`ouf.raw-receipt.v2`. Without it the owner returns the historical three fields.
+`ouf.raw-receipt.v2`. This header is mandatory for technical `raw:` keys.
+API and CSV share that negotiation. On RAW the object ID is opaque, including
+IDs starting with `sha256:`. The CSV identity check applies at handoff and at
+the owner.
+Historical writes without negotiation retain the three-field receipt.
 Require pack and segment proof for COMPACTED at the owner. A lost ACK never triggers an automatic resend here.
+
+## CSV visibility
+
+With v2 enabled, the existing `urban.object.search` binding also accepts
+sourceId, canonicalType, publicationRef, practiceRef and integer limit 1
+together. The access hook checks the complete route schema using APISIX
+core before signing the original Arguments bytes with the HUMAN delegation.
+The stock request-validation pass is disabled on this binding to prevent
+reserialization. The body filter admits only a matching VISIBLE receipt
+(publicationRef, lotId, sequenceNo, visibleHash, count, state), within
+MaxResultBytes and 4096 bytes. Non-200 replies preserve status without
+owner details. An invalid 200 yields an empty body and is never proof of
+visibility. The legacy selector retains its own serialization and result.
 
 `tests/test_row_model_v2_gateway.py` checks the 51 pinned JSON fingerprints before
 exercising the generated release with Lua and simulated owners. The offline checks

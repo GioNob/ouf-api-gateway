@@ -46,7 +46,7 @@ from tests.test_schema_change_routes import EVENTS, NOTICE_ID_VALUE, event, pred
 from tools.release_family_handoff_outcomes import PATH_PREFIX as HANDOFF_PREFIX, ROUTE_ID as HANDOFF_OUTCOME_ID
 from tools.analysis_batch_protocol import verify_start
 from tools.release_family_public_mcp import BATCH_START_KEY, PUBLIC_IDS
-from tools.release_family_row_model import MANAGED_REVIEW, V2_ROUTES
+from tools.release_family_row_model import MANAGED_REVIEW, PRIVATE_EXECUTE, V2_ROUTES
 from tools.release_family_source_api import (
     ADAPTER, CONTROL_PATHS, DELTA_ID, FETCH_ID, FETCH_PATH, NOTICE_ID, NOTICE_HUMAN_READ_ID,
     NOTICE_READ_CAPABILITY, NOTICE_READ_ID, NOTICE_READ_OWNER_PATH, NOTICE_READ_PATH, REVISION_ID, dispatch_declarations,
@@ -75,7 +75,7 @@ def check_batch_start_http(request, token, installation, key, *, row_model=False
                                audience=installation['gatewayAudience'], workload=installation['mcpServiceIdentity'],
                                start_key=key.encode('ascii'), row_model_enabled=row_model)
     auth_time = int(time.time()) - 1
-    human = token(auth_time=auth_time)
+    human = token(auth_time=auth_time, scope='mcp.connect ouf.managed-source.preview')
     forged = {BATCH_START_HEADER: 'fixture-forged'}
     profile, asset = str(uuid4()), str(uuid4())
     schema = hashlib.sha256(b'fixture profile').hexdigest()
@@ -538,12 +538,69 @@ def test_apisix_readiness_reports_the_missing_route():
         wait_for_protected_routes(lambda *_: (404, b''), {execute: {}}, timeout=0)
 
 
+def assert_no_route_errors(container):
+    logs = subprocess.check_output(['docker', 'logs', container], stderr=subprocess.STDOUT, timeout=30)
+    # Some image configurations retain a regular file instead of a stderr symlink.
+    logs += subprocess.check_output(['docker', 'exec', container, 'sh', '-c',
+                                     'if test -f /usr/local/apisix/logs/error.log; then cat /usr/local/apisix/logs/error.log; fi'], timeout=30)
+    if b'failed to check' in logs.lower():
+        pytest.fail('APISIX rejected a configuration while loading the route bundle')
+
+
+@pytest.mark.skipif(os.environ.get('OUF_APISIX_LIVE_TEST') != '1', reason='requires Docker APISIX integration gate')
+def test_real_apisix_loads_entire_csv_bundle(tmp_path, tmp_path_factory):
+    from tests.test_row_model_gateway import release_routes
+
+    routes = release_routes(tmp_path_factory, True, v2=True, exchange=True)
+    config = {
+        'apisix': {'node_listen': 9080, 'enable_admin': False, 'dns_resolver': ['127.0.0.1']},
+        'plugins': sorted({key for r in routes.values() for key in r['plugins']}),
+        'deployment': {'role': 'data_plane', 'role_data_plane': {'config_provider': 'yaml'}},
+        'nginx_config': {'worker_processes': 1, 'envs': ['OIDC_SECRET']},
+    }
+    (tmp_path / 'config.yaml').write_text(yaml.safe_dump(config), encoding='utf8')
+    data = yaml.safe_dump({'routes': list(routes.values())})
+    (tmp_path / 'apisix.yaml').write_text(data + '\n#END\n', encoding='utf8')
+    mounts = [part for file in ('config.yaml', 'apisix.yaml')
+              for part in ('-v', f'{tmp_path / file}:/usr/local/apisix/conf/{file}:ro')]
+    container = subprocess.check_output(
+        ['docker', 'run', '--network=none', '-d', '-e', 'OIDC_SECRET=fixture-only',
+         *mounts, 'apache/apisix:3.18.0-debian'], timeout=180, text=True).strip()
+    # No trust marker in this isolated container. A matched route stops at
+    # the first rewrite gate, before OIDC, without contacting any owner.
+    targets = [routes['row-model-' + name]['uri'] for name in ('assess', 'attest', 'propose', 'lot-grant')]
+    script = r"""
+for _, uri in ipairs(require('cjson').decode([=[%s]=])) do
+    local s = ngx.socket.tcp()
+    s:settimeout(1000)
+    assert(s:connect('127.0.0.1', 9080))
+    assert(s:send('POST ' .. uri .. ' HTTP/1.1\r\nHost: private-host\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'))
+    local status = assert(s:receive('*l'))
+    s:close()
+    assert(status:match('^HTTP/1.1 503 '), uri .. ' ' .. status)
+end
+print('ROUTES_READY')
+""" % json.dumps(targets)
+    try:
+        for _ in range(30):
+            probe = subprocess.run(['docker', 'exec', container, '/usr/local/openresty/bin/resty', '-e', script],
+                                   capture_output=True, timeout=10)
+            if probe.returncode == 0 and b'ROUTES_READY' in probe.stdout:
+                break
+            time.sleep(1)
+        assert_no_route_errors(container)
+        assert probe.returncode == 0 and b'ROUTES_READY' in probe.stdout, probe.stderr[-512:]
+    finally:
+        subprocess.run(['docker', 'rm', '-f', container], check=True, timeout=30, capture_output=True)
+
+
 @pytest.mark.skipif(os.environ.get('OUF_APISIX_LIVE_TEST') != '1', reason='requires Docker APISIX integration gate')
 def test_real_apisix_oidc_delegation_and_execute():
     import jwt
     from cryptography.hazmat.primitives.asymmetric import rsa
     key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
     jwk=json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()));jwk.update(kid='fixture',use='sig',alg='RS256')
+    csv_calls = []
     rt=runtime();installation=rt['x-ouf-installation'];issuer=installation['issuerUrl'];aud=installation['gatewayAudience'];workload=installation['mcpServiceIdentity']
     calls=[]
     terms_path = '/api/trusted-human/v1/semantic-published-terms'
@@ -686,6 +743,14 @@ def test_real_apisix_oidc_delegation_and_execute():
             elif self.path.startswith('/api/internal/v1/authorization/permissions/'):
                 self.reply({'receipt':self.headers.get('X-OUF-Authorization-Receipt'),'body':body.decode(),'authorization':self.headers.get('Authorization')})
             elif self.path=='/api/udp/v1/objects/search':
+                if 'canonicalType' in json.loads(body):
+                    selector = json.loads(body)
+                    csv_calls.append((body, self.headers.get('X-OUF-UDP-Search-Receipt')))
+                    if selector['sourceId'] != 'prisma-liste':
+                        return self.reply(b'', 404)
+                    return self.reply(dict(publicationRef=selector['publicationRef'], count=2, state='VISIBLE',
+                                           lotId='81d46c54-3483-5302-8db4-eb0a2c2e0346', sequenceNo=1,
+                                           visibleHash='sha256:' + 'b'*64))
                 self.reply({'receipt':self.headers.get('X-OUF-UDP-Search-Receipt'),'body':body.decode(),'authorization':self.headers.get('Authorization'),'delegation':self.headers.get('X-OUF-Delegation')})
             else:self.reply({'message': 'unexpected synthetic owner path'}, status=404)
         def r2b(self):
@@ -711,8 +776,8 @@ def test_real_apisix_oidc_delegation_and_execute():
         if path.split('?')[0] in R2B_CASES:
             headers.update({'X-OUF-Gateway-Verified': 'true', 'X-OUF-Tenant-ID': 'forged-tenant',
                             'X-OUF-Service-Principal': installation['ingestionServiceIdentity']})
-        if path == review_uri:
-            # Only managed review needs a separate legacy host.
+        if path in private_execute_uris:
+            # Send historical dispatches to the legacy host.
             headers['Host'] = 'legacy.invalid'
         if path.startswith(HANDOFF_PREFIX):
             headers['Host'] = profile['gateway.sourceApi.internalHost']
@@ -830,9 +895,10 @@ def test_real_apisix_oidc_delegation_and_execute():
                                                          'attest', 'catalog-changed')]
             profile.update(row_model_profile(v2=includes_v2, exchange=includes_exchange))
             if includes_v2:
-                row_ids.extend('row-model-' + name for name in ('reconcile', 'managed-review-prepare', *V2_ROUTES))
+                row_ids.extend('row-model-' + name for name in ('reconcile', 'managed-review-prepare', *PRIVATE_EXECUTE, *V2_ROUTES))
                 if includes_exchange:
-                    from tools.release_family_row_model import exchange_resources
+                    from tools.release_family_row_model import csv_lot_resources, exchange_resources
+                    row_ids.extend('row-model-' + name for name, _, _ in csv_lot_resources())
                     row_ids.extend('row-model-' + name for name, _, _ in exchange_resources())
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
         includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
@@ -862,7 +928,8 @@ def test_real_apisix_oidc_delegation_and_execute():
                       include_row_model=signed_rows, include_row_model_v2=includes_v2,
                       include_row_model_exchange=includes_exchange)
         candidate = load_release_routes(source_bundle, commit, workflow, run_id, profile)
-        review_uri = next((r['uri'] for r in candidate if r['id'] == MANAGED_REVIEW), None)
+        private_ids = {MANAGED_REVIEW} | {'row-model-' + name for name in PRIVATE_EXECUTE}
+        private_execute_uris = {r['uri'] for r in candidate if r['id'] in private_ids}
         fetch, = (route for route in candidate if route['id'] == FETCH_ID)
         release = [route for route in candidate if route['id'] != FETCH_ID]
         conversation_ids = set(dispatch_declarations(schema_change=exercise_schema_change)) | {NOTICE_ID, NOTICE_HUMAN_READ_ID} | {
@@ -964,6 +1031,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         ], text=True).strip()
         try:
             wait_for_protected_routes(post, probes)
+            assert_no_route_errors(container_id)
             status_call = dict(jsonrpc='2.0', id=1, method='tools/call',
                                params=dict(name='ouf.system.status', arguments={}))
             assert request('POST', '/mcp', status_call)[0] == 401
@@ -1089,9 +1157,9 @@ def test_real_apisix_oidc_delegation_and_execute():
                 for route in doc['routes']:
                     if not is_dispatch(route) or route['id'] == 'mcp-managed-file-upload':
                         continue
-                    if route['id'] == MANAGED_REVIEW:
+                    if route['id'] in private_ids:
                         # The private listener denies this client before dispatch validation.
-                        status, _ = request('POST', review_uri, {}, token('SERVICE', source_id='source-a'),
+                        status, _ = request('POST', route['uri'], {}, token('SERVICE', source_id='source-a'),
                                             extra_headers={'Host': route['host']})
                         assert status == 403
                         continue
@@ -1427,6 +1495,24 @@ def test_real_apisix_oidc_delegation_and_execute():
                 assert receipt['capability'] == 'urban.object.search'
                 assert receipt['bodyHash']==hashlib.sha256(forwarded['body'].encode()).hexdigest()
                 assert receipt['tenant']=='tenant-a' and receipt['roles']=='ente:viewer' and receipt['client']=='chatgpt'
+                if includes_v2:
+                    for source, expected in [('prisma-liste', 200), ('unreadable', 404)]:
+                        selector = dict(sourceId=source, canonicalType='MOD', limit=1,
+                                        publicationRef='bundle:1:sha256:' + 'a'*64,
+                                        practiceRef='390978ca-df5a-5662-8367-e8e45af9b093')
+                        wire = json.dumps(selector, indent=3).encode()
+                        doc = json.dumps(search_request(selector)).encode().replace(json.dumps(selector).encode(), wire)
+                        status, answer = post(search_path, doc, token('SERVICE'), search_proof)
+                        assert status == expected
+                        payload, signed = csv_calls[-1]
+                        assert payload == wire
+                        receipt = json.loads(base64.urlsafe_b64decode(pad(signed.split('.')[0])))
+                        assert receipt['bodyHash'] == hashlib.sha256(wire).hexdigest()
+                        if expected == 404:
+                            assert not answer
+                        else:
+                            assert set(json.loads(answer)) == {'publicationRef', 'lotId', 'sequenceNo',
+                                                               'visibleHash', 'count', 'state'}
             for bad_args in ({'type':'*'},{'type':'ouf:Asset','pageSize':101},{'type':'ouf:Asset','sql':'select *'}):
                 code,raw=post(search_path,search_request(bad_args),token('SERVICE'),search_proof)
                 assert code in (400,403),(code,raw)

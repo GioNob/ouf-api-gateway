@@ -115,6 +115,9 @@ def function(kind, installation, key_env, owner_key_env=None, operational_bindin
         raise ValueError('invalid function')
     template = 'execute_semantic_proposals' if kind == 'execute_discovery_adopt' else kind
     source = (ROOT / (template + '.lua')).read_text()
+    if kind == 'execute_object_search':
+        from tools.csv_lua import lua_source
+        source = lua_source('execute_object_search.lua')
     if kind == 'execute_semantic_read':
         from tools.mcp_dispatch_contract import SEARCH_SCOPE, capability_contracts
         source = source.replace('USE_CAPTURED_READ_BODY', 'false' if read_mode == 'get' else 'READ_MODE')
