@@ -1,0 +1,407 @@
+"""Convention 48. Real generated hooks, synthetic identities and owner boundary."""
+import base64
+from copy import deepcopy
+import json
+from pathlib import Path
+from urllib.parse import urlencode
+
+import pytest
+
+from tests import test_csv_discovery_gateway as draft
+from tests import test_csv_execution_gateway as csv, test_row_model_gateway as gw
+from tests import test_row_model_qualification as q, test_row_model_v2_gateway as v2
+from tests.test_execute_delegation import Denied, human, proof, workload
+
+FILE = 'onboarding-managed-file-read'
+HEADER = 'X-OUF-Source-Binding'
+BINDING = HEADER.lower().encode()
+CONFIRM = {
+    'lot-candidate': ('ingestion', dict(scope=csv.SCOPE, candidateHash=csv.PREFLIGHT['candidateHash'],
+                                        evidenceHash=csv.PREFLIGHT['evidenceHash'])),
+    'lot-run': ('udp', dict(ingestionRunId=csv.LOT['ingestionRunId'], sourceId=csv.SCOPE['sourceId'], operation='RAW')),
+}
+OPAQUE = {'publication', 'mapping-bundle', 'mapping-evidence', 'file',
+          'authorization-ingestion-decision', 'onboarding-ingestion-decision'}
+API_ONLY = {'handoff-read', 'handoff-outcomes', 'lot-distinct', 'udp-authorization-decision',
+            'udp-authorization-decision-lookup'}
+OTHER = 'csv-other'
+
+
+@pytest.fixture(scope='module')
+def routes(tmp_path_factory):
+    return gw.release_routes(tmp_path_factory, True, v2=True, exchange=True)
+
+
+def candidate():
+    doc = q.candidate()
+    source = doc['mapping']['scope']['sourceId']
+    pub = doc['publication']
+    pub['source'].update(sourceKind='INTERNAL_MANAGED', acquisitionMode='MANAGED')
+    pub['semanticMapping']['sourceType']['sourceId'] = source
+    pub['extractionProfile']['runtime']['execution'].update(
+        sourceSchemaId=source, acquisitionMode='INTERNAL_MANAGED_CSV')
+    evidence = doc['evidence']
+    del evidence['thsApproval']['version']
+    evidence['thsApproval'].update({k: evidence['nativeDecision'][k] for k in ('decisionId', 'configurationHash')})
+    lot = q.vectors('lot-control')
+    asset = doc['asset'] = dict(lot['asset'], rowGroups=[r['lotOccurrence']['group'] for r in lot['csvRows']])
+    for part in (doc['mapping'], evidence['model']):
+        part['source'].update(mode='CSV', unitProfileRef=asset['unitProfileRef'])
+    evidence['model']['source']['observed'] = dict(fileHash=asset['fileHash'], rowCount=len(asset['rowHashes']))
+    return doc
+
+
+def samples():
+    source = q.event()['sourceId']
+    for action, (_, _, _, doc) in (csv.READS | csv.WRITES).items():
+        yield action, (csv.SCOPE['sourceId'], doc, {}, '')
+    for action, (_, doc) in CONFIRM.items():
+        yield action, (csv.SCOPE['sourceId'], doc, {}, '')
+    for action, doc in q.controls():
+        if action == 'udp-onboarding-install':
+            c = candidate()
+            c['evidence']['attestations'] = doc['candidate']['evidence']['attestations']
+            doc.update(candidate=c, asset=c['asset'])
+        key = {'Idempotency-Key': doc['eventId']}
+        yield action, (doc['sourceId'], doc, key, '')
+        lookup = {name: doc[name] for name in ('eventId', 'tenant', 'sourceId')}
+        yield action + '-lookup', (doc['sourceId'], dict(lookup, bodyHash=v2.H(doc)), key, '')
+    for owner in ('onboarding', 'authorization'):
+        yield owner + '-ingestion-decision', (source, None, {}, '?scopeHash=' + 'a'*64)
+    for action in v2.BORDERS.keys() - {'csv-evidence', 'codelist', 'lot-handoffs'}:
+        req = v2.request(action)
+        uri = '?' + urlencode(req['query']) if 'query' in req else req.get('target', '')
+        body = candidate() if action.endswith('-mapping-compatibility') else req.get('body')
+        yield action, (source, body, req.get('headers', {}), uri)
+    lot = q.vectors('lot-control')
+    row = csv.ROW
+    item = dict(lot['handoff']['body']['item'], handoffId=csv.ID, sourceObjectId=row['sourceObjectId'])
+    payload = dict(handoffId=item['handoffId'], lotOccurrence=row['lotOccurrence'],
+                   sourceIdentity=dict(sourceId=csv.SCOPE['sourceId'], sourceObjectId=row['sourceObjectId']),
+                   ingestionRunId=csv.LOT['ingestionRunId'], publicationRef=csv.SCOPE['bundleRef'],
+                   contractRefs=dict(bundleRef=csv.SCOPE['bundleRef']))
+    item['payloadHash'] = v2.H(payload)
+    body = dict(lot['handoff']['body'], lot=csv.LOT, item=item, payload=payload)
+    key = {'Idempotency-Key': 'handoff:' + row['sourceObjectId'][7:]}
+    yield 'lot-handoffs', (csv.SCOPE['sourceId'], body, {**lot['csvHeaders'], **key}, '')
+    raw = lot['raw']
+    yield 'raw', (source, raw['request'], raw['headers'], '')
+    yield 'file', (source, None, {}, '?ref=object%3A%2F%2Fmanaged%2Ffile.csv')
+
+
+CASES = dict(samples())
+
+
+def route_id(action):
+    return {'file': FILE, 'raw': q.RAW_ID}.get(action, 'row-model-' + action)
+
+
+def send(routes, action, claim=None, *, extra=None, token=None, body=None, role=None, uri=None, **options):
+    r = routes[route_id(action)]
+    labels = r['labels']
+    source, sample, headers, target = CASES[action]
+    if claim == 'correct':
+        claim = source
+    role = role or labels['ouf-caller'].split('-or-')[0]
+    claims = dict(workload(), tenant_id=csv.SCOPE['tenant'], source_id=claim, acr='1',
+                  azp=labels['ouf-' + role + '-workload'], scope=r['plugins']['openid-connect']['required_scopes'][0])
+    claims.update(token or {})
+    body = sample if body is None else body
+    if action == 'lot-preflight':
+        body = dict(body, onboardingClient=labels['ouf-onboarding-workload'])
+    if action in csv.WRITES:
+        headers = {'Idempotency-Key': csv.digest(body)}
+    target = target if target.startswith('/') else r['uri'] + target
+    return gw.mediate(r, claims, body, {**headers, **(extra or {})}, uri=uri or target, **options)
+
+
+@pytest.mark.parametrize('action', sorted(CASES))
+def test_four_claims_and_spoofing(routes, action):
+    for claim in ('correct', OTHER, None, 'bad claim', '', False, ['other']):
+        if claim is None:
+            allowed = action not in API_ONLY
+        else:
+            allowed = action not in CONFIRM and (claim == 'correct' or (claim == OTHER and action in OPAQUE | {'handoff-read'}))
+        if not allowed:
+            with pytest.raises(Denied):
+                send(routes, action, claim)
+            continue
+        result = send(routes, action, claim)
+        assert result.headers.get(BINDING) == (b'OWNER' if claim is None else None)
+        assert b'authorization' in result.headers
+        with pytest.raises(Denied):
+            send(routes, action, claim, extra={HEADER: 'OWNER'})
+
+
+@pytest.mark.parametrize('action', sorted(CASES.keys() - API_ONLY))
+def test_a04_a05_a06(routes, action):
+    r = routes[route_id(action)]
+    scope, = r['plugins']['openid-connect']['required_scopes']
+    send(routes, action)
+    for change in (dict(scope=scope+' extra'), dict(scope='other'), dict(aud='wrong'), dict(exp=999),
+                   dict(client_id='wrong'), dict(iss='wrong'), dict(tenant_id=None)):
+        with pytest.raises(Denied):
+            send(routes, action, token=change)
+    with pytest.raises(Denied):
+        send(routes, action, certificate='semantic')
+    if action not in OPAQUE | {'raw', 'publication-active', 'lot-run'}:
+        with pytest.raises(Denied):
+            send(routes, action, token=dict(tenant_id=gw.uid()))
+
+
+@pytest.mark.parametrize('action', CONFIRM)
+def test_confirmation(routes, action):
+    role, body = CONFIRM[action]
+    route = routes[route_id(action)]
+    assert route['uri'] == '/api/internal/v1/onboarding/' + action + 's/resolve'
+    assert route['labels']['ouf-caller'] == role
+    assert route['plugins']['openid-connect']['required_scopes'] == ['ouf.onboarding.' + action + '.read']
+    assert route['upstream']['timeout'] == routes['row-model-udp-lot-head-ingestion']['upstream']['timeout']
+    assert route['plugins']['client-control']['max_body_size'] == 4096
+    raw = gw.wire(body).ljust(4096)
+    assert send(routes, action, raw=raw).body == raw
+    for changes in (dict(role='onboarding'), dict(role='udp' if role == 'ingestion' else 'ingestion'),
+                    dict(extra={'Idempotency-Key': 'bad'}), dict(body=dict(body, extra=0)), dict(raw=raw+b' '),
+                    dict(body={}), dict(body=dict(body, operation='READ')), dict(uri=route['uri']+'?q=x')):
+        with pytest.raises(Denied):
+            send(routes, action, **changes)
+    if action == 'lot-run':
+        for operation in ('RAW', 'HANDOFF', 'OUTCOME', 'PROMOTE'):
+            send(routes, action, body=dict(body, operation=operation))
+    else:
+        with pytest.raises(Denied):
+            send(routes, action, body=dict(body, scope=dict(body['scope'], extra=True)))
+
+
+def test_file(routes):
+    r = routes[FILE]
+    assert r['uri'] == '/internal/object-storage/v1/content'
+    assert r['labels']['ouf-capability'] == 'ouf.object-storage.content.read'
+    assert r['plugins']['openid-connect']['required_scopes'] == ['ouf.internal.object-storage.read']
+    send(routes, 'file')
+    assert BINDING not in send(routes, 'file', 'correct', role='onboarding').headers
+    with pytest.raises(Denied):
+        send(routes, 'file', token=dict(acr=None))
+    for claim in (None, 'correct'):
+        for scope in ('ouf.object-storage.content.read', 'ouf.internal.object-storage.read ouf.object-storage.content.read'):
+            with pytest.raises(Denied):
+                send(routes, 'file', claim, token=dict(scope=scope))
+        for query in ('', '?ref=object://a&ref=object://b', '?ref=other', '?ref=object://a&x=1'):
+            with pytest.raises(Denied):
+                send(routes, 'file', claim, uri=r['uri']+query)
+    with pytest.raises(Denied):
+        send(routes, 'file', role='onboarding')
+
+
+def test_a01_a02_a18(routes):
+    for action in ('udp-onboarding-install', 'ingestion-mapping-compatibility', 'udp-mapping-compatibility'):
+        for path in ('publication.source.sourceId', 'publication.semanticMapping.sourceType.sourceId',
+                     'publication.extractionProfile.runtime.execution.sourceSchemaId',
+                     'mapping.scope.tenant', 'mapping.scope.bundleVersion', 'mapping.scope.sourceId',
+                     'evidence.scope.typeCode', 'evidence.scope.bundleRef', 'evidence.model.source.sourceId',
+                     'evidence.nativeDecision.sourceId', 'mapping.model.sourceId'):
+            doc = deepcopy(CASES[action][1])
+            node = doc.get('candidate', doc)
+            *keys, field = path.split('.')
+            for k in keys:
+                node = node[k]
+            node[field] = OTHER
+            for claim in (None, 'correct'):
+                with pytest.raises(Denied):
+                    send(routes, action, claim, body=doc)
+    for field in ('sourceId', 'tenant', 'typeCode', 'bundleRef', 'bundleVersion'):
+        base = dict(csv.BASE, scope=dict(csv.SCOPE, **{field: OTHER}))
+        with pytest.raises(Denied):
+            send(routes, 'lot-grant', body=dict(csv.GRANT, base=base))
+    assert send(routes, 'lot-grant').body == send(routes, 'lot-grant').body
+    with pytest.raises(Denied):
+        send(routes, 'lot-grant', body=dict(csv.GRANT, publicationId=gw.uid()),
+             extra={'Idempotency-Key': csv.digest(csv.GRANT)})
+    for field in ('sourceId', 'ingestionRunId', 'publicationRef', 'lotId', 'partitionKey', 'tenant'):
+        doc = deepcopy(CASES['lot-handoffs'][1])
+        doc['payload'][field] = OTHER
+        with pytest.raises(Denied):
+            send(routes, 'lot-handoffs', body=doc)
+
+
+def test_a07_a08_a15(routes):
+    for action in ('udp-mapping-compatibility', 'ingestion-mapping-compatibility'):
+        with pytest.raises(Denied):
+            send(routes, action, body=q.candidate())
+        doc = candidate()
+        doc['publication']['source']['sourceKind'] = 'EXTERNAL_API'
+        with pytest.raises(Denied):
+            send(routes, action, body=doc)
+    api = q.vectors('lot-control')['handoff']
+    with pytest.raises(Denied):
+        send(routes, 'lot-handoffs', body=api['body'], extra=api['headers'])
+    raw = CASES['raw'][1]
+    with pytest.raises(Denied):
+        send(routes, 'raw', body=dict(raw, runId='invented'))
+    with pytest.raises(Denied):
+        send(routes, 'raw', body=dict(raw, idempotencyKey='opaque'), extra={'Idempotency-Key': 'opaque'})
+
+
+def bearer(sent):
+    return json.loads(base64.urlsafe_b64decode(sent.headers[b'authorization'].split(b'.')[1] + b'==='))
+
+
+def test_no_implicit_ths_rule_and_no_fallback(routes):
+    # Simulated recipients. Authorization remains outside the Gateway.
+    rules = set()
+
+    def authorized(sent, action, mode, veto=False):
+        claims = bearer(sent)
+        rule = ('csv-execution-v2', claims['tenant_id'], claims['azp'], action)
+        return (sent.headers.get(BINDING) == b'OWNER' and 'source_id' not in claims
+                and mode == 'CSV' and rule in rules and not veto)
+
+    for action in sorted(CASES.keys() - API_ONLY):
+        sent = send(routes, action)
+        token = bearer(sent)
+        assert 'source_id' not in token
+        key = (token['tenant_id'], token['azp'], action)
+        rules.add(('csv-draft-v2', *key))
+        assert not authorized(sent, action, 'CSV')
+        rules.add(('csv-execution-v2', *key))
+        assert authorized(sent, action, 'CSV')
+        assert not authorized(sent, action, 'CSV', veto=True)
+        assert not authorized(sent, action, 'API')
+        rules.clear()
+        assert not authorized(sent, action, 'CSV')
+
+
+def test_a02_opaque_selection_at_owner(routes):
+    for action in OPAQUE:
+        path = routes[route_id(action)]['uri']
+        query = CASES[action][3]
+        other = ('?scopeHash=' + 'b'*64 if action.endswith('-decision') else
+                 '?ref=object%3A%2F%2Fother' if action == 'file' else '?bundleRef=other')
+        a = CASES[action][0]
+        archive = {path + query: a, path + other: OTHER}
+        for claim in (None, 'correct', OTHER):
+            for target in archive:
+                sent = send(routes, action, claim, uri=target)
+                forwarded = sent.lua.globals()[b'ngx'][b'var'][b'request_uri'].decode()
+                assert forwarded == target
+                # The owner has assigned job A. A valid claim for B never selects OWNER.
+                principal = bearer(sent)
+                assert principal.get('source_id') == (a if claim == 'correct' else claim)
+                allowed = archive[forwarded] == a and principal.get('source_id', a) == a
+                assert allowed == (target == path + query and claim != OTHER)
+
+
+def test_a15_a18_run_before_raw_effect(routes):
+    # UDP simulation uses the forwarded run and bearer, then the actual confirmation route.
+    raw = CASES['raw'][1]
+    expired, wrong = gw.uid(), gw.uid()
+    runs = {raw['runId']: (raw['sourceId'], 1030), expired: (raw['sourceId'], 999), wrong: (OTHER, 1030)}
+    stored = {}
+
+    def udp(doc):
+        sent = send(routes, 'raw', body=doc)
+        assert sent.headers[BINDING] == b'OWNER'
+        request = json.loads(sent.body)
+        lookup = dict(sourceId=request['sourceId'], ingestionRunId=request['runId'], operation='RAW')
+        confirmation = send(routes, 'lot-run', body=lookup)
+        assert bearer(confirmation)['tenant_id'] == bearer(sent)['tenant_id']
+        check = json.loads(confirmation.body)
+        source, deadline = runs.get(check['ingestionRunId'], (None, 0))
+        if check != lookup or source != check['sourceId'] or deadline <= 1000:
+            return 403
+        key = sent.headers[b'idempotency-key']
+        return 201 if stored.setdefault(key, sent.body) == sent.body else 409
+
+    for run in (gw.uid(), expired, wrong):
+        assert udp(dict(raw, runId=run)) == 403
+    assert not stored
+    assert udp(raw) == udp(raw) == 201
+    assert udp(dict(raw, sourceObjectId='other')) == 409 and len(stored) == 1
+
+
+PRIVATE = {a: (cap, args, ctx) for a, cap, args, ctx in draft.PRIVATE_CSV_CASES}
+OTHER_V2 = set(PRIVATE) | {'project', 'catalog', 'terms', 'catalog-changed', 'catalog-changed-retry',
+                           'pin', 'source', 'assess', 'attest', 'csv-evidence', 'codelist'}
+
+
+def existing_call(routes, action, source):
+    route = routes[route_id(action)]
+    if action in PRIVATE:
+        cap, args, context = PRIVATE[action]
+        return draft.delegated(route, cap, args, context=context, source=source)
+    if action == 'project':
+        args = dict(batchId=gw.BATCH, analysisId=draft.CSV['analysisId'], unitProfileRef=gw.UNIT, expectedVersion=0)
+        return draft.delegated(route, 'ouf.source.api.prepare', args, source=source)
+    scope, = route['plugins']['openid-connect']['required_scopes']
+    if action == 'catalog-changed-retry':
+        headers = {'Cookie': '__Host-OUF-SEM-XSRF=abc', 'X-XSRF-TOKEN': 'abc', 'Origin': route['desc']}
+        return gw.mediate(route, dict(human(), scope=scope, source_id=source),
+                          dict(eventId=csv.ID, reason='retry'), headers)
+    if action in ('pin', 'source'):
+        headers = {'X-OUF-Delegation': proof(dict(human(), tenant_id=draft.TENANT, scope=scope))}
+        return draft.service(route, 'mcp', scope, source=source, uri=route['uri'] + draft.SELECTORS, headers=headers)
+    catalog = draft.CSV['catalog']
+    model = deepcopy(draft.CSV)
+    model['result'].pop('approval', None)
+    code = v2.request('codelist')['body']
+    docs = {
+        'catalog': None,
+        'terms': dict(catalog=catalog, generation='test', terms=['urn:test']),
+        'catalog-changed': dict(eventId=csv.ID, catalog=catalog, generation='test'),
+        'assess': draft.ASSESSMENT,
+        'attest': dict(draft.MODEL, model=model, manifest=v2.vector('catalogo'), generation='test'),
+        'csv-evidence': v2.request('csv-evidence')['body'],
+        'codelist': dict(code, sourceId=draft.SOURCE['sourceId'], values=[dict(x, count=1) for x in code['values']]),
+    }
+    return draft.service(route, route['labels']['ouf-caller'], scope, docs[action], source=source)
+
+
+@pytest.mark.parametrize('action', sorted(OTHER_V2))
+def test_existing_v2_outside_execution(routes, action):
+    explicit = {'managed-review-prepare', 'propose', 'assess', 'attest', 'codelist'}
+    for claim in (draft.SOURCE['sourceId'], OTHER, None, 'bad claim'):
+        if claim == 'bad claim' or (claim == OTHER and action in explicit) or (claim is None and action == 'project'):
+            with pytest.raises(Denied):
+                existing_call(routes, action, claim)
+        else:
+            assert BINDING not in existing_call(routes, action, claim).headers
+
+
+def inventory(routes):
+    selected = {k: r for k, r in routes.items() if r.get('labels', {}).get('ouf-mediation') == 'row-model-v2'}
+    assert set(selected) == {route_id(a) for a in CASES.keys() | OTHER_V2}
+    for action in sorted(CASES.keys() | OTHER_V2):
+        route = selected[route_id(action)]
+        labels = route['labels']
+        profile = labels.get('ouf-source-profile')
+        expected = ('csv' if action in CONFIRM else 'dual' if action in CASES.keys() - API_ONLY else None)
+        assert profile == expected
+        access = {'csv': 'CSV', 'dual': 'API + CSV'}.get(profile, 'API')
+        if action in OTHER_V2 and action != 'project':
+            access = 'D-147'
+            if action in ('read', 'reconcile', 'propose', 'assess', 'attest', 'codelist'):
+                access = 'API + D-147'
+            if action in ('catalog', 'terms', 'catalog-changed'):
+                access = 'Tenant'
+            if action == 'catalog-changed-retry':
+                access = 'HUMAN'
+        caller = labels.get('ouf-caller', 'mcp').replace('-or-', ' / ')
+        if action == 'file':
+            caller = 'ingestion / onboarding (API)'
+        scopes = route['plugins']['openid-connect'].get('required_scopes') or [labels['ouf-api-scope']]
+        if labels.get('ouf-csv-scope'):
+            scopes = scopes + [labels['ouf-csv-scope']]
+        uri = route['uri']
+        if action == 'publication-active':
+            uri = uri.replace('*', '{sourceId}/active')
+        if action == 'handoff-read':
+            uri = uri.replace('*', '{handoffId}')
+        oauth = '` / `'.join(scopes)
+        yield f"| {access} | {route['methods'][0]} `{uri}` | {caller} | `{oauth}` |"
+
+
+def test_route_inventory(routes):
+    doc = Path(__file__).parents[1] / 'docs/ROW_MODEL_GATEWAY.md'
+    table = doc.read_text(encoding='utf-8').split('<!-- source-branches -->')
+    assert len(table) == 3
+    assert table[1].strip().splitlines()[2:] == list(inventory(routes))

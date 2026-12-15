@@ -568,13 +568,15 @@ def test_real_apisix_loads_entire_csv_bundle(tmp_path, tmp_path_factory):
          *mounts, 'apache/apisix:3.18.0-debian'], timeout=180, text=True).strip()
     # No trust marker in this isolated container. A matched route stops at
     # the first rewrite gate, before OIDC, without contacting any owner.
-    targets = [routes['row-model-' + name]['uri'] for name in ('assess', 'attest', 'propose', 'lot-grant')]
+    probes = ['row-model-' + name for name in ('assess', 'attest', 'propose', 'lot-grant', 'lot-candidate', 'lot-run')]
+    probes.extend(['onboarding-managed-file-read', 'r4a-udp-runtime-lake-write'])
+    targets = [routes[key]['methods'][0] + ' ' + routes[key]['uri'] for key in probes]
     script = r"""
 for _, uri in ipairs(require('cjson').decode([=[%s]=])) do
     local s = ngx.socket.tcp()
     s:settimeout(1000)
     assert(s:connect('127.0.0.1', 9080))
-    assert(s:send('POST ' .. uri .. ' HTTP/1.1\r\nHost: private-host\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'))
+    assert(s:send(uri .. ' HTTP/1.1\r\nHost: private-host\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'))
     local status = assert(s:receive('*l'))
     s:close()
     assert(status:match('^HTTP/1.1 503 '), uri .. ' ' .. status)

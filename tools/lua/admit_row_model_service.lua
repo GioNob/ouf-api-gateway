@@ -5,9 +5,20 @@ local oidc = route.plugins['openid-connect']
 local action, caller = labels['ouf-action'], labels['ouf-caller']
 local human = caller == 'human'
 local claims = jwt_claims()
+-- BEGIN CSV
+local branch = source_branch(labels, claims)
+if not branch then return fail(403) end
+local owner = branch == 'OWNER'
+local scope_required = action == 'file' and oidc.required_scopes[1] or labels['ouf-capability']
+-- END CSV
 if type(claims) ~= 'table'
     or claims.iss ~= oidc.claim_validator.issuer.valid_issuers[1] or not audience_has(claims.aud, oidc.client_id)
+-- BEGIN CSV
+    or not text(claims.sub) or not text(claims.tenant_id) or not scope_has(claims.scope, scope_required)
+--[[ LEGACY
     or not text(claims.sub) or not text(claims.tenant_id) or not scope_has(claims.scope, labels['ouf-capability'])
+--]]
+-- END CSV
     or type(claims.exp) ~= 'number' or claims.exp <= ngx.time() then return fail(403) end
 local headers, err = ngx.req.get_headers(0)
 local method = ngx.req.get_method()
@@ -36,10 +47,14 @@ else
     if claims.ouf_actor_type ~= 'SERVICE' or not text(client)
         or (claims.client_id and claims.client_id ~= client) then return fail(403) end
 -- BEGIN CSV
-    if labels['ouf-mediation'] == 'row-model-v2' and claims.scope ~= labels['ouf-capability'] then
+    if claims.scope ~= scope_required then
         return fail(403)
     end
-    if caller == 'mcp-or-semantic' then
+    if action == 'file' and branch == 'API' then
+        if client ~= labels['ouf-onboarding-workload'] and client ~= labels['ouf-ingestion-workload'] then
+            return fail(403)
+        end
+    elseif caller == 'mcp-or-semantic' then
         if client ~= labels['ouf-mcp-workload'] and client ~= labels['ouf-semantic-workload'] then
             return fail(403)
         end
@@ -58,7 +73,12 @@ if action == 'publication-active' or action == 'handoff-read' then
     -- Compare the raw target too. Reject aliases, extra segments and query overrides.
     if not ngx.re.find(ngx.var.request_uri, route.vars[1][3], 'j')
         or ngx.var.request_uri:find('/%.%.?/') then return fail(400) end
+-- BEGIN CSV
+    if action == 'publication-active' and not owner
+--[[ LEGACY
     if action == 'publication-active'
+--]]
+-- END CSV
         and claims.source_id ~= ngx.var.request_uri:match('/([^/]+)/active$') then return fail(403) end
 elseif method == 'GET' and action ~= 'catalog' then
     if ngx.var.request_uri:match('^([^?]+)%?') ~= route.uri then return fail(400) end
@@ -75,6 +95,10 @@ elseif method == 'GET' and action ~= 'catalog' then
     if decision and (#raw_query ~= 74 or not raw_query:match('^scopeHash=[0-9a-f]+$')) then return fail(400) end
     local required = {bundleRef=true}
 -- BEGIN CSV
+    if action == 'file' then
+        required = {ref=true}
+        if not text(args.ref) or not args.ref:match('^object://[a-z0-9._/%-]+$') then return fail(400) end
+    end
     if action == 'pin' or action == 'source' then
         required = {profileId=true, profileVersion=true}
         if not text(args.profileId) or not text(args.profileVersion)
@@ -162,14 +186,29 @@ if method == 'POST' and action ~= 'catalog' then
         end
     end
     -- Inspect identity-bearing positions only. Business data may contain homonymous fields.
+-- BEGIN CSV
+    local source = claims.source_id
+    if owner then
+        local candidate = doc.candidate or doc
+        if candidate.mapping then
+            local scope = candidate.mapping.scope
+            if type(scope) ~= 'table' then return fail(400) end
+            source = scope.sourceId
+        elseif doc.lot then source = doc.lot.scope.sourceId
+        elseif type(doc.scope) == 'table' then source = doc.scope.sourceId
+        else source = doc.sourceId end
+        if not text(source) or source:find('%s') then return fail(403) end
+    end
+-- END CSV
     local function matches(part)
         if part == nil then return true end
         return type(part) == 'table' and (part.tenant == nil or part.tenant == claims.tenant_id)
 -- BEGIN CSV
             -- Only Semantic can resolve the codelist (sourceId, profileHash)
             -- to a current CSV pin. A supplied claim must still match.
-            and (part.sourceId == nil or part.sourceId == claims.source_id
+            and (part.sourceId == nil or part.sourceId == source
                 or (action == 'codelist' and claims.source_id == nil))
+            and (part.tenantId == nil or part.tenantId == claims.tenant_id)
 --[[ LEGACY
             and (part.sourceId == nil or part.sourceId == claims.source_id)
 --]]
@@ -206,6 +245,25 @@ if method == 'POST' and action ~= 'catalog' then
         local refs = payload.contractRefs
         if refs ~= nil and (not matches(refs) or refs.bundleRef ~= doc.lot.scope.bundleRef) then return fail(400) end
         local file = headers['x-ouf-file-hash']
+-- BEGIN CSV
+        if owner and (key:sub(1,8) ~= 'handoff:' or payload.apiObservation ~= nil
+            or type(payload.sourceIdentity) ~= 'table' or payload.sourceIdentity.sourceId ~= source
+            or payload.ingestionRunId ~= doc.lot.ingestionRunId
+            or payload.publicationRef ~= doc.lot.scope.bundleRef) then return fail(403) end
+        local function same_lot(part)
+            if part == nil then return true end
+            if part.lot ~= nil or part.scope ~= nil then return false end
+            for _, name in ipairs({'lotId', 'ingestionRunId', 'partitionKey', 'sequenceNo', 'revision', 'bundleHash'}) do
+                if part[name] ~= nil and part[name] ~= doc.lot[name] then return false end
+            end
+            return (part.bundleRef == nil or part.bundleRef == doc.lot.scope.bundleRef)
+                and (part.publicationRef == nil or part.publicationRef == doc.lot.scope.bundleRef)
+        end
+        if not same_lot(payload) or not same_lot(payload.sourceIdentity) or not same_lot(refs)
+            or (payload.sourceIdentity and payload.sourceIdentity.typeCode ~= nil
+                and payload.sourceIdentity.typeCode ~= item.typeCode)
+            or (payload.lineageId ~= nil and payload.lineageId ~= item.lineageId) then return fail(403) end
+-- END CSV
         if key:sub(1,8) == 'handoff:' then
 -- BEGIN CSV
             if item.sourceObjectId ~= 'sha256:' .. key:sub(9) or type(payload.sourceIdentity) ~= 'table'
@@ -269,11 +327,40 @@ if method == 'POST' and action ~= 'catalog' then
         for _, part in ipairs({pub, mapping, evidence, evidence.model, native}) do
             if not matches(part) or not matches(part.scope) or not matches(part.source) then return fail(403) end
         end
+-- BEGIN CSV
+        local function child(part, field)
+            if type(part) == 'table' then return part[field] end
+        end
+        local extraction = pub.extractionProfile
+        local runtime = child(extraction, 'runtime')
+        local execution = child(runtime, 'execution')
+        local source_type = child(pub.semanticMapping, 'sourceType')
+        if not matches(extraction) or not matches(source_type) or not matches(runtime) or not matches(execution)
+            or not matches(pub.semanticMapping) or not matches(evidence.manifest)
+            or not matches(mapping.model) or not matches(mapping.model.source) or not matches(mapping.model.scope)
+            or (execution and execution.sourceSchemaId ~= nil and execution.sourceSchemaId ~= source)
+            or not text(scope.bundleRef) or scope.tenant ~= claims.tenant_id or scope.sourceId ~= source
+            or evidence.model.tenant ~= claims.tenant_id or evidence.model.source.sourceId ~= source
+            or (pub.bundleVersion ~= nil and pub.bundleVersion ~= scope.bundleVersion) then return fail(403) end
+        if owner and (mode ~= 'CSV' or type(pub.source) ~= 'table' or pub.source.sourceId ~= source
+            or pub.source.sourceKind ~= 'INTERNAL_MANAGED' or pub.source.acquisitionMode ~= 'MANAGED'
+            or not execution or execution.acquisitionMode ~= 'INTERNAL_MANAGED_CSV'
+            or execution.sourceSchemaId ~= source) then return fail(403) end
+        for _, name in ipairs({'tenant', 'sourceId', 'typeCode', 'bundleRef', 'bundleVersion'}) do
+            if not text(scope[name]) or evidence.scope[name] ~= scope[name] then return fail(403) end
+            for _, part in ipairs({pub, mapping.model, evidence.model, native}) do
+                if part.scope and part.scope[name] ~= scope[name] then return fail(403) end
+                if part[name] ~= nil and part[name] ~= scope[name] then return fail(403) end
+            end
+        end
+--[[ LEGACY
         if not matches(pub.extractionProfile) or not text(scope.bundleRef)
             or scope.tenant ~= claims.tenant_id or scope.sourceId ~= claims.source_id
             or evidence.model.tenant ~= claims.tenant_id or evidence.model.source.sourceId ~= claims.source_id
             or evidence.scope.tenant ~= claims.tenant_id or evidence.scope.sourceId ~= claims.source_id
             or evidence.scope.bundleRef ~= scope.bundleRef then return fail(403) end
+--]]
+-- END CSV
         for _, name in ipairs({'bundleHash', 'configurationHash', 'configRevision', 'onboardingVersionId'}) do
             if mapping[name] ~= evidence[name] then return fail(400) end
         end
@@ -336,3 +423,6 @@ for name in pairs(headers) do
         ngx.req.clear_header(name)
     end
 end
+-- BEGIN CSV
+if owner then ngx.req.set_header('X-OUF-Source-Binding', 'OWNER') end
+-- END CSV

@@ -50,7 +50,7 @@ def test_profiles_and_anonymous_status(profiles, tmp_path_factory):
         gw.release_routes(tmp_path_factory, False, exchange=True)
     assert gw.digest(MANIFEST.read_bytes()) == '9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee'
     assert {k for k in off if dual[k] != off[k]} == {'execute-urban-object-search'}
-    for profile, count, key in zip(profiles, [0, 0, 7, 31, 56], [False, True, True, False, True]):
+    for profile, count, key in zip(profiles, [0, 0, 7, 31, 58], [False, True, True, False, True]):
         rows = [r for k, r in profile.items() if k.startswith('row-model-')]
         assert len(rows) == count
         endpoint = profile['public-mcp-endpoint']
@@ -163,7 +163,7 @@ def vectors(name='row-model-exchange'):
 
 
 def test_channels(profiles):
-    assert len(profiles[-1].keys() - profiles[3].keys()) == 25
+    assert len(profiles[-1].keys() - profiles[3].keys()) == 27
     assert_channels(profiles[-1])
 
 
@@ -172,6 +172,7 @@ def assert_channels(profile):
     routes = [r for k, r in profile.items() if k.startswith('row-model-') or k == RAW_ID]
     # The frozen wave-4 vector predates the private CSV extensions.
     additions = {'row-model-pin', 'row-model-source', 'row-model-terms', 'row-model-discovery-assess',
+                 'row-model-lot-candidate', 'row-model-lot-run',
                  'row-model-create', 'row-model-adopt', 'row-model-get',
                  'row-model-lot-grant', 'row-model-lot-preflight', 'row-model-udp-installed-authorization',
                  'row-model-udp-installed-onboarding', 'row-model-udp-lot-head-onboarding',
@@ -475,7 +476,7 @@ def test_exchange_isolation(profiles, action, body, lookup):
                     dict(uri=route['uri']+'?sourceId=other'), dict(claims=dict(tenant_id='other')),
                     dict(claims=dict(source_id='other')), dict(claims=dict(exp=1000)),
                     dict(claims=dict(azp=gw.MCP)), dict(claims=dict(client_id=gw.MCP)),
-                    dict(claims=dict(tenant_id=None)), dict(claims=dict(source_id=None)),
+                    dict(claims=dict(tenant_id=None)), dict(claims=dict(source_id='')),
                     dict(claims=dict(scope=route['labels']['ouf-capability']+'.extra')),
                     dict(claims=dict(ouf_actor_type='HUMAN')), dict(headers={'Idempotency-Key': gw.uid()}),
                     dict(headers={'Authorization': ['a', 'b']}), dict(headers={'Idempotency-Key': [doc['eventId']]*2}),
@@ -503,7 +504,7 @@ def test_ingestion_decision(profiles, owner):
     for bad in [uri[:-1], uri+'f', uri+'&scopeHash='+check['scopeHash'], uri+'&x=1', uri[:-1]+'G']:
         with pytest.raises(Denied):
             gw.mediate(route, token, None, {}, uri=bad)
-    for change in (dict(azp=labels['ouf-udp-workload']), dict(source_id=None), dict(scope='other')):
+    for change in (dict(azp=labels['ouf-udp-workload']), dict(source_id=''), dict(scope='other')):
         with pytest.raises(Denied):
             gw.mediate(route, dict(token, **change), None, {}, uri=uri)
 
@@ -747,7 +748,7 @@ def test_raw_receipt_transport(raw_upload):
     with pytest.raises(Denied):
         upload(h={'Idempotency-Key': doc['idempotencyKey']})
     for changes in (dict(azp='other'), dict(scope='other'), dict(client_id='wrong'), dict(source_id='other'),
-                    dict(source_id=None), dict(ouf_actor_type='HUMAN')):
+                    dict(source_id=''), dict(ouf_actor_type='HUMAN')):
         with pytest.raises(Denied):
             upload(claims=dict(token, **changes))
     for extra in ({'Idempotency-Key': 'other'}, {'X-OUF-Lake-Receipt': 'unsupported'},

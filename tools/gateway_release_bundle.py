@@ -21,7 +21,7 @@ from tools.release_family_onboarding_rest import materialize as onboarding_rest
 from tools.release_family_module_api import module_api_routes
 from tools.release_family_read_operations_mcp import materialize as read_operations
 from tools.release_family_public_mcp import public_mcp_resources
-from tools.release_family_row_model import bind_row_model_raw, lot_scope_guard, row_model_resources
+from tools.release_family_row_model import bind_row_model_file, bind_row_model_raw, lot_scope_guard, row_model_resources
 from tools.release_family_ths_pages import materialize as ths_pages
 from tools.materialize_managed_file_mcp import materialize as managed_file
 from tools.materialize_onboarding_review import RECOVERY_PAGE_ID, RUN_ROUTES, materialize as onboarding_review
@@ -360,6 +360,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                                                   exchange=include_row_model_exchange)))
     if include_row_model_exchange:
         bind_row_model_raw(installation, resources)
+        bind_row_model_file(installation, resources)
     if include_schema_change:
         extend_revision_prepare(resources)
     if include_handoff_outcome_read:
@@ -413,7 +414,7 @@ def main():
     parser.add_argument('--include-row-model-v2', action='store_true',
                         help='publish the private v1/v2 routes without enabling new signed starts')
     parser.add_argument('--include-row-model-exchange', action='store_true',
-                        help='requires --include-row-model-v2 (25 private routes and RAW negotiation)')
+                        help='requires --include-row-model-v2 (27 private routes, file and RAW bindings)')
     args = parser.parse_args()
     if args.include_row_model_exchange and not args.include_row_model_v2:
         parser.error('--include-row-model-exchange requires --include-row-model-v2')

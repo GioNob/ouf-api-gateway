@@ -7,8 +7,11 @@ local headers = ngx.req.get_headers(0)
 local doc = ctx.ouf_row_document
 if not doc or not ctx.ouf_row_body then return fail(503) end
 if not ngx.re.find(ctx.ouf_row_body, [[\A.*\z]], 'jsu') then return fail(400) end
+local branch = source_branch(labels, claims)
+if branch ~= 'OWNER' and branch ~= 'API' then return fail(403) end
 local function bound(scope)
-    return scope.tenant == claims.tenant_id and scope.sourceId == claims.source_id
+    return scope.tenant == claims.tenant_id and text(scope.sourceId) and not scope.sourceId:find('%s')
+        and (branch == 'OWNER' or scope.sourceId == claims.source_id)
 end
 if (doc.tenant and not bound(doc)) or (doc.scope and not bound(doc.scope))
     or (doc.lot and (not bound(doc.lot.scope) or not bound(doc.base.scope)))
@@ -68,4 +71,6 @@ if labels['ouf-exchange'] == 'lot-write' then
         if base.sequenceNo > 0 and base.visibleHash ~= hash('["visible",' .. quote(base.outcomeHash) .. ']')
             then return fail(400) end
     else return fail(503) end
+elseif labels['ouf-source-profile'] == 'csv' then
+    if key or branch ~= 'OWNER' then return fail(403) end
 elseif key or labels['ouf-caller']:upper() ~= route.uri:match('/([^/]+)$') then return fail(400) end

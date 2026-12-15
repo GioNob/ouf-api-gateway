@@ -424,7 +424,7 @@ def delegated(route, cap, args, *, context=None, source=SOURCE['sourceId'], scop
     return service(route, 'mcp', required, body, source=source, headers=headers, **kw)
 
 
-@pytest.mark.parametrize('action,cap,args,context', [
+PRIVATE_CSV_CASES = [
     ('create', 'ouf.managed-source.onboarding.create',
      dict(assetId=gw.uid(), unitProfileRef=UNIT, commandKey=gw.uid(), contract=CSV['contract']), None),
     ('managed-review-prepare', REVIEW,
@@ -440,7 +440,10 @@ def delegated(route, cap, args, *, context=None, source=SOURCE['sourceId'], scop
     ('adopt', DISCOVERY + '.adopt', dict(assessRef=gw.uid(), analysisId=gw.BATCH, commandKey=gw.uid()),
      dict(profileDigest=PROFILE['profileDigest'], catalogHash=CATALOG, rowClassRef=ROW)),
     ('get', 'ouf.semantic.consultation.read', dict(semanticId=ROW, revisionId=gw.uid(), publicationSetId=gw.uid()), None),
-])
+]
+
+
+@pytest.mark.parametrize('action,cap,args,context', PRIVATE_CSV_CASES)
 def test_d147_private_csv_dispatch(routes, action, cap, args, context):
     route = routes[1]['row-model-' + action]
     sent = delegated(route, cap, args, context=context, source=None)
