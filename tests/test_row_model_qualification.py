@@ -757,7 +757,7 @@ def test_raw_receipt_transport(raw_upload):
     for change in (dict(zone='other'), dict(unknown=True)):
         with pytest.raises(Denied):
             upload(body=dict(doc, **change))
-    for key in ('opaque', 'raw:short', 'raw:' + 'g' * 64):
+    for key in ('opaque', 'raw:short', 'raw:' + 'a' * 63, 'raw:' + 'g' * 64):
         with pytest.raises(Denied, match='400'):
             upload(dict(doc, idempotencyKey=key), h={**headers, 'Idempotency-Key': key})
     # Fill the encoded JSON envelope, not the decoded RAW object.
