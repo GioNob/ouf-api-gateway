@@ -18,16 +18,14 @@ if not body or #body > limit then return fail(413) end
 local doc = cjson.decode(body)
 if type(doc) ~= 'table' or not unique_members(cjson, body) or doc.idempotencyKey ~= key then return fail(400) end
 if claims.source_id ~= doc.sourceId or (doc.tenant ~= nil and claims.tenant_id ~= doc.tenant) then return fail(403) end
--- API and CSV share the RAW key and receipt. Only the authenticated source mode
--- can bind the otherwise opaque object ID to the technical key.
-local csv = claims.ouf_source_mode == 'CSV'
-if key:sub(1,4) == 'raw:' or ctx.ouf_raw_receipt or csv then
+-- API and CSV share the RAW key and receipt: the object ID stays opaque here.
+-- The CSV identity is bound at handoff and by the owner.
+if key:sub(1,4) == 'raw:' or ctx.ouf_raw_receipt then
     local fields = {runId=true, sourceId=true, typeCode=true, sourceObjectId=true, zone=true,
                     contentBase64=true, contentHash=true, idempotencyKey=true}
     for name in pairs(doc) do if not fields[name] then return fail(400) end end
     for name in pairs(fields) do if type(doc[name]) ~= 'string' or doc[name] == '' then return fail(400) end end
     if not ctx.ouf_raw_receipt or #key ~= 68 or not key:match('^raw:[0-9a-f]+$') then return fail(400) end
-    if csv and doc.sourceObjectId ~= 'sha256:' .. key:sub(5) then return fail(400) end
 end
 for name in pairs(headers) do
     if name ~= 'host' and name ~= 'content-length' and name ~= 'content-type' and name ~= 'authorization'
