@@ -52,6 +52,28 @@ def test_apisix_csv_local_key(tmp_path):
         assert (verdict == '1') == expected, (action, case, error)
 
 
+@pytest.mark.skipif(os.environ.get('OUF_APISIX_LIVE_TEST') != '1', reason='requires Docker APISIX image')
+def test_apisix_control_free_text_accepts_every_printable_character(tmp_path):
+    from tools.apisix_request_schema import LUA_PATTERNS, apisix_dialect
+
+    source = r'^[^\u0000-\u001f\u007f-\u009f]+$'
+    assert source in LUA_PATTERNS
+    accepted = ['B', 'u0-9f', '\u00c0', '\u00b0C', '\u00df', '\u4e2d', '\U0001f600', 'a\u00a0b', '\u00c2', '\\']
+    rejected = ['', '\x00', 'a\n', '\n', 'a\tb', '\x1f', '\x7f', '\x80', 'a\x85b', '\x9f']
+    corpus = [('text', {'code': value}, expected, 'text')
+              for values, expected in ((accepted, True), (rejected, False)) for value in values]
+    schemas = {'text': apisix_dialect({'type': 'object', 'properties': {'code': {'type': 'string', 'pattern': source}}})}
+    for (_, body, expected, _), (_, verdict, error) in zip(corpus, evaluate(tmp_path, schemas, corpus)):
+        assert (verdict == '1') == expected, (ascii(body), error)
+
+
+def test_pattern_without_an_exact_lua_form_is_rejected():
+    from tools.apisix_request_schema import apisix_dialect
+
+    with pytest.raises(ValueError):
+        apisix_dialect({'type': 'string', 'pattern': r'^[\u0041]+$'})
+
+
 def evaluate(tmp_path, schemas, corpus):
     work = tmp_path / 'work'
     work.mkdir()
