@@ -451,7 +451,7 @@ def existing_call(routes, action, source):
         return gw.mediate(route, dict(human(), scope=scope, source_id=source),
                           dict(eventId=csv.ID, reason='retry'), headers)
     if action in ('pin', 'source'):
-        headers = {'X-OUF-Delegation': proof(dict(human(), tenant_id=draft.TENANT, scope=scope))}
+        headers = {'X-OUF-Delegation': proof(dict(human(), tenant_id=draft.TENANT, scope=draft.PREVIEW))}
         return draft.service(route, 'mcp', scope, source=source, uri=route['uri'] + draft.SELECTORS, headers=headers)
     catalog = draft.CSV['catalog']
     model = deepcopy(draft.CSV)

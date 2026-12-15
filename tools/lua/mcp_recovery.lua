@@ -27,15 +27,45 @@ local headers, err = ngx.req.get_headers(0)
 if err or query.Owner ~= 'udp' or headers['x-correlation-id'] ~= query.CorrelationID
     or query.CorrelationID:find('[%c]') then return ngx.exit(409) end
 
--- Only an outcome read. Neither the bearer nor any execute arguments reach the owner.
-for name in pairs(headers) do
-    if name:lower() ~= 'host' then ngx.req.clear_header(name) end
+-- One read from the installed UDP node. Never forward the bearer, execute
+-- arguments or owner response headers. Do not follow redirects or retry.
+local upstream = route.upstream
+local node, timeout = upstream.nodes[1], upstream.timeout
+local client = require('resty.http').new()
+local function reply(status, payload)
+    if client then client:close() end
+    ngx.status = status
+    ngx.header.content_type = 'application/json'
+    ngx.print(payload)
+    return ngx.exit(status)
 end
-ngx.req.set_body_data('')
-ngx.req.set_method(ngx.HTTP_GET)
-ctx.var.upstream_uri = '/internal/v1/attempt-outcomes/' .. id:gsub(':', '%%3A')
-ctx.ouf_recovery_id = id
-ngx.req.set_header('Accept', 'application/json')
-ngx.req.set_header('X-Correlation-ID', query.CorrelationID)
-ngx.req.set_header('X-OUF-Capability-ID', query.CapabilityID)
-ngx.req.set_header('X-OUF-Recovery-For', id)
+local function unavailable()
+    return reply(503, '{"code":"OWNER_RECOVERY_UNAVAILABLE"}')
+end
+local function invalid()
+    return reply(502, '{"code":"INVALID_OWNER_EVIDENCE"}')
+end
+if not client or not node or #upstream.nodes ~= 1 then return unavailable() end
+client:set_timeouts(timeout.connect * 1000, timeout.send * 1000, timeout.read * 1000)
+if not client:connect({scheme=upstream.scheme, host=node.host, port=node.port, ssl_verify=true}) then
+    return unavailable()
+end
+local response = client:request({
+    method='GET', path='/internal/v1/attempt-outcomes/' .. id:gsub(':', '%%3A'),
+    headers={Accept='application/json', ['X-Correlation-ID']=query.CorrelationID,
+             ['X-OUF-Capability-ID']=query.CapabilityID, ['X-OUF-Recovery-For']=id}
+})
+if not response or response.status ~= 200 then return unavailable() end
+if not response.body_reader then return invalid() end
+local chunks, size = {}, 0
+while true do
+    local chunk, read_err = response.body_reader(65537 - size)
+    if read_err then return unavailable() end
+    if not chunk or #chunk == 0 then break end
+    size = size + #chunk
+    if size > 65536 then return invalid() end
+    chunks[#chunks+1] = chunk
+end
+local evidence = table.concat(chunks)
+if not valid_evidence(evidence, id) then return invalid() end
+return reply(200, evidence)

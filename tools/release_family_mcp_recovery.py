@@ -5,7 +5,6 @@ import json
 from tools.apisix_request_schema import apisix_dialect
 from tools.apply_installation_projection import INSTALLATION_MCP_REF
 from tools.compile_config import ROOT
-from tools.csv_lua import lua_source
 from tools.release_family_row_model import lua_guard
 
 
@@ -41,10 +40,10 @@ def recovery_resource(installation, bindings, resources):
         'client-control': {'max_body_size': policy['maxRequestBytes']},
         # Check the original bytes in access before any re-encoding loses duplicate members.
         'request-validation': {'_meta': {'disable': True}, 'body_schema': apisix_dialect(schema)},
+        # A body filter runs after status is committed. Complete the bounded
+        # owner read and validate the evidence during access instead.
         'serverless-post-function': {'phase': 'access', 'functions': [
-            lua_guard('delegation.lua', 'source_api_json.lua', 'mcp_recovery.lua')]},
-        'serverless-pre-function': {'phase': 'body_filter', 'functions': [
-            lua_source('source_api_json.lua', csv=True) + '\n' + lua_source('filter_mcp_recovery.lua')]},
+            lua_guard('delegation.lua', 'source_api_json.lua', 'filter_mcp_recovery.lua', 'mcp_recovery.lua')]},
         'response-rewrite': {'headers': {'remove': ['Content-Length', 'ETag', 'Set-Cookie', 'Location'],
                                          'set': {'Cache-Control': 'no-store'}}},
     })

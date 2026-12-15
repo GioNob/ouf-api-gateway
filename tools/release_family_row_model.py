@@ -202,7 +202,8 @@ def csv_lot_resources():
     instant = {**TIMESTAMP, 'pattern': r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$'}
     yes = {'type': 'boolean', 'const': True}
     index = {**COUNTER, 'minimum': 0}
-    identity = dict(tenant=identifier, sourceId=ref, bundleRef=ref)
+    tenant = {'type': 'string', 'minLength': 1, 'maxLength': 256, 'pattern': r'^\S+$'}
+    identity = dict(tenant=tenant, sourceId=ref, bundleRef=ref)
     scope = closed(**identity, typeCode=ref, bundleVersion=ref)
     yield 'lot-candidate', (
         'POST', INTERNAL + 'onboarding/lot-candidates/resolve', 'ouf-onboarding',
@@ -589,8 +590,14 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
                 # Use the same delegation and owner MAC domains as the private POSTs.
                 template = templates['mcp-source-api-read']['labels']
                 route['labels'].update({name: template[name] for name in INSTALLATION_LABELS.values()})
-                functions.append(lua_dispatch(INSTALLATION_LABELS, scope, 'onboarding', 'GET', path,
-                                              csv_branch=True))
+                signer = lua_dispatch(INSTALLATION_LABELS, scope, 'onboarding', 'GET', path, csv_branch=True)
+                if exchange:
+                    # The pin capability belongs to the service and stays in the receipt.
+                    check = 'scope_has(p.scope, CAPABILITY)'
+                    if signer.count(check) != 1 or scope != 'ouf.onboarding.row-model.pin.read':
+                        raise ValueError('unexpected pin delegation signer')
+                    signer = signer.replace(check, "scope_has(p.scope, 'ouf.managed-source.preview')")
+                functions.append(signer)
             if action in lots:
                 functions.append(source_guard('admit_csv_lot.lua'))
             plugins['serverless-post-function']['functions'] = functions
@@ -667,7 +674,7 @@ def bind_row_model_file(installation, resources):
                vars=[['host', '~=', installation('gateway.sourceApi.internalHost')]])
     del own['labels']['ouf-ingestion-workload']
     own['plugins']['serverless-post-function']['functions'] = [
-        workload_guard(['ouf-onboarding-workload'], ['SERVICE'], service_labels=True)]
+        workload_guard(['ouf-onboarding-workload'], ['SERVICE'], service_labels=True, consistent_client=True)]
 
     route['host'] = installation('gateway.sourceApi.internalHost')
     route['labels'].update(workload_bindings(installation, v2=True, exchange=True))
