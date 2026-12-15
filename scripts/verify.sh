@@ -11,10 +11,15 @@ grep -q '"configurationSha256"' generated/apisix-routes.json
 grep -q '"x-ouf-recovery-binding"' generated/apisix-routes.json
 # Pin the southbound provider grammar while checking for domain/storage logic.
 # canonicalType is only the closed CSV search selector. Its value stays opaque here.
+# semanticMapping appears only to check that CHECK and INSTALL name the same opaque types.
 allowed=$(cat <<'EOF'
+tools/lua/admit_row_model_service.lua:        local source_type, object_type = pub.semanticMapping.sourceType, pub.objectTypes[1]
+tools/lua/admit_row_model_service.lua:            or not matches(pub.semanticMapping) or not matches(evidence.manifest)
 tools/lua/execute_object_search.lua:if type(a) == 'table' and a.canonicalType ~= nil then
 tools/lua/execute_object_search.lua:    local allowed = {sourceId=true, canonicalType=true, publicationRef=true, practiceRef=true, limit=true}
 tools/lua/execute_object_search.lua:    for _, key in ipairs({'sourceId','canonicalType','publicationRef','practiceRef'}) do
+tools/release_family_row_model.py:    publication = native('source', 'semanticMapping', 'objectTypes',
+tools/release_family_row_model.py:                         semanticMapping=native('sourceType', sourceType=typed),
 tools/semantic_provider_boundary.py:HEAD = 'SELECT DISTINCT ?resource ?label WHERE { '
 tools/semantic_provider_boundary.py:_HL_SELECT = 'SELECT ?resource ?t ?p ?label ?rng ?score WHERE {\n'
 tools/semantic_provider_boundary.py:_PROFILE_SELECT = 'SELECT ?p ?t (MIN(?hop) AS ?h)\n'

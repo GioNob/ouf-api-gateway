@@ -1,5 +1,6 @@
 """Wave 2. Simulated owners, real private release routes, schemas and Lua."""
 import csv
+from copy import deepcopy
 import io
 import json
 from hashlib import sha256
@@ -51,6 +52,19 @@ def inventory():
                                   for p in ROOT.rglob('*.json') if p.name != 'impronte.json'}
 
 
+def without_binding_guard(route):
+    """Compare v2 routes with historical ones except for the reserved header gate."""
+    route = deepcopy(route)
+    plugins = route['plugins']
+    key = 'serverless-pre-function'
+    if plugins[key]['phase'] in ('header_filter', 'body_filter'):
+        key = 'serverless-post-function'
+    assert 'x-ouf-source-binding' in plugins[key]['functions'].pop(0)
+    if not plugins[key]['functions']:
+        assert plugins.pop(key) == {'phase': 'rewrite', 'functions': []}
+    return route
+
+
 @pytest.fixture(scope='module')
 def routes(tmp_path_factory, inventory):
     off = gw.release_routes(tmp_path_factory, False, conversation=False)
@@ -66,9 +80,9 @@ def routes(tmp_path_factory, inventory):
             assert staged[name] == enabled[name]
             assert staged[name] != off[name] == first[name]
             continue
-        assert staged[name] == off[name]
+        assert without_binding_guard(staged[name]) == off[name]
         if name != 'public-mcp-endpoint':
-            assert enabled[name] == first[name]
+            assert without_binding_guard(enabled[name]) == first[name]
     for name in enabled.keys() - off.keys():
         assert enabled[name] == staged[name]
         assert enabled[name]['plugins']['response-rewrite']['headers']['set']['Cache-Control'] == 'no-store'
@@ -80,7 +94,7 @@ def routes(tmp_path_factory, inventory):
 def test_v2_only_has_no_signed_start_or_public_extension(tmp_path_factory, routes):
     baseline = gw.release_routes(tmp_path_factory, False, conversation=False, batch=False)
     private = gw.release_routes(tmp_path_factory, False, conversation=False, v2=True, batch=False)
-    assert {key for key in baseline if private[key] != baseline[key]} == {'execute-urban-object-search'}
+    assert {key for key in baseline if without_binding_guard(private[key]) != baseline[key]} == {'execute-urban-object-search'}
     for k in private.keys() - baseline.keys():
         gw.assert_private_host(private[k])
     assert sha256(MANIFEST.read_bytes()).hexdigest() == '9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee'
@@ -206,11 +220,15 @@ def request(action):
         pins = {k: bundle[k] for k in ('configurationHash', 'configRevision', 'onboardingVersionId')}
         evidence.update(model=model, manifest=vector('catalogo'), receiptRef=receipt,
                         contracts=['ouf.row-model.v2', 'ouf.mapping-bundle.v1', 'ouf.lot-outcome.v1'],
-                        sourceSchemaRef='fixture:schema',
+                        sourceSchemaRef=bundle['source']['sourceSchemaRef'],
                         thsApproval=dict(channel='THS', decisionId=decision, receiptRef=receipt, version=1,
                                          configurationHash=pins['configurationHash']),
                         nativeDecision=dict(decisionId=decision, decision='APPROVE', challengeId=gw.uid(), **pins))
-        return dict(body=dict(publication=dict(scope=bundle['scope'], **pins), mapping=bundle, evidence=evidence))
+        scope = bundle['scope']
+        publication = dict(scope=scope, source=dict(sourceId=scope['sourceId']),
+                           semanticMapping=dict(sourceType=dict(typeCode=scope['typeCode'])),
+                           objectTypes=[dict(typeCode=scope['typeCode'], schemaRef=evidence['sourceSchemaRef'])], **pins)
+        return dict(body=dict(publication=publication, mapping=bundle, evidence=evidence))
     if action == 'lot-distinct':
         review, = outcome['reviews']
         check = request('codelist')['body']

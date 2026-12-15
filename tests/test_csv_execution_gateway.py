@@ -182,8 +182,8 @@ def search(bundle, args=SELECTOR, *, raw=None, scope='urban.object.search', acto
     decode = engine.modules[b'cjson.safe'][b'decode']
     ctx = decode(json.dumps(dict(matched_route=dict(value=route), var={})).encode())
     plugins = route['plugins']
-    signer, = plugins['serverless-post-function']['functions']
-    engine.lua.execute(signer.encode())(None, ctx)
+    for code in plugins['serverless-post-function']['functions']:
+        engine.lua.execute(code.encode())(None, ctx)
     assert b'authorization' not in engine.headers and b'x-ouf-delegation' not in engine.headers
     token, signature = engine.headers[b'x-ouf-udp-search-receipt'].split(b'.')
     assert base64.urlsafe_b64decode(signature+b'===') == hmac.digest(

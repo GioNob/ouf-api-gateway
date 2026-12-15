@@ -6,6 +6,7 @@ from pathlib import Path
 from tools.apisix_request_schema import dispatch_validation
 from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS
+from tools.materialize_apisix_authorization_runtime import workload_guard
 from tools.release_family_source_api import conversation_resources, lua_dispatch, lua_screen, resources as fetch_resources
 
 ONBOARDING = '/api/internal/v2/onboarding/row-model/'
@@ -98,6 +99,21 @@ TIMESTAMP = {'type': 'string', 'format': 'date-time',
              'pattern': r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z$'}
 UDP = 'ouf-udp-object-resolution'
 RAW_ID = 'r4a-udp-runtime-lake-write'
+FILE_ID = 'onboarding-managed-file-read'
+FILE_SCOPE = 'ouf.internal.object-storage.read'
+CONFIRMATIONS = {'lot-candidate', 'lot-run'}
+# Only these existing private routes can carry OWNER. New actions default to API.
+CSV_EXECUTION = {
+    'publication', 'publication-active', 'mapping-bundle', 'mapping-evidence',
+    'ingestion-mapping-compatibility', 'udp-mapping-compatibility',
+    'lot-handoffs', 'udp-lot-outcomes', 'onboarding-lot-outcomes',
+    'lot-preflight', 'lot-grant', 'udp-installed-authorization', 'udp-installed-onboarding',
+    'udp-lot-head-ingestion', 'udp-lot-head-authorization', 'udp-lot-head-onboarding',
+    'onboarding-ingestion-decision', 'authorization-ingestion-decision',
+    'udp-onboarding-install', 'udp-onboarding-install-lookup',
+} | {f'{recipient}-{channel}{suffix}' for recipient in ('ingestion', 'udp')
+     for channel in ('onboarding-decisions', 'authorization-decisions', 'onboarding-withdrawals')
+     for suffix in ('', '-lookup')}
 
 
 def csv_asset():
@@ -109,6 +125,23 @@ def csv_asset():
 
 def candidate_schema(install=False):
     document = {'type': 'object', 'minProperties': 1}
+    # Keep native documents open. Only constrain the identity-bearing paths.
+    def native(*required, **fields):
+        return {'type': 'object', 'properties': fields, **({'required': list(required)} if required else {})}
+
+    text = {'type': 'string', 'minLength': 1}
+    typed = native('typeCode', typeCode=text)
+    order = {'type': 'array', 'minItems': 1, 'items': text}
+    properties = {'type': 'array', 'minItems': 1, 'items': native('authorityOrder', authorityOrder=order)}
+    runtime = native(execution=document, udp=native(materialization=native(properties=properties)))
+    publication = native('source', 'semanticMapping', 'objectTypes',
+                         source=native('sourceId', sourceId=text),
+                         semanticMapping=native('sourceType', sourceType=typed),
+                         objectTypes={'type': 'array', 'minItems': 1, 'maxItems': 1,
+                                      'items': native('typeCode', 'schemaRef', typeCode=text, schemaRef=text)},
+                         authorityProfile=native('authorityPolicyRef', authorityPolicyRef=text,
+                                                 rules={'type': 'array', 'items': document}),
+                         extractionProfile=native(runtime=runtime, projection=document))
     approval = dict(channel={'const': 'THS'}, decisionId=UUID, configurationHash=HASH, receiptRef=REF)
     evidence = dict(contracts={'type': 'array'}, scope=document, bundleHash=HASH, onboardingVersionId=UUID,
                     configRevision=COUNTER, configurationHash=HASH, generation=REF, authorityPolicyRef=REF,
@@ -120,7 +153,7 @@ def candidate_schema(install=False):
                        configurationHash=HASH, configRevision=COUNTER, bundleHash=HASH,
                        compatible={'const': True}, expiresAt=TIMESTAMP)
         evidence['attestations'] = {'type': 'array', 'minItems': 2, 'maxItems': 2, 'items': proof}
-    candidate = closed(publication=document, mapping=document, evidence=closed(**evidence))
+    candidate = closed(publication=publication, mapping=document, evidence=closed(**evidence))
     # Required only for CSV. The Lua guard binds this to the actual mapping mode.
     candidate['properties']['asset'] = csv_asset()
     return candidate
@@ -163,14 +196,22 @@ def exchange_resources():
 
 
 def csv_lot_resources():
-    """Five owner reads and two writes for a single CSV publication."""
+    """Five UDP reads, two Onboarding confirmations and two writes."""
     identifier = {**UUID, 'not': {'enum': ['00000000-0000-0000-0000-000000000000']}}
     ref = {'type': 'string', 'pattern': r'\S'}
     instant = {**TIMESTAMP, 'pattern': r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$'}
     yes = {'type': 'boolean', 'const': True}
     index = {**COUNTER, 'minimum': 0}
-    identity = dict(tenant=identifier, sourceId=ref, bundleRef=ref)
+    tenant = {'type': 'string', 'minLength': 1, 'maxLength': 256, 'pattern': r'^\S+$'}
+    identity = dict(tenant=tenant, sourceId=ref, bundleRef=ref)
     scope = closed(**identity, typeCode=ref, bundleVersion=ref)
+    yield 'lot-candidate', (
+        'POST', INTERNAL + 'onboarding/lot-candidates/resolve', 'ouf-onboarding',
+        'ingestion-or-udp', 'ouf.onboarding.lot-candidate.read'), closed(scope=scope, candidateHash=HASH, evidenceHash=HASH)
+    yield 'lot-run', (
+        'POST', INTERNAL + 'onboarding/lot-runs/resolve', 'ouf-onboarding',
+        'udp', 'ouf.onboarding.lot-run.read'), closed(ingestionRunId=identifier, sourceId=REF,
+                                                      operation={'enum': ['RAW', 'HANDOFF', 'OUTCOME', 'PROMOTE']})
     query = closed(**identity, candidateHash=HASH, attestationRef=identifier)
     head = closed(scope=scope, partitionKey=ref)
     for role in ('onboarding', 'authorization', 'ingestion'):
@@ -368,6 +409,15 @@ def lua_guard(*files, v2=True):
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
+def source_guard(name, *, v2=True):
+    files = ['delegation.lua']
+    if v2:
+        files.append('source_branch.lua')
+    if name != 'admit_csv_lot.lua':
+        files.append('source_api_json.lua')
+    return lua_guard(*files, name, v2=v2)
+
+
 def workload_bindings(installation, v2, exchange):
     roles = ['onboarding', 'semantic', 'mcp']
     if v2:
@@ -424,7 +474,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
         review, = (r['body'] for r in resources if r['id'] == 'mcp-managed-file-review-prepare')
         legacy = review['plugins']['request-validation']['body_schema']['properties']['Arguments']
         arguments['managed-review-prepare'] = managed_arguments(legacy)
-    guard = lua_guard('delegation.lua', 'source_api_json.lua', 'admit_row_model_service.lua', v2=v2)
+    guard = source_guard('admit_row_model_service.lua', v2=v2)
     for action in (*arguments, *SERVICES, *extra):
         route_id = 'row-model-' + action
         if action in PRIVATE_EXECUTE or route_id == MANAGED_REVIEW:
@@ -497,6 +547,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
             route = copy.deepcopy(fetch['body'])
             route['labels'] = {'ouf-installation': installation('installationId'), 'ouf-capability': scope,
                                'ouf-caller': caller, 'ouf-action': action}
+            if exchange and action in CSV_EXECUTION | CONFIRMATIONS:
+                route['labels']['ouf-source-profile'] = 'csv' if action in CONFIRMATIONS else 'dual'
             route['methods'] = [method]
             plugins = route['plugins']
             plugins['openid-connect']['required_scopes'] = [scope]
@@ -508,7 +560,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
                     route['labels']['ouf-owner-response-limit'] = str(1024 * 1024)
                 if method == 'GET':
                     limit = 0
-                elif backend == UDP:
+                elif backend == UDP or action in CONFIRMATIONS:
                     limit = 4096
                 else:
                     route['labels']['ouf-exchange'] = 'lot-write'
@@ -538,10 +590,16 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
                 # Use the same delegation and owner MAC domains as the private POSTs.
                 template = templates['mcp-source-api-read']['labels']
                 route['labels'].update({name: template[name] for name in INSTALLATION_LABELS.values()})
-                functions.append(lua_dispatch(INSTALLATION_LABELS, scope, 'onboarding', 'GET', path,
-                                              csv_branch=True))
+                signer = lua_dispatch(INSTALLATION_LABELS, scope, 'onboarding', 'GET', path, csv_branch=True)
+                if exchange:
+                    # The pin capability belongs to the service and stays in the receipt.
+                    check = 'scope_has(p.scope, CAPABILITY)'
+                    if signer.count(check) != 1 or scope != 'ouf.onboarding.row-model.pin.read':
+                        raise ValueError('unexpected pin delegation signer')
+                    signer = signer.replace(check, "scope_has(p.scope, 'ouf.managed-source.preview')")
+                functions.append(signer)
             if action in lots:
-                functions.append(lua_guard('delegation.lua', 'admit_csv_lot.lua'))
+                functions.append(source_guard('admit_csv_lot.lua'))
             plugins['serverless-post-function']['functions'] = functions
         route.update(name=route_id, uri=path)
         route['labels'].update(workloads)
@@ -562,7 +620,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
                                       count=installation('gateway.rateLimits.rowModel.count'),
                                       time_window=installation('gateway.rateLimits.rowModel.timeWindowSeconds'))
         pre = plugins.setdefault('serverless-pre-function', {'phase': 'rewrite', 'functions': []})
-        pre['functions'].insert(0, lua_guard('delegation.lua', 'source_api_json.lua', 'screen_row_model.lua', v2=v2))
+        pre['functions'].insert(0, source_guard('screen_row_model.lua', v2=v2))
         if action in schemas:
             pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua'))
         upstream = route['upstream']
@@ -581,14 +639,54 @@ def bind_row_model_raw(installation, resources):
             or plugins['client-control']['max_body_size'] != 10 * 1024 * 1024):
         raise ValueError('unexpected RAW binding')
     route['host'] = installation('gateway.sourceApi.internalHost')
-    route['labels'].update({'ouf-mediation': 'row-model-v2', 'ouf-action': 'raw', 'ouf-caller': 'ingestion'})
+    route['labels'].update({'ouf-mediation': 'row-model-v2', 'ouf-action': 'raw', 'ouf-caller': 'ingestion',
+                            'ouf-source-profile': 'dual'})
     # Keep R2B's workload allowlist Ingestion-only, including during pin rotation.
     bindings = workload_bindings(installation, v2=True, exchange=True)
     route['labels'].update({key.replace('-workload', '-client'): value for key, value in bindings.items()})
     route['upstream'].update(scheme='https', pass_host='rewrite', upstream_host=installation('services.bindings.' + UDP))
     plugins['openid-connect'].update(set_access_token_header=False, set_id_token_header=False, set_userinfo_header=False)
     plugins['serverless-pre-function']['functions'].insert(
-        0, lua_guard('delegation.lua', 'source_api_json.lua', 'screen_row_model.lua'))
+        0, source_guard('screen_row_model.lua'))
     plugins['serverless-post-function']['functions'].insert(
-        0, lua_guard('delegation.lua', 'source_api_json.lua', 'admit_row_model_raw.lua'))
+        0, source_guard('admit_row_model_raw.lua'))
     plugins['response-rewrite'] = {'headers': {'set': {'Cache-Control': 'no-store'}}}
+
+
+def bind_row_model_file(installation, resources):
+    """Keep the pre-practice Onboarding read separate from private F7 execution."""
+    route, = (r['body'] for r in resources if r['id'] == FILE_ID)
+    plugins = route['plugins']
+    oidc = plugins['openid-connect']
+    if (route['uri'] != '/internal/object-storage/v1/content' or route['methods'] != ['GET']
+            or plugins['proxy-rewrite']['uri'] != INTERNAL + 'onboarding/managed-files/content'
+            or route['labels']['ouf-capability'] != 'ouf.object-storage.content.read'
+            or oidc['required_scopes'] != [FILE_SCOPE]):
+        raise ValueError('unexpected managed file binding')
+    # Keep F7's original selector, issuer, quota and upstream for profiling.
+    # The owner checks whether the upload already belongs to a CSV practice.
+    expected = workload_guard(['ouf-onboarding-workload', 'ouf-ingestion-workload'], ['SERVICE'],
+                              service_labels=True)
+    if plugins['serverless-post-function']['functions'] != [expected]:
+        raise ValueError('unexpected managed file workload gate')
+    own = copy.deepcopy(route)
+    own.update(name=FILE_ID + '-own', host=installation('gateway.publicApiHost'),
+               vars=[['host', '~=', installation('gateway.sourceApi.internalHost')]])
+    del own['labels']['ouf-ingestion-workload']
+    own['plugins']['serverless-post-function']['functions'] = [
+        workload_guard(['ouf-onboarding-workload'], ['SERVICE'], service_labels=True, consistent_client=True)]
+
+    route['host'] = installation('gateway.sourceApi.internalHost')
+    route['labels'].update(workload_bindings(installation, v2=True, exchange=True))
+    route['labels'].update({'ouf-mediation': 'row-model-v2', 'ouf-action': 'file',
+                            'ouf-caller': 'ingestion', 'ouf-source-profile': 'dual'})
+    oidc['claim_validator']['issuer'] = {'valid_issuers': [installation('gateway.issuerUrl')]}
+    oidc.update(set_access_token_header=False, set_id_token_header=False, set_userinfo_header=False)
+    plugins['serverless-pre-function']['functions'] = [source_guard('screen_row_model.lua')]
+    # Keep F7's original workload and acr gate before the stricter private checks.
+    plugins['serverless-post-function']['functions'].append(source_guard('admit_row_model_service.lua'))
+    plugins['response-rewrite'] = {'headers': {'set': {'Cache-Control': 'no-store'}}}
+    route['upstream'].update(scheme='https', retries=0, pass_host='rewrite',
+                             upstream_host=installation('services.bindings.ouf-onboarding'),
+                             timeout=dict(connect=10, send=10, read=10))
+    return {'kind': 'routes', 'id': own['name'], 'body': own}

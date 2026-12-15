@@ -282,6 +282,7 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
         assert 'proxy-rewrite' not in plugins
     else:
         owners = {
+            'onboarding-managed-file-read': '/api/internal/v1/onboarding/managed-files/content',
             'row-model-managed-review-prepare': '/api/internal/v1/onboarding/managed-file-mcp/review-prepare',
             'row-model-create': '/api/internal/v1/onboarding/managed-file-mcp/create',
             'row-model-adopt': '/api/semantic/v1/proposal-commands/adopt',

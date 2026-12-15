@@ -170,11 +170,12 @@ and 3 MiB ceiling. Verify host separation and priority before enabling the dual 
 The frozen [43-channel matrix](../tests/fixtures/row-model-exchange.json) covers the 24
 original dual routes, 18 exchange routes and the **existing** lake write.
 The seven discovery additions bring v2 to 31 routes. Exchange adds the
-18 original channels and seven CSV publication and execution routes for
-56 row-model routes in total, plus the existing lake write. The generator
+18 original channels and nine CSV publication and execution routes for
+58 row-model routes in total, plus the existing lake write and file read. The generator
 rejects `--include-row-model-exchange` without `--include-row-model-v2`.
-Both are off by default. Exchange adds no start signature, callback, public
-entry or IAM grant. The release workflow still needs a separate packaging
+Both are off by default. Exchange also binds two internal routes on
+`gateway.publicApiHost` for existing service clients. It adds no start
+signature, callback or IAM grant. The release workflow still needs a separate packaging
 switch. Keep the profile closed until the installed artifact is verified.
 
 | Method and path under `/api/internal/v1/` | Caller | Scope |
@@ -223,11 +224,10 @@ hexadecimal, distinct clients and distinct pins. Drain before rotating the
 single pin per role. Validate upstream TLS separately. The certificate must
 match the same azp or client_id authenticated by OIDC. If both occur they
 must agree. Every v2 SERVICE call requires `tenant_id` and one exact scope.
-API sources, publication and execution still require `source_id`, including for
-opaque selectors. Catalog, terms and catalog invalidation are tenant-wide.
+API sources still require `source_id`, including for opaque selectors.
+The optional CSV execution branch below requires a separate owner decision. Catalog, terms and catalog invalidation are tenant-wide.
 
-Under D-147 a workload may omit `source_id` on private CSV draft operations
-only. This covers the table execute bindings, CSV propose/read/reconcile,
+Under D-147 a workload may omit `source_id` on private CSV draft operations. This covers the table execute bindings, CSV propose/read/reconcile,
 pin, source, CSV evidence, counted codelist and v2 CSV assess/attest with
 `table:0`. The Gateway checks a supplied claim wherever the request identifies
 the source. Counts are necessary for CSV codelist but cannot establish mode.
@@ -252,7 +252,11 @@ Other nonempty SERVICE POSTs allow 2 MiB. CODELIST keeps ten fields, with PAIR
 descriptions in values and the attested relationship outside the command.
 Compatibility consumers validate the native candidate, frozen configuration and
 proofs and issue separate attestations. The Gateway checks explicit tenant and
-source consistency and preserves the candidate bytes. CHECK requires
+source consistency and preserves the candidate bytes. CHECK and INSTALL
+bind the semantic source type, single object type and native projection key
+to the scope type. Schema and authority policy references must agree. Each
+materialization property must include the scope source in its authority
+order. Column names and values remain opaque to these checks. CHECK requires
 publication, mapping and evidence without attestations. CSV also requires
 asset with fileHash, unitProfileRef and parallel rowHashes and rowGroups
 arrays. INSTALL repeats the identical asset next to the attested candidate. SCHEMA
@@ -285,6 +289,140 @@ IDs starting with `sha256:`. The CSV identity check applies at handoff and at
 the owner.
 Historical writes without negotiation retain the three-field receipt.
 Require pack and segment proof for COMPACTED at the owner. A lost ACK never triggers an automatic resend here.
+
+## CSV after confirmation (convention 48, pending HUMAN approval)
+
+Only the private v2 exchange profile prepares this transport. No IAM or THS
+permission is installed. Keep the profile isolated until **every** receiver
+enforces the current `csv-execution-v2` rule for tenant, workload and operation.
+The existing `csv-draft-v2` rule cannot authorize execution. A missing rule,
+a DENY, revocation or unverified authority precludes reads and effects.
+The Gateway has no local THS registry. An authenticated forward is not a
+successful authorization. The recipient must pause on transient authority
+failure and reconcile ambiguous effects. Proxy retries remain zero.
+
+A valid `source_id` selects API. Missing selects OWNER only on the CSV
+entries below. No retry across branches. Empty or malformed claims and
+caller-supplied `X-OUF-Source-Binding` are rejected. Source IDs must be
+valid UTF-8 within 4096 bytes and any tighter route limits. Unicode whitespace
+and control characters are forbidden. With v2 enabled every route rejects the
+reserved header before forwarding, including legacy routes without exchange.
+Only the Gateway sets `X-OUF-Source-Binding: OWNER` after bearer and
+certificate checks. The
+recipient resolves opaque selectors (including bundleRef, scopeHash,
+publicationId, file ref and run ID), verifies the source mode, current job
+and authority before disclosure or effect, and compares any API claim.
+No prefix, header, technical key or CSV-shaped body proves approval.
+
+The two Onboarding confirmation POSTs accept at most 4096 bytes, no
+Idempotency-Key, and use the same timeout and rate class as lot-head.
+Ingestion (preflight and CHECK) and UDP (CHECK and INSTALL) can confirm
+candidates. Only UDP can confirm runs. Each caller presents its own workload
+identity and matching client certificate.
+Candidate accepts exactly `{scope, candidateHash, evidenceHash}`. Run accepts
+`{ingestionRunId, sourceId, operation}` for RAW, HANDOFF, OUTCOME or PROMOTE.
+Onboarding owns the closed 200 response or uniform 403. The consumer must
+verify the echoed selector, CSV mode, contract and APPROVED or ACTIVE state,
+including grantHash, publicationId, lotId and bundleRef for runs. Honor
+validUntil in UTC milliseconds for at most 30 seconds, bounded by the grant,
+the same operation and immediate veto. No Gateway confirmation cache.
+Original file access uses `?ref=object://...` and the grant capability
+`ouf.object-storage.content.read`. The table gives its single OAuth scope.
+Onboarding verifies tenant, file, practice, publication, grant and revocation
+before storage access. RAW keeps one binding. The file binding in the table
+uses the private host and client mTLS. With exchange enabled, the public API
+host also accepts `GET /internal/object-storage/v1/content?ref=object://...`
+from `iam.workloadClients.onboarding` alone. This preserves the F7 scope,
+quota and target for profiling before a source or practice exists. Onboarding
+rejects files already bound to a CSV practice. Never send Ingestion here.
+
+The same exchange profile publishes `POST /internal/capabilities/v1/recovery`
+on the public API host for the MCP service with `mcp.attempt.recover`
+(64 KiB, 5 seconds, no upstream retries). It is an outcome query with a
+matching correlation ID. The only tool with an owner outcome path in the
+current registry is `urban.object.related_search` on UDP. Missing bindings
+return 404 with `RECOVERY_BINDING_NOT_FOUND`, including the Onboarding create command. An owner contract
+and implementation are still required to reconcile an uncertain opening.
+The delegated row-model reconcile route covers proposals, not openings.
+
+[Release coverage](../tests/test_csv_release_routes.py) combines the frozen
+43 channels with the [additional selectors](../tests/fixtures/csv-gateway-routes.csv)
+from the MCP HTTP client and installation projection, Onboarding file and
+row-control clients, Semantic callbacks, Ingestion execution and publication
+clients, and UDP lot and publication APIs. Keep both inventories independent
+of generated output. `shared` identifies historical routes without a host
+restriction. The batch listener and direct owner calls are outside APISIX.
+
+The [offline matrix](../tests/test_csv_source_binding.py) verifies this
+inventory against the generated profile and exercises all four claim cases.
+CSV denotes execution only. D-147 denotes the existing draft paths, including
+counted codelists. The alternatives separated by / are individual callers
+or individual scopes. MCP dispatch still requires HUMAN delegation.
+
+<!-- source-branches -->
+| Branch | Method and path | Caller | OAuth scope |
+|---|---|---|---|
+| D-147 | POST `/internal/capabilities/v1/execute/semantic/discovery/adopt` | mcp | `ouf.semantic.discovery` |
+| API + D-147 | POST `/api/internal/v1/semantic/row-model/assess` | onboarding | `ouf.semantic.row-model.assess` |
+| API + D-147 | POST `/api/internal/v2/onboarding/row-model/attest` | semantic | `ouf.onboarding.row-model.attest` |
+| API + CSV | GET `/api/internal/v1/authorization/ingestion-decision` | ingestion | `ouf.authorization.ingestion-decision.read` |
+| Tenant | POST `/api/internal/v1/semantic/row-model/catalog` | onboarding | `ouf.semantic.row-model.read` |
+| Tenant | POST `/api/internal/v2/onboarding/row-model/catalog-changed` | semantic | `ouf.onboarding.row-model.invalidate` |
+| HUMAN | POST `/trusted-human/v1/semantic/row-model/catalog-changed/retry` | human | `ouf.semantic.row-model.retry` |
+| API + D-147 | POST `/api/internal/v1/semantic/row-model/codelist` | onboarding | `ouf.semantic.row-model.assess` |
+| D-147 | POST `/internal/capabilities/v1/execute/managed.file/create` | mcp | `ouf.managed-source.onboarding.create` |
+| D-147 | POST `/api/internal/v2/onboarding/row-model/csv-evidence` | semantic | `ouf.onboarding.row-model.evidence.read` |
+| D-147 | POST `/internal/capabilities/v1/execute/semantic/discovery/assess` | mcp | `ouf.semantic.discovery` |
+| API + CSV | GET `/internal/object-storage/v1/content` | ingestion / onboarding (API) | `ouf.internal.object-storage.read` |
+| D-147 | POST `/internal/capabilities/v1/execute/semantic/get` | mcp | `ouf.semantic.consultation.read` |
+| API | GET `/api/internal/v1/handoff-outcomes` | ingestion | `udp.candidate.write` |
+| API | GET `/api/internal/v1/handoffs/{handoffId}` | ingestion | `udp.candidate.write` |
+| API + CSV | POST `/api/internal/v1/ingestion/row-model/authorization/decisions` | authorization | `ouf.ingestion.authorization.decisions.write` |
+| API + CSV | POST `/api/internal/v1/ingestion/row-model/authorization/decisions/lookup` | authorization | `ouf.ingestion.authorization.decisions.write` |
+| API + CSV | POST `/api/internal/v1/ingestion/mapping-compatibility` | onboarding | `ouf.ingestion.mapping.check` |
+| API + CSV | POST `/api/internal/v1/ingestion/row-model/onboarding/decisions` | onboarding | `ouf.ingestion.onboarding.decisions.write` |
+| API + CSV | POST `/api/internal/v1/ingestion/row-model/onboarding/decisions/lookup` | onboarding | `ouf.ingestion.onboarding.decisions.write` |
+| API + CSV | POST `/api/internal/v1/ingestion/row-model/onboarding/withdrawals` | onboarding | `ouf.ingestion.onboarding.withdrawals.write` |
+| API + CSV | POST `/api/internal/v1/ingestion/row-model/onboarding/withdrawals/lookup` | onboarding | `ouf.ingestion.onboarding.withdrawals.write` |
+| CSV | POST `/api/internal/v1/onboarding/lot-candidates/resolve` | ingestion / udp | `ouf.onboarding.lot-candidate.read` |
+| API | POST `/api/internal/v1/ingestion/lot-distinct/resolve` | onboarding | `ouf.ingestion.lot-distinct.read` |
+| API + CSV | POST `/api/internal/v1/onboarding/lot-grants` | ingestion | `ouf.onboarding.lot-grant.request` |
+| API + CSV | POST `/api/internal/v1/udp/lot-handoffs` | ingestion | `udp.candidate.write` |
+| API + CSV | POST `/api/internal/v1/ingestion/lot-preflights` | onboarding | `ouf.ingestion.lot-preflight.write` |
+| CSV | POST `/api/internal/v1/onboarding/lot-runs/resolve` | udp | `ouf.onboarding.lot-run.read` |
+| D-147 | POST `/internal/capabilities/v1/execute/managed.file/review-prepare` | mcp | `ouf.managed-source.onboarding.review.prepare` |
+| API + CSV | GET `/api/internal/v1/onboarding/mapping-bundles/resolve` | ingestion / udp | `ouf.onboarding.configuration.read` |
+| API + CSV | GET `/api/internal/v1/onboarding/mapping-evidence/resolve` | ingestion | `ouf.onboarding.mapping-evidence.read` |
+| API + CSV | GET `/api/internal/v1/onboarding/ingestion-decision` | ingestion | `ouf.onboarding.ingestion-decision.read` |
+| API + CSV | POST `/api/internal/v1/onboarding/lot-outcomes` | ingestion | `ouf.onboarding.lot-outcome.write` |
+| D-147 | GET `/api/internal/v2/onboarding/row-model/pin` | mcp / semantic | `ouf.onboarding.row-model.pin.read` |
+| API | POST `/api/internal/v2/onboarding/row-model/project` | mcp | `ouf.source.api.prepare` |
+| API + D-147 | POST `/api/internal/v2/onboarding/row-model/propose` | mcp | `ouf.source.api.prepare` / `ouf.managed-source.onboarding.review.prepare` |
+| API + CSV | GET `/api/onboarding/v1/runtime/publications/resolve` | ingestion / udp | `ouf.onboarding.configuration.read` |
+| API + CSV | GET `/api/onboarding/v1/runtime/publications/{sourceId}/active` | ingestion / udp | `ouf.onboarding.configuration.read` |
+| API + CSV | POST `/api/internal/v1/lake/objects` | ingestion | `datalake.write` |
+| API + D-147 | POST `/api/internal/v2/onboarding/row-model/read` | mcp | `ouf.source.api.read` / `ouf.managed-source.onboarding.read` |
+| API + D-147 | POST `/api/internal/v2/onboarding/row-model/reconcile` | mcp | `ouf.source.api.read` / `ouf.managed-source.onboarding.read` |
+| D-147 | GET `/api/internal/v2/onboarding/row-model/source` | mcp | `ouf.onboarding.row-model.pin.read` |
+| Tenant | POST `/api/internal/v1/semantic/row-model/terms` | onboarding | `ouf.semantic.row-model.read` |
+| API | POST `/api/internal/v1/udp/lot-control/AUTHORIZATION/decision` | authorization | `ouf.udp.lot.authorization.decision` |
+| API | POST `/api/internal/v1/udp/lot-control/AUTHORIZATION/decision/lookup` | authorization | `ouf.udp.lot.authorization.decision` |
+| API + CSV | POST `/api/internal/v1/udp/row-model/authorization/decisions` | authorization | `ouf.udp.authorization.decisions.write` |
+| API + CSV | POST `/api/internal/v1/udp/row-model/authorization/decisions/lookup` | authorization | `ouf.udp.authorization.decisions.write` |
+| API + CSV | POST `/api/internal/v1/udp/mapping-compatibility/installed/AUTHORIZATION` | authorization | `ouf.udp.lot.authorization.installed.read` |
+| API + CSV | POST `/api/internal/v1/udp/mapping-compatibility/installed/ONBOARDING` | onboarding | `ouf.udp.lot.onboarding.installed.read` |
+| API + CSV | POST `/api/internal/v1/udp/lot-head/AUTHORIZATION` | authorization | `ouf.udp.lot.authorization.head.read` |
+| API + CSV | POST `/api/internal/v1/udp/lot-head/INGESTION` | ingestion | `ouf.udp.lot.ingestion.head.read` |
+| API + CSV | POST `/api/internal/v1/udp/lot-head/ONBOARDING` | onboarding | `ouf.udp.lot.onboarding.head.read` |
+| API + CSV | POST `/api/internal/v1/udp/lot-outcomes` | ingestion | `ouf.udp.lot-outcome.write` |
+| API + CSV | POST `/api/internal/v1/udp/mapping-compatibility` | onboarding | `ouf.udp.mapping.check` |
+| API + CSV | POST `/api/internal/v1/udp/row-model/onboarding/decisions` | onboarding | `ouf.udp.onboarding.decisions.write` |
+| API + CSV | POST `/api/internal/v1/udp/row-model/onboarding/decisions/lookup` | onboarding | `ouf.udp.onboarding.decisions.write` |
+| API + CSV | POST `/api/internal/v1/udp/lot-control/ONBOARDING/install` | onboarding | `ouf.udp.lot.onboarding.install` |
+| API + CSV | POST `/api/internal/v1/udp/lot-control/ONBOARDING/install/lookup` | onboarding | `ouf.udp.lot.onboarding.install` |
+| API + CSV | POST `/api/internal/v1/udp/row-model/onboarding/withdrawals` | onboarding | `ouf.udp.onboarding.withdrawals.write` |
+| API + CSV | POST `/api/internal/v1/udp/row-model/onboarding/withdrawals/lookup` | onboarding | `ouf.udp.onboarding.withdrawals.write` |
+<!-- source-branches -->
 
 ## CSV visibility
 
