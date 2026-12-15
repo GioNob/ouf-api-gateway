@@ -23,12 +23,28 @@ local function secret_value(value)
         or value:find('-----BEGIN ',1,true) or value:match('^eyJ[%w_-]+%.eyJ[%w_-]+%.[%w_-]+$')
         or value:match('://[^/]*@') or lower:match('[?&][%w_-]*token=') or lower:match('[?&]api[_-]?key=')
 end
+-- BEGIN CSV
+-- Only the keys of the two frozen column maps are data. Still inspect all values.
+local columns = {}
+if ctx.ouf_csv then
+    local src = e.Arguments.basis.source
+    for _, part in ipairs({'observed', 'projection'}) do
+        local map = type(src[part]) == 'table' and src[part].columns
+        if type(map) == 'table' then columns[map] = true end
+    end
+end
+-- END CSV
 local function plaintext(value, top, depth)
     if type(value) == 'string' then return secret_value(value) end
     if type(value) ~= 'table' then return false end
     if depth > 16 then return true end
     for key, child in pairs(value) do
+-- BEGIN CSV
+        if not columns[value] and type(key) == 'string' and sensitive[key:lower():gsub('[^a-z0-9]','')]
+--[[ LEGACY
         if type(key) == 'string' and sensitive[key:lower():gsub('[^a-z0-9]','')]
+--]]
+-- END CSV
             and not (top and key == 'endpoint' and CAPABILITY == 'ouf.source.api.registration.prepare') then
             return true
         end

@@ -13,6 +13,9 @@ COPY contracts/semantic-search-batch-v1.json contracts/
 COPY schemas/mcp-gateway-semantic-discovery-request-dispatch-v1.json \
      schemas/mcp-gateway-semantic-discovery-status-dispatch-v1.json \
      schemas/mcp-gateway-semantic-discovery-candidates-dispatch-v1.json \
+     schemas/semantic-table-request-v1.json \
+     schemas/semantic-table-assess-v1.json \
+     schemas/semantic-table-row-classes-v1.json \
      schemas/analysis-batch-file-unit-plan-v1.json schemas/
 COPY deploy/authority/entrypoint.py .
 USER 65532:65532

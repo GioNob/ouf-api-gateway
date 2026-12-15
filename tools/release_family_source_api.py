@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 from tools.apisix_request_schema import dispatch_validation, inline_dispatch_schema
+from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS
 from tools.materialize_r4a_identity_preflight import strip_headers
 from tools.mcp_dispatch_contract import EXECUTE_PATH, envelope_refs
@@ -105,15 +106,17 @@ def resources(installation):
     }}
 
 
-def lua_dispatch(installation_labels, capability, owner, operation, owner_path):
+def lua_dispatch(installation_labels, capability, owner, operation, owner_path, *, csv_branch=False):
     purpose = {'gateway': 'source-api-bindings', 'onboarding': 'source-api-owner',
                'ingestion': 'ingestion-read-owner'}[owner]
     values = {'CAPABILITY': capability, 'OWNER': owner, 'OPERATION': operation,
               'OWNER_PATH': owner_path, 'PURPOSE': purpose}
     settings = '\n'.join(f'local {k} = {json.dumps(v)}' for k, v in values.items())
+    if csv_branch:
+        settings += "\nif ctx.ouf_csv then CAPABILITY = route.labels['ouf-csv-scope'] end"
     labels = '\n'.join(f'local {key} = route.labels[{json.dumps(installation_labels[key])}]'
                        for key in installation_labels)
-    source = '\n'.join((LUA.parent / name).read_text(encoding='utf-8') for name in
+    source = '\n'.join(lua_source(name, csv=csv_branch) for name in
                        ('delegation.lua', 'source_api_errors.lua', 'execute_source_api.lua'))
     return ('return function(conf, ctx)\nlocal route = ctx.matched_route.value\n'
             "local issuers = route.plugins['openid-connect'].claim_validator.issuer.valid_issuers\n"
@@ -121,8 +124,8 @@ def lua_dispatch(installation_labels, capability, owner, operation, owner_path):
             + '\n' + source + '\nend')
 
 
-def lua_screen(capability):
-    source = '\n'.join((LUA.parent / name).read_text(encoding='utf-8') for name in
+def lua_screen(capability, *, csv_proposal=False):
+    source = '\n'.join(lua_source(name, csv=csv_proposal) for name in
                        ('source_api_json.lua', 'source_api_errors.lua', 'screen_source_api.lua'))
     return ('return function(conf, ctx)\nlocal route = ctx.matched_route.value\n'
             f'local CAPABILITY = {json.dumps(capability)}\n'
@@ -237,7 +240,7 @@ def conversation_resources(installation, predecessor, *, schema_change=False):
         yield notice_human_read(fetch_body, template, installation)
         return
     plugins['serverless-post-function']['functions'] = ['\n'.join(
-        LUA.with_name(name).read_text(encoding='utf-8') for name in ('source_api_json.lua', 'admit_source_api_notice.lua'))]
+        lua_source(name) for name in ('source_api_json.lua', 'admit_source_api_notice.lua'))]
     plugins['serverless-pre-function'] = {'phase': 'header_filter', 'functions': [
         'return function(conf, ctx)\n'
         '    if ctx.ouf_source_api_notice_admitted and ngx.status == 201 then ngx.status = 200 end\n'
@@ -268,7 +271,7 @@ def schema_lua(contract, local_name, *sources):
     schema.pop('$schema')
     encoded = json.dumps(inline_dispatch_schema(schema))
     return '\n'.join([f'local {local_name} = require("cjson.safe").decode([==[{encoded}]==])',
-                      *((LUA.parent / name).read_text(encoding='utf-8') for name in sources)])
+                      *(lua_source(name) for name in sources)])
 
 
 def schema_change_revision_arguments(previous):

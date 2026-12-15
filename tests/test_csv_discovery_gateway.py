@@ -1,0 +1,927 @@
+"""Task 106. In-memory HTTP peers and deployed Lua, no listener sockets."""
+import base64
+import copy
+import json
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from tests import test_row_model_gateway as gw, test_row_model_v2_gateway as v2
+from tests.test_execute_delegation import Denied, envelope, human, proof, workload
+from tools.analysis_batch_mandate import DISCOVERY_BINDING_HEADER
+from tools.analysis_batch_protocol import Denied as BatchDenied
+from tools.analysis_batch_protocol import digest, exact, parse, table_arguments, verify_binding, wire
+
+CSV = v2.vector('esempi/liste')
+SOURCE = CSV['source']
+UNIT = SOURCE['unitProfileRef']
+TENANT = CSV['tenant']
+PREVIEW = 'ouf.managed-source.preview'
+SEARCH = 'ouf.semantic.search'
+DISCOVERY = 'ouf.semantic.discovery'
+SCOPES = ' '.join(sorted([PREVIEW, SEARCH, DISCOVERY]))
+REVIEW = 'ouf.managed-source.onboarding.review.prepare'
+CSV_READ = 'ouf.managed-source.onboarding.read'
+CLASS = 'semantic.discovery.row-classes'
+ASSESS = 'semantic.discovery.assess'
+REMOTE = 'semantic.discovery.request'
+PROFILE = dict(UNIT, schemaHash=UNIT['schemaHash'][7:], profileDigest=v2.H(SOURCE)[7:])
+CATALOG = CSV['catalog']['hash'][7:]
+ROW = 'urn:example:Class'
+COLUMN = dict(ordinal=0, dataType='STRING', nonNullCount=2)
+TARGET = dict(COLUMN, subjectRef=ROW, invalidCount=0)
+CONTEXT = dict(profile=PROFILE, catalogHash=CATALOG, rowClassRef=ROW,
+               targetContextDigest=v2.H(TARGET)[7:], targetProfile=TARGET)
+ARGS = dict(analysisId=gw.BATCH, expectedRevision=1, candidate=dict(termRef=gw.uid()),
+            target=dict(ordinal=0, subjectRef=ROW, path=['urn:example:property'],
+                        transform=dict(id='IDENTITY', version=1, args={})))
+CLASSES = dict(analysisId=gw.BATCH, profile=PROFILE, catalogHash=CATALOG, hints=[],
+               profileSummary=dict(rowCount=2, columns=[dict(COLUMN, name='Identità')]))
+QUERY = dict(intent='Identità', requestedArtifactType='PROPERTY', preferredLanguages=['it'])
+REQUEST = dict(QUERY, idempotencyKey='batch:' + 'e' * 64, rowClass=ROW, description='Meaning')
+BATCH = dict(contract='ouf.semantic.published-batch.v1', limitPerIntent=5,
+             intents=[dict(QUERY, intentId='0', context=dict(domain=ROW))])
+BASIS = {k: v for k, v in CSV.items() if k != 'result'}
+MODEL = dict(practiceRef=gw.uid(), analysisId=CSV['analysisId'], expectedVersion=2)
+ASSESSMENT = dict(MODEL, basis=BASIS)
+PROPOSAL = dict(ASSESSMENT, batchId=gw.BATCH, commandKey=gw.uid())
+
+
+@pytest.fixture(scope='module')
+def routes(tmp_path_factory):
+    return (gw.release_routes(tmp_path_factory, False, conversation=False),
+            gw.release_routes(tmp_path_factory, True, conversation=False, v2=True))
+
+
+class Peers(gw.Peers):
+    def __init__(self, *, v2_enabled=True):
+        super().__init__(dict(mode='BATCH_V1', unitProfileRef=UNIT, assetId=gw.uid(),
+                              commandKey=gw.uid(), tableDiscoveryVersion=1))
+        self.settings.row_model_v2_enabled = v2_enabled
+        self.table = v2_enabled
+        self.settings.owner_keys = dict(read=b'x'*64, discovery=b'y'*64)
+        self.settings.max_result_bytes = 65536
+        self.sent = []
+        self.outage = False
+        self.omit_work = False
+        self.saved = {}
+        self.remote = gw.uid()
+
+    def restart(self):
+        super().restart()
+        self.api.semantic = self
+
+    def evidence(self, raw):
+        q = parse(raw)
+        if self.outage:
+            raise BatchDenied(503, 'ANALYSIS_AUTHORITY_UNAVAILABLE')
+        fields = ('contract action installation issuer tenant subject client workload startRef mode assetId '
+                  'profileId schemaHash commandKey scope analysisId generation version nonce')
+        if self.table:
+            fields += ' tableDiscoveryVersion'
+        if q['action'] == 'dispatch':
+            fields += ' operation argumentsHash attemptId'
+            if q['operation'].split('.')[-1] in ('status', 'candidates'):
+                fields += ' requestId'
+        assert exact(q, fields) and q.get('tableDiscoveryVersion') == (1 if self.table else None)
+        assert q['profileId'] == UNIT['profileId'] and q['assetId'] == self.plan['assetId']
+        self.queries.append(q)
+        result = dict(clockSynchronized=True, observedAtMs=self.now, validUntilMs=self.now + 10000,
+                      requestHash=digest(raw), bound=True, phase=self.phase, analysisId=gw.BATCH,
+                      policyEpoch=gw.EPOCH)
+        op = q.get('operation')
+        if not op or self.phase != 'FIRST_ROUND':
+            return result
+        if op == REMOTE:
+            result['discoveryArgumentsHash'] = q['argumentsHash']
+        elif op.endswith(('status', 'candidates')):
+            # These reads use the original discovery receipt.
+            result.update(self.saved)
+            op = REMOTE
+        if not self.omit_work and (self.table or op == REMOTE):
+            if self.table:
+                fingerprint = result.get('discoveryArgumentsHash', q['argumentsHash'])
+                result['workRef'] = digest(wire([q['analysisId'], op, fingerprint]))
+            else:
+                result['workRef'] = digest(wire(['table.v1', q['analysisId'], ROW, 0, 0]))
+        return result
+
+    def post(self, path, raw, headers, *args, **kwargs):
+        action = path.removeprefix(gw.AUTHORIZATION_PATH)
+        q = parse(raw)
+        self.calls.append((action, q))
+        view = self.view.copy()
+        if action == 'issue':
+            fields = ('analysisId assetId profileId schemaHash issuer tenant subject client workload startRef '
+                      'commandKey scope generation unitProfileRef issueKey expectedVersion policyEpoch')
+            if self.table:
+                fields += ' tableDiscoveryVersion'
+            assert exact(q, fields) or exact(q, fields + ' proof')
+            assert q['unitProfileRef'] == UNIT
+            if self.table:
+                assert q['tableDiscoveryVersion'] == 1
+            stable = {k: v for k, v in q.items() if k != 'proof'}
+            if 'proof' in q:
+                assert exact(q['proof'], 'actorType mode phase authenticatedAtMs observedAtMs validUntilMs')
+            previous = {k: v for k, v in self.calls[0][1].items() if k != 'proof'}
+            if stable != previous:
+                return 409, wire(dict(code='ISSUE_KEY_CONFLICT')), {}
+            if self.table and 'proof' in q:
+                self.view['tableDiscoveryVersion'] = q['tableDiscoveryVersion']
+                view = self.view.copy()
+        elif action == 'admit':
+            fields = ('mandateRef generation expectedVersion analysisId workload policyEpoch operation '
+                      'argumentsHash attemptId correlationId')
+            assert exact(q, fields + (' requestId' if q['operation'].endswith(('status', 'candidates')) else ''))
+            if view['state'] != 'ACTIVE':
+                return 403, wire(dict(code='MANDATE_REVOKED')), {}
+            view['receiptContext'] = dict(issuer=gw.ISSUER, tenant=TENANT, subject=human()['sub'],
+                                          client=human()['azp'], workload=gw.MCP, actorType='HUMAN',
+                                          decisionRef='decision', acr='1', scope=SCOPES.split(),
+                                          roles=[], validUntilMs=self.now + 5000)
+        elif action == 'expire':
+            assert exact(q, 'mandateRef generation analysisId expectedVersion reason correlationId tableDiscoveryVersion')
+            assert q['tableDiscoveryVersion'] == self.calls[0][1]['tableDiscoveryVersion']
+            self.view.update(state='EXPIRED', version=2)
+            view = self.view
+        else:
+            assert action == 'read' and exact(q, 'mandateRef generation')
+        return 200, wire(view), {}
+
+    def send(self, path, raw, headers, limit):
+        doc = parse(raw)
+        assess = path.endswith('/assess')
+        assert exact(doc, 'GatewayBindingRef CapabilityID Owner OperationClass Arguments Identity '
+                     'AuthorizationDecisionRef CorrelationID IdempotencyKey AttemptID RequestHash MaxResultBytes'
+                     + (' TableContext' if assess else ''))
+        assert exact(doc['Identity'], 'ServicePrincipalID PrincipalID TenantID ActorType AuthenticationContextRef')
+        assert doc['Identity']['TenantID'] == TENANT and doc['Identity']['ActorType'] == 'HUMAN'
+        family = 'read' if 'consultation' in path else 'discovery'
+        assert set(headers) == {'Content-Type', 'X-Correlation-ID', 'X-Tool-Attempt-ID', 'Idempotency-Key',
+                                f'X-OUF-Semantic-{family.title()}-Receipt'}
+        receipt = verify_binding(headers[f'X-OUF-Semantic-{family.title()}-Receipt'],
+                                 self.settings.owner_keys[family], f'ouf-semantic-{family}-owner-v1', 'invalid')
+        assert receipt['bodyHash'] == digest(raw) and receipt['path'] == path
+        expected = v2.H(doc['Arguments'])[7:] if self.table else digest(wire(doc['Arguments']))
+        assert doc['RequestHash'] == self.calls[-1][1]['argumentsHash'] == expected
+        if assess:
+            assert doc['TableContext'] == CONTEXT and doc['OperationClass'] == 'COMMAND'
+        self.sent.append(doc)
+        args = doc['Arguments']
+        if path.endswith('/request'):
+            expected = REQUEST if self.table else QUERY
+            assert args == dict(expected, idempotencyKey=headers['Idempotency-Key'])
+            result = dict(requestId=self.remote)
+        elif path.endswith('/status'):
+            assert args == dict(requestId=self.remote)
+            result = dict(requestId=self.remote, state='SUCCEEDED', attemptCount=1, recoveryState='ACTIVE',
+                          nextAttemptAt=None, budgetDeadline='2026-01-15T09:30:00Z', createdAt='2026-01-15T09:00:00Z',
+                          completedAt='2026-01-15T09:00:03Z', candidateCount=0, completedCandidateCount=0,
+                          sourceProviderIds=[], excludedCandidates=dict(CANDIDATE_RDF_INVALID=0, CANDIDATE_RDF_BOUND=0,
+                          CANDIDATE_FETCH_DENIED=0, CANDIDATE_NAMESPACE_EXCLUDED=0), allowedActions=['NONE'])
+        elif path.endswith('/candidates'):
+            assert args == dict(requestId=self.remote)
+            result = []
+        elif path.endswith('/row-classes'):
+            assert args == CLASSES
+            result = dict(catalogHash=CATALOG, candidates=[], recommendedRef=None)
+        elif path.endswith('/search-batch'):
+            assert args == BATCH
+            result = dict(contract=BATCH['contract'], results=[
+                dict(intentId='0', state='MATCH', hasMore=False, hits=[
+                    dict(semanticId=ARGS['target']['path'][0], semanticVersion='1.0.0',
+                         revisionId=ARGS['candidate']['termRef'], publicationSetId=CSV['catalog']['publicationSetId'],
+                         score=100, reasons=['LEXICAL_MATCH'])])])
+        else:
+            assert assess and args == ARGS
+            result = dict(verdict='FIT', assessRef=gw.uid(), bindingHash='f'*64, expiresAt='2026-01-15T10:00:00Z',
+                          evidence=[dict(code='IDENTITY_TRANSFORM', ordinal=0, details=dict(version=1))],
+                          gaps=[], reasonCodes=[])
+        return 200, wire(result), {}
+
+    def start(self, routes, status=200):
+        signed = gw.sign(routes, self.plan, claims=dict(human(), scope=SCOPES, auth_time=970, tenant_id=TENANT))
+        pending = self.request('prepare', dict(startProof=signed))
+        self.issue = dict(mandateRef=pending['mandateRef'], startBinding=pending['startBinding'], generation=1,
+                          commandKey=self.plan['commandKey'], analysisId=gw.BATCH, policyEpoch=gw.EPOCH)
+        active = self.request('issue', dict(self.issue, startProof=signed), status)
+        if status != 200:
+            return
+        self.read = {k: active[k] for k in ('mandateRef', 'generation', 'mandateBinding')}
+
+    def dispatch(self, name, args, status=200, **extra):
+        return self.request('dispatch', dict(self.read, analysisId=gw.BATCH, operation=name, arguments=args,
+                                             attemptId=gw.uid(), correlationId=gw.uid(), **extra), status)
+
+
+def test_c03_c04_c05_c07_c08_restart_recovery_and_fencing(routes):
+    peers = Peers()
+    peers.start(routes)
+    peers.restart()
+    assert peers.request('read', peers.read)['tableDiscoveryVersion'] == 1
+    with ThreadPoolExecutor(2) as pool:
+        copies = list(pool.map(lambda _: peers.request('issue', peers.issue), range(2)))
+    assert all(x['mandateBinding'] == peers.read['mandateBinding'] for x in copies)
+    peers.request('issue', dict(peers.issue, analysisId='b'*64), 409)
+    peers.dispatch(CLASS, CLASSES)
+    peers.dispatch('semantic.search.batch', BATCH)
+    peers.dispatch(ASSESS, ARGS, tableContext=CONTEXT)
+    peers.dispatch(REMOTE, REQUEST)
+    peers.saved = dict(discoveryArgumentsHash=peers.queries[-1]['argumentsHash'],
+                       discoveryBinding=peers.last_headers[DISCOVERY_BINDING_HEADER.lower()])
+    peers.restart()
+    for name in ('status', 'candidates'):
+        peers.dispatch('semantic.discovery.' + name, dict(requestId=peers.remote))
+    # A stale job receipt must never authorize another requestId.
+    peers.dispatch('semantic.discovery.status', dict(requestId=gw.uid()), 403)
+    # Simulate the old job evidence being returned for a changed intent.
+    evidence = peers.evidence
+    peers.evidence = lambda raw: dict(evidence(raw), discoveryArgumentsHash=peers.saved['discoveryArgumentsHash'])
+    peers.dispatch(REMOTE, dict(REQUEST, description='changed'), 409)
+    peers.evidence = evidence
+    peers.phase = 'CANCELLED'
+    peers.dispatch(CLASS, CLASSES, 403)
+    assert peers.request('read', peers.read)['state'] == 'EXPIRED'
+    assert len(peers.sent) == 6
+
+
+def test_worker_denials(routes):
+    peers = Peers()
+    peers.start(routes)
+    for name in ('semantic.discovery.adopt', 'source.analysis.confirm'):
+        peers.dispatch(name, {}, 403)
+    for change in (dict(profileRef=PROFILE), dict(profile=dict(PROFILE, profileVersion=2)),
+                   dict(profileSummary=dict(rowCount=1, columns=[dict(COLUMN, name='x')])),
+                   dict(analysisId='1'*64), dict(profile=dict(PROFILE, unknown=1))):
+        peers.dispatch(CLASS, dict(CLASSES, **change), 400)
+    for change in (dict(candidate=dict(termRef=ROW)), dict(candidate=dict(ARGS['candidate'], requestId=gw.uid())),
+                   dict(target=dict(ARGS['target'], transform=dict(id='identity', version=1, args={}))),
+                   dict(TableContext=CONTEXT)):
+        peers.dispatch(ASSESS, dict(ARGS, **change), 400, tableContext=CONTEXT)
+    peers.dispatch(ASSESS, ARGS, 400)
+    peers.dispatch(ASSESS, ARGS, 400, tableContext=dict(CONTEXT, targetContextDigest='0'*64))
+    peers.dispatch(REMOTE, dict(REQUEST, sample=['x']), 400)
+    peers.omit_work = True
+    peers.dispatch(CLASS, CLASSES, 503)
+    peers.dispatch(ASSESS, ARGS, 503, tableContext=CONTEXT)
+    peers.settings.row_model_enabled = False
+    peers.restart()
+    peers.dispatch(CLASS, CLASSES, 403)
+    assert not peers.sent
+
+
+def test_remote_candidate_and_context_checks():
+    binding = dict(analysisId=gw.BATCH, unitProfileRef=UNIT, schemaHash=PROFILE['schemaHash'])
+    args = dict(ARGS, candidate=dict(requestId=gw.uid(), candidateId=gw.uid()))
+    assert table_arguments(ASSESS, args, CONTEXT, binding) == v2.H(args)[7:]
+    for changes in (dict(ordinal=1), dict(subjectRef='urn:example:Other')):
+        target = dict(TARGET, **changes)
+        with pytest.raises(BatchDenied):
+            table_arguments(ASSESS, args, dict(CONTEXT, targetProfile=target, targetContextDigest=v2.H(target)[7:]),
+                            binding)
+
+
+def service(route, caller, scope, body=None, *, source=SOURCE['sourceId'], token=None, **kw):
+    claims = dict(workload(), tenant_id=TENANT, azp=route['labels']['ouf-' + caller + '-workload'], scope=scope,
+                  source_id=source)
+    return gw.mediate(route, {**claims, **(token or {})}, body, kw.pop('headers', {}), **kw)
+
+
+PIN_READ = 'ouf.onboarding.row-model.pin.read'
+SELECTORS = '?profileId=' + UNIT['profileId'] + '&profileVersion=' + str(UNIT['profileVersion'])
+
+
+@pytest.mark.parametrize('action', ['pin', 'source'])
+def test_private_pin(routes, action):
+    route = routes[1]['row-model-' + action]
+    assert route['uri'] == gw.ONBOARDING + action and route['methods'] == ['GET']
+    if action == 'source':
+        assert int(route['labels']['ouf-owner-response-limit']) == 2**21
+    target = route['uri'] + SELECTORS
+    identity = dict(human(), tenant_id=TENANT, scope=PIN_READ)
+    delegation = proof(identity)
+
+    def get(uri=target, caller='mcp', credential=delegation, headers=None, **kw):
+        h = {'X-OUF-Source-Api-Receipt': 'forged', **(headers or {})}
+        if credential is not None:
+            h['X-OUF-Delegation'] = credential
+        return service(route, caller, PIN_READ, uri=uri, headers=h, source=None, **kw)
+
+    for bad in (None, delegation + 'x', proof(dict(identity, scope=CSV_READ)),
+                proof(dict(identity, tenant_id=gw.uid())), proof(dict(identity, ouf_actor_type='SERVICE')),
+                [delegation, delegation]):
+        with pytest.raises(Denied):
+            get(credential=bad)
+    if action == 'source':
+        with pytest.raises(Denied):
+            get(caller='semantic', credential=None)
+    else:
+        assert get(caller='semantic', credential=None).headers.keys() == {b'authorization'}
+    for bad in (target + '&profileVersion=1', target + '&profileId=' + UNIT['profileId'],
+                target + '&x=1', target[:-1] + '0', target.replace('Id=', 'Id=x'),
+                target.replace('&', '&&'), target.replace('&', ';'), target.replace('Id=', '%49d='),
+                target[:-1] + '01', target[:-1] + '2147483648', target + '#', target + '&',
+                route['uri'] + '?profileVersion=1&profileId=' + UNIT['profileId']):
+        with pytest.raises(Denied):
+            get(bad)
+    for kw in (dict(certificate='onboarding'), dict(headers={'Idempotency-Key': 'x'}), dict(raw=b'{}')):
+        with pytest.raises(Denied):
+            get(**kw)
+    sent = get()
+    assert sent.headers.keys() == {b'authorization', b'x-ouf-source-api-receipt'} and not sent.body
+    claims = parse(base64.urlsafe_b64decode(sent.headers[b'authorization'].split(b'.')[1] + b'=='))
+    assert claims['tenant_id'] == TENANT and 'source_id' not in claims
+    receipt = verify_binding(sent.headers[b'x-ouf-source-api-receipt'].decode(), gw.OWNER_KEY.encode(),
+                             'ouf-source-api-owner-v1', 'invalid')
+    assert receipt['purpose'] == 'source-api-owner' and receipt['method'] == 'GET'
+    assert receipt['path'] == target and receipt['bodyHash'] == digest(b'')
+    assert receipt['capability'] == PIN_READ and receipt['subject'] == identity['sub']
+    assert receipt['tenant'] == TENANT and receipt['workload'] == gw.MCP
+    assert receipt['exp'] == 1030 and 'idempotencyKey' not in receipt
+
+
+def test_d147_get_owner_rechecks_source_rule_and_revocation(routes):
+    route = routes[1]['row-model-source']
+    identity = dict(human(), tenant_id=TENANT, scope=PIN_READ)
+    a = route['uri'] + SELECTORS
+    b = a.replace(UNIT['profileId'], gw.uid())
+    registry = {a: gw.uid(), b: gw.uid()}
+    allowed, denied = set(), set()
+
+    def call(target):
+        sent = service(route, 'mcp', PIN_READ, uri=target, source=None, headers={'X-OUF-Delegation': proof(identity)})
+        return sent.headers[b'x-ouf-source-api-receipt'].decode()
+
+    def owner(target, signed):
+        # Simulated Onboarding decisions, using real Gateway receipts.
+        r = verify_binding(signed, gw.OWNER_KEY.encode(), 'ouf-source-api-owner-v1', 'invalid')
+        rule = (r['tenant'], r['workload'], r['capability'])
+        if (r['path'] != target or r['subject'] != identity['sub'] or rule not in allowed
+                or registry[target] in denied):
+            raise PermissionError
+        return registry[target]
+
+    with pytest.raises(PermissionError):
+        owner(a, call(a))
+    allowed.add((TENANT, gw.MCP, PIN_READ))
+    assert owner(a, call(a)) != owner(b, call(b))
+    with pytest.raises(PermissionError):
+        owner(b, call(a))
+    denied.add(registry[b])
+    with pytest.raises(PermissionError):
+        owner(b, call(b))
+    assert owner(a, call(a)) == registry[a]
+    allowed.clear()
+    with pytest.raises(PermissionError):
+        owner(a, call(a))
+
+
+def test_c15_c16_exact_scope_and_headers(routes):
+    for action, caller, scope, body in (
+            ('catalog', 'onboarding', 'ouf.semantic.row-model.read', None),
+            ('assess', 'onboarding', 'ouf.semantic.row-model.assess', ASSESSMENT),
+            ('csv-evidence', 'semantic', 'ouf.onboarding.row-model.evidence.read', v2.request('csv-evidence')['body']),
+            ('codelist', 'onboarding', 'ouf.semantic.row-model.assess', v2.request('codelist')['body'])):
+        route = routes[1]['row-model-' + action]
+        def call(token=scope, doc=body, **kw):
+            kw.setdefault('source', body.get('sourceId', SOURCE['sourceId']) if body else None)
+            return service(route, caller, token, doc, **kw)
+        call()
+        for extra in (' other', ' ' + scope):
+            with pytest.raises(Denied):
+                call(token=scope + extra)
+        for headers in ({'Idempotency-Key': 'x'}, {'Accept': ['one', 'two']}):
+            with pytest.raises(Denied):
+                call(headers=headers)
+        if body:
+            with pytest.raises(Denied):
+                call(doc=dict(body, extra=1))
+        else:
+            with pytest.raises(Denied):
+                call(doc={})
+    with pytest.raises(Denied):
+        service(routes[1]['row-model-assess'], 'onboarding', 'ouf.semantic.row-model.assess',
+                ASSESSMENT, source='other')
+
+
+def delegated(route, cap, args, *, context=None, source=SOURCE['sourceId'], scope=None, padding=0,
+              maximum=65536, request_hash=None, **kw):
+    read = cap in ('ouf.semantic.consultation.read', CSV_READ, 'ouf.source.api.read')
+    body = envelope()
+    body.update(Owner='semantic' if cap.startswith('ouf.semantic.') else 'onboarding',
+                GatewayBindingRef='capability://' + cap, CapabilityID=cap, Arguments=args,
+                IdempotencyKey=args.get('commandKey', gw.uid()), OperationClass='READ' if read else 'COMMAND',
+                RequestHash=request_hash or v2.H(args)[7:], MaxResultBytes=maximum)
+    body['Identity']['TenantID'] = TENANT
+    if context is not None:
+        body['TableContext'] = context
+    required = DISCOVERY if cap.startswith(DISCOVERY + '.') else cap
+    headers = {'X-OUF-Delegation': proof(dict(human(), tenant_id=TENANT, scope=scope or required)),
+               'X-Correlation-ID': body['CorrelationID'], 'X-Tool-Attempt-ID': body['AttemptID'],
+               'Idempotency-Key': body['IdempotencyKey']}
+    kw.setdefault('raw', json.dumps(body, indent=1).encode().ljust(padding))
+    return service(route, 'mcp', required, body, source=source, headers=headers, **kw)
+
+
+@pytest.mark.parametrize('action,cap,args,context', [
+    ('create', 'ouf.managed-source.onboarding.create',
+     dict(assetId=gw.uid(), unitProfileRef=UNIT, commandKey=gw.uid(), contract=CSV['contract']), None),
+    ('managed-review-prepare', REVIEW,
+     dict(sourceId=SOURCE['sourceId'], onboardingVersionId=gw.uid(), expectedVersion=1, commandKey=gw.uid(),
+          unitProfileRef=UNIT, rowModelBinding=dict(contract=CSV['contract'], batchId=gw.BATCH,
+                                                   analysisId=MODEL['analysisId'])), None),
+    ('propose', REVIEW, PROPOSAL, None),
+    ('read', CSV_READ, dict(batchId=gw.BATCH, analysisId=MODEL['analysisId'], practiceRef=MODEL['practiceRef'],
+                            contract=CSV['contract'], unitProfileRef=UNIT, view='ROW_MODEL'), None),
+    ('reconcile', CSV_READ, dict(batchId=gw.BATCH, analysisId=MODEL['analysisId'], operation='PROPOSE',
+                                  commandKey=PROPOSAL['commandKey'], requestHash=v2.H(PROPOSAL)), None),
+    ('discovery-assess', 'ouf.' + ASSESS, ARGS, CONTEXT),
+    ('adopt', DISCOVERY + '.adopt', dict(assessRef=gw.uid(), analysisId=gw.BATCH, commandKey=gw.uid()),
+     dict(profileDigest=PROFILE['profileDigest'], catalogHash=CATALOG, rowClassRef=ROW)),
+    ('get', 'ouf.semantic.consultation.read', dict(semanticId=ROW, revisionId=gw.uid(), publicationSetId=gw.uid()), None),
+])
+def test_d147_private_csv_dispatch(routes, action, cap, args, context):
+    route = routes[1]['row-model-' + action]
+    sent = delegated(route, cap, args, context=context, source=None)
+    assert parse(sent.body)['Arguments'] == args
+    with pytest.raises(Denied):
+        delegated(route, cap, args, context=context, source='')
+    required = DISCOVERY if cap.startswith(DISCOVERY + '.') else cap
+    for bad in (dict(scope=None), dict(scope=required + ' ' + required), dict(scope=required + ' extra'),
+                dict(scope='other'), dict(aud='other'), dict(tenant_id=gw.uid()), dict(sub=None),
+                dict(azp=route['labels']['ouf-semantic-workload']), dict(client_id='other'), dict(exp=1000)):
+        with pytest.raises(Denied):
+            delegated(route, cap, args, context=context, source=None, token=bad)
+    with pytest.raises(Denied):
+        delegated(route, cap, args, context=context, source=None, certificate='semantic')
+
+
+@pytest.mark.parametrize('action,caller', [('pin', 'mcp'), ('pin', 'semantic'), ('source', 'mcp')])
+def test_d147_get_identity(routes, action, caller):
+    route = routes[1]['row-model-' + action]
+    headers = {'X-OUF-Delegation': proof(dict(human(), tenant_id=TENANT, scope=PIN_READ))} if caller == 'mcp' else {}
+    for bad in (dict(token=dict(scope=PIN_READ + ' extra')), dict(token=dict(scope=PIN_READ + ' ' + PIN_READ)),
+                dict(token=dict(scope=None)), dict(token=dict(aud='other')), dict(token=dict(tenant_id=None)),
+                dict(token=dict(client_id='other')), dict(token=dict(azp=route['labels']['ouf-onboarding-workload'])),
+                dict(mtls=False), dict(certificate='onboarding'), dict(token=dict(exp=1000))):
+        with pytest.raises(Denied):
+            service(route, caller, PIN_READ, uri=route['uri'] + SELECTORS, headers=headers, source=None, **bad)
+
+
+def test_d147_api_dispatch_still_needs_source(routes):
+    intent = v2.vector('intento')
+    proposal = intent['propose']
+    common = dict(batchId=proposal['batchId'], analysisId=proposal['analysisId'], unitProfileRef=gw.UNIT)
+    intent.update(project=dict(common, expectedVersion=0),
+                  read=dict(common, practiceRef=proposal['practiceRef'], contract=CSV['contract'], view='ROW_MODEL'))
+    for action, args in intent.items():
+        route = routes[1]['row-model-' + action]
+        cap = 'ouf.source.api.' + ('prepare' if action in ('project', 'propose') else 'read')
+        delegated(route, cap, args, scope=v2.RIGHTS)
+        with pytest.raises(Denied):
+            delegated(route, cap, args, scope=v2.RIGHTS, source=None)
+        with pytest.raises(Denied):
+            delegated(route, cap, args, scope=v2.RIGHTS, token=dict(scope=cap + ' extra'))
+
+
+def test_c10_adopt_and_published(routes):
+    route = routes[1]['row-model-adopt']
+    assert route['plugins']['proxy-rewrite']['uri'] == '/api/semantic/v1/proposal-commands/adopt'
+    args = dict(assessRef=gw.uid(), analysisId=gw.BATCH, commandKey=gw.uid())
+    context = dict(profileDigest=PROFILE['profileDigest'], catalogHash=CATALOG, rowClassRef=ROW)
+    cap = DISCOVERY + '.adopt'
+    engine = delegated(route, cap, args, context=context)
+    receipt = verify_binding(engine.headers[b'x-ouf-semantic-proposal-receipt'].decode(), gw.OWNER_KEY.encode(),
+                             'ouf-semantic-proposal-owner-v1', 'invalid')
+    assert receipt['bodyHash'] == digest(engine.body)
+    with pytest.raises(Denied, match='400'):
+        delegated(route, cap, args, context=context, request_hash=v2.H([args, context])[7:])
+    for invalid, ctx in ((args, None), (args, dict(context, extra=True)), (dict(args, **context), None)):
+        with pytest.raises(Denied):
+            delegated(route, cap, invalid, context=ctx)
+    get = routes[1]['row-model-get']
+    assert get['plugins']['proxy-rewrite']['uri'] == '/api/internal/v1/semantic/consultation/get'
+    ref = dict(semanticId=ROW, revisionId=gw.uid(), publicationSetId=gw.uid())
+    delegated(get, 'ouf.semantic.consultation.read', ref)
+    with pytest.raises(Denied):
+        delegated(get, 'ouf.semantic.consultation.read', dict(ref, extra=1))
+
+
+def test_create_and_propose_csv(routes):
+    create = routes[1]['row-model-create']
+    assert create['plugins']['proxy-rewrite']['uri'] == '/api/internal/v1/onboarding/managed-file-mcp/create'
+    args = dict(assetId=gw.uid(), unitProfileRef=UNIT, commandKey=gw.uid(), contract=CSV['contract'])
+    delegated(create, 'ouf.managed-source.onboarding.create', args)
+    route = routes[1]['row-model-propose']
+    sent = delegated(route, REVIEW, PROPOSAL, padding=2**21)
+    receipt = verify_binding(sent.headers[b'x-ouf-source-api-receipt'].decode(), gw.OWNER_KEY.encode(),
+                             'ouf-source-api-owner-v1', 'bad')
+    assert receipt['bodyHash'] == digest(sent.body) and receipt['capability'] == REVIEW
+    for changes in (dict(padding=2**21+1), dict(scope='ouf.source.api.prepare'), dict(source='wrong'),
+                    dict(certificate='semantic')):
+        with pytest.raises(Denied):
+            delegated(route, REVIEW, PROPOSAL, **changes)
+    for basis in (CSV, dict(BASIS, tenant='other'), dict(BASIS, source=dict(SOURCE, mode='SCHEMA')),
+                  dict(BASIS, grant={}), dict(BASIS, plan=dict(BASIS['plan'], extra='x'))):
+        with pytest.raises(Denied):
+            delegated(route, REVIEW, dict(PROPOSAL, basis=basis))
+    assert 'row-model-create' not in routes[0]
+    assert 'row-model-pin' not in routes[0]
+
+
+def test_outage_restart_revocation_and_historical_binding(routes):
+    peers = Peers()
+    peers.start(routes)
+    peers.outage = True
+    peers.dispatch(CLASS, CLASSES, 503)
+    assert len(peers.calls) == 1
+    peers.now += 3 * 3600_000
+    peers.outage = False
+    peers.restart()
+    peers.dispatch(CLASS, CLASSES)
+    peers.view.update(state='REVOKED', version=2)
+    peers.restart()
+    peers.dispatch(ASSESS, ARGS, 403, tableContext=CONTEXT)
+    assert len(peers.sent) == 1
+    assert peers.request('read', peers.read)['state'] == 'REVOKED'
+    peers.view['expiresAtMs'] += 1000
+    peers.request('read', peers.read, 502)
+    peers.view['expiresAtMs'] -= 1000
+    del peers.view['tableDiscoveryVersion']
+    peers.request('read', peers.read, 502)
+    # A compact start from the historical listener never conveyed six rights.
+    plan = dict(peers.plan, unitProfileRef=dict(gw.UNIT, unitRef='table:0'))
+    old = gw.Peers(plan, enabled=False)
+    signed = gw.sign(routes, plan, enabled=False)
+    pending = old.request('prepare', dict(startProof=signed))
+    active = old.request('issue', dict(mandateRef=pending['mandateRef'], startBinding=pending['startBinding'],
+                                       commandKey=plan['commandKey'], generation=1, analysisId=gw.BATCH,
+                                       policyEpoch=gw.EPOCH, startProof=signed))
+    old.settings.row_model_enabled = True
+    old.restart()
+    old.request('dispatch', dict(mandateRef=active['mandateRef'], mandateBinding=active['mandateBinding'],
+                                 generation=1, analysisId=gw.BATCH, operation=CLASS, arguments=CLASSES,
+                                 attemptId=gw.uid(), correlationId=gw.uid()), 403)
+
+
+def test_container_has_worker_schemas():
+    root = Path(__file__).resolve().parents[1]
+    for action in ('request', 'assess', 'row-classes'):
+        name = f'schemas/semantic-table-{action}-v1.json'
+        assert (root / name).is_file()
+        assert name in (root / 'deploy/authority/Dockerfile').read_text()
+        assert '!' + name in (root / 'deploy/authority/Dockerfile.dockerignore').read_text()
+
+
+def test_strict_json_and_callback_matrix(routes):
+    result = {k: v for k, v in CSV['result'].items() if k != 'approval'}
+    manifest = v2.vector('catalogo')
+    attest = dict(MODEL, model=dict(BASIS, result=result), manifest=manifest, generation='generation')
+    changed = dict(eventId=gw.uid(), catalog=CSV['catalog'], generation='generation')
+    for name, body, scope in [('attest', attest, 'ouf.onboarding.row-model.attest'),
+                              ('catalog-changed', changed, 'ouf.onboarding.row-model.invalidate')]:
+        route = routes[1]['row-model-' + name]
+        service(route, 'semantic', scope, body)
+        for kw in (dict(certificate='onboarding'), dict(headers={'Idempotency-Key': 'x'}),
+                   dict(raw=b'{"generation":"x",' + wire(body)[1:])):
+            with pytest.raises(Denied):
+                service(route, 'semantic', scope, body, **kw)
+    for name in ('ingestion-mapping-compatibility', 'udp-mapping-compatibility'):
+        with pytest.raises(Denied):
+            v2.forward(routes, name, headers={'Idempotency-Key': gw.uid()}, **v2.request(name))
+    route = routes[1]['row-model-assess']
+    for raw in (wire(ASSESSMENT).replace(b'"expectedVersion":2', b'"expectedVersion":2.0'),
+                wire(ASSESSMENT).replace(b'"expectedVersion":2', b'"expectedVersion":9007199254740992'),
+                wire(ASSESSMENT).replace(b'"expectedVersion":2', b'"expectedVersion":1,"expectedVersion":2')):
+        with pytest.raises(Denied):
+            service(route, 'onboarding', 'ouf.semantic.row-model.assess', ASSESSMENT, raw=raw)
+
+
+def test_closed_headers_and_unchanged_api_limit(routes):
+    catalog = routes[1]['row-model-catalog']
+    sent = service(catalog, 'onboarding', 'ouf.semantic.row-model.read',
+                   headers={'X-Extra': 'drop', 'Accept': 'application/json', 'X-Correlation-ID': 'flow'})
+    assert sent.headers.keys() == {b'authorization', b'accept', b'x-correlation-id'}
+    args = v2.vector('intento')['propose']
+    route = routes[1]['row-model-propose']
+    delegated(route, 'ouf.source.api.prepare', args, padding=65536)
+    with pytest.raises(Denied):
+        delegated(route, 'ouf.source.api.prepare', args, padding=65537)
+    with pytest.raises(Denied):
+        delegated(route, 'ouf.source.api.prepare', PROPOSAL)
+    with pytest.raises(Denied):
+        delegated(route, REVIEW, args)
+    body = delegated(route, REVIEW, PROPOSAL).body
+    duplicate = body.replace(b'"basis":', b'"basis":{},"basis":')
+    assert duplicate != body
+    with pytest.raises(Denied):
+        delegated(route, REVIEW, PROPOSAL, raw=duplicate)
+
+
+def test_discovery_limits_untrusted_fields_and_inactive_start(routes):
+    peers = Peers()
+    with pytest.raises(Denied):
+        gw.sign(routes, peers.plan, claims=dict(human(), scope=DISCOVERY, auth_time=970))
+    peers.start(routes)
+    for count, status in ((512, 200), (513, 400)):
+        columns = [dict(COLUMN, ordinal=i, name=str(i)) for i in range(count)]
+        sample = dict(CLASSES, profileSummary=dict(rowCount=2, columns=columns))
+        if status == 200:
+            assert table_arguments(CLASS, sample, None, dict(peers.plan, analysisId=gw.BATCH,
+                                   schemaHash=PROFILE['schemaHash'])) == v2.H(sample)[7:]
+        else:
+            peers.dispatch(CLASS, sample, status)
+    peers.dispatch(ASSESS, dict(ARGS, expectedRevision=1.0), 400, tableContext=CONTEXT)
+    peers.dispatch(CLASS, dict(CLASSES, hints=[{'unknown': 1}]), 400)
+    assert not peers.sent
+
+@pytest.mark.parametrize('enabled,sha', [
+    (False, 'd4c8a21790d73d0ed48fcf542717b5144df3f091a733c2314bf650daba25f0b5'),
+    (True, 'ca7576afbf5541c0bcf0089e1cb5df68033e04547747a72504e6548e619f804b'),
+])
+def test_pre_csv_bundle_bytes(tmp_path, enabled, sha):
+    gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
+                include_source_api_conversation=True, include_row_model=enabled)
+    assert digest((tmp_path / 'bundle.json').read_bytes()) == sha
+
+
+@pytest.mark.parametrize('where', ['hints', 'path', 'rowClass', 'column', 'target', 'counts', 'intent'])
+def test_semantic_boundaries(where):
+    binding = dict(analysisId=gw.BATCH, unitProfileRef=UNIT, schemaHash=PROFILE['schemaHash'])
+    def validate(bad):
+        ctx = None
+        if where in ('column', 'hints'):
+            op, args = CLASS, copy.deepcopy(CLASSES)
+            args['hints'] = ['x'] * (8 + int(bad and where == 'hints'))
+            if bad and where == 'column':
+                args['profileSummary']['columns'][0]['dataType'] = 'OTHER'
+        elif where in ('rowClass', 'intent'):
+            op, args = REMOTE, dict(REQUEST, rowClass='x' * (512 + int(bad and where == 'rowClass')))
+            if bad and where == 'intent':
+                args['intent'] = '   '
+        else:
+            op, args = ASSESS, copy.deepcopy(ARGS)
+            target = dict(TARGET, invalidCount=2 + int(bad and where == 'counts'))
+            if bad and where == 'target':
+                target['dataType'] = 'OTHER'
+            ctx = dict(CONTEXT, targetProfile=target, targetContextDigest=v2.H(target)[7:])
+            args['target']['path'] = ['urn:p'] * (8 + int(bad and where == 'path'))
+        return table_arguments(op, args, ctx, binding)
+    assert validate(False)
+    with pytest.raises(BatchDenied):
+        validate(True)
+
+
+def test_terms(routes):
+    route = routes[1]['row-model-terms']
+    assert route['uri'] == '/api/internal/v1/semantic/row-model/terms'
+    scope = 'ouf.semantic.row-model.read'
+    terms = [f'urn:t:{i:03}' for i in range(512)]
+    doc = dict(catalog=CSV['catalog'], generation='test', terms=terms)
+    def call(body=doc, token=scope, **kw):
+        return service(route, 'onboarding', token, body, source=None, **kw)
+    assert json.loads(call().body) == doc
+    call(dict(doc, terms=['urn:\U00010000', 'urn:\ue000']))
+    for bad in ([], terms[::-1], ['urn:a']*2, ['relative'], terms + ['urn:z'],
+                ['urn:' + 'x'*2045], ['urn:\ue000', 'urn:\U00010000']):
+        with pytest.raises(Denied):
+            call(dict(doc, terms=bad))
+    for kw in (dict(token=scope+' extra'), dict(headers={'Idempotency-Key': 'x'}),
+               dict(body=dict(doc, unknown=1)), dict(certificate='mcp')):
+        with pytest.raises(Denied):
+            call(**kw)
+
+
+def test_csv_reads(routes):
+    read = dict(batchId=gw.BATCH, analysisId=MODEL['analysisId'], practiceRef=MODEL['practiceRef'],
+                contract=CSV['contract'], unitProfileRef=UNIT, view='ROW_MODEL')
+    lookup = dict(batchId=gw.BATCH, analysisId=MODEL['analysisId'], operation='PROPOSE',
+                  commandKey=PROPOSAL['commandKey'], requestHash=v2.H(PROPOSAL))
+    for action, args in [('read', read), ('reconcile', lookup)]:
+        route = routes[1]['row-model-' + action]
+        sent = delegated(route, CSV_READ, args, maximum=2**21, padding=65536)
+        receipt = verify_binding(sent.headers[b'x-ouf-source-api-receipt'].decode(), gw.OWNER_KEY.encode(),
+                                 'ouf-source-api-owner-v1', 'invalid')
+        assert receipt['capability'] == CSV_READ and receipt['bodyHash'] == digest(sent.body)
+        assert parse(sent.body)['Arguments'] == args
+        for changes in (dict(maximum=2**21+1), dict(scope='ouf.source.api.read'), dict(source=' '),
+                        dict(padding=65537), dict(certificate='semantic')):
+            with pytest.raises(Denied):
+                delegated(route, CSV_READ, args, **changes)
+        invalid = dict(args, unitProfileRef=gw.UNIT) if action == 'read' else dict(args, operation='PROJECT')
+        for bad in (invalid, dict(args, extra=True)):
+            with pytest.raises(Denied):
+                delegated(route, CSV_READ, bad)
+    with pytest.raises(Denied):
+        delegated(routes[1]['row-model-read'], 'ouf.source.api.read', read)
+
+
+def test_human_assess(routes):
+    route = routes[1]['row-model-discovery-assess']
+    assert route['uri'] == '/internal/capabilities/v1/execute/semantic/discovery/assess'
+    cap = 'ouf.' + ASSESS
+    sent = delegated(route, cap, ARGS, context=CONTEXT, maximum=131072)
+    receipt = verify_binding(sent.headers[b'x-ouf-semantic-discovery-receipt'].decode(), gw.OWNER_KEY.encode(),
+                             'ouf-semantic-discovery-owner-v1', 'invalid')
+    assert receipt['bodyHash'] == digest(sent.body) and receipt['capability'] == cap
+    assert receipt['path'] == route['plugins']['proxy-rewrite']['uri'] == '/api/internal/v1/semantic/discovery/assess'
+    assert parse(sent.body)['RequestHash'] == v2.H(ARGS)[7:]
+    with pytest.raises(Denied, match='400'):
+        delegated(route, cap, ARGS, context=CONTEXT, request_hash=v2.H([ARGS, CONTEXT])[7:])
+    bad = dict(TARGET, invalidCount=3)
+    for context in (None, dict(CONTEXT, extra=True), dict(CONTEXT, targetContextDigest='0'*64),
+                    dict(CONTEXT, targetProfile=bad, targetContextDigest=v2.H(bad)[7:])):
+        with pytest.raises(Denied):
+            delegated(route, cap, ARGS, context=context)
+    for kw in (dict(certificate='semantic'), dict(scope=SEARCH), dict(source=' ')):
+        with pytest.raises(Denied):
+            delegated(route, cap, ARGS, context=CONTEXT, **kw)
+
+
+def test_csv_dynamic_column_keys(routes):
+    route = routes[1]['row-model-propose']
+    proposal = copy.deepcopy(PROPOSAL)
+    source = proposal['basis']['source']
+    for name in ('url', 'origin', 'headers', 'token'):
+        source['projection']['header'].append(name)
+        for part in ('projection', 'observed'):
+            columns = source[part]['columns']
+            columns[name] = next(iter(columns.values())).copy()
+    schema_hash = v2.H({k: source[k] for k in ('schemaVersion', 'projection')})
+    source['schemaHash'] = source['unitProfileRef']['schemaHash'] = schema_hash
+    delegated(route, REVIEW, proposal)
+    source['projection']['columns']['url']['description'] = 'Bearer synthetic'
+    with pytest.raises(Denied) as err:
+        delegated(route, REVIEW, proposal)
+    assert err.value.response_status == 422
+
+
+def test_v1_only_d129(tmp_path_factory):
+    from tools.analysis_batch_protocol import OPERATIONS
+    routes = (None, gw.release_routes(tmp_path_factory, True, conversation=False))
+    plan = dict(mode='BATCH_V1', commandKey=gw.uid(), unitProfileRef=dict(gw.UNIT, unitRef='table:0'),
+                tableDiscoveryVersion=1, assetId=gw.uid())
+    peers = gw.Peers(plan)
+    signed = gw.sign(routes, plan, claims=dict(human(), scope=DISCOVERY, tenant_id=gw.TENANT, auth_time=970))
+    pending = peers.request('prepare', dict(startProof=signed))
+    assert 'tableMandate' not in peers.api.verify(pending['startBinding'], gw.START_BINDING)
+    issue = dict(mandateRef=pending['mandateRef'], startBinding=pending['startBinding'], generation=1,
+                 commandKey=plan['commandKey'], analysisId=gw.BATCH, policyEpoch=gw.EPOCH)
+    active = peers.request('issue', dict(issue, startProof=signed))
+    assert 'tableDiscoveryVersion' not in active
+    peers.restart()
+    assert peers.request('issue', issue) == active
+    assert set(OPERATIONS) == {'semantic.search.batch', REMOTE, 'semantic.discovery.status',
+                               'semantic.discovery.candidates'}
+    legacy = Peers(v2_enabled=False)
+    legacy.start(routes)
+    legacy.restart()
+    legacy.dispatch('semantic.search.batch', BATCH)
+    legacy.dispatch(REMOTE, dict(QUERY, idempotencyKey=REQUEST['idempotencyKey']))
+    legacy.saved = dict(discoveryArgumentsHash=legacy.queries[-1]['argumentsHash'],
+                        discoveryBinding=legacy.last_headers[DISCOVERY_BINDING_HEADER.lower()])
+    for name in ('status', 'candidates'):
+        legacy.dispatch('semantic.discovery.' + name, dict(requestId=legacy.remote))
+    assert [q['operation'] for action, q in legacy.calls if action == 'admit'] == list(OPERATIONS)
+    for op in (CLASS, ASSESS):
+        peers.request('dispatch', dict(mandateRef=active['mandateRef'], mandateBinding=active['mandateBinding'],
+                      generation=1, analysisId=gw.BATCH, operation=op, arguments=CLASSES,
+                      attemptId=gw.uid(), correlationId=gw.uid(), **({'tableContext': CONTEXT} if op == ASSESS else {})), 403)
+
+
+def test_incomplete_or_legacy_peers_are_denied(routes):
+    peers = Peers()
+    peers.start(routes)
+    peers.request('issue', dict(peers.issue, tableDiscoveryVersion=1), 400)
+    peers.omit_work = True
+    peers.dispatch(CLASS, CLASSES, 503)
+    peers.dispatch(ASSESS, ARGS, 503, tableContext=CONTEXT)
+    peers.dispatch('semantic.search.batch', BATCH, 503)
+    assert not peers.sent
+
+
+def test_missing_discriminator_on_issue(routes):
+    peers = Peers()
+    send = peers.post
+
+    def old_view(*args, **kwargs):
+        status, raw, headers = send(*args, **kwargs)
+        view = parse(raw)
+        view.pop('tableDiscoveryVersion', None)
+        return status, wire(view), headers
+
+    peers.api.authorization.post = old_view
+    peers.start(routes, status=502)
+
+
+def test_v2_off_after_prepare(routes):
+    peers = Peers()
+    peers.start(routes)
+    peers.settings.row_model_v2_enabled = False
+    peers.restart()
+    peers.dispatch(CLASS, CLASSES, 403)
+    assert not peers.sent
+
+
+def test_old_signed_proof_cannot_upgrade_during_rollout(routes):
+    peers = Peers()
+    signed = gw.sign(routes, peers.plan, enabled=False, claims=dict(human(), scope=SCOPES, auth_time=970))
+    pending = peers.request('prepare', dict(startProof=signed))
+    assert 'tableMandate' not in peers.api.verify(pending['startBinding'], gw.START_BINDING)
+
+
+def test_listener_context_without_sockets(monkeypatch):
+    from unittest.mock import Mock
+    from tools import analysis_batch_service as service
+
+    config = dict(contract='ouf.analysis.batch.installation.v2', installationId='fixture', issuer=gw.ISSUER,
+                  audience=gw.AUDIENCE, workload=gw.MCP, authorization={}, rights={}, semantic={}, mcpState={},
+                  clockSkewMs=500, timeoutSeconds=3, readinessSeconds=10, maxResultBytes=65536, dispatchCapacity=2,
+                  listen=dict(host='fixture', port=8443, caFile='', certFile='', keyFile='',
+                              mcpCertSha256='a'*64, humanRelayCertSha256='b'*64), rowModelEnabled=True)
+    for name in ('Authorization', 'HTTPS', 'tls_context'):
+        monkeypatch.setattr(service, name, Mock())
+    monkeypatch.setattr(service, 'credential', lambda _, key, env: digest(key.encode()))
+    monkeypatch.setattr(service, 'Listener', lambda address, api, *args: api)
+    for flags, enabled in (({}, False), (dict(rowModelV2Enabled=False), False), (dict(rowModelV2Enabled=True), True)):
+        api, interval = service.application(dict(config, **flags))
+        assert interval == 10 and api.config.row_model_v2_enabled is enabled
+    with pytest.raises(ValueError, match='rowModelV2Enabled'):
+        service.application(dict(config, rowModelV2Enabled=1))
+
+
+def test_utf8_and_historical_fingerprints():
+    from tools.analysis_batch_protocol import arguments
+    query = dict(QUERY, intent='Identit\u00e0 Citt\u00e0 \u00e8 \U0001f600', idempotencyKey=REQUEST['idempotencyKey'])
+    assert arguments(REMOTE, query) == digest(wire(query)) != v2.H(query)[7:]
+    extended = dict(query, rowClass=ROW)
+    assert table_arguments(REMOTE, extended, None, {}) == v2.H(extended)[7:] != digest(wire(extended))
+
+
+@pytest.mark.parametrize('action', ['admit', 'expire'])
+def test_authority_view_must_keep_table_version(routes, action):
+    peers = Peers()
+    peers.start(routes)
+    del peers.view['tableDiscoveryVersion']
+    if action == 'admit':
+        peers.dispatch(CLASS, CLASSES, 502)
+    else:
+        peers.phase = 'CANCELLED'
+        peers.request('expire', dict(peers.read, expectedVersion=1), 502)
+    assert not peers.sent
+
+
+def test_csv_lost_response_preserves_proposal_identity(routes):
+    # The Gateway cannot infer a practice from the reconciliation query.
+    # RowCsvPractice resolves the pair, then verifies the stored revision.
+    proposed = delegated(routes[1]['row-model-propose'], REVIEW, PROPOSAL)
+    saved = parse(proposed.body)['Arguments']
+    query = dict(operation='PROPOSE', analysisId=saved['analysisId'], batchId=saved['batchId'],
+                 commandKey=saved['commandKey'], requestHash=v2.H(saved))
+
+    def reconcile(**changes):
+        request = dict(query, **changes)
+        sent = delegated(routes[1]['row-model-reconcile'], CSV_READ, request,
+                         maximum=2**21)
+        args = parse(sent.body)['Arguments']
+        assert exact(args, 'operation analysisId batchId commandKey requestHash')
+        assert args == request
+        if any(args[k] != saved[k] for k in ('batchId', 'analysisId')):
+            raise PermissionError
+        if args['commandKey'] != saved['commandKey']:
+            return dict(status='UNKNOWN', requestHash=args['requestHash'])
+        if args['requestHash'] != v2.H(saved):
+            raise ValueError('IDEMPOTENCY_KEY_REUSE')
+        return dict(status='SUCCEEDED', state='VERIFYING', practiceRef=saved['practiceRef'],
+                    version=saved['expectedVersion'], requestHash=args['requestHash'])
+
+    first = reconcile()
+    assert first['status'] == 'SUCCEEDED' and reconcile() == first
+    assert reconcile(commandKey=gw.uid())['status'] == 'UNKNOWN'
+    with pytest.raises(ValueError, match='IDEMPOTENCY_KEY_REUSE'):
+        reconcile(requestHash=v2.H(['PROPOSE', saved]))
+    with pytest.raises(PermissionError):
+        reconcile(analysisId=gw.uid())
+    with pytest.raises(Denied):
+        reconcile(practiceRef=saved['practiceRef'])
+
+
+def test_interactive_unicode_and_closed_context(routes):
+    route = routes[1]['row-model-discovery-assess']
+    cap = 'ouf.' + ASSESS
+    subject = 'urn:example:Citt\u00e0\U0001f600'
+    target = dict(TARGET, subjectRef=subject)
+    ctx = dict(CONTEXT, targetProfile=target, targetContextDigest=v2.H(target)[7:], rowClassRef=subject)
+    args = dict(ARGS, target=dict(ARGS['target'], subjectRef=subject, path=['urn:example:a'] * 8))
+    sent = delegated(route, cap, args, context=ctx)
+    assert parse(sent.body)['TableContext'] == ctx
+    for changes in (dict(path=['urn:example:a'] * 9), dict(ordinal=1), dict(extra=True)):
+        with pytest.raises(Denied):
+            delegated(route, cap, dict(args, target=dict(args['target'], **changes)), context=ctx)
+    for field in ('Arguments', 'TableContext'):
+        key = ('"' + field + '":').encode()
+        raw = sent.body.replace(key, key + b'{},' + key)
+        assert raw != sent.body
+        with pytest.raises(Denied, match='400'):
+            delegated(route, cap, args, context=ctx, raw=raw)

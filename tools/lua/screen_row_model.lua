@@ -55,8 +55,51 @@ local digest = der and require('resty.openssl.digest').new('sha256')
 local hash = digest and digest:final(der)
 if not hash or certs[require('resty.string').to_hex(hash)] ~= client then return ngx.exit(403) end
 local action = labels['ouf-action']
+-- BEGIN CSV
+if not text(claims.sub) or claims.sub:find('^%s*$') then return ngx.exit(403) end
+local scope = labels['ouf-table-scope']
+if labels['ouf-csv-scope'] or scope then
+    local body = require('apisix.core').request.get_body(route.plugins['client-control'].max_body_size)
+    if not body then return ngx.exit(413) end
+    local envelope = cjson.decode(body)
+    if type(envelope) ~= 'table' or type(envelope.Arguments) ~= 'table' then return ngx.exit(400) end
+    local args = envelope.Arguments
+    if route.name == 'row-model-managed-review-prepare' and claims.source_id ~= nil
+        and args.sourceId ~= claims.source_id then return ngx.exit(403) end
+    if not scope and envelope.CapabilityID == labels['ouf-csv-scope'] then
+        if route.name == 'row-model-propose' then
+            local model = args.basis
+            if type(model) ~= 'table' or type(model.source) ~= 'table'
+                or type(model.source.unitProfileRef) ~= 'table' or model.source.mode ~= 'CSV'
+                or model.source.unitProfileRef.unitRef ~= 'table:0' then return ngx.exit(400) end
+            if model.tenant ~= claims.tenant_id
+                or (claims.source_id ~= nil and model.source.sourceId ~= claims.source_id)
+                or model.analysisId ~= args.analysisId then return ngx.exit(403) end
+        end
+        ctx.ouf_csv = true
+    elseif #body > 65536 then return ngx.exit(413) end
+    if (scope or ctx.ouf_csv) and not unique_members(cjson, body, nil, true) then return ngx.exit(400) end
+    if (scope or ctx.ouf_csv) and envelope.OperationClass == 'COMMAND'
+        and route.name ~= 'row-model-discovery-assess'
+        and args.commandKey ~= envelope.IdempotencyKey then return ngx.exit(409) end
+end
+if not labels['ouf-caller'] then
+    local required = scope or (ctx.ouf_csv and labels['ouf-csv-scope']) or labels['ouf-api-scope']
+    if not text(required) or claims.scope ~= required then return ngx.exit(403) end
+end
+-- D-147. Only the closed private table bindings and CSV branches may omit
+-- the claim. Access checks the validated model on the two mixed services.
+local draft = scope or ctx.ouf_csv or action == 'pin' or action == 'source'
+    or action == 'csv-evidence' or action == 'codelist' or action == 'assess' or action == 'attest'
+if action ~= 'catalog' and action ~= 'terms' and action ~= 'catalog-changed'
+    and (not draft or claims.source_id ~= nil) and
+--[[ LEGACY
 if action ~= 'catalog' and action ~= 'catalog-changed' and
+--]]
+-- END CSV
     (not text(claims.source_id) or claims.source_id:find('%s')) then return ngx.exit(403) end
+-- BEGIN CSV
+--[[ LEGACY
 if not action and route.name == 'row-model-managed-review-prepare' then
     local body = require('apisix.core').request.get_body(route.plugins['client-control'].max_body_size)
     if not body then return ngx.exit(413) end
@@ -64,3 +107,5 @@ if not action and route.name == 'row-model-managed-review-prepare' then
     if type(envelope) ~= 'table' or type(envelope.Arguments) ~= 'table'
         or envelope.Arguments.sourceId ~= claims.source_id then return ngx.exit(403) end
 end
+--]]
+-- END CSV

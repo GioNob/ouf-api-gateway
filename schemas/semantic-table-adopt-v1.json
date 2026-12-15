@@ -1,0 +1,65 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "Arguments",
+    "TableContext"
+  ],
+  "properties": {
+    "Arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assessRef",
+        "analysisId",
+        "commandKey"
+      ],
+      "properties": {
+        "assessRef": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+          "maxLength": 36
+        },
+        "analysisId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "commandKey": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+          "maxLength": 36
+        }
+      }
+    },
+    "TableContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profileDigest",
+        "catalogHash",
+        "rowClassRef"
+      ],
+      "properties": {
+        "profileDigest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "catalogHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "rowClassRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "\\S"
+        }
+      }
+    }
+  }
+}

@@ -2,6 +2,7 @@
 import copy
 import json
 
+from tools.csv_lua import lua_source
 from tools.delegation_functions import ROOT as LUA, operational_source
 from tools.materialize_operational_execute import CAPABILITIES, dispatch_schema
 from tools.mcp_dispatch_contract import EXECUTE_PATH, capability_contracts, envelope_refs
@@ -47,7 +48,7 @@ def declarations():
     return result
 
 
-def arguments(capability):
+def arguments(capability, *, csv=False):
     if capability in PRODUCERS:
         if capability in capability_contracts():
             raise ValueError('producer acquired a tool declaration; review the owner contract: ' + capability)
@@ -60,13 +61,32 @@ def arguments(capability):
                 value['pattern'] = NONZERO_UUID
     elif capability == SEARCH:
         fields['type']['pattern'] = r'^[^*%\x00-\x1f]+$'
+        if csv:
+            branches = search_schema()['properties']['Arguments']['oneOf']
+            return {'oneOf': [envelope_refs(schema), branches[1]]}
     elif capability in ('ouf.operations.summary', HISTORY):
         # Same bounded timestamp accepted by the deployed producer facade and the installed history route.
         fields['since'].update(pattern=r'^.+T.+(Z|[+-][0-9]{2}:[0-9]{2})$', maxLength=100)
     return envelope_refs(schema)
 
 
-def mediation(cap, owner, path, scope):
+def search_schema():
+    return json.loads((LUA.parents[1] / 'schemas/mcp-gateway-object-search-dispatch-v1.json').read_bytes())
+
+
+def csv_search_plugins(plugins):
+    # The stock validator rewrites the request. Run its schema check on
+    # original bytes in the access signer, reserving the other hook for UDP.
+    plugins['request-validation']['_meta'] = {'disable': True}
+    plugins['client-control'] = {'max_body_size': 65536}
+    plugins['serverless-pre-function'] = {'phase': 'body_filter', 'functions': [
+        lua_source('source_api_json.lua', csv=True) + '\n' + lua_source('filter_csv_search.lua')]}
+    plugins['response-rewrite'] = {'vars': [['ouf_csv_search', '==', '1']],
+                                   'headers': {'remove': ['Content-Length', 'ETag'],
+                                               'set': {'Cache-Control': 'no-store'}}}
+
+
+def mediation(cap, owner, path, scope, *, csv=False):
     constants = {}
     owner_key = None
     if cap in CAPABILITIES:
@@ -102,7 +122,9 @@ def mediation(cap, owner, path, scope):
     elif cap == SEARCH:
         profile = 'udp-search-execute-v1'
         owner_key = 'gateway.udpReadOwnerKeyEnv'
-        source = (LUA / 'execute_object_search.lua').read_text()
+        source = lua_source('execute_object_search.lua', csv=csv)
+        if csv:
+            source = lua_source('source_api_json.lua', csv=True) + '\n' + source
     else:
         profile = 'status-execute-v1'
         source = (LUA / 'execute_status.lua').read_text()
@@ -122,7 +144,7 @@ def mediation(cap, owner, path, scope):
     return profile, owner_key, '\n'.join(lines)
 
 
-def materialize(runtime, generic, route_resource, installation):
+def materialize(runtime, generic, route_resource, installation, *, csv=False):
     from tools.apisix_request_schema import dispatch_validation
 
     resources = []
@@ -184,14 +206,16 @@ def materialize(runtime, generic, route_resource, installation):
             fields['MaxResultBytes']['maximum'] = 524288
         if cap in (RELATED, EXPLAIN):
             fields['MaxResultBytes']['maximum'] = manifest[cap]['baseCostEnvelope']['hardMaxResultBytes']
-        fields['Arguments'] = arguments(cap)
+        fields['Arguments'] = arguments(cap, csv=csv)
         plugins['request-validation'] = dispatch_validation(schema, policy['maxRequestBytes'])
         plugins['request-id'] = binding['plugins']['request-id']
         plugins['proxy-rewrite']['uri'] = path
         plugins['openid-connect']['claim_validator']['issuer'] = {'valid_issuers': [installation('gateway.issuerUrl')]}
         quota = 'gateway.rateLimits.readOperationsMcp.'
         plugins['limit-count'].update(count=installation(quota + 'count'), time_window=installation(quota + 'timeWindowSeconds'))
-        profile, owner_key, post = mediation(cap, owner, path, scope)
+        profile, owner_key, post = mediation(cap, owner, path, scope, csv=csv)
+        if csv and cap == SEARCH:
+            csv_search_plugins(plugins)
         plugins['serverless-post-function']['functions'] = [post]
         route['labels'].update({'ouf-exposure': 'internal', 'ouf-mediation': profile,
                                 'ouf-audience': installation('gateway.requiredAudience'),

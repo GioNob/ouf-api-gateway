@@ -49,8 +49,8 @@ def test_profiles_and_anonymous_status(profiles, tmp_path_factory):
     with pytest.raises(ValueError, match='requires'):
         gw.release_routes(tmp_path_factory, False, exchange=True)
     assert gw.digest(MANIFEST.read_bytes()) == '9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee'
-    assert all(dual[k] == off[k] for k in off)
-    for profile, count, key in zip(profiles, [0, 0, 7, 24, 42], [False, True, True, False, True]):
+    assert {k for k in off if dual[k] != off[k]} == {'execute-urban-object-search'}
+    for profile, count, key in zip(profiles, [0, 0, 7, 31, 56], [False, True, True, False, True]):
         rows = [r for k, r in profile.items() if k.startswith('row-model-')]
         assert len(rows) == count
         endpoint = profile['public-mcp-endpoint']
@@ -69,7 +69,13 @@ def test_profiles_and_anonymous_status(profiles, tmp_path_factory):
             assert r['upstream']['upstream_host'] != r['host']
     assert batch[RAW_ID] == dual[RAW_ID] == signed[RAW_ID]
     assert [r['id'] for r in staged.values() if r.get('uri') == staged[RAW_ID]['uri']] == [RAW_ID]
-    assert signed['public-mcp-endpoint'] == staged['public-mcp-endpoint']
+    # The dual signer alone can grant a fresh table start.
+    endpoint = 'public-mcp-endpoint'
+    hook = staged[endpoint]['plugins']['serverless-post-function']['functions'][1]
+    assert 'tableMandate=table_mandate' in hook
+    before = deepcopy(staged[endpoint])
+    before['plugins']['serverless-post-function']['functions'][1] = signed[endpoint]['plugins']['serverless-post-function']['functions'][1]
+    assert before == signed[endpoint]
     unsigned = gw.release_routes(tmp_path_factory, False, False, v2=True, batch=False, exchange=True)
     assert unsigned.keys() == staged.keys()
     assert unsigned['public-mcp-endpoint'] == off['public-mcp-endpoint']
@@ -157,13 +163,21 @@ def vectors(name='row-model-exchange'):
 
 
 def test_channels(profiles):
-    assert len(profiles[-1].keys() - profiles[3].keys()) == 18
+    assert len(profiles[-1].keys() - profiles[3].keys()) == 25
     assert_channels(profiles[-1])
 
 
 def assert_channels(profile):
     expected = vectors()['channels']
     routes = [r for k, r in profile.items() if k.startswith('row-model-') or k == RAW_ID]
+    # The frozen wave-4 vector predates the private CSV extensions.
+    additions = {'row-model-pin', 'row-model-source', 'row-model-terms', 'row-model-discovery-assess',
+                 'row-model-create', 'row-model-adopt', 'row-model-get',
+                 'row-model-lot-grant', 'row-model-lot-preflight', 'row-model-udp-installed-authorization',
+                 'row-model-udp-installed-onboarding', 'row-model-udp-lot-head-onboarding',
+                 'row-model-udp-lot-head-authorization', 'row-model-udp-lot-head-ingestion'}
+    assert additions <= {r['id'] for r in routes}
+    routes = [r for r in routes if r['id'] not in additions]
     assert len(routes) == len(expected) == 43
     for channel in expected:
         uri = channel['uri'].replace('{sourceId}/active', '*').replace('{handoffId}', '*')
@@ -174,7 +188,8 @@ def assert_channels(profile):
         gw.assert_private_host(route)
         assert route['upstream']['retries'] == 0 and route['upstream']['scheme'] == 'https'
         assert plugins['response-rewrite'] == {'headers': {'set': {'Cache-Control': 'no-store'}}}
-        assert plugins['client-control']['max_body_size'] == channel['maxRequestBytes']
+        proposal = route['id'] == 'row-model-propose'
+        assert plugins['client-control']['max_body_size'] == (2**21 if proposal else channel['maxRequestBytes'])
         assert not any('grant' in key.lower() for key in labels)
         guards = ''.join(plugins[phase]['functions'][0] for phase in
                          ('serverless-pre-function', 'serverless-post-function'))
@@ -185,7 +200,8 @@ def assert_channels(profile):
         with pytest.raises(Denied, match='400'):
             gw.mediate(route, workload(), None, {'Content-Type': ['application/json']*2})
         if channel['caller'] == 'mcp+HUMAN':
-            fields = plugins['request-validation']['body_schema']['properties']
+            schema = plugins['request-validation']['body_schema']
+            fields = (schema['oneOf'][0] if 'ouf-csv-scope' in labels else schema)['properties']
             assert fields['CapabilityID']['const'] == channel['scope']
             assert labels['ouf-mcp-workload'] == gw.MCP and 'ouf-delegation-key-env' in labels
             assert ([labels['ouf-original-scope']] if 'ouf-original-scope' in labels else []) == channel.get('alsoRequire', [])
@@ -696,7 +712,8 @@ def test_independent_authorities(profiles, tmp_path, recipient):
     assert result['duplicate'] and result['bodyHash'] == prior['bodyHash']
 
 
-def test_raw_receipt_transport(profiles):
+@pytest.fixture
+def raw_upload(profiles):
     route = profiles[-1][RAW_ID]
     raw = vectors('lot-control')['raw']
     doc, headers = raw['request'], raw['headers']
@@ -710,8 +727,39 @@ def test_raw_receipt_transport(profiles):
         assert engine.headers[b'x-ouf-tenant-id'].decode() == token['tenant_id']
         return engine.headers.get(b'x-ouf-lake-receipt')
 
+    return raw, token, upload
+
+
+@pytest.mark.parametrize('object_id', ['sha256:example', 'sha256:' + '7' * 64])
+def test_raw_api_object_id_is_opaque(raw_upload, object_id):
+    raw, token, upload = raw_upload
+    body = dict(raw['request'], sourceObjectId=object_id)
+    assert object_id != 'sha256:' + body['idempotencyKey'][4:]
+    assert upload(body) == b'ouf.raw-receipt.v2'
+    assert upload(body, claims=dict(token, ouf_source_mode='SCHEMA')) == b'ouf.raw-receipt.v2'
+    assert upload(body, h={**raw['headers'], 'X-OUF-Source-Mode': 'CSV'}) == b'ouf.raw-receipt.v2'
+    assert upload(dict(body, idempotencyKey='opaque'), h={'Idempotency-Key': 'opaque'}) is None
+
+
+def test_raw_signed_csv_requires_technical_id(raw_upload):
+    raw, token, upload = raw_upload
+    csv = dict(token, ouf_source_mode='CSV')
+    assert upload(claims=csv) == b'ouf.raw-receipt.v2'
+    for object_id in (v2.H('other'), 'r7'):
+        body = dict(raw['request'], sourceObjectId=object_id)
+        assert upload(body) == b'ouf.raw-receipt.v2'
+        with pytest.raises(Denied, match='400'):
+            upload(body, claims=csv)
+    with pytest.raises(Denied, match='400'):
+        upload(dict(raw['request'], idempotencyKey='opaque'), h={'Idempotency-Key': 'opaque'}, claims=csv)
+
+
+def test_raw_receipt_transport(raw_upload):
+    raw, token, upload = raw_upload
+    doc, headers = raw['request'], raw['headers']
     assert upload() == b'ouf.raw-receipt.v2'
-    assert upload(h={'Idempotency-Key': doc['idempotencyKey']}) is None
+    with pytest.raises(Denied):
+        upload(h={'Idempotency-Key': doc['idempotencyKey']})
     for changes in (dict(azp='other'), dict(scope='other'), dict(client_id='wrong'), dict(source_id='other'),
                     dict(source_id=None), dict(ouf_actor_type='HUMAN')):
         with pytest.raises(Denied):
@@ -720,8 +768,12 @@ def test_raw_receipt_transport(profiles):
                   {'X-OUF-Lake-Receipt': ['ouf.raw-receipt.v2']*2}, {'X-OUF-File-Hash': doc['contentHash']}):
         with pytest.raises(Denied):
             upload(h={**headers, **extra})
-    with pytest.raises(Denied):
-        upload(body=dict(doc, zone='other'))
+    for change in (dict(zone='other'), dict(unknown=True)):
+        with pytest.raises(Denied):
+            upload(body=dict(doc, **change))
+    for key in ('opaque', 'raw:short', 'raw:' + 'g' * 64):
+        with pytest.raises(Denied, match='400'):
+            upload(dict(doc, idempotencyKey=key), h={**headers, 'Idempotency-Key': key})
     # Fill the encoded JSON envelope, not the decoded RAW object.
     limit = 10 * 1024 * 1024
     capacity = (limit - len(gw.wire(dict(doc, contentBase64='')))) // 4 * 3
@@ -755,8 +807,9 @@ def test_lot_headers_and_conclusions(profiles):
         with pytest.raises(Denied):
             v2.forward(profile, 'lot-handoffs', doc, headers={**headers, **extra})
     csv = lot['csvRows'][0]
-    payload = dict(lotOccurrence=csv['lotOccurrence'], sourceIdentity=dict(sourceId=csv['lot']['scope']['sourceId']))
-    csv_doc = dict(doc, lot=csv['lot'], payload=payload, item=dict(doc['item'], handoffId=gw.uid(),
+    payload = dict(lotOccurrence=csv['lotOccurrence'], handoffId=gw.uid(), sourceIdentity=dict(
+        sourceId=csv['lot']['scope']['sourceId'], sourceObjectId=csv['sourceObjectId']))
+    csv_doc = dict(doc, lot=csv['lot'], payload=payload, item=dict(doc['item'], handoffId=payload['handoffId'],
                    sourceObjectId=csv['sourceObjectId'], payloadHash=v2.H(payload)))
     csv_headers = dict(lot['csvHeaders'], **{'Idempotency-Key': 'handoff:' + csv['sourceObjectId'][7:]})
     claims = dict(source_id=csv['lot']['scope']['sourceId'])
@@ -765,6 +818,9 @@ def test_lot_headers_and_conclusions(profiles):
     for bad in (None, 'bad', [lot['asset']['fileHash']]*2):
         with pytest.raises(Denied):
             v2.forward(profile, 'lot-handoffs', csv_doc, claims=claims, headers={**csv_headers, 'X-OUF-File-Hash': bad})
+    for key in ('handoff:' + '0'*64, payload['handoffId']):
+        with pytest.raises(Denied):
+            v2.forward(profile, 'lot-handoffs', csv_doc, claims=claims, headers={**csv_headers, 'Idempotency-Key': key})
     outcome = lot['outcomeExchange']['body']
     for action in ('udp-lot-outcomes', 'onboarding-lot-outcomes'):
         sent = v2.forward(profile, action, outcome)
@@ -830,8 +886,23 @@ def test_install_proofs_and_csv_ths(profiles):
     native = doc['evidence']['nativeDecision']
     approval.update({field: native[field] for field in ('decisionId', 'configurationHash')})
     del approval['version']
+    # Contract vector for convention 20. The legacy producer lacks this proof.
+    asset = vectors('lot-control')['asset']
+    doc['asset'] = dict(asset, rowGroups=[row['lotOccurrence']['group'] for row in vectors('lot-control')['csvRows']])
+    source = doc['evidence']['model']['source']
+    source.update(unitProfileRef=asset['unitProfileRef'], observed=dict(
+        fileHash=asset['fileHash'], rowCount=len(asset['rowHashes'])))
+    doc['mapping']['source']['unitProfileRef'] = asset['unitProfileRef']
     for action in ('udp-mapping-compatibility', 'ingestion-mapping-compatibility'):
         v2.forward((None, profile), action, doc)
+        for bad in (None, asset, dict(doc['asset'], rowGroups=[])):
+            changed = deepcopy(doc)
+            if bad is None:
+                del changed['asset']
+            else:
+                changed['asset'] = bad
+            with pytest.raises(Denied):
+                v2.forward((None, profile), action, changed)
         for changes in (dict(version=1), dict(decisionId=gw.uid()), dict(configurationHash=v2.H('other'))):
             changed = deepcopy(doc)
             changed['evidence']['thsApproval'].update(changes)
@@ -841,7 +912,9 @@ def test_install_proofs_and_csv_ths(profiles):
     command['candidate'] = doc
     with pytest.raises(Denied):
         control(profile, 'udp-onboarding-install', command)
-    control(profile, 'udp-onboarding-install', dict(command, asset=vectors('lot-control')['asset']))
+    control(profile, 'udp-onboarding-install', dict(command, asset=doc['asset']))
+    with pytest.raises(Denied):
+        control(profile, 'udp-onboarding-install', dict(command, asset=dict(doc['asset'], rowGroups=['other']*2)))
 
 
 def test_decision_shape_and_opaque_lookup(profiles):

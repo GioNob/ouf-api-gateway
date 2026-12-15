@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from tools.apisix_request_schema import dispatch_validation
+from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS
 from tools.release_family_source_api import conversation_resources, lua_dispatch, lua_screen, resources as fetch_resources
 
@@ -46,7 +47,19 @@ SELECTORS = {
     'publication-active': '^' + PUBLICATIONS + r'[A-Za-z0-9_.:-]{1,160}/active$',
     'handoff-read': '^' + INTERNAL + r'handoffs/api:[0-9a-f]{64}$',
 }
+CSV_PREPARE = 'ouf.managed-source.onboarding.review.prepare'
+CSV_READ = 'ouf.managed-source.onboarding.read'
+CSV_LIMIT = 2 * 1024 * 1024
+PRIVATE_EXECUTE = {
+    'create': ('mcp-managed-file-create', 'ouf-onboarding', 'ouf.managed-source.onboarding.create'),
+    'discovery-assess': ('mcp-semantic-discovery-request', 'ouf-semantic-registry', 'ouf.semantic.discovery'),
+    'adopt': ('mcp-semantic-discovery-adopt', 'ouf-semantic-registry', 'ouf.semantic.discovery'),
+    'get': ('mcp-semantic-get', 'ouf-semantic-registry', 'ouf.semantic.consultation.read'),
+}
 V2_ROUTES = {
+    'pin': ('GET', ONBOARDING + 'pin', 'ouf-onboarding', 'mcp-or-semantic', 'ouf.onboarding.row-model.pin.read'),
+    'source': ('GET', ONBOARDING + 'source', 'ouf-onboarding', 'mcp', 'ouf.onboarding.row-model.pin.read'),
+    'terms': ('POST', SEMANTIC + 'terms', 'ouf-semantic-registry', 'onboarding', 'ouf.semantic.row-model.read'),
     # method, exact path, backend, admitted caller, scope
     'codelist': ('POST', SEMANTIC + 'codelist', 'ouf-semantic-registry', 'onboarding',
                  'ouf.semantic.row-model.assess'),
@@ -87,6 +100,13 @@ UDP = 'ouf-udp-object-resolution'
 RAW_ID = 'r4a-udp-runtime-lake-write'
 
 
+def csv_asset():
+    unit = closed(profileId=UUID, profileVersion=COUNTER, unitRef={'const': 'table:0'}, schemaHash=HASH)
+    return closed(fileHash=HASH, unitProfileRef=unit,
+                  rowHashes={'type': 'array', 'items': HASH, 'maxItems': 10000},
+                  rowGroups={'type': 'array', 'items': {'type': 'string', 'pattern': r'\S'}, 'maxItems': 10000})
+
+
 def candidate_schema(install=False):
     document = {'type': 'object', 'minProperties': 1}
     approval = dict(channel={'const': 'THS'}, decisionId=UUID, configurationHash=HASH, receiptRef=REF)
@@ -100,7 +120,10 @@ def candidate_schema(install=False):
                        configurationHash=HASH, configRevision=COUNTER, bundleHash=HASH,
                        compatible={'const': True}, expiresAt=TIMESTAMP)
         evidence['attestations'] = {'type': 'array', 'minItems': 2, 'maxItems': 2, 'items': proof}
-    return closed(publication=document, mapping=document, evidence=closed(**evidence))
+    candidate = closed(publication=document, mapping=document, evidence=closed(**evidence))
+    # Required only for CSV. The Lua guard binds this to the actual mapping mode.
+    candidate['properties']['asset'] = csv_asset()
+    return candidate
 
 
 def exchange_resources():
@@ -122,9 +145,7 @@ def exchange_resources():
                 controls.append((f'{recipient}-{producer}-{kind}', f'{recipient}/row-model/{producer}/{kind}',
                                  service, producer, f'ouf.{recipient}.{producer}.{kind}.write', schema))
     install = closed(**common, candidate=candidate_schema(install=True))
-    unit = closed(profileId=UUID, profileVersion=COUNTER, unitRef={'const': 'table:0'}, schemaHash=HASH)
-    install['properties']['asset'] = closed(fileHash=HASH, unitProfileRef=unit,
-                                            rowHashes={'type': 'array', 'items': HASH, 'maxItems': 10000})
+    install['properties']['asset'] = csv_asset()
     conclusion = closed(**common, ingestionRunId=UUID, handoffId={'type': 'string', 'pattern': '^api:[0-9a-f]{64}$'},
                         decisionRef=UUID, disposition={'enum': ['APPLIED', 'RETRY_AUTHORIZED', 'TERMINAL_DISCARD']},
                         occurrenceRef=REF, itemSha256=BATCH['batchId'])
@@ -141,6 +162,162 @@ def exchange_resources():
             f'ouf.{owner}.ingestion-decision.read'), None
 
 
+def csv_lot_resources():
+    """Five owner reads and two writes for a single CSV publication."""
+    identifier = {**UUID, 'not': {'enum': ['00000000-0000-0000-0000-000000000000']}}
+    ref = {'type': 'string', 'pattern': r'\S'}
+    instant = {**TIMESTAMP, 'pattern': r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$'}
+    yes = {'type': 'boolean', 'const': True}
+    index = {**COUNTER, 'minimum': 0}
+    identity = dict(tenant=identifier, sourceId=ref, bundleRef=ref)
+    scope = closed(**identity, typeCode=ref, bundleVersion=ref)
+    query = closed(**identity, candidateHash=HASH, attestationRef=identifier)
+    head = closed(scope=scope, partitionKey=ref)
+    for role in ('onboarding', 'authorization', 'ingestion'):
+        if role != 'ingestion':
+            yield f'udp-installed-{role}', (
+                'POST', INTERNAL + 'udp/mapping-compatibility/installed/' + role.upper(), UDP, role,
+                f'ouf.udp.lot.{role}.installed.read'), query
+        yield f'udp-lot-head-{role}', (
+            'POST', INTERNAL + 'udp/lot-head/' + role.upper(), UDP, role, f'ouf.udp.lot.{role}.head.read'), head
+
+    preflight = closed(scope=scope, withdrawalSequence=index, expiresAt=instant, attestationExpiresAt=instant,
+                       bundleHash=HASH, generation=ref, reserved=yes, policyVerified=yes, historyVerified=yes,
+                       newPractice=yes, candidateHash=HASH, evidenceHash=HASH, onboardingClient=ref,
+                       gatewayCertificateSha256=HASH)
+    yield 'lot-preflight', ('POST', INTERNAL + 'ingestion/lot-preflights', 'ouf-ingestion-runtime',
+                            'onboarding', 'ouf.ingestion.lot-preflight.write'), preflight
+
+    def nullable(field):
+        return {'oneOf': [field, {'type': 'null'}]}
+
+    lot = closed(scope=scope, bundleHash=HASH, revision=COUNTER, partitionKey=ref, lotId=identifier,
+                 ingestionRunId=identifier, sequenceNo=COUNTER, baseVisibleHash=nullable(HASH))
+    base = closed(scope=scope, partitionKey=ref, sequenceNo=index, lotId=nullable(identifier),
+                  ingestionRunId=nullable(identifier), outcomeHash=nullable(HASH), visibleHash=nullable(HASH))
+    grant_request = closed(publicationId=identifier, lot=lot, base=base, commandHash=HASH)
+    yield 'lot-grant', ('POST', INTERNAL + 'onboarding/lot-grants', 'ouf-onboarding',
+                        'ingestion', 'ouf.onboarding.lot-grant.request'), grant_request
+
+
+def lot_scope_guard(*, fetch=False):
+    """Compare the resolved fetch binding with the CSV lot scopes before forwarding."""
+    scopes = {spec[-1] for _, spec, _ in csv_lot_resources()}
+    scopes.update(spec[-1] for action, spec, _ in exchange_resources() if action.endswith('-ingestion-decision'))
+    reserved = ', '.join(f'[{json.dumps(scope)}]=true' for scope in sorted(scopes))
+    binding = "route.plugins['openid-connect'].required_scopes[1]" if fetch else "route.labels['ouf-fetch-scope']"
+    return f"""return function(conf, ctx)
+    local route = ctx.matched_route.value
+    local fetch = {binding}
+    local reserved = {{{reserved}}}
+    if type(fetch) ~= 'string' or #fetch == 0 or #fetch > 4096 or fetch:find('[%s%c]') or reserved[fetch] then
+        return ngx.exit(503)
+    end
+end"""
+
+
+def model_schema(*, basis, csv_only=False):
+    """Project the canonical model without changing its local reference root."""
+    document = json.loads((LUA.parents[1] / 'contracts/ouf.row-model.v2/ouf.row-model.v2.schema.json').read_bytes())
+    definitions = document['$defs']
+    definitions.pop('referenceCase')  # Test wrapper points at the standalone schema root.
+    v2 = document['oneOf'][1]
+    if basis:
+        for branch in (v2, definitions['v1']):
+            branch['required'].remove('result')
+            del branch['properties']['result']
+    if csv_only:
+        definitions.pop('v1')
+        definitions['source']['properties']['mode'] = {'const': 'CSV'}
+        definitions['unitProfileRef']['properties']['unitRef'] = {'const': 'table:0'}
+        return v2, definitions
+    return {'oneOf': document['oneOf']}, definitions
+
+
+def semantic_schemas():
+    common = dict(practiceRef=UUID, analysisId=UUID, expectedVersion=COUNTER)
+    basis, basis_defs = model_schema(basis=True)
+    model, model_defs = model_schema(basis=False)
+    manifest = closed(version=REF, publicationSetId=UUID, turtle={'type': 'string'},
+                      valueMaps={'type': 'array', 'items': {'$ref': '#/$defs/valueMap'}})
+    return {
+        'assess': {**closed(**common, basis=basis), '$defs': basis_defs},
+        'attest': {**closed(**common, model=model, manifest=manifest, generation=REF), '$defs': model_defs},
+        'catalog-changed': closed(eventId=UUID, catalog=closed(version=REF, publicationSetId=UUID, hash=HASH),
+                                  generation=REF),
+    }
+
+
+def proposal_validation(api):
+    csv = copy.deepcopy(api)
+    fields = csv['properties']
+    fields['CapabilityID'] = {'const': CSV_PREPARE}
+    fields['GatewayBindingRef'] = {'const': 'capability://' + CSV_PREPARE}
+    basis, definitions = model_schema(basis=True, csv_only=True)
+    fields['Arguments'] = closed(**BATCH, practiceRef=UUID, expectedVersion=COUNTER, commandKey=UUID, basis=basis)
+    return dispatch_validation({'oneOf': [api, csv], '$defs': definitions}, CSV_LIMIT)
+
+
+def csv_read_validation(api, action):
+    csv = copy.deepcopy(api)
+    fields = csv['properties']
+    fields['CapabilityID'] = {'const': CSV_READ}
+    fields['GatewayBindingRef'] = {'const': 'capability://' + CSV_READ}
+    fields['MaxResultBytes']['maximum'] = CSV_LIMIT
+    if action == 'read':
+        fields['Arguments'] = fields['Arguments']['oneOf'][1]
+        fields['Arguments']['properties']['unitProfileRef']['properties']['unitRef'] = {'const': 'table:0'}
+    else:
+        # The owner resolves the opaque pair to a CSV practice and matches the
+        # original command and hash. MCP's deterministic CSV keys are UUIDv5.
+        fields['Arguments'] = closed(**BATCH, operation={'const': 'PROPOSE'}, commandKey=UUID, requestHash=HASH)
+    return dispatch_validation({'oneOf': [api, csv]}, 65536)
+
+
+def assessment_signer(source):
+    # Reuse the authenticated discovery transport and owner key. Only the closed
+    # table schema and HUMAN scope are applicable here, never a requestId.
+    start = 'local operations = {request='
+    end = 'local headers = ngx.req.get_headers()'
+    if source.count(start) != 1 or source.count(end) != 1:
+        raise ValueError('unexpected discovery signer')
+    before, _, operations = source.partition(start)
+    _, _, after = operations.partition(end)
+    return before + '''local name = 'assess'
+if e.CapabilityID ~= 'ouf.semantic.discovery.assess' or e.Owner ~= 'semantic'
+    or e.GatewayBindingRef ~= 'capability://' .. e.CapabilityID or e.OperationClass ~= 'COMMAND'
+    or not scope_has(p.scope, 'ouf.semantic.discovery') then return fail(403) end
+''' + end + after
+
+
+def private_get_signer(source):
+    # The historic get signer also serves the old ouf.semantic.read scope.
+    # Specialize only this private route. Fail release on template drift.
+    legacy = "get={'ouf.semantic.consultation.read','READ','ouf.semantic.read'}"
+    if source.count(legacy) != 1 or "local READ_MODE = \"get\"" not in source:
+        raise ValueError('unexpected Semantic get signer')
+    return source.replace(legacy, "get={'ouf.semantic.consultation.read','READ'}")
+
+
+def private_arguments(action):
+    if action == 'create':
+        unit = copy.deepcopy(UNIT)
+        unit['properties']['unitRef'] = {'const': 'table:0'}
+        return {'Arguments': closed(contract={'const': 'ouf.row-model.v2'}, commandKey=UUID,
+                                    assetId=UUID, unitProfileRef=unit)}
+    if action == 'discovery-assess':
+        path = LUA.parents[1] / 'schemas/semantic-table-assess-v1.json'
+        cap = 'ouf.semantic.discovery.assess'
+        return {**json.loads(path.read_bytes())['properties'],
+                'CapabilityID': {'const': cap}, 'GatewayBindingRef': {'const': 'capability://' + cap},
+                'MaxResultBytes': {'type': 'integer', 'minimum': 1, 'maximum': 131072}}
+    if action == 'adopt':
+        path = LUA.parents[1] / 'schemas/semantic-table-adopt-v1.json'
+        return json.loads(path.read_bytes())['properties']
+    return {'Arguments': closed(semanticId={'type': 'string', 'pattern': r'\S', 'maxLength': 2048},
+                                revisionId=UUID, publicationSetId=UUID)}
+
+
 def v2_schemas():
     text = {'type': 'string', 'pattern': r'\S'}
     value = closed(code={'type': 'string'})
@@ -155,6 +332,9 @@ def v2_schemas():
     criterion = {'enum': ['NOTATION', 'LABEL', 'PAIR']}
     candidate = candidate_schema()
     return {
+        'terms': closed(catalog=closed(version=REF, publicationSetId=UUID, hash=HASH), generation=REF,
+                        terms={'type': 'array', 'minItems': 1, 'maxItems': 512, 'uniqueItems': True,
+                               'items': {'type': 'string', 'pattern': r'^[A-Za-z][A-Za-z0-9+.-]*:\S+$'}}),
         'codelist': closed(analysisId=UUID, sourceId=text, profileHash=HASH,
                            catalog=closed(version=text, publicationSetId=UUID, hash=HASH),
                            generation=text, field=text, propertyIri=text,
@@ -183,8 +363,8 @@ def managed_arguments(legacy):
                   unitProfileRef=unit, rowModelBinding=closed(contract={'const': 'ouf.row-model.v2'}, **BATCH))
 
 
-def lua_guard(*files):
-    source = '\n'.join((LUA / name).read_text(encoding='utf-8') for name in files)
+def lua_guard(*files, v2=True):
+    source = '\n'.join(lua_source(name, csv=v2) for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
@@ -215,20 +395,27 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
     extra = {}
     schemas = {}
     controls = set()
+    lots = set()
     if v2:
         read_v2 = copy.deepcopy(arguments['read'])
         fields = read_v2['properties']
         fields['contract'] = {'const': 'ouf.row-model.v2'}
         fields['unitProfileRef']['properties']['unitRef'] = {
-            'type': 'string', 'pattern': '^(table|collection):(0|[1-9][0-9]{0,3})$'}
+            'type': 'string', 'pattern': '^collection:(0|[1-9][0-9]{0,3})$'}
         arguments['read'] = {'oneOf': [arguments['read'], read_v2]}
         arguments['reconcile'] = {'oneOf': [
             closed(**BATCH, operation={'const': 'PROJECT'}, commandKey=UUID, requestHash=HASH),
             closed(**BATCH, operation={'const': 'PROPOSE'}, commandKey=UUID4, requestHash=HASH),
         ]}
         extra = V2_ROUTES.copy()
-        schemas = v2_schemas()
+        schemas = {**v2_schemas(), **semantic_schemas()}
+        for action in PRIVATE_EXECUTE:
+            arguments[action] = private_arguments(action)
         if exchange:
+            for action, spec, schema in csv_lot_resources():
+                lots.add(action)
+                extra[action] = spec
+                schemas[action] = schema
             for action, spec, schema in exchange_resources():
                 extra[action] = spec
                 if schema is not None:
@@ -237,23 +424,42 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
         review, = (r['body'] for r in resources if r['id'] == 'mcp-managed-file-review-prepare')
         legacy = review['plugins']['request-validation']['body_schema']['properties']['Arguments']
         arguments['managed-review-prepare'] = managed_arguments(legacy)
-    guard = lua_guard('delegation.lua', 'source_api_json.lua', 'admit_row_model_service.lua')
+    guard = lua_guard('delegation.lua', 'source_api_json.lua', 'admit_row_model_service.lua', v2=v2)
     for action in (*arguments, *SERVICES, *extra):
         route_id = 'row-model-' + action
-        if route_id == MANAGED_REVIEW:
-            route = copy.deepcopy(review)
+        if action in PRIVATE_EXECUTE or route_id == MANAGED_REVIEW:
+            template_id, backend, scope = PRIVATE_EXECUTE.get(
+                action, ('mcp-managed-file-review-prepare', 'ouf-onboarding', None))
+            template, = (r['body'] for r in resources if r['id'] == template_id)
+            route = copy.deepcopy(template)
             path = route['uri']
             route.update(host=fetch['body']['host'], priority=1)
             plugins = route['plugins']
             schema = plugins['request-validation']['body_schema']
-            schema['properties']['Arguments'] = arguments[action]
+            if scope:
+                route['labels']['ouf-table-scope'] = scope
+                plugins['openid-connect']['required_scopes'] = [scope]
+                schema['properties'].update(arguments[action])
+            else:
+                schema['properties']['Arguments'] = arguments[action]
+                route['labels']['ouf-table-scope'] = CSV_PREPARE
+                plugins['openid-connect']['required_scopes'] = [CSV_PREPARE]
+            if action == 'get':
+                signer, = plugins['serverless-post-function']['functions']
+                plugins['serverless-post-function']['functions'] = [private_get_signer(signer)]
+            if action == 'discovery-assess':
+                path = path.removesuffix('/request') + '/assess'
+                plugins['proxy-rewrite']['uri'] = '/api/internal/v1/semantic/discovery/assess'
+                signer, = plugins['serverless-post-function']['functions']
+                plugins['serverless-post-function']['functions'] = [assessment_signer(signer)]
+            if action in ('adopt', 'discovery-assess'):
+                schema['required'].append('TableContext')
             plugins['request-validation'] = dispatch_validation(schema, 65536)
-            plugins['client-control']['max_body_size'] = 65536
+            plugins['client-control'] = {'max_body_size': 65536}
             plugins['serverless-pre-function']['functions'].append(
                 lua_screen(schema['properties']['CapabilityID']['const']))
             plugins['serverless-post-function']['functions'].insert(
                 0, lua_guard('delegation.lua', 'restore_row_model_review.lua'))
-            backend = 'ouf-onboarding'
         elif action in arguments:
             # Keep the existing execute envelope, workload admission and byte-exact receipt.
             suffix = 'read' if action in ('read', 'reconcile') else 'prepare'
@@ -261,14 +467,24 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
             plugins = route['plugins']
             schema = plugins['request-validation']['body_schema']['properties']
             schema['Arguments'] = arguments[action]
+            if v2:
+                route['labels']['ouf-api-scope'] = schema['CapabilityID']['const']
             if v2 and action != 'read':
                 schema['MaxResultBytes']['maximum'] = 65536
             if action == 'reconcile':
                 route['labels']['ouf-original-scope'] = 'ouf.source.api.prepare'
+            if v2 and action == 'propose':
+                plugins['serverless-pre-function']['functions'] = [lua_screen(schema['CapabilityID']['const'], csv_proposal=True)]
+                route['labels']['ouf-csv-scope'] = CSV_PREPARE
+                plugins['request-validation'] = proposal_validation(plugins['request-validation']['body_schema'])
+                plugins['client-control']['max_body_size'] = CSV_LIMIT
+            elif v2 and action in ('read', 'reconcile'):
+                route['labels']['ouf-csv-scope'] = CSV_READ
+                plugins['request-validation'] = csv_read_validation(plugins['request-validation']['body_schema'], action)
             path = ONBOARDING + action
             plugins['serverless-post-function']['functions'] = [
                 lua_dispatch(INSTALLATION_LABELS, schema['CapabilityID']['const'], 'onboarding',
-                             schema['OperationClass']['const'], path)]
+                             schema['OperationClass']['const'], path, csv_branch=v2 and action in ('propose', 'read', 'reconcile'))]
             backend = 'ouf-onboarding'
         else:
             if action in extra:
@@ -285,7 +501,19 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
             plugins = route['plugins']
             plugins['openid-connect']['required_scopes'] = [scope]
             limit = 2 * 1024 * 1024
-            if caller == 'human':
+            lot_route = action in lots or action.endswith('-ingestion-decision')
+            if lot_route:
+                route['labels']['ouf-fetch-scope'] = installation('gateway.sourceApi.fetchScope')
+                if backend == 'ouf-onboarding':
+                    route['labels']['ouf-owner-response-limit'] = str(1024 * 1024)
+                if method == 'GET':
+                    limit = 0
+                elif backend == UDP:
+                    limit = 4096
+                else:
+                    route['labels']['ouf-exchange'] = 'lot-write'
+                    limit = 65536
+            elif caller == 'human':
                 route['desc'] = installation('gateway.rowModel.semanticOriginUrl')
                 route['labels']['ouf-xsrf-cookie'] = '__Host-OUF-SEM-XSRF'
                 limit = 8192
@@ -299,23 +527,33 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
                 limit = 0
             elif v2 and action in ('catalog-changed', 'csv-evidence'):
                 limit = 65536
-            if action == 'csv-evidence':
+            if action in ('csv-evidence', 'source'):
                 route['labels']['ouf-owner-response-limit'] = str(2 * 1024 * 1024)
             plugins['client-control']['max_body_size'] = limit
             if action in schemas:
                 plugins['request-validation'] = dispatch_validation(schemas[action], limit)
-            plugins['serverless-post-function']['functions'] = [guard]
+            functions = [lot_scope_guard()] if lot_route else []
+            functions.append(guard)
+            if action in ('pin', 'source'):
+                # Use the same delegation and owner MAC domains as the private POSTs.
+                template = templates['mcp-source-api-read']['labels']
+                route['labels'].update({name: template[name] for name in INSTALLATION_LABELS.values()})
+                functions.append(lua_dispatch(INSTALLATION_LABELS, scope, 'onboarding', 'GET', path,
+                                              csv_branch=True))
+            if action in lots:
+                functions.append(lua_guard('delegation.lua', 'admit_csv_lot.lua'))
+            plugins['serverless-post-function']['functions'] = functions
         route.update(name=route_id, uri=path)
         route['labels'].update(workloads)
         route['labels'].update({'ouf-exposure': 'internal', 'ouf-mediation': 'row-model-v2' if v2 else 'row-model-v1'})
         if action in SELECTORS:
             # Preserve the selected identifier. A literal wildcard must never reach the owner.
             route.update(priority=1, vars=[['uri', '~~', SELECTORS[action]]])
-        elif route_id != MANAGED_REVIEW:
+        elif route_id != MANAGED_REVIEW and action not in PRIVATE_EXECUTE:
             plugins['proxy-rewrite'] = {'uri': path}
         if action == 'handoff-read':
             # R2B already accepts the same GET and api:<sha256> on the source
-            # host. Keep this binding stable even without the optional 18 routes.
+            # host. Keep this binding stable even without the optional exchange routes.
             route['host'] = installation('gateway.rowModel.exchangeHost')
             # Fail closed if the two installation hosts coincide.
             route['vars'].append(['host', '~=', fetch['body']['host']])
@@ -324,7 +562,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
                                       count=installation('gateway.rateLimits.rowModel.count'),
                                       time_window=installation('gateway.rateLimits.rowModel.timeWindowSeconds'))
         pre = plugins.setdefault('serverless-pre-function', {'phase': 'rewrite', 'functions': []})
-        pre['functions'].insert(0, lua_guard('delegation.lua', 'source_api_json.lua', 'screen_row_model.lua'))
+        pre['functions'].insert(0, lua_guard('delegation.lua', 'source_api_json.lua', 'screen_row_model.lua', v2=v2))
         if action in schemas:
             pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua'))
         upstream = route['upstream']

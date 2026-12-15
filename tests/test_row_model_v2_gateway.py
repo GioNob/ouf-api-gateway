@@ -57,12 +57,18 @@ def routes(tmp_path_factory, inventory):
     first = gw.release_routes(tmp_path_factory, True, conversation=False)
     staged = gw.release_routes(tmp_path_factory, False, conversation=False, v2=True)
     enabled = gw.release_routes(tmp_path_factory, True, conversation=False, v2=True)
-    new = {MANAGED} | {'row-model-' + name for name in (*BORDERS, 'catalog-changed-retry', 'reconcile')}
+    new = {MANAGED, 'row-model-pin', 'row-model-source', 'row-model-terms', 'row-model-discovery-assess',
+            'row-model-create', 'row-model-get', 'row-model-adopt'} | {'row-model-' + name for name in (*BORDERS, 'catalog-changed-retry', 'reconcile')}
     assert enabled.keys() - first.keys() == new
     assert not off.keys() & new
     for name in off:
+        if name == 'execute-urban-object-search':
+            assert staged[name] == enabled[name]
+            assert staged[name] != off[name] == first[name]
+            continue
         assert staged[name] == off[name]
-        assert enabled[name] == first[name]
+        if name != 'public-mcp-endpoint':
+            assert enabled[name] == first[name]
     for name in enabled.keys() - off.keys():
         assert enabled[name] == staged[name]
         assert enabled[name]['plugins']['response-rewrite']['headers']['set']['Cache-Control'] == 'no-store'
@@ -74,7 +80,7 @@ def routes(tmp_path_factory, inventory):
 def test_v2_only_has_no_signed_start_or_public_extension(tmp_path_factory, routes):
     baseline = gw.release_routes(tmp_path_factory, False, conversation=False, batch=False)
     private = gw.release_routes(tmp_path_factory, False, conversation=False, v2=True, batch=False)
-    assert {key: private[key] for key in baseline} == baseline
+    assert {key for key in baseline if private[key] != baseline[key]} == {'execute-urban-object-search'}
     for k in private.keys() - baseline.keys():
         gw.assert_private_host(private[k])
     assert sha256(MANIFEST.read_bytes()).hexdigest() == '9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee'
@@ -115,7 +121,8 @@ def test_csv_binding_and_owner_receipt(routes):
         headers = {'X-OUF-Delegation': proof + 'x' if corrupt else proof, 'X-OUF-Managed-File-Receipt': 'forged',
                    'X-Correlation-ID': body['CorrelationID'], 'Idempotency-Key': body['IdempotencyKey'],
                    'X-Tool-Attempt-ID': body['AttemptID']}
-        sent = gw.mediate(route, claims or dict(lua.workload(), source_id=source['sourceId']), body, headers, **options)
+        sent = gw.mediate(route, dict(claims or lua.workload(), source_id=source['sourceId'], scope=capability),
+                          body, headers, **options)
         receipt = gw.verify_binding(sent.headers[b'x-ouf-managed-file-receipt'].decode(), gw.OWNER_KEY.encode(),
                                     'ouf-managed-file-owner-v1', 'bad')
         assert receipt['path'] == route['plugins']['proxy-rewrite']['uri'] == ONB + 'managed-file-mcp/review-prepare'
@@ -239,9 +246,12 @@ def handoffs(name, outcome):
 def test_service_admission(routes, action):
     valid = request(action)
     forward(routes, action, **valid)
+    if action != 'csv-evidence':
+        with pytest.raises(lua.Denied):
+            forward(routes, action, **valid, claims={'source_id': None})
     for invalid in [dict(claims={'scope': RESOLVE + '.extra'}), dict(claims={'azp': gw.MCP}),
                     dict(claims={'client_id': gw.MCP}), dict(claims={'ouf_actor_type': 'HUMAN'}),
-                    dict(claims={'tenant_id': ''}), dict(claims={'source_id': None}), dict(certificate='mcp'), dict(mtls=False), dict(tls=False)]:
+                    dict(claims={'tenant_id': ''}), dict(claims={'source_id': ''}), dict(certificate='mcp'), dict(mtls=False), dict(tls=False)]:
         with pytest.raises(lua.Denied):
             forward(routes, action, **valid, **invalid)
     if 'body' in valid:
@@ -265,6 +275,44 @@ def test_service_admission(routes, action):
                 forward(routes, action, query=bad)
         with pytest.raises(lua.Denied):
             forward(routes, action, body={}, query=query)
+
+
+@pytest.mark.parametrize('action', ['assess', 'attest'])
+def test_d147_model_requires_csv_unit_or_source_claim(routes, action):
+    def send(model, claim=None):
+        body = dict(practiceRef=gw.uid(), analysisId=model['analysisId'], expectedVersion=1)
+        if action == 'assess':
+            body['basis'] = {k: v for k, v in model.items() if k != 'result'}
+        else:
+            result = {k: v for k, v in model['result'].items() if k != 'approval'}
+            body.update(model=dict(model, result=result), manifest=vector('catalogo'), generation='1')
+        return gw.service(routes, action, body, tenant_id=model['tenant'], source_id=claim)
+
+    api, csv_model = vector('casi-riferimento/prima')['model'], vector('esempi/liste')
+    source = csv_model['source']
+    assert send(api, api['source']['sourceId'])['analysisId'] == api['analysisId']
+    with pytest.raises(lua.Denied, match='403'):
+        send(api)
+    with pytest.raises(lua.Denied):
+        send(dict(csv_model, source=dict(source, unitProfileRef=gw.UNIT)))
+    with pytest.raises(lua.Denied):
+        send(csv_model, gw.uid())
+    with pytest.raises(lua.Denied):
+        send(csv_model, ' ')
+    assert send(csv_model)['analysisId'] == csv_model['analysisId']
+
+
+@pytest.mark.parametrize('action', ['csv-evidence', 'codelist'])
+def test_d147_opaque_profile_preserved_for_current_owner_decision(routes, action):
+    model = vector('esempi/liste')
+    body = request(action)['body']
+    if action == 'codelist':
+        body.update(analysisId=model['analysisId'], sourceId=model['source']['sourceId'],
+                    profileHash=H(model['source']), values=[dict(item, count=1) for item in body['values']])
+        with pytest.raises(lua.Denied):
+            forward(routes, action, body, claims=dict(source_id=gw.uid()))
+    sent = forward(routes, action, body, claims=dict(source_id=None, tenant_id=model['tenant']))
+    assert json.loads(sent.body) == body
 
 
 def test_same_contract_across_assess_attest_and_private_read(routes):
@@ -464,18 +512,20 @@ def test_resume_lists_and_comparison_from_another_chat(routes):
         model = vector('casi-riferimento/' + name)['model']
         read = dict(batchId=intent['batchId'], analysisId=model['analysisId'], practiceRef=intent['practiceRef'],
                     unitProfileRef=model['source']['unitProfileRef'], contract=model['contract'], view='ROW_MODEL')
+        source = model['source']
+        csv_source = source['sourceId'] if source['mode'] == 'CSV' else None
         for _ in range(2):
-            assert gw.delegated(routes, 'read', read, tenant=model['tenant']) == read
+            assert gw.delegated(routes, 'read', read, tenant=model['tenant'], csv_source=csv_source) == read
         leaves = model['plan']['leaves']
         if name == 'liste':
             assert {x['nativeList']['kind'] for x in leaves if 'nativeList' in x} == {'LIST', 'CONCEPT'}
             with pytest.raises(lua.Denied):
-                gw.delegated(routes, 'read', dict(read, contract='ouf.row-model.v1'))
+                gw.delegated(routes, 'read', dict(read, contract='ouf.row-model.v1'), csv_source=csv_source)
         else:
             changed = [[x['field'], x['alternatives'][0]] for x in leaves if x['alternatives']]
             assert H([model['result']['binding']['basisHash'], 0, changed]) == intent['readingHash']
         with pytest.raises(lua.Denied):
-            gw.delegated(routes, 'read', dict(read, view='COMPARE', offset=0))
+            gw.delegated(routes, 'read', dict(read, view='COMPARE', offset=0), csv_source=csv_source)
 
 
 def test_pair_and_scoped_resolution(routes):
@@ -556,7 +606,8 @@ def test_service_wire_limits_and_duplicate_members(routes):
             forward(routes, 'codelist', doc, raw=raw)
     for name in ('read', 'reconcile', 'project', 'propose'):
         plugins = routes[1]['row-model-' + name]['plugins']
-        assert plugins['client-control']['max_body_size'] == plugins['request-validation']['max_req_body_size'] == 65536
+        expected = 2**21 if name == 'propose' else 65536
+        assert plugins['client-control']['max_body_size'] == plugins['request-validation']['max_req_body_size'] == expected
     with pytest.raises(lua.Denied):
         forward(routes, 'handoff-outcomes', query=dict(request('handoff-outcomes')['query'], limit='0'))
 

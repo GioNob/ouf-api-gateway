@@ -93,7 +93,21 @@ if not text(client) or #client > 512 or not text(claims.sub) or #claims.sub > 51
     or not text(claims.tenant_id) or #claims.tenant_id > 512 or not text(claims.scope) then return fail(403) end
 local key = os.getenv(START_KEY_ENV)
 if type(key) ~= 'string' or #key ~= 64 or key:find('[^0-9a-fA-F]') then return fail(503) end
+-- BEGIN CSV
+-- Opt in on the signed proof too. A historical proof can outlive a rollout.
+local table_mandate
+if plan.tableDiscoveryVersion and plan.unitProfileRef.unitRef == 'table:0' then
+    if not unique_members(cjson, body, {tableDiscoveryVersion=true, profileVersion=true}) then
+        return fail(400)
+    end
+    if not scope_has(claims.scope, 'ouf.managed-source.preview') then return fail(403) end
+    table_mandate = true
+end
+-- END CSV
 local raw = cjson.encode({
+-- BEGIN CSV
+    tableMandate=table_mandate,
+-- END CSV
     v=1, installation=INSTALLATION, issuer=ISSUER, audience=AUDIENCE, workload=MCP_WORKLOAD,
     tenant=claims.tenant_id, subject=claims.sub, client=client, actor='HUMAN', scope=claims.scope,
     iat=now, exp=math.min(claims.exp, now+60), authTime=authenticated_at, plan=plan,

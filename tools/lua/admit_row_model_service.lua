@@ -35,7 +35,19 @@ else
     local client = claims.azp or claims.client_id
     if claims.ouf_actor_type ~= 'SERVICE' or not text(client)
         or (claims.client_id and claims.client_id ~= client) then return fail(403) end
+-- BEGIN CSV
+    if labels['ouf-mediation'] == 'row-model-v2' and claims.scope ~= labels['ouf-capability'] then
+        return fail(403)
+    end
+    if caller == 'mcp-or-semantic' then
+        if client ~= labels['ouf-mcp-workload'] and client ~= labels['ouf-semantic-workload'] then
+            return fail(403)
+        end
+    elseif caller == 'ingestion-or-udp' then
+--[[ LEGACY
     if caller == 'ingestion-or-udp' then
+--]]
+-- END CSV
         if client ~= labels['ouf-ingestion-workload'] and client ~= labels['ouf-udp-workload'] then
             return fail(403)
         end
@@ -62,6 +74,22 @@ elseif method == 'GET' and action ~= 'catalog' then
     local decision = action:match('%-ingestion%-decision$')
     if decision and (#raw_query ~= 74 or not raw_query:match('^scopeHash=[0-9a-f]+$')) then return fail(400) end
     local required = {bundleRef=true}
+-- BEGIN CSV
+    if action == 'pin' or action == 'source' then
+        required = {profileId=true, profileVersion=true}
+        if not text(args.profileId) or not text(args.profileVersion)
+            or not ngx.re.find(args.profileId, [[^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$]], 'jo')
+            or not args.profileVersion:match('^[1-9]%d*$') or tonumber(args.profileVersion) > 2147483647
+            or raw_query ~= 'profileId=' .. args.profileId .. '&profileVersion=' .. args.profileVersion
+            then return fail(400) end
+        -- The header allowlist below removes both caller-supplied proofs and receipts.
+        if (claims.azp or claims.client_id) == labels['ouf-mcp-workload'] then
+            ctx.ouf_get_delegation = headers['x-ouf-delegation']
+        elseif action == 'pin' then
+            ctx.ouf_technical_pin = true
+        else return fail(403) end
+    end
+-- END CSV
     if decision then required = {scopeHash=true} end
     if feed then required = {sourceId=true, ingestionRunId=true, after=true, limit=true} end
     for key in pairs(required) do if not text(args[key]) or args[key]:find('[%s&;#?]') then return fail(400) end end
@@ -118,6 +146,12 @@ if method == 'POST' and action ~= 'catalog' then
         local source_fields = {sourceId=true, mode=true, unitProfileRef=true, schemaVersion=true,
                                projection=true, schemaHash=true, observed=src.mode == 'CSV'}
         for key in pairs(src) do if not source_fields[key] then return fail(400) end end
+-- BEGIN CSV
+        if claims.source_id == nil and (model.contract ~= 'ouf.row-model.v2' or src.mode ~= 'CSV'
+            or type(src.unitProfileRef) ~= 'table' or src.unitProfileRef.unitRef ~= 'table:0') then
+            return fail(403)
+        end
+-- END CSV
         if src.mode == 'SCHEMA' then
             local metadata = {operation=true, typeName=true, version=true, key=true, document=true}
             for key in pairs(src.projection) do if not metadata[key] then return fail(400) end end
@@ -131,13 +165,26 @@ if method == 'POST' and action ~= 'catalog' then
     local function matches(part)
         if part == nil then return true end
         return type(part) == 'table' and (part.tenant == nil or part.tenant == claims.tenant_id)
+-- BEGIN CSV
+            -- Only Semantic can resolve the codelist (sourceId, profileHash)
+            -- to a current CSV pin. A supplied claim must still match.
+            and (part.sourceId == nil or part.sourceId == claims.source_id
+                or (action == 'codelist' and claims.source_id == nil))
+--[[ LEGACY
             and (part.sourceId == nil or part.sourceId == claims.source_id)
+--]]
+-- END CSV
     end
     if not matches(doc) or (model and claims.source_id ~= nil and not matches(model.source))
         or (doc.lot and not matches(doc.lot.scope)) then return fail(403) end
     local kind = labels['ouf-exchange']
     local key = headers['idempotency-key']
+-- BEGIN CSV
+    if kind and kind ~= 'lot-write' then
+--[[ LEGACY
     if kind then
+--]]
+-- END CSV
         if key ~= doc.eventId then return fail(400) end
         if kind == 'decisions' then
             if doc.producer ~= caller:upper() then return fail(403) end
@@ -160,15 +207,46 @@ if method == 'POST' and action ~= 'catalog' then
         if refs ~= nil and (not matches(refs) or refs.bundleRef ~= doc.lot.scope.bundleRef) then return fail(400) end
         local file = headers['x-ouf-file-hash']
         if key:sub(1,8) == 'handoff:' then
+-- BEGIN CSV
+            if item.sourceObjectId ~= 'sha256:' .. key:sub(9) or type(payload.sourceIdentity) ~= 'table'
+                or payload.sourceIdentity.sourceObjectId ~= item.sourceObjectId then return fail(400) end
+-- END CSV
             if #key ~= 72 or not key:match('^handoff:[0-9a-f]+$') or item.handoffId:match('^api:')
                 or payload.apiObservation or not text(file) or #file ~= 71
                 or not file:match('^sha256:[0-9a-f]+$') then return fail(400) end
+-- BEGIN CSV
+        elseif file or key ~= item.handoffId or (payload.sourceIdentity and not item.handoffId:match('^api:'))
+            then return fail(400) end
+--[[ LEGACY
         elseif file or key ~= item.handoffId then return fail(400) end
+--]]
+-- END CSV
     elseif action == 'udp-lot-outcomes' or action == 'onboarding-lot-outcomes' then
         if key ~= doc.outcomeHash then return fail(400) end
     end
+-- BEGIN CSV
+    if action == 'terms' then
+        local previous
+        for _, iri in ipairs(doc.terms) do
+            -- Semantic uses Java String.length/compareTo (unsigned UTF-16).
+            -- Count supplementary characters twice and move U+E000..FFFF
+            -- after them for comparison. UTF-8 already orders the other ranges.
+            local _, continuation = iri:gsub('[\128-\191]', '')
+            local _, supplementary = iri:gsub('[\240-\244]', '')
+            local ordered = iri:gsub('\238', '\254'):gsub('\239', '\255')
+            if #iri - continuation + supplementary > 2048 or (previous and previous >= ordered) then
+                return fail(400)
+            end
+            previous = ordered
+        end
+    end
+-- END CSV
     if action == 'codelist' then
         local counted = doc.values[1].count ~= nil
+-- BEGIN CSV
+        -- Draft CSV evidence always carries frequencies. API enums do not.
+        if not counted and claims.source_id == nil then return fail(403) end
+-- END CSV
         for _, value in ipairs(doc.values) do
             if (doc.criterion == 'PAIR' and value.description == nil)
                 or (value.count ~= nil) ~= counted then return fail(400) end
@@ -199,6 +277,32 @@ if method == 'POST' and action ~= 'catalog' then
         for _, name in ipairs({'bundleHash', 'configurationHash', 'configRevision', 'onboardingVersionId'}) do
             if mapping[name] ~= evidence[name] then return fail(400) end
         end
+-- BEGIN CSV
+        local asset = candidate.asset
+        if (mode == 'CSV') ~= (asset ~= nil) then return fail(400) end
+        if asset then
+            local source = evidence.model.source
+            if type(source.observed) ~= 'table' or asset.fileHash ~= source.observed.fileHash
+                or #asset.rowGroups ~= #asset.rowHashes or #asset.rowHashes ~= source.observed.rowCount
+                then return fail(400) end
+            for name, value in pairs(asset.unitProfileRef) do
+                if type(source.unitProfileRef) ~= 'table' or source.unitProfileRef[name] ~= value
+                    or type(mapping.source.unitProfileRef) ~= 'table' or mapping.source.unitProfileRef[name] ~= value
+                    then return fail(400) end
+            end
+            if kind == 'install' then
+                local copy = doc.asset
+                if not copy or copy.fileHash ~= asset.fileHash or #copy.rowHashes ~= #asset.rowHashes
+                    or #copy.rowGroups ~= #asset.rowGroups then return fail(400) end
+                for name, value in pairs(asset.unitProfileRef) do
+                    if copy.unitProfileRef[name] ~= value then return fail(400) end
+                end
+                for i, hash in ipairs(asset.rowHashes) do
+                    if copy.rowHashes[i] ~= hash or copy.rowGroups[i] ~= asset.rowGroups[i] then return fail(400) end
+                end
+            end
+        end
+-- END CSV
         if kind == 'install' then
             local proofs = evidence.attestations
             if scope.bundleRef ~= doc.bundleRef or (mode == 'CSV') ~= (doc.asset ~= nil)
@@ -219,7 +323,14 @@ else
 end
 for name in pairs(headers) do
     local session = human and (name == 'cookie' or name == 'x-xsrf-token' or name == 'origin')
+-- BEGIN CSV
+    local common = name == 'accept' or name == 'x-correlation-id'
+    local json_header = name == 'content-type' and method == 'POST' and action ~= 'catalog'
+    if not session and not common and name ~= 'host' and name ~= 'content-length' and not json_header and name ~= 'authorization'
+--[[ LEGACY
     if not session and name ~= 'host' and name ~= 'content-length' and name ~= 'content-type' and name ~= 'authorization'
+--]]
+-- END CSV
         and not (name == 'idempotency-key' and labels['ouf-mediation'] == 'row-model-v2')
         and not (action == 'lot-handoffs' and name == 'x-ouf-file-hash') then
         ngx.req.clear_header(name)

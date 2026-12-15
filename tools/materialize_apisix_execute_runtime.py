@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from tools.apisix_request_schema import dispatch_validation
+from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS, function
 from tools.materialize_apisix_runtime import materialize as materialize_ingress, require_https_url, require_text
 
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BATCH_START_KEY_LABEL = 'ouf-analysis-start-key-env'
 
 
-def enable_analysis_batch_start(ingress, installation, start_key_env, delegation_key_env, *, use_route_labels=False, row_model=False):
+def enable_analysis_batch_start(ingress, installation, start_key_env, delegation_key_env, *, use_route_labels=False, row_model=False, row_model_v2=False):
     if (not re.fullmatch(r'[A-Z][A-Z0-9_]{0,127}', start_key_env) or start_key_env == delegation_key_env
             or ingress.get('uri') != '/mcp' or ingress.get('methods') != ['POST']):
         raise ValueError('the BATCH_V1 start proof requires its own key on authenticated MCP ingress')
@@ -56,8 +57,8 @@ def enable_analysis_batch_start(ingress, installation, start_key_env, delegation
     access['functions'].insert(1, '\n'.join((
         'return function(conf, ctx)', constants, (lua / 'delegation.lua').read_text(encoding='utf-8'),
         'local ROW_MODEL = ' + ('true' if row_model is True else 'false'),
-        (lua / 'source_api_json.lua').read_text(encoding='utf-8'),
-        (lua / 'issue_analysis_batch_start.lua').read_text(encoding='utf-8'), 'end',
+        lua_source('source_api_json.lua'),
+        lua_source('issue_analysis_batch_start.lua', csv=row_model and row_model_v2), 'end',
     )))
 
 
