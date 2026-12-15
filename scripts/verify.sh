@@ -10,7 +10,11 @@ python3 -m json.tool schemas/mcp-gateway-recovery-v1.json >/dev/null
 grep -q '"configurationSha256"' generated/apisix-routes.json
 grep -q '"x-ouf-recovery-binding"' generated/apisix-routes.json
 # Pin the southbound provider grammar while checking for domain/storage logic.
+# canonicalType is only the closed CSV search selector. Its value stays opaque here.
 allowed=$(cat <<'EOF'
+tools/lua/execute_object_search.lua:if type(a) == 'table' and a.canonicalType ~= nil then
+tools/lua/execute_object_search.lua:    local allowed = {sourceId=true, canonicalType=true, publicationRef=true, practiceRef=true, limit=true}
+tools/lua/execute_object_search.lua:    for _, key in ipairs({'sourceId','canonicalType','publicationRef','practiceRef'}) do
 tools/semantic_provider_boundary.py:HEAD = 'SELECT DISTINCT ?resource ?label WHERE { '
 tools/semantic_provider_boundary.py:_HL_SELECT = 'SELECT ?resource ?t ?p ?label ?rng ?score WHERE {\n'
 tools/semantic_provider_boundary.py:_PROFILE_SELECT = 'SELECT ?p ?t (MIN(?hop) AS ?h)\n'
@@ -20,9 +24,11 @@ tools/semantic_provider_boundary.py:_STANDALONE_SELECT = 'SELECT DISTINCT ?resou
 tools/semantic_provider_boundary.py:    'ontologia ontologie ontology ontologies ontopia vocabolario vocabolari vocabulary vocabularies '
 tools/semantic_provider_boundary.py:               f' OPTIONAL {{ SELECT ?resource {hits} WHERE {{ {resource_scope} {_DESCRIPTION}'
 tools/semantic_provider_boundary.py:    if query.accept(' OPTIONAL { SELECT ?resource (MAX(?fullTextScore) AS ?providerScore)'):
+schemas/mcp-gateway-object-search-dispatch-v1.json:            "canonicalType",
+schemas/mcp-gateway-object-search-dispatch-v1.json:            "canonicalType": {
 EOF
 )
-if matches=$(rg --no-line-number --with-filename --no-heading --color never --path-separator '\x2f' '(jdbc:|SELECT |INSERT |UPDATE |DELETE FROM|canonicalType|semanticMapping|ontology)' tools ouf-config schemas); then
+if matches=$(rg --sort path --no-line-number --with-filename --no-heading --color never --path-separator '\x2f' '(jdbc:|SELECT |INSERT |UPDATE |DELETE FROM|canonicalType|semanticMapping|ontology)' tools ouf-config schemas); then
   if [[ "$matches" != "$allowed" ]]; then
     printf '%s\n' "$matches" >&2
     echo "Domain/storage logic leaked into Gateway configuration" >&2
