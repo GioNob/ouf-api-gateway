@@ -100,6 +100,9 @@ def test_batch_protocol_limits_and_closed_objects(routes):
     def accepts(candidate):
         return check.is_valid(dict(body, Arguments=candidate))
     assert accepts(dict(args, intents=[dict(item, intentId=f'i{i}') for i in range(64)], limitPerIntent=8))
+    _, accepted, rejected = wave2_dispatch_cases([route])[route['uri']]
+    assert all(accepts(candidate) for candidate in accepted)
+    assert not any(accepts(candidate) for candidate in rejected)
     for field in args:
         assert not accepts({k: v for k, v in args.items() if k != field})
     for field in item:

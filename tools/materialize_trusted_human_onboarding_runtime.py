@@ -43,7 +43,50 @@ def strip_untrusted_headers():
         "end"
     )
 
-def human_guard():
+# Only the new command has these transport limits. Onboarding owns the
+# session/CSRF check, selection semantics and the frozen policy switch.
+INVALID_SELECTION = """
+        ngx.status = 422
+        ngx.header.content_type = 'application/json'
+        ngx.say('{"code":"CSV_ACCESS_SELECTION_INVALID"}')
+        return ngx.exit(422)
+"""
+ACCESS_LIMITS = """
+    local body = require('apisix.core').request.get_body(16384)
+    if not body or #body > 16384 then return ngx.exit(413) end
+    local command = require('cjson.safe').decode(body)
+    if type(command) == 'table' and type(command.openOrdinals) == 'table'
+        and #command.openOrdinals > 1024 then
+""" + INVALID_SELECTION + """
+    end
+"""
+# WorkflowThsApi accepts the second checkbox as a list of ordinals outside
+# the four-field command. Preserve only this declaration across header stripping.
+ACCESS_PAGE_GUARD = """return function(conf, ctx)
+    if not ngx.var.uri:match('^/trusted%-human/onboarding/api/[^/]+/access$')
+        or ngx.req.get_method() ~= 'POST' then return end
+    local checked = ngx.req.get_headers(0)['x-ouf-csv-personal-checked']
+    if checked ~= nil then
+        if type(checked) ~= 'string' or #checked > 5120 or not checked:match('^[0-9,]+$') then
+""" + INVALID_SELECTION + """
+        end
+        ctx.ouf_csv_checked = checked
+    end
+""" + ACCESS_LIMITS + "end"
+ACCESS_PAGE_RESTORE = """return function(conf, ctx)
+    if ctx.ouf_csv_checked then
+        ngx.req.set_header('X-OUF-CSV-Personal-Checked', ctx.ouf_csv_checked)
+    end
+end"""
+ACCESS_OWNER_GUARD = """
+    if ngx.var.uri:match('/review/access$') then
+        if claims.azp ~= 'ouf-ths' or (claims.client_id ~= nil and claims.client_id ~= 'ouf-ths') then
+            return ngx.exit(403)
+        end
+""" + ACCESS_LIMITS + "    end\n"
+
+
+def human_guard(*, approvals=False):
     return (
         "return function(conf, ctx) "
         "local cjson=require('cjson.safe'); "
@@ -58,7 +101,7 @@ def human_guard():
         "local claims=cjson.decode(ngx.decode_base64(payload) or ''); "
         "if type(claims)~='table' then return ngx.exit(401) end; "
         "if claims['ouf_actor_type']~='HUMAN' then return ngx.exit(403) end; "
-        "end"
+        + (ACCESS_OWNER_GUARD if approvals else "") + "end"
     )
 
 def materialize_route(route,installation,oidc_secret_ref,streaming_runtime=False,*,strip_all_ouf_headers=False):

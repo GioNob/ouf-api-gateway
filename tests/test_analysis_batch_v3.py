@@ -1,5 +1,6 @@
 """M8 option 47. Real bundle Lua and listener with in-memory transports only."""
 import ctypes
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 
 from tests import test_execute_delegation as lua, test_row_model_gateway as gw
 from tests.test_csv_discovery_gateway import BATCH
+from tests.test_row_model_v2_gateway import pre_csv_access_route
 from tools import analysis_batch_service as service
 from tools.analysis_batch_mandate import BatchMandates, Clock, MANDATE_BINDING
 from tools.analysis_batch_protocol import Denied, START_DOMAIN, digest, parse, sign_binding, verify_binding, verify_start, wire
@@ -36,9 +38,29 @@ def test_branch_106_bundle_bytes(tmp_path):
          'e74067fc3814374567d0e159f886a5da73904d92e888765d350786491034dc4a'),
     ]:
         gw.generate(tmp_path, *ARGS, **opts)
-        assert digest((tmp_path / 'bundle.json').read_bytes()) == bundle
-        assert digest((tmp_path / 'manifest.json').read_bytes()) == manifest
-        assert (tmp_path / 'SHA256SUMS').read_bytes() == f'{bundle}  bundle.json\n{manifest}  manifest.json\n'.encode()
+        payload = (tmp_path / 'bundle.json').read_bytes()
+        metadata = (tmp_path / 'manifest.json').read_bytes()
+        sums = f'{digest(payload)}  bundle.json\n{digest(metadata)}  manifest.json\n'.encode()
+        assert (tmp_path / 'SHA256SUMS').read_bytes() == sums
+        if opts.get('include_row_model_v2'):
+            # Reconstruct the frozen 106 inputs without changing any historical pin.
+            current, info = json.loads(payload), json.loads(metadata)
+            assert info['bundleSha256'] == digest(payload)
+            assert info['resourcesSha256'] == current['resourcesSha256'] == digest(wire(current['resources']))
+            for row in current['resources']:
+                pre_csv_access_route(row['id'], row['body'])
+                if row['id'] == 'row-model-adopt':
+                    schema = row['body']['plugins']['request-validation']['body_schema']
+                    fields = schema['properties']['Arguments']['properties']
+                    assert fields['commandKey'] == {'type': 'string', 'pattern': '^[A-Za-z0-9_:.-]{1,128}$',
+                                                    'maxLength': 128}
+                    fields['commandKey'] = fields['assessRef']  # formerly the same UUID schema
+            info['resourcesSha256'] = current['resourcesSha256'] = digest(wire(current['resources']))
+            payload = wire(current)
+            info['bundleSha256'] = digest(payload)
+            metadata = wire(info)
+        assert digest(payload) == bundle
+        assert digest(metadata) == manifest
 
 
 @pytest.fixture(scope='module')

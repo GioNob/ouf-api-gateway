@@ -66,6 +66,10 @@ def test_contract_scope():
         "ingestion-run-recovery",
     }
     assert CONTRACT["oidc"]["GET"]
+    assert [(name, method) for name, method, path in browser_requests() if path.endswith("/access")] == [
+        ("onboarding", "POST")
+    ]
+    assert "api/{challengeId}/access" in CONTRACT["surfaces"]["onboarding"]["api"]["POST"]
 
 
 @pytest.mark.parametrize(

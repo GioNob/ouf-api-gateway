@@ -131,7 +131,7 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     onboarding = 'BUNDLE_INPUT_ONBOARDING'
     managed = managed_file(runtime, secret_ref, delegation, onboarding, use_route_labels=True)
     reviewed = onboarding_review(managed, runtime, delegation, onboarding, use_route_labels=True)
-    for route in ths_pages(reviewed, runtime, bindings, secret_ref):
+    for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2):
         resources.append(route_resource(route, 'ouf-onboarding', optional_labels='uris' in route))
     for route in onboarding_rest(bindings, runtime['x-ouf-installation'], secret_ref):
         resources.append(route_resource(route, 'ouf-onboarding'))
@@ -149,7 +149,7 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     mediated = semantic_proposals(revisions, runtime, delegation, 'BUNDLE_INPUT_SEMANTIC', use_route_labels=True)
     discovery = discovery_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_DISCOVERY', 'BUNDLE_INPUT_SEMANTIC')
     mediated['routes'].extend(discovery)
-    mediated['routes'].extend(search_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_READ'))
+    mediated['routes'].extend(search_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_READ', csv=include_row_model_v2))
     semantic_mcp.materialize(mediated, runtime, delegation, 'BUNDLE_INPUT_READ')
     dispatch_bindings = {
         **semantic_mcp.DISPATCH_BINDINGS,

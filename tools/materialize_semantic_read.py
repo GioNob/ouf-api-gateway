@@ -6,12 +6,13 @@ from tools.apisix_request_schema import dispatch_validation
 from tools.delegation_functions import capture_original_body, function
 from tools.mcp_dispatch_contract import (
     EXECUTE_PATH, SEARCH_SCOPE, SEARCH_BINDINGS, capability_contracts, dispatch_input_schema, envelope_refs,
+    search_batch_contract,
 )
 from tools.r2b_limits import rate_limit_profile
 
 ROOT=Path(__file__).resolve().parents[1]
 
-def materialize_governed(existing, runtime, delegation_key_env, semantic_key_env):
+def materialize_governed(existing, runtime, delegation_key_env, semantic_key_env, *, csv=False):
     installation = runtime['x-ouf-installation']
     template, = (r for r in existing['routes'] if r.get('uri') == EXECUTE_PATH)
     if not {'openid-connect', 'limit-count', 'request-validation', 'serverless-pre-function'} <= template['plugins'].keys():
@@ -48,6 +49,9 @@ def materialize_governed(existing, runtime, delegation_key_env, semantic_key_env
         limit = policy['maxRequestBytes']
         plugins['client-control'] = {'max_body_size': limit}
         if mode == 'search-batch':
+            if csv:
+                fields = plugins['request-validation']['body_schema']['properties']['Arguments']['properties']
+                fields['publicationSetId'] = search_batch_contract(csv=True)['inputSchema']['properties']['publicationSetId']
             plugins['request-validation']['rejected_msg'] = 'SEM_BATCH_ARGUMENTS_INVALID'
             plugins['response-rewrite'] = {
                 'vars': [['status', '==', 413]], 'headers': {'set': {'Content-Type': 'application/json'}},

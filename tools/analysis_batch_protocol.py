@@ -11,7 +11,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
 
-from tools.mcp_dispatch_contract import SEARCH_BATCH_CONTRACT
+from tools.mcp_dispatch_contract import search_batch_contract
 
 TTL_MS = 24 * 60 * 60 * 1000
 MAX_REQUEST = 65536
@@ -269,7 +269,7 @@ def table_arguments(name, args, context, binding):
     if op.action in ('request', 'row-classes', 'assess'):
         require(table_validator(op.action).is_valid(envelope), 400, code)
     else:
-        arguments(name, args)
+        arguments(name, args, csv=True)
     if op.action == 'request':
         require(args['intent'].strip() and len(args['rowClass'].encode('utf-16-le')) <= 1024, 400, code)
     if name in (ROW_CLASSES, ASSESS):
@@ -290,19 +290,19 @@ def table_arguments(name, args, context, binding):
 
 
 @cache
-def argument_validator(name):
+def argument_validator(name, csv=False):
     op = OPERATIONS[name]
     if op.family == 'read':
-        schema = json.loads(SEARCH_BATCH_CONTRACT.read_bytes())['inputSchema']
+        schema = search_batch_contract(csv=csv)['inputSchema']
     else:
         path = ROOT / 'schemas' / f'mcp-gateway-semantic-discovery-{op.action}-dispatch-v1.json'
         schema = json.loads(path.read_bytes())['properties']['Arguments']
     return Draft202012Validator(schema, format_checker=FormatChecker())
 
 
-def arguments(name, args):
+def arguments(name, args, *, csv=False):
     code = 'ANALYSIS_ARGUMENTS_INVALID'
-    require(argument_validator(name).is_valid(args), 400, code)
+    require(argument_validator(name, csv).is_valid(args), 400, code)
     if name == 'semantic.search.batch':
         intents = args['intents']
         require(len({row['intentId'] for row in intents}) == len(intents), 400, code)

@@ -4,7 +4,8 @@ import json
 
 from tools.mcp_dispatch_contract import (
     EXECUTE_PATH, INVALID_TOOL_ARGUMENTS, PICKER_ROUTES, bound_capability, capability_contracts,
-    dispatch_input_schema, envelope_refs, picker_contract, ONBOARDING_DISPATCH, UPLOAD_ID,
+    dispatch_input_schema, envelope_refs, picker_contract, ONBOARDING_DISPATCH, SEARCH_BATCH, UPLOAD_ID,
+    search_batch_contract,
 )
 
 
@@ -13,6 +14,7 @@ def verify_dispatch_arguments(resources):
     from tools.release_family_read_operations_mcp import ROUTES, arguments as read_arguments
     from tools.release_family_row_model import MANAGED_REVIEW, PRIVATE_EXECUTE, managed_arguments, private_arguments
     from tools.release_family_source_api import NOTICE_READ_ID, REVISION_ID, dispatch_declarations, schema_change_revision_arguments
+    csv = any(r['id'] == 'row-model-reconcile' for r in resources)
     schema_change = any(item['id'] == NOTICE_READ_ID for item in resources)
     source_api = dispatch_declarations(schema_change=schema_change) if any(
         item['id'].startswith('mcp-source-api-') for item in resources) else {}
@@ -48,7 +50,6 @@ def verify_dispatch_arguments(resources):
         if route_id in ONBOARDING_DISPATCH and capability != ONBOARDING_DISPATCH[route_id]:
             raise ValueError(f'{route_id}: unexpected Onboarding dispatch capability')
         if route_id in ROUTES:
-            csv = any(r['id'] == 'row-model-reconcile' for r in resources)
             expected = apisix_dialect(read_arguments(ROUTES[route_id], csv=csv))
             if capability != ROUTES[route_id] or json.dumps(schema['properties']['Arguments'], sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError(f'{route_id}: read operation differs from its dispatch contract')
@@ -70,6 +71,8 @@ def verify_dispatch_arguments(resources):
             if capability != target:
                 raise ValueError(f'{route_id}: unexpected picker capability')
             arguments = picker_contract(route_id)[field]
+        elif capability == SEARCH_BATCH and csv:
+            arguments = search_batch_contract(csv=True)['inputSchema']
         else:
             arguments = dispatch_input_schema(capability, capability_contracts()[capability]['inputSchema'])
         expected = inline_dispatch_schema({'properties': {'Arguments': envelope_refs(arguments)}})

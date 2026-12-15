@@ -33,6 +33,7 @@
       "api": {
         "GET": ["api/{challengeId}"],
         "POST": [
+          "api/{challengeId}/access",
           "api/{challengeId}/confirm",
           "api/{challengeId}/reject",
           "api/{challengeId}/changes",

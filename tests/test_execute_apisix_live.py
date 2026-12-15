@@ -42,6 +42,7 @@ from tests.release_bundle_fixture import (ONBOARDING_IDS, READ_OPERATIONS_IDS, S
                                           ci_profile, load_release_routes, row_model_profile, source_api_profile)
 from tests.public_mcp_fixture import LEGACY_METADATA_PROBE, check_public_mcp_http
 from tests.test_release_family_ths_owner_api import HTTP_CASES, check_owner_http
+from tests.test_csv_release_routes import ACCESS_COMMAND, ACCESS_OWNER, ACCESS_PAGE, ACCESS_SCOPE
 from tests.test_schema_change_routes import EVENTS, NOTICE_ID_VALUE, event, predecessor_event
 from tools.release_family_handoff_outcomes import PATH_PREFIX as HANDOFF_PREFIX, ROUTE_ID as HANDOFF_OUTCOME_ID
 from tools.analysis_batch_protocol import verify_start
@@ -603,6 +604,8 @@ def test_real_apisix_oidc_delegation_and_execute():
     key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
     jwk=json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()));jwk.update(kid='fixture',use='sig',alg='RS256')
     csv_calls = []
+    access_routes = {'trusted-human-onboarding-review', 'trusted-human-onboarding-approvals-post'}
+    access_calls = []
     rt=runtime();installation=rt['x-ouf-installation'];issuer=installation['issuerUrl'];aud=installation['gatewayAudience'];workload=installation['mcpServiceIdentity']
     calls=[]
     terms_path = '/api/trusted-human/v1/semantic-published-terms'
@@ -674,6 +677,11 @@ def test_real_apisix_oidc_delegation_and_execute():
             else:self.send_error(404)
         def do_POST(self):
             body=self.rfile.read(int(self.headers.get('Content-Length','0')))
+            if self.path in (ACCESS_PAGE, ACCESS_OWNER):
+                access_calls.append((self.path, body, self.headers.get('Cookie'), self.headers.get('X-CSRF-TOKEN'),
+                                     bool(self.headers.get('Authorization')),
+                                     self.headers.get('X-OUF-CSV-Personal-Checked')))
+                return self.reply({'state': 'VERIFYING', 'revision': 2, 'version': 5}, 202)
             if reply_onboarding_owner(self, body): return
             if self.path.startswith('/api/internal/v1/onboarding/source-api/') or self.path in (
                     '/api/internal/v1/ingestion/operations/delta',
@@ -969,6 +977,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         else:
             doc['routes'].extend(route for route in release if route['id'] in READ_OPERATIONS_IDS or route.get('uri') in wave2_dispatch
                                  or route['id'] == RECOVERY_PAGE_ID or route['id'] in RUN_ROUTES
+                                 or route['id'] in access_routes
                                  or route['id'] in R2B_ROUTE_IDS or route['id'] in ONBOARDING_IDS
                                  or route['id'] == HANDOFF_OUTCOME_ID or route['id'] in conversation_ids
                                  or route['id'] in PUBLIC_IDS or route['id'] in THS_OWNER_IDS + THS_RECOVERY_IDS)
@@ -1051,6 +1060,22 @@ def test_real_apisix_oidc_delegation_and_execute():
             if batch_start_key:
                 check_batch_start_http(request, token, installation, batch_start_key, row_model=signed_rows)
             check_owner_http(request, token)
+            if includes_v2:
+                # Same wildcard IDs, two distinct boundaries. Only the THS client may reach the owner.
+                access = json.dumps(ACCESS_COMMAND).encode().ljust(16384)
+                ths = token(azp='ouf-ths', scope=ACCESS_SCOPE)
+                checked = {'X-OUF-CSV-Personal-Checked': '1'}
+                session = {'Cookie': 'session=demo', 'X-CSRF-TOKEN': 'demo', **checked}
+                assert request('POST', ACCESS_PAGE, access, token(), extra_headers=session)[0] == 202
+                assert request('POST', ACCESS_PAGE, access + b' ', extra_headers=session)[0] == 413
+                assert post(ACCESS_OWNER, access)[0] == 401
+                for other in (token(scope=ACCESS_SCOPE), token('SERVICE', scope=ACCESS_SCOPE),
+                              token(azp='ouf-ths', scope='other')):
+                    assert post(ACCESS_OWNER, access, other)[0] == 403
+                assert post(ACCESS_OWNER, access + b' ', ths)[0] == 413
+                assert request('POST', ACCESS_OWNER, access, ths, extra_headers=checked)[0] == 202
+                assert access_calls == [(ACCESS_PAGE, access, 'session=demo', 'demo', False, '1'),
+                                        (ACCESS_OWNER, access, None, None, True, '1')]
             check_r2b_mixed_window(request, token, installation, exchange=includes_exchange)
             check_handoff_outcome_http(request, token, installation, handoff_replies, handoff_calls)
             if includes_v2:
@@ -1484,6 +1509,14 @@ def test_real_apisix_oidc_delegation_and_execute():
                 result=json.loads(raw)
                 assert result['items']==[] and result['nextCursor'] is None and result['partial'] is True
                 assert '000000000033' not in raw.decode() and '000000000044' not in raw.decode()
+                if includes_v2:
+                    # The disposable PostgreSQL contains no promoted generation for this practice.
+                    absent = dict(sourceId='prisma-esclusione', canonicalType='MOD', limit=1,
+                                  publicationRef='bundle:1:sha256:' + 'a'*64,
+                                  practiceRef='10000000-0000-4000-8000-000000000003')
+                    status, answer = post(search_path, search_request(absent), token('SERVICE'), search_proof)
+                    deferred = udp_env.get('OUF_UDP_DEFERRED_VISIBILITY_ENABLED', 'false').lower() == 'true'
+                    assert status == (404 if deferred else 400) and not answer
                 direct=urllib.request.Request(f'http://127.0.0.1:{udp_port}/api/udp/v1/objects/search',data=b'{"type":"ouf:Asset"}',headers={'Content-Type':'application/json'})
                 with pytest.raises(urllib.error.HTTPError) as denied:urllib.request.urlopen(direct)
                 assert denied.value.code==403

@@ -52,8 +52,31 @@ def inventory():
                                   for p in ROOT.rglob('*.json') if p.name != 'impronte.json'}
 
 
+def pre_csv_access_route(route_id, body):
+    """Remove only task 129 additions before comparing frozen releases."""
+    from tools.materialize_trusted_human_onboarding_runtime import (
+        ACCESS_OWNER_GUARD, ACCESS_PAGE_GUARD, ACCESS_PAGE_RESTORE,
+    )
+
+    if route_id == 'mcp-semantic-search-batch':
+        fields = body['plugins']['request-validation']['body_schema']['properties']['Arguments']['properties']
+        assert fields.pop('publicationSetId') == {
+            'type': 'string', 'format': 'uuid', 'maxLength': 36,
+            'pattern': '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
+        }
+    elif route_id == 'trusted-human-onboarding-review':
+        guards = body['plugins']['serverless-pre-function']['functions']
+        assert guards.pop() == ACCESS_PAGE_RESTORE
+        guards.remove(ACCESS_PAGE_GUARD)
+    elif route_id == 'trusted-human-onboarding-approvals-post':
+        guards = body['plugins']['serverless-post-function']['functions']
+        assert guards[0].count(ACCESS_OWNER_GUARD) == 1
+        guards[0] = guards[0].replace(ACCESS_OWNER_GUARD, '', 1)
+    return body
+
+
 def without_binding_guard(route):
-    """Compare v2 routes with historical ones except for the reserved header gate."""
+    """Undo the reserved header gate and the narrow CSV access additions for legacy comparison."""
     route = deepcopy(route)
     plugins = route['plugins']
     key = 'serverless-pre-function'
@@ -62,7 +85,7 @@ def without_binding_guard(route):
     assert 'x-ouf-source-binding' in plugins[key]['functions'].pop(0)
     if not plugins[key]['functions']:
         assert plugins.pop(key) == {'phase': 'rewrite', 'functions': []}
-    return route
+    return pre_csv_access_route(route['id'], route)
 
 
 @pytest.fixture(scope='module')
