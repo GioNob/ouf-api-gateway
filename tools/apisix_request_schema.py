@@ -139,6 +139,20 @@ SCHEMA_LISTS = ('allOf', 'anyOf', 'oneOf', 'prefixItems')
 ARRAY_KEYWORDS = ('required', 'enum', 'type') + SCHEMA_LISTS
 
 
+# APISIX 3.18 matches patterns with PCRE over bytes, where \\uXXXX is not an
+# escape. Each entry is the exact UTF-8 byte form of an ECMA pattern.
+LUA_PATTERNS = {
+    r'^[^\u0000-\u001f\u007f-\u009f]+$': r'^(?:[^\x00-\x1f\x7f\xc2]|\xc2[^\x80-\x9f])+\z',
+}
+
+
+def lua_pattern(pattern):
+    pattern = LUA_PATTERNS.get(pattern, pattern)
+    if '\\u' in pattern:
+        raise ValueError('pattern without an exact APISIX Lua form')
+    return pattern
+
+
 def apisix_dialect(schema):
     """Exact rewrite into the forms APISIX 3.18's Lua validator evaluates like JSON Schema.
 
@@ -168,6 +182,8 @@ def apisix_dialect(schema):
                                for name, child in value.items()}
             elif key in SCHEMA_LISTS and isinstance(value, list):
                 result[key] = [walk(child, hidden, resolving) for child in value]
+            elif key == 'pattern' and isinstance(value, str):
+                result[key] = lua_pattern(value)
             elif key in SCHEMA_VALUES:
                 result[key] = ([walk(child, hidden, resolving) for child in value]
                                if isinstance(value, list) else walk(value, hidden, resolving))
