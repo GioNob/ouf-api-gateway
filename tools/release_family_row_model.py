@@ -124,6 +124,23 @@ def csv_asset():
 
 def candidate_schema(install=False):
     document = {'type': 'object', 'minProperties': 1}
+    # Keep native documents open. Only constrain the identity-bearing paths.
+    def native(*required, **fields):
+        return {'type': 'object', 'properties': fields, **({'required': list(required)} if required else {})}
+
+    text = {'type': 'string', 'minLength': 1}
+    typed = native('typeCode', typeCode=text)
+    order = {'type': 'array', 'minItems': 1, 'items': text}
+    properties = {'type': 'array', 'minItems': 1, 'items': native('authorityOrder', authorityOrder=order)}
+    runtime = native(execution=document, udp=native(materialization=native(properties=properties)))
+    publication = native('source', 'semanticMapping', 'objectTypes',
+                         source=native('sourceId', sourceId=text),
+                         semanticMapping=native('sourceType', sourceType=typed),
+                         objectTypes={'type': 'array', 'minItems': 1, 'maxItems': 1,
+                                      'items': native('typeCode', 'schemaRef', typeCode=text, schemaRef=text)},
+                         authorityProfile=native('authorityPolicyRef', authorityPolicyRef=text,
+                                                 rules={'type': 'array', 'items': document}),
+                         extractionProfile=native(runtime=runtime, projection=document))
     approval = dict(channel={'const': 'THS'}, decisionId=UUID, configurationHash=HASH, receiptRef=REF)
     evidence = dict(contracts={'type': 'array'}, scope=document, bundleHash=HASH, onboardingVersionId=UUID,
                     configRevision=COUNTER, configurationHash=HASH, generation=REF, authorityPolicyRef=REF,
@@ -135,7 +152,7 @@ def candidate_schema(install=False):
                        configurationHash=HASH, configRevision=COUNTER, bundleHash=HASH,
                        compatible={'const': True}, expiresAt=TIMESTAMP)
         evidence['attestations'] = {'type': 'array', 'minItems': 2, 'maxItems': 2, 'items': proof}
-    candidate = closed(publication=document, mapping=document, evidence=closed(**evidence))
+    candidate = closed(publication=publication, mapping=document, evidence=closed(**evidence))
     # Required only for CSV. The Lua guard binds this to the actual mapping mode.
     candidate['properties']['asset'] = csv_asset()
     return candidate
@@ -188,7 +205,7 @@ def csv_lot_resources():
     scope = closed(**identity, typeCode=ref, bundleVersion=ref)
     yield 'lot-candidate', (
         'POST', INTERNAL + 'onboarding/lot-candidates/resolve', 'ouf-onboarding',
-        'ingestion', 'ouf.onboarding.lot-candidate.read'), closed(scope=scope, candidateHash=HASH, evidenceHash=HASH)
+        'ingestion-or-udp', 'ouf.onboarding.lot-candidate.read'), closed(scope=scope, candidateHash=HASH, evidenceHash=HASH)
     yield 'lot-run', (
         'POST', INTERNAL + 'onboarding/lot-runs/resolve', 'ouf-onboarding',
         'udp', 'ouf.onboarding.lot-run.read'), closed(ingestionRunId=identifier, sourceId=REF,

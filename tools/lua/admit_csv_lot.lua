@@ -10,7 +10,7 @@ if not ngx.re.find(ctx.ouf_row_body, [[\A.*\z]], 'jsu') then return fail(400) en
 local branch = source_branch(labels, claims)
 if branch ~= 'OWNER' and branch ~= 'API' then return fail(403) end
 local function bound(scope)
-    return scope.tenant == claims.tenant_id and text(scope.sourceId) and not scope.sourceId:find('%s')
+    return scope.tenant == claims.tenant_id and valid_source_id(scope.sourceId)
         and (branch == 'OWNER' or scope.sourceId == claims.source_id)
 end
 if (doc.tenant and not bound(doc)) or (doc.scope and not bound(doc.scope))

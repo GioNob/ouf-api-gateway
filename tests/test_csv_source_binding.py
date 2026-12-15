@@ -10,13 +10,13 @@ import pytest
 from tests import test_csv_discovery_gateway as draft
 from tests import test_csv_execution_gateway as csv, test_row_model_gateway as gw
 from tests import test_row_model_qualification as q, test_row_model_v2_gateway as v2
-from tests.test_execute_delegation import Denied, human, proof, workload
+from tests.test_execute_delegation import Denied, Engine, human, proof, workload
 
 FILE = 'onboarding-managed-file-read'
 HEADER = 'X-OUF-Source-Binding'
 BINDING = HEADER.lower().encode()
 CONFIRM = {
-    'lot-candidate': ('ingestion', dict(scope=csv.SCOPE, candidateHash=csv.PREFLIGHT['candidateHash'],
+    'lot-candidate': ('ingestion-or-udp', dict(scope=csv.SCOPE, candidateHash=csv.PREFLIGHT['candidateHash'],
                                         evidenceHash=csv.PREFLIGHT['evidenceHash'])),
     'lot-run': ('udp', dict(ingestionRunId=csv.LOT['ingestionRunId'], sourceId=csv.SCOPE['sourceId'], operation='RAW')),
 }
@@ -32,12 +32,45 @@ def routes(tmp_path_factory):
     return gw.release_routes(tmp_path_factory, True, v2=True, exchange=True)
 
 
+@pytest.mark.parametrize('exchange', [False, True])
+@pytest.mark.parametrize('extensions', [False, True])
+def test_reserved_header_entire_bundle(tmp_path, exchange, extensions):
+    gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
+                include_source_api_conversation=True, include_row_model=True, include_row_model_v2=True,
+                include_row_model_exchange=exchange, include_schema_change=extensions,
+                include_handoff_outcome_read=extensions)
+    resources = json.loads((tmp_path / 'bundle.json').read_bytes())['resources']
+    all_routes = {r['id']: r['body'] for r in resources if r['kind'] == 'routes'}
+    assert {FILE, 'r4a-onboarding-ingestion-configuration-read'} <= all_routes.keys()
+    engine = Engine(workload())
+    mixed = b'X-oUf-SoUrCe-BiNdInG'
+    duplicates = engine.lua.table_from([b'OWNER', b'other'])
+    for name, route in all_routes.items():
+        plugins = route['plugins']
+        hook = plugins['serverless-pre-function']
+        if hook['phase'] in ('header_filter', 'body_filter'):
+            hook = plugins['serverless-post-function']
+        assert hook['phase'] in ('rewrite', 'access') and not hook.get('_meta'), name
+        # Execute the very first request function in isolation. An unrelated
+        # authentication failure further down the chain must never pass this test.
+        check = engine.lua.execute(hook['functions'][0].encode())
+        engine.headers = {b'x-unrelated': b'OWNER'}
+        assert check(None, None) is None, name
+        for headers in ({mixed: b'OWNER'}, {BINDING: duplicates}, {mixed: b'', BINDING: b'OWNER'}):
+            engine.headers = headers
+            with pytest.raises(Denied, match='400'):
+                check(None, None)
+
+
 def candidate():
     doc = q.candidate()
     source = doc['mapping']['scope']['sourceId']
     pub = doc['publication']
     pub['source'].update(sourceKind='INTERNAL_MANAGED', acquisitionMode='MANAGED')
     pub['semanticMapping']['sourceType']['sourceId'] = source
+    pub['extractionProfile']['runtime']['udp']['materialization']['properties'] = [
+        dict(propertyIri=leaf['target']['propertyIri'], authorityOrder=[OTHER, source])
+        for leaf in doc['mapping']['include']]
     pub['extractionProfile']['runtime']['execution'].update(
         sourceSchemaId=source, acquisitionMode='INTERNAL_MANAGED_CSV')
     evidence = doc['evidence']
@@ -117,7 +150,7 @@ def send(routes, action, claim=None, *, extra=None, token=None, body=None, role=
 
 @pytest.mark.parametrize('action', sorted(CASES))
 def test_four_claims_and_spoofing(routes, action):
-    for claim in ('correct', OTHER, None, 'bad claim', '', False, ['other']):
+    for claim in ('correct', OTHER, None, 'bad claim', '', False, ['other'], '\u2003', 'a\u00a0b'):
         if claim is None:
             allowed = action not in API_ONLY
         else:
@@ -149,19 +182,48 @@ def test_a04_a05_a06(routes, action):
             send(routes, action, token=dict(tenant_id=gw.uid()))
 
 
+def test_source_id_unicode_and_bytes(routes):
+    for source in ('fonte-東京', 'é'*2048, '\U0001f600'*1024):
+        assert BINDING not in send(routes, 'file', source).headers
+    for bad in ('\x1c', '\x7f', '\x85', '\x9f', '\u1680', '\u2007', '\u2028', '\u2029',
+                '\u202f', '\u205f', '\u3000', 'é'*2048):
+        with pytest.raises(Denied):
+            send(routes, 'file', 'a' + bad)
+        with pytest.raises(Denied):
+            send(routes, 'raw', body=dict(CASES['raw'][1], sourceId='a' + bad))
+    # cjson may pass through invalid bytes. Exercise the same Lua predicate
+    # directly because Python's JSON serializer emits valid UTF-8.
+    engine = Engine(workload())
+    code = Path(__file__).parents[1] / 'tools/lua/source_branch.lua'
+    valid = engine.lua.execute(code.read_bytes() + b'\nreturn valid_source_id')
+    for invalid in (b'\x80', b'\xc0\xaf', b'\xe2\x80', b'\xed\xa0\x80', b'\xf4\x90\x80\x80'):
+        assert not valid(invalid)
+
+
 @pytest.mark.parametrize('action', CONFIRM)
 def test_confirmation(routes, action):
-    role, body = CONFIRM[action]
+    caller, body = CONFIRM[action]
     route = routes[route_id(action)]
     assert route['uri'] == '/api/internal/v1/onboarding/' + action + 's/resolve'
-    assert route['labels']['ouf-caller'] == role
+    assert route['labels']['ouf-caller'] == caller
     assert route['plugins']['openid-connect']['required_scopes'] == ['ouf.onboarding.' + action + '.read']
     assert route['upstream']['timeout'] == routes['row-model-udp-lot-head-ingestion']['upstream']['timeout']
     assert route['plugins']['client-control']['max_body_size'] == 4096
     raw = gw.wire(body).ljust(4096)
-    assert send(routes, action, raw=raw).body == raw
-    for changes in (dict(role='onboarding'), dict(role='udp' if role == 'ingestion' else 'ingestion'),
-                    dict(extra={'Idempotency-Key': 'bad'}), dict(body=dict(body, extra=0)), dict(raw=raw+b' '),
+    for role in ('ingestion', 'udp', 'onboarding', 'mcp', 'authorization', 'semantic'):
+        if role not in caller.split('-or-'):
+            with pytest.raises(Denied):
+                send(routes, action, role=role, certificate=role)
+            continue
+        sent = send(routes, action, raw=raw, role=role, certificate=role)
+        assert sent.body == raw and sent.headers[BINDING] == b'OWNER'
+        assert bearer(sent)['azp'] == route['labels']['ouf-' + role + '-workload']
+        other = 'udp' if role == 'ingestion' else 'ingestion'
+        for change in (dict(certificate=other), dict(mtls=False), dict(claim='correct'),
+                       dict(token=dict(client_id=route['labels']['ouf-' + other + '-workload']))):
+            with pytest.raises(Denied):
+                send(routes, action, role=role, **change)
+    for changes in (dict(extra={'Idempotency-Key': 'bad'}), dict(body=dict(body, extra=0)), dict(raw=raw+b' '),
                     dict(body={}), dict(body=dict(body, operation='READ')), dict(uri=route['uri']+'?q=x')):
         with pytest.raises(Denied):
             send(routes, action, **changes)
@@ -224,8 +286,57 @@ def test_a01_a02_a18(routes):
             send(routes, 'lot-handoffs', body=doc)
 
 
+@pytest.mark.parametrize('action', ['ingestion-mapping-compatibility', 'udp-mapping-compatibility',
+                                    'udp-onboarding-install'])
+@pytest.mark.parametrize('claim', [None, 'correct'])
+def test_native_candidate_identity(routes, action, claim):
+    doc = deepcopy(CASES[action][1])
+    candidate_doc = doc.get('candidate', doc)
+    source = candidate_doc['mapping']['scope']['sourceId']
+    # Homonyms inside a column's data are never identity or authority evidence.
+    column = dict(sourceId=OTHER, typeCode=OTHER, authorityOrder=[OTHER])
+    candidate_doc['evidence']['model']['source']['projection']['document'] = {'properties': {'name': column}}
+    sent = send(routes, action, claim, body=doc)
+    assert json.loads(sent.body) == doc
+    pub = candidate_doc['publication']
+    extraction = pub['extractionProfile']
+    rules = extraction['runtime']['udp']['materialization']['properties']
+    assert len(rules) > 1
+    for node, key, bad in (
+        (pub['semanticMapping']['sourceType'], 'typeCode', OTHER),
+        (pub['objectTypes'][0], 'typeCode', OTHER),
+        (pub['objectTypes'][0], 'sourceId', OTHER),
+        (pub['objectTypes'][0], 'schemaRef', OTHER),
+        (candidate_doc['evidence'], 'sourceSchemaRef', OTHER),
+        (extraction['runtime']['execution'], 'sourceSchemaRef', OTHER),
+        (extraction['runtime']['execution'], 'authorityPolicyRef', OTHER),
+        (extraction['runtime']['udp']['materialization'], 'policyRef', OTHER),
+        (pub, 'authorityProfile', dict(authorityPolicyRef=candidate_doc['mapping']['authorityPolicyRef'],
+                                       rules=[dict(schemaRef=OTHER)])),
+        (pub, 'objectTypes', pub['objectTypes'] * 2),
+        (pub, 'objectTypes', []),
+        (extraction, 'projection', {OTHER: []}),
+        (rules[0], 'authorityOrder', [OTHER]),
+        (rules[-1], 'authorityOrder', [source + '-suffix']),
+        (rules[-1], 'authorityOrder', [source, False]),
+        (rules[-1], 'authorityOrder', {'1': source}),
+        (rules[-1], 'authorityOrder', []),
+        (rules[-1], 'authorityOrder', source),
+    ):
+        before = node.get(key)
+        node[key] = bad
+        with pytest.raises(Denied):
+            send(routes, action, claim, body=doc)
+        if before is None:
+            del node[key]
+        else:
+            node[key] = before
+
+
 def test_a07_a08_a15(routes):
     for action in ('udp-mapping-compatibility', 'ingestion-mapping-compatibility'):
+        assert send(routes, action, body=candidate()).headers[BINDING] == b'OWNER'
+        assert BINDING not in send(routes, action, 'correct', body=q.candidate()).headers
         with pytest.raises(Denied):
             send(routes, action, body=q.candidate())
         doc = candidate()
@@ -233,9 +344,11 @@ def test_a07_a08_a15(routes):
         with pytest.raises(Denied):
             send(routes, action, body=doc)
     api = q.vectors('lot-control')['handoff']
+    assert send(routes, 'lot-handoffs').headers[BINDING] == b'OWNER'
     with pytest.raises(Denied):
         send(routes, 'lot-handoffs', body=api['body'], extra=api['headers'])
     raw = CASES['raw'][1]
+    assert send(routes, 'raw', body=raw).headers[BINDING] == b'OWNER'
     with pytest.raises(Denied):
         send(routes, 'raw', body=dict(raw, runId='invented'))
     with pytest.raises(Denied):
@@ -359,8 +472,9 @@ def existing_call(routes, action, source):
 @pytest.mark.parametrize('action', sorted(OTHER_V2))
 def test_existing_v2_outside_execution(routes, action):
     explicit = {'managed-review-prepare', 'propose', 'assess', 'attest', 'codelist'}
-    for claim in (draft.SOURCE['sourceId'], OTHER, None, 'bad claim'):
-        if claim == 'bad claim' or (claim == OTHER and action in explicit) or (claim is None and action == 'project'):
+    for claim in (draft.SOURCE['sourceId'], OTHER, None, 'bad claim', '\u2003', 'a\u202fb'):
+        if (claim in ('bad claim', '\u2003', 'a\u202fb') or (claim == OTHER and action in explicit)
+                or (claim is None and action == 'project')):
             with pytest.raises(Denied):
                 existing_call(routes, action, claim)
         else:

@@ -197,7 +197,7 @@ if method == 'POST' and action ~= 'catalog' then
         elseif doc.lot then source = doc.lot.scope.sourceId
         elseif type(doc.scope) == 'table' then source = doc.scope.sourceId
         else source = doc.sourceId end
-        if not text(source) or source:find('%s') then return fail(403) end
+        if not valid_source_id(source) then return fail(403) end
     end
 -- END CSV
     local function matches(part)
@@ -334,8 +334,43 @@ if method == 'POST' and action ~= 'catalog' then
         local extraction = pub.extractionProfile
         local runtime = child(extraction, 'runtime')
         local execution = child(runtime, 'execution')
-        local source_type = child(pub.semanticMapping, 'sourceType')
-        if not matches(extraction) or not matches(source_type) or not matches(runtime) or not matches(execution)
+        local source_type, object_type = pub.semanticMapping.sourceType, pub.objectTypes[1]
+        local udp = child(runtime, 'udp')
+        local materialization = child(udp, 'materialization')
+        local schema, policy = mapping.source.sourceSchemaRef, mapping.authorityPolicyRef
+        local function same_pins(part)
+            return matches(part) and (not part or (
+                (part.schemaRef == nil or part.schemaRef == schema)
+                and (part.authorityPolicyRef == nil or part.authorityPolicyRef == policy)))
+        end
+        if source_type.typeCode ~= scope.typeCode or object_type.typeCode ~= scope.typeCode
+            or schema ~= evidence.sourceSchemaRef or policy ~= evidence.authorityPolicyRef
+            or not same_pins(object_type) or not same_pins(pub.authorityProfile)
+            or not same_pins(extraction) or not same_pins(execution)
+            or (execution and execution.sourceSchemaRef ~= schema)
+            or not matches(udp) or not matches(materialization)
+            or (materialization and materialization.policyRef ~= policy)
+            then return fail(403) end
+        for _, rule in ipairs(child(pub.authorityProfile, 'rules') or {}) do
+            if not same_pins(rule) then return fail(403) end
+        end
+        local projection = child(extraction, 'projection')
+        if projection then
+            for code in pairs(projection) do
+                if code ~= scope.typeCode then return fail(403) end
+            end
+        end
+        -- Authority can include multiple sources in priority order.
+        -- Never descend into projected columns or their values.
+        for _, rule in ipairs(child(materialization, 'properties') or {}) do
+            local found = false
+            for _, id in ipairs(rule.authorityOrder) do
+                if not valid_source_id(id) then return fail(403) end
+                if id == source then found = true end
+            end
+            if not found or not matches(rule) then return fail(403) end
+        end
+        if not matches(source_type) or not matches(runtime)
             or not matches(pub.semanticMapping) or not matches(evidence.manifest)
             or not matches(mapping.model) or not matches(mapping.model.source) or not matches(mapping.model.scope)
             or (execution and execution.sourceSchemaId ~= nil and execution.sourceSchemaId ~= source)

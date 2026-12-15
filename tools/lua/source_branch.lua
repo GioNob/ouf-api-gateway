@@ -1,10 +1,17 @@
+-- Match RowAuthorityApi's Unicode whitespace and control exclusions. Lowercase
+-- 'u' checks UTF-8 before matching. Keep the existing 4096-byte text ceiling.
+local function valid_source_id(value)
+    return type(value) == 'string' and #value > 0 and #value <= 4096
+        and ngx.re.find(value, [[(*UCP)\A[^\s\x00-\x1f\x7f-\x9f]+\z]], 'uo') ~= nil
+end
+
 -- Rewrite screens the original bearer. Access repeats the same decision after OIDC.
 -- OWNER is an obligation on the recipient, never evidence of approval or CSV mode.
 local function source_branch(labels, claims, csv_draft)
     if type(claims) ~= 'table' then return nil end
     local profile = labels['ouf-source-profile']
     if claims.source_id ~= nil then
-        if profile == 'csv' or not text(claims.source_id) or claims.source_id:find('%s') then return nil end
+        if profile == 'csv' or not valid_source_id(claims.source_id) then return nil end
         return 'API'
     end
     if profile == 'dual' or profile == 'csv' then return 'OWNER' end

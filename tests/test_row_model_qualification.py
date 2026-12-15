@@ -49,7 +49,7 @@ def test_profiles_and_anonymous_status(profiles, tmp_path_factory):
     with pytest.raises(ValueError, match='requires'):
         gw.release_routes(tmp_path_factory, False, exchange=True)
     assert gw.digest(MANIFEST.read_bytes()) == '9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee'
-    assert {k for k in off if dual[k] != off[k]} == {'execute-urban-object-search'}
+    assert {k for k in off if v2.without_binding_guard(dual[k]) != off[k]} == {'execute-urban-object-search'}
     for profile, count, key in zip(profiles, [0, 0, 7, 31, 58], [False, True, True, False, True]):
         rows = [r for k, r in profile.items() if k.startswith('row-model-')]
         assert len(rows) == count
@@ -67,18 +67,18 @@ def test_profiles_and_anonymous_status(profiles, tmp_path_factory):
             assert not any(x in r['uri'].lower() for x in ('/items', '/runs', '/mcp'))
             assert r['upstream']['scheme'] == 'https' and r['upstream']['retries'] == 0
             assert r['upstream']['upstream_host'] != r['host']
-    assert batch[RAW_ID] == dual[RAW_ID] == signed[RAW_ID]
+    assert batch[RAW_ID] == v2.without_binding_guard(dual[RAW_ID]) == signed[RAW_ID]
     assert [r['id'] for r in staged.values() if r.get('uri') == staged[RAW_ID]['uri']] == [RAW_ID]
     # The dual signer alone can grant a fresh table start.
     endpoint = 'public-mcp-endpoint'
     hook = staged[endpoint]['plugins']['serverless-post-function']['functions'][1]
     assert 'tableMandate=table_mandate' in hook
-    before = deepcopy(staged[endpoint])
+    before = v2.without_binding_guard(staged[endpoint])
     before['plugins']['serverless-post-function']['functions'][1] = signed[endpoint]['plugins']['serverless-post-function']['functions'][1]
     assert before == signed[endpoint]
     unsigned = gw.release_routes(tmp_path_factory, False, False, v2=True, batch=False, exchange=True)
     assert unsigned.keys() == staged.keys()
-    assert unsigned['public-mcp-endpoint'] == off['public-mcp-endpoint']
+    assert v2.without_binding_guard(unsigned[endpoint]) == off[endpoint]
     assert all(unsigned[k] == staged[k] for k in staged if k != 'public-mcp-endpoint')
 
 
@@ -192,8 +192,8 @@ def assert_channels(profile):
         proposal = route['id'] == 'row-model-propose'
         assert plugins['client-control']['max_body_size'] == (2**21 if proposal else channel['maxRequestBytes'])
         assert not any('grant' in key.lower() for key in labels)
-        guards = ''.join(plugins[phase]['functions'][0] for phase in
-                         ('serverless-pre-function', 'serverless-post-function'))
+        guards = ''.join(code for phase in ('serverless-pre-function', 'serverless-post-function')
+                         for code in plugins[phase]['functions'])
         # Exercise header separation on every generated route before body dispatch.
         forbidden = 'X-OUF-File-Hash' if 'lotHeader' in channel else 'X-OUF-Lake-Receipt'
         with pytest.raises(Denied, match='400'):
@@ -378,7 +378,8 @@ def test_handoff_read_hosts(tmp_path, signed, dual, exchange, historical):
         assert gate[HISTORIC_READ] == routes[HISTORIC_READ]
     previous = release('baseline', False, False, gate=not historical)[HISTORIC_READ]
     assert 'host' not in previous and 'hosts' not in previous
-    assert gate[HISTORIC_READ] == dict(previous, vars=previous['vars'] + [['host', '~=', exchange_host]])
+    assert v2.without_binding_guard(gate[HISTORIC_READ]) == dict(
+        previous, vars=previous['vars'] + [['host', '~=', exchange_host]])
     target = v2.POINT + api_id
     v2.forward((None, routes), 'handoff-read', target=target)
     for options in (dict(mtls=False), dict(certificate='udp')):

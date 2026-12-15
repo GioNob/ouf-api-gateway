@@ -251,7 +251,11 @@ Other nonempty SERVICE POSTs allow 2 MiB. CODELIST keeps ten fields, with PAIR
 descriptions in values and the attested relationship outside the command.
 Compatibility consumers validate the native candidate, frozen configuration and
 proofs and issue separate attestations. The Gateway checks explicit tenant and
-source consistency and preserves the candidate bytes. CHECK requires
+source consistency and preserves the candidate bytes. CHECK and INSTALL
+bind the semantic source type, single object type and native projection key
+to the scope type. Schema and authority policy references must agree. Each
+materialization property must include the scope source in its authority
+order. Column names and values remain opaque to these checks. CHECK requires
 publication, mapping and evidence without attestations. CSV also requires
 asset with fileHash, unitProfileRef and parallel rowHashes and rowGroups
 arrays. INSTALL repeats the identical asset next to the attested candidate. SCHEMA
@@ -298,8 +302,12 @@ failure and reconcile ambiguous effects. Proxy retries remain zero.
 
 A valid `source_id` selects API. Missing selects OWNER only on the CSV
 entries below. No retry across branches. Empty or malformed claims and
-caller-supplied `X-OUF-Source-Binding` are rejected. Only the Gateway sets
-`X-OUF-Source-Binding: OWNER`, after bearer and certificate checks. The
+caller-supplied `X-OUF-Source-Binding` are rejected. Source IDs must be
+valid UTF-8 within 4096 bytes and any tighter route limits. Unicode whitespace
+and control characters are forbidden. With v2 enabled every route rejects the
+reserved header before forwarding, including legacy routes without exchange.
+Only the Gateway sets `X-OUF-Source-Binding: OWNER` after bearer and
+certificate checks. The
 recipient resolves opaque selectors (including bundleRef, scopeHash,
 publicationId, file ref and run ID), verifies the source mode, current job
 and authority before disclosure or effect, and compares any API claim.
@@ -307,6 +315,9 @@ No prefix, header, technical key or CSV-shaped body proves approval.
 
 The two Onboarding confirmation POSTs accept at most 4096 bytes, no
 Idempotency-Key, and use the same timeout and rate class as lot-head.
+Ingestion (preflight and CHECK) and UDP (CHECK and INSTALL) can confirm
+candidates. Only UDP can confirm runs. Each caller presents its own workload
+identity and matching client certificate.
 Candidate accepts exactly `{scope, candidateHash, evidenceHash}`. Run accepts
 `{ingestionRunId, sourceId, operation}` for RAW, HANDOFF, OUTCOME or PROMOTE.
 Onboarding owns the closed 200 response or uniform 403. The consumer must
@@ -350,7 +361,7 @@ or individual scopes. MCP dispatch still requires HUMAN delegation.
 | API + CSV | POST `/api/internal/v1/ingestion/row-model/onboarding/decisions/lookup` | onboarding | `ouf.ingestion.onboarding.decisions.write` |
 | API + CSV | POST `/api/internal/v1/ingestion/row-model/onboarding/withdrawals` | onboarding | `ouf.ingestion.onboarding.withdrawals.write` |
 | API + CSV | POST `/api/internal/v1/ingestion/row-model/onboarding/withdrawals/lookup` | onboarding | `ouf.ingestion.onboarding.withdrawals.write` |
-| CSV | POST `/api/internal/v1/onboarding/lot-candidates/resolve` | ingestion | `ouf.onboarding.lot-candidate.read` |
+| CSV | POST `/api/internal/v1/onboarding/lot-candidates/resolve` | ingestion / udp | `ouf.onboarding.lot-candidate.read` |
 | API | POST `/api/internal/v1/ingestion/lot-distinct/resolve` | onboarding | `ouf.ingestion.lot-distinct.read` |
 | API + CSV | POST `/api/internal/v1/onboarding/lot-grants` | ingestion | `ouf.onboarding.lot-grant.request` |
 | API + CSV | POST `/api/internal/v1/udp/lot-handoffs` | ingestion | `udp.candidate.write` |

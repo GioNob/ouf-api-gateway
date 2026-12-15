@@ -18,7 +18,7 @@ if not body or #body > limit then return fail(413) end
 local doc = cjson.decode(body)
 if type(doc) ~= 'table' or not unique_members(cjson, body) or doc.idempotencyKey ~= key then return fail(400) end
 local branch = source_branch(route.labels, claims)
-if not text(doc.sourceId) or doc.sourceId:find('%s')
+if not valid_source_id(doc.sourceId)
     or (branch == 'OWNER' and not ctx.ouf_raw_receipt)
     or (branch ~= 'OWNER' and (branch ~= 'API' or claims.source_id ~= doc.sourceId))
     or (doc.tenant ~= nil and claims.tenant_id ~= doc.tenant) then return fail(403) end

@@ -32,9 +32,6 @@ for _, name in ipairs(names) do
     end
 end
 if not v2 then return end
--- BEGIN CSV
-if headers['x-ouf-source-binding'] ~= nil then return ngx.exit(400) end
--- END CSV
 -- This is a rejection-only check. OIDC still authenticates the same bearer before access.
 if headers['idempotency-key'] and labels['ouf-caller'] and not (raw or labels['ouf-exchange']
     or labels['ouf-action'] == 'lot-handoffs' or labels['ouf-action']:match('%-lot%-outcomes$')) then

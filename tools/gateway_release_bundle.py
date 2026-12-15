@@ -334,6 +334,28 @@ def load_retired_routes(path, resources):
     return retired
 
 
+def protect_source_binding(resources):
+    """Reserve the header on the complete v2 bundle, including legacy routes."""
+    guard = """return function(conf, ctx)
+    local headers, err = ngx.req.get_headers(0)
+    if err then return ngx.exit(400) end
+    for name in pairs(headers) do
+        if name:lower() == 'x-ouf-source-binding' then return ngx.exit(400) end
+    end
+end"""
+    for resource in resources:
+        if resource['kind'] != 'routes':
+            continue
+        plugins = resource['body']['plugins']
+        hook = plugins.setdefault('serverless-pre-function', {'phase': 'rewrite', 'functions': []})
+        if hook['phase'] in ('header_filter', 'body_filter'):
+            # Search and schema notices already use the pre hook on the response.
+            hook = plugins['serverless-post-function']
+        if hook['phase'] not in ('rewrite', 'access'):
+            raise ValueError(f"{resource['id']}: missing request hook for source binding")
+        hook['functions'].insert(0, guard)
+
+
 def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
              include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
              include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
@@ -365,6 +387,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         extend_revision_prepare(resources)
     if include_handoff_outcome_read:
         resources.append(outcome_resource(installation, resources))
+    if include_row_model_v2:
+        protect_source_binding(resources)
     resources = ordered_resources(resources)
     verify_dispatch_arguments(resources)
     encoded = canonical(resources)
