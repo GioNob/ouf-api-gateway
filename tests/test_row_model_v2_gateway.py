@@ -42,14 +42,21 @@ BORDERS = {
 }
 
 
+def historical_inventory():
+    extra = json.loads((ROOT / 'csv-130/impronte.json').read_bytes())
+    additions = {name if name.endswith('.schema.json') else 'csv-130/' + name for name in extra}
+    additions.add('csv-130/impronte.json')
+    return {p.relative_to(ROOT).as_posix(): H(gw.V1['read'](p)) for p in ROOT.rglob('*.json')
+            if p.relative_to(ROOT).as_posix() not in additions | {'impronte.json'}}
+
+
 def vector(name):
     return gw.V1['read'](ROOT / (name + '.json'))
 
 
 @pytest.fixture(scope='module', autouse=True)
 def inventory():
-    assert vector('impronte') == {p.relative_to(ROOT).as_posix(): H(gw.V1['read'](p))
-                                  for p in ROOT.rglob('*.json') if p.name != 'impronte.json'}
+    assert vector('impronte') == historical_inventory()
 
 
 def pre_csv_access_route(route_id, body):

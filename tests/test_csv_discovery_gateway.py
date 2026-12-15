@@ -549,12 +549,11 @@ def test_c10_adopt_and_published(routes):
     receipt = verify_binding(engine.headers[b'x-ouf-semantic-proposal-receipt'].decode(), gw.OWNER_KEY.encode(),
                              'ouf-semantic-proposal-owner-v1', 'invalid')
     assert receipt['bodyHash'] == digest(engine.body)
-    live = dict(args, commandKey='csv-1-class-41')
-    adopted = delegated(route, cap, live, context=context, source=None)
-    assert parse(adopted.body)['Arguments'] == live
-    for invalid in ('', 'bad key', 'k' * 129, 'bad\n'):
-        with pytest.raises(Denied):
-            delegated(route, cap, dict(live, commandKey=invalid), context=context, source=None)
+    adopted = delegated(route, cap, args, context=context, source=None)
+    assert parse(adopted.body)['Arguments'] == args
+    for invalid in ('x', 'csv-1-class-41', '', 'bad key', 'k' * 129, 'bad\n'):
+        with pytest.raises(Denied, match='400'):
+            delegated(route, cap, dict(args, commandKey=invalid), context=context, source=None)
     with pytest.raises(Denied, match='400'):
         delegated(route, cap, args, context=context, request_hash=v2.H([args, context])[7:])
     for invalid, ctx in ((args, None), (args, dict(context, extra=True)), (dict(args, **context), None)):

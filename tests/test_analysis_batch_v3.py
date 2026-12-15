@@ -11,7 +11,6 @@ import pytest
 
 from tests import test_execute_delegation as lua, test_row_model_gateway as gw
 from tests.test_csv_discovery_gateway import BATCH
-from tests.test_row_model_v2_gateway import pre_csv_access_route
 from tools import analysis_batch_service as service
 from tools.analysis_batch_mandate import BatchMandates, Clock, MANDATE_BINDING
 from tools.analysis_batch_protocol import Denied, START_DOMAIN, digest, parse, sign_binding, verify_binding, verify_start, wire
@@ -26,7 +25,7 @@ LOCAL = dict(mode='linux-adjtimex', maxErrorMs=500)
 
 
 def test_branch_106_bundle_bytes(tmp_path):
-    # Frozen before changing the materializer, including CSV selection and metadata.
+    # Original 106 pins for legacy profiles and post-129 CSV v2 with UUID-only adoption.
     for opts, bundle, manifest in [
         ({}, 'aad156adbdd0b2447fc120f16ea3d74e5e23a3fcb55dce30bd0c8fd0fe06fcea',
          '358bc29e75750f4f7218325451d49b395b3c5a970bf43a6d3615af38bdafc13f'),
@@ -34,8 +33,8 @@ def test_branch_106_bundle_bytes(tmp_path):
          'aef711f46d8fb2ac5082d3f58bb4046be08a0dc51b181ee67d3415cc0f8793ab',
          '56aed1fc000ee410d4cbcb6bc102a259005f74d9a046cc4cc47c9cbff718439f'),
         (dict(include_analysis_batch_start=True, include_row_model=True, include_row_model_v2=True),
-         '40334a28a18e84a082eed955c4741a2ef7f30af2ed73f027c2cd188ea5e65d94',
-         'e74067fc3814374567d0e159f886a5da73904d92e888765d350786491034dc4a'),
+         '682fad259630e8aae94cad530cafcc8eec19fb093cff17a1ce0839ab7abdb377',
+         'e39a72e59a4cddfdc8726e042d052b5b09f5a2b28c9de419a3dc0b8b81540c9a'),
     ]:
         gw.generate(tmp_path, *ARGS, **opts)
         payload = (tmp_path / 'bundle.json').read_bytes()
@@ -43,22 +42,9 @@ def test_branch_106_bundle_bytes(tmp_path):
         sums = f'{digest(payload)}  bundle.json\n{digest(metadata)}  manifest.json\n'.encode()
         assert (tmp_path / 'SHA256SUMS').read_bytes() == sums
         if opts.get('include_row_model_v2'):
-            # Reconstruct the frozen 106 inputs without changing any historical pin.
             current, info = json.loads(payload), json.loads(metadata)
             assert info['bundleSha256'] == digest(payload)
             assert info['resourcesSha256'] == current['resourcesSha256'] == digest(wire(current['resources']))
-            for row in current['resources']:
-                pre_csv_access_route(row['id'], row['body'])
-                if row['id'] == 'row-model-adopt':
-                    schema = row['body']['plugins']['request-validation']['body_schema']
-                    fields = schema['properties']['Arguments']['properties']
-                    assert fields['commandKey'] == {'type': 'string', 'pattern': '^[A-Za-z0-9_:.-]{1,128}$',
-                                                    'maxLength': 128}
-                    fields['commandKey'] = fields['assessRef']  # formerly the same UUID schema
-            info['resourcesSha256'] = current['resourcesSha256'] = digest(wire(current['resources']))
-            payload = wire(current)
-            info['bundleSha256'] = digest(payload)
-            metadata = wire(info)
         assert digest(payload) == bundle
         assert digest(metadata) == manifest
 

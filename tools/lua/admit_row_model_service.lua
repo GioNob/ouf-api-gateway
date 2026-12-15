@@ -403,6 +403,42 @@ if method == 'POST' and action ~= 'catalog' then
         local asset = candidate.asset
         if (mode == 'CSV') ~= (asset ~= nil) then return fail(400) end
         if asset then
+-- BEGIN CSV_LOCAL_KEY
+            -- A technical column stays in the ordered INCLUDE projection.
+            -- Leave open, pre-extension candidates to their existing owners.
+            local plan = evidence.model.plan
+            local function has_local(leaves)
+                if type(leaves) ~= 'table' then return false end
+                for _, leaf in ipairs(leaves) do
+                    if child(child(leaf, 'target'), 'role') == 'LOCAL_KEY' then return true end
+                end
+                return false
+            end
+            if has_local(mapping.include) or has_local(child(plan, 'leaves')) then
+                if type(mapping.include) ~= 'table' or type(child(plan, 'leaves')) ~= 'table'
+                    or evidence.changeRepresentationProfile ~= 'FULL_SNAPSHOT' then return fail(400) end
+                local index = 0
+                for _, leaf in ipairs(plan.leaves) do
+                    if leaf.action == 'INCLUDE' then
+                        index = index + 1
+                        local entry = mapping.include[index]
+                        if not entry or entry.field ~= leaf.field or entry.target.role ~= leaf.target.role
+                            or entry.dataAccessLabel ~= leaf.dataAccessLabel then return fail(400) end
+                    end
+                end
+                if index ~= #mapping.include or #mapping.groups ~= #plan.groups then return fail(400) end
+                for i, group in ipairs(plan.groups) do
+                    local copy = mapping.groups[i]
+                    if copy.id ~= group.id or copy.action ~= group.action then return fail(400) end
+                    if group.action == 'INCLUDE' then
+                        if #copy.key ~= #group.key then return fail(400) end
+                        for j, field in ipairs(group.key) do
+                            if copy.key[j] ~= field then return fail(400) end
+                        end
+                    end
+                end
+            end
+-- END CSV_LOCAL_KEY
             local source = evidence.model.source
             if type(source.observed) ~= 'table' or asset.fileHash ~= source.observed.fileHash
                 or #asset.rowGroups ~= #asset.rowHashes or #asset.rowHashes ~= source.observed.rowCount

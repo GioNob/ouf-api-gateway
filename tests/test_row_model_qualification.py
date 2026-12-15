@@ -32,8 +32,7 @@ from tools.release_family_row_model import RAW_ID
 def pins():
     hashes = v2.vector('impronte')
     assert len(hashes) == 51
-    assert hashes == {p.relative_to(v2.ROOT).as_posix(): v2.H(gw.V1['read'](p))
-                      for p in v2.ROOT.rglob('*.json') if p.name != 'impronte.json'}
+    assert hashes == v2.historical_inventory()
 
 
 @pytest.fixture(scope='module')

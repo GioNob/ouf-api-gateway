@@ -36,7 +36,14 @@ jobs:
         env:
           OUF_APISIX_LIVE_TEST: '1'
           OUF_UDP_JAR: ${{ github.workspace }}/.pairwise/udp/target/udp-object-resolution-1.0.0-SNAPSHOT.jar
-        run: python -m pytest -q tests/test_execute_apisix_live.py
+        run: |
+          python -m pytest -q tests/test_execute_apisix_live.py
+          export OUF_GATEWAY_RELEASE_BUNDLE="$RUNNER_TEMP/udp-csv-v2"
+          export OUF_GATEWAY_RELEASE_COMMIT="$(git rev-parse HEAD)"
+          python -m tools.gateway_release_bundle --output "$OUF_GATEWAY_RELEASE_BUNDLE" \
+            --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID" \
+            --include-analysis-batch-start --include-row-model --include-row-model-v2
+          python -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
 
   object-search-pairwise:
     runs-on: ubuntu-24.04

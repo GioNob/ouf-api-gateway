@@ -142,7 +142,7 @@ SCHEMA_LISTS = ('allOf', 'anyOf', 'oneOf', 'prefixItems')
 ARRAY_KEYWORDS = ('required', 'enum', 'type') + SCHEMA_LISTS
 
 
-def apisix_dialect(schema):
+def apisix_dialect(schema, *, csv_local_key=False):
     """Exact rewrite into the forms APISIX 3.18's Lua validator evaluates like JSON Schema.
 
     An empty `required` constrains nothing and is dropped. Any other empty
@@ -176,6 +176,21 @@ def apisix_dialect(schema):
                                if isinstance(value, list) else walk(value, hidden, resolving))
             else:
                 result[key] = value
+        if csv_local_key:
+            # The CSV 130 documents use scalar constants and implications.
+            # Express these with the primitives of the APISIX 3.18 validator.
+            if 'const' in result:
+                result['enum'] = [result.pop('const')]
+            if 'if' in result:
+                condition = result.pop('if')
+                clauses = result.setdefault('allOf', [])
+                clauses.append({'anyOf': [{'not': condition}, result.pop('then')]})
+                if 'else' in result:
+                    clauses.append({'anyOf': [condition, result.pop('else')]})
+            if 'contains' in result:
+                # An array contains a match iff not every item fails to match.
+                result.setdefault('allOf', []).append(
+                    {'not': {'items': {'not': result.pop('contains')}}})
         names = result.get('propertyNames')
         if isinstance(names, dict) and set(names) == {'pattern'}:
             if 'properties' in result or 'patternProperties' in result or 'additionalProperties' not in result:
