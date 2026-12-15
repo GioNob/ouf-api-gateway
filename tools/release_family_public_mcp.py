@@ -1,6 +1,7 @@
 """D-087 public MCP ingress and RFC 9728 metadata, using the execute ingress chain."""
 import copy
 
+from tools.analysis_batch_protocol import INSTALLATION_V2
 from tools.delegation_functions import INSTALLATION_LABELS, function
 from tools.materialize_apisix_execute_runtime import BATCH_START_KEY_LABEL, enable_analysis_batch_start
 from tools.materialize_apisix_runtime import PROTECTED_RESOURCE_ROUTE_ID, oauth_response_values, require_text
@@ -20,7 +21,7 @@ def oauth_profile_values(settings, policy):
 
 
 def public_mcp_resources(materialized, settings, installation, route_resource, *, include_analysis_batch_start=False,
-                         include_row_model=False, include_row_model_v2=False):
+                         include_row_model=False, include_row_model_v2=False, analysis_batch_contract=INSTALLATION_V2):
     ingress, = (r for r in materialized['routes'] if r['id'] == ENDPOINT_ID)
     metadata, = (r for r in materialized['routes'] if r['id'] == PROTECTED_RESOURCE_ROUTE_ID)
     endpoint = route_resource(ingress, 'ouf-mcp-server')
@@ -32,7 +33,8 @@ def public_mcp_resources(materialized, settings, installation, route_resource, *
     key_env = materialized['delegationKeyEnv']
     if include_analysis_batch_start or include_row_model:
         enable_analysis_batch_start(body, settings, 'BUNDLE_INPUT_ANALYSIS_START', key_env, use_route_labels=True,
-                                    row_model=include_row_model, row_model_v2=include_row_model_v2)
+                                    row_model=include_row_model, row_model_v2=include_row_model_v2,
+                                    analysis_batch_contract=analysis_batch_contract)
         body['labels'][BATCH_START_KEY_LABEL] = installation(BATCH_START_KEY)
     if access['phase'] != 'access' or access['functions'][:1] != [function('issue_delegation', settings, key_env)]:
         raise ValueError('public MCP delegation must precede identity projection in access')

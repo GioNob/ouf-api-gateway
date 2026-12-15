@@ -39,10 +39,65 @@ The context contains `contract` (`ouf.analysis.batch.mandate.v1`), `action`, `in
 - **Authorization** receives one mTLS POST to `/api/internal/v1/authorization/analysis-mandates/admit` immediately before each Semantic dispatch that passes work validation. This includes retries using the same attempt ID and both discovery reads. The request includes the mandate reference and generation, expected version, analysis, policy epoch, pinned MCP workload, operation, arguments hash and attempt/correlation UUIDs. Discovery reads include the bound request UUID. The hash covers the canonical `Arguments` sent to Semantic, including the derived discovery `idempotencyKey`, and is reused as Semantic's `RequestHash`. The MCP work proof continues to verify the original arguments.
 - A committed `admit` 200 includes the mandate view and a `receiptContext` object with `issuer`, `tenant`, `subject`, `client`, `workload`, `actorType` (`HUMAN`), `decisionRef`, `acr`, `scope` and `roles` arrays, and `validUntilMs` in epoch milliseconds. Authorization returns the identity and claims verified by that admission and the deadline for using them. Gateway checks the identity and scope against the mandate, uses these claims to build the Semantic envelope and receipt, and bounds receipt expiry by the admission evidence, mandate and MCP work proof. A call admitted before revocation commits can finish. Gateway preserves bounded `Retry-After` from recognized transient errors. MCP owns the durable retry and reconciliation budget.
 
-## Installation profile
+## Installation profile v2 (default)
 
 Set `contract` to `ouf.analysis.batch.installation.v2` and provide `installationId`, `issuer`, `audience` and `workload`. For each of `startKey`, `bindingKey`, `semanticReadKey` and `semanticDiscoveryKey`, configure exactly one `File` or `Env` suffix. A `File` field takes an absolute path to a mounted credential file. An `Env` field takes the name of an environment variable. Supply distinct 64-character hexadecimal values. Listeners in the same installation use the same binding key while issued work remains eligible for dispatch or reconciliation. This key also derives Semantic idempotency keys for discovery. Fence active work before changing it.
 
 Each of `authorization`, `rights`, `mcpState` and `semantic` provides `url`, `caFile`, `certFile` and `keyFile`. Authorization and Semantic take HTTPS origins. Gateway uses the `rights` endpoint for `action: "clock"` readiness evidence. Configure Authorization with the installation's trusted CA and Gateway leaf pin for the client certificates used by its replicas. Supply `host`, `port`, `caFile`, `certFile`, `keyFile`, `mcpCertSha256` and `humanRelayCertSha256` under `listen`.
 
 Set `clockSkewMs`, `timeoutSeconds`, `readinessSeconds`, `dispatchCapacity` and `maxResultBytes`. The per-listener concurrency limit protects ingress and reserves capacity for control commands. The profile leaves installation-wide rate policy to the owner. The optional `store` points to a local Gateway operations DB for redacted audit. Legacy SQLite mandates, bindings and rate counters have no effect on admission. Liveness observes the listener. Readiness checks the Authorization TLS connection and synchronized clock evidence. Each command still fails closed when Authorization cannot complete its registry decision.
+
+## Installation profile v3 (option 47, HELD pending HUMAN approval)
+
+Keep v2 in service. No workflow enables v3. To prepare an offline candidate for Deploy, remove the entire
+`rights` member from the listener profile, then overlay the [site-independent fragment](../deploy/authority/analysis-batch-v3.fragment.json).
+Keep all other required v2 fields, including the three remaining mTLS destinations and the four independent key references.
+The listener rejects mixed profiles, unknown fields and a missing clock configuration. The row-model switches are independent.
+Authorization must support v3 proof validation, current IAM checks, ACTIVE policy evaluation and its own time checks.
+Gateway never substitutes local policy or a cached admission for Authorization.
+
+Generate the matching candidate with the existing bundle arguments plus
+`--include-analysis-batch-start --analysis-batch-contract ouf.analysis.batch.installation.v3`.
+The direct execute materializer accepts the same contract with `--analysis-start-key-env`.
+Omitting the contract preserves v2 Lua, including CSV selection. A v3 listener accepts only start proof
+`v=2` under `ouf-analysis-batch-start-v2`. The prepared, mandate and discovery HMAC domains also end in
+`-v2`. The endpoint, MCP evidence contract, Semantic receipts, admission and `receiptContext` stay unchanged.
+
+After OIDC verification APISIX binds `auth_time`, `acr` and `amr` from the consenting HUMAN.
+ACR is 1–512 printable non-space ASCII characters. Missing AMR becomes `[]`. An explicit AMR must be an
+array of at most 16 distinct methods of 1–64 printable non-space ASCII characters. APISIX sorts the methods
+before signing. The listener rejects noncanonical signed arrays, missing fields and substitution between
+prepare and issue. The fresh `issue.proof` adds `acr` and `amr` alongside `authenticatedAtMs`.
+Proofless reconciliation retains the original issuance key and cannot establish new consent.
+V3 also inserts the installation contract immediately before the command key in the `startRef` hash input.
+Authorization includes this reference in its replay comparison, so the same command cannot retrieve a
+mandate issued under the other profile. The signed prepared binding includes a hash of the consent context.
+
+### Time and recovery
+
+- The only supported `localClock.mode` is `linux-adjtimex` on 64-bit Linux LP64. The read-only query checks
+  the kernel state, STA_UNSYNC and the kernel maximum error in microseconds. Configure integer
+  `maxErrorMs` from 1 through `clockSkewMs` (100–10000 ms). Qualify the UTC source and actual node offsets
+  separately. A common clock error on both nodes can escape these comparisons.
+- The monitor checks Authorization and MCP mTLS reachability and local time. At idle there is no MCP work
+  proof. MCP supports only real issue, dispatch and expiry evidence. Each exchange checks nonce-bound bytes,
+  synchronization, monotonic round-trip bounds, both ends of the estimated MCP time interval and proof lifetime.
+  Any MCP exchange without verifiable time evidence, including HTTP 503, closes readiness until fresh
+  valid MCP evidence and a successful dependency probe. Keep the private control path available for recovery.
+  Liveness remains independent.
+- Unsupported nodes, kernel failures, clock regression, excessive drift and uncertain evidence suspend the
+  affected time-sensitive operation with HTTP 503. Admission and forwarding require local time and the
+  entire MCP interval to precede the mandate deadline. Absolute expiry requires all three values to have
+  reached it. Disagreement suspends both operations.
+- After TLS connection setup, immediately before each HTTP request, Gateway checks local time and any
+  applicable evidence and deadlines again. These include the issued proof and the signed Semantic
+  receipt, whose expiry is in whole seconds. HUMAN revocation and its reconciliation remain available.
+  MCP owns bounded retries and reconciliation. The local monotonic history starts anew on process restart.
+
+### D-080 return
+
+Fence new starts and dispatch across replicas. Reconcile ambiguous effects under the original contract,
+retain evidence and resolve or revoke outstanding work with the owner. Restore the matching v2 bundle,
+listener profile (including `rights`) and compatible Authorization together. Verify readiness before resuming.
+Never translate or re-sign pending or active handles across versions. A new consent and command are required
+for work changing profiles. Keep M8 HELD until both directions, the real IAM and the Linux clocks are qualified.

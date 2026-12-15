@@ -1,0 +1,29 @@
+"""Read-only Linux LP64 kernel time discipline for the optional M8 profile."""
+import ctypes
+import sys
+
+
+class _Timex(ctypes.Structure):
+    # Linux struct timex on LP64. Allocate the full output, including reserved
+    # words. Only the prefix through status is used. modes=0 is a query.
+    _fields_ = [
+        ('modes', ctypes.c_uint32), ('_pad', ctypes.c_uint32),
+        ('offset', ctypes.c_int64), ('freq', ctypes.c_int64),
+        ('maxerror', ctypes.c_int64), ('esterror', ctypes.c_int64),
+        ('status', ctypes.c_int32), ('_rest', ctypes.c_int32 * 41),
+    ]
+
+
+def synchronized(max_error_ms):
+    if sys.platform != 'linux' or ctypes.sizeof(ctypes.c_void_p) != 8:
+        return False
+    try:
+        query = ctypes.CDLL(None).adjtimex
+        query.argtypes = [ctypes.POINTER(_Timex)]
+        query.restype = ctypes.c_int
+        sample = _Timex()
+        state = query(ctypes.byref(sample))
+    except (AttributeError, OSError):
+        return False
+    # TIME_ERROR=5, STA_UNSYNC=0x40. maxerror is always in microseconds.
+    return 0 <= state < 5 and not sample.status & 0x40 and 0 <= sample.maxerror <= max_error_ms * 1000

@@ -8,7 +8,7 @@ import uuid
 from tools.analysis_batch_protocol import (
     ASSESS, ROW_CLASSES, TABLE_OPERATIONS, canonical, table_arguments, table_plan,
     Denied, MAX_REQUEST, OPERATIONS, api_discovery, arguments, b64, digest, exact, hash_ref, identity_value,
-    mac, parse, require, sign_binding, token, uuid_ref, verify_binding, verify_start, wire,
+    local_profile, mac, parse, require, sign_binding, token, uuid_ref, verify_binding, verify_start, wire,
 )
 
 LOG = logging.getLogger(__name__)
@@ -27,8 +27,12 @@ DISCOVERY_BINDING = 'ouf-analysis-batch-discovery-v1'
 
 
 class Clock:
-    def __init__(self, skew_ms, wall=None, monotonic=None):
+    def __init__(self, skew_ms, wall=None, monotonic=None, *, synchronized=None):
         self.skew_ms = skew_ms
+        self.synchronized = synchronized
+        # Idle nodes have no work to attest. After a failure, a TLS probe
+        # alone cannot attest time, nor can a proof renew the previous probe.
+        self.mcp_failures = self.mcp_verified = self.mcp_probed = 0
         self.wall = wall or (lambda: time.time_ns() // 1_000_000)
         self.monotonic = monotonic or (lambda: time.monotonic_ns() // 1_000_000)
         self.lock = threading.Lock()
@@ -36,19 +40,70 @@ class Clock:
 
     def checked(self):
         with self.lock:
+            if self.synchronized is not None:
+                require(self.synchronized() is True, 503, CLOCK)
             now, tick = self.wall(), self.monotonic()
             previous = self.last
-            self.last = now, tick
             if previous is not None:
                 wall_delta, tick_delta = now - previous[0], tick - previous[1]
+                # Never adopt a regressed sample as the new v3 baseline.
+                if self.synchronized is not None:
+                    require(wall_delta >= 0 and tick_delta >= 0, 503, CLOCK)
+            self.last = now, tick
+            if previous is not None:
                 require(wall_delta >= 0 and tick_delta >= 0
                         and abs(wall_delta - tick_delta) <= self.skew_ms, 503, CLOCK)
             return now
 
+    def send_guard(self, proof=None, **limits):
+        if self.synchronized is None:
+            return {}  # Preserve the v2 transport contract.
+
+        def verify():
+            now = self.checked()
+            if proof is not None:
+                proof.check(self, now, **limits)
+
+        return {'before_send': verify}
+
+    def mcp_ready(self):
+        with self.lock:
+            return self.mcp_probed == self.mcp_failures
+
+    def begin_probe(self):
+        with self.lock:
+            return self.mcp_failures, self.mcp_verified
+
+    def confirm_probe(self, started):
+        with self.lock:
+            # A probe started before a failure, or before the proof that
+            # followed it, cannot reopen readiness afterwards.
+            require(started == (self.mcp_failures, self.mcp_verified)
+                    and self.mcp_verified == self.mcp_failures, 503, EVIDENCE)
+            self.mcp_probed = self.mcp_verified
+
     def evidence(self, endpoint, query):
+        if self.synchronized is None:
+            return self._observe(endpoint, query)
+        self.checked()
+        with self.lock:
+            generation = self.mcp_failures
+        try:
+            proof = self._observe(endpoint, query)
+        except (Denied, OSError):
+            with self.lock:
+                self.mcp_failures += 1
+            raise
+        with self.lock:
+            # A response already in flight at failure cannot prove recovery.
+            if generation == self.mcp_failures:
+                self.mcp_verified = generation
+        return proof
+
+    def _observe(self, endpoint, query):
         body = wire({**query, 'nonce': str(uuid.uuid4())})
         started = self.monotonic()
-        response = endpoint.evidence(body)
+        response = endpoint.evidence(body, **self.send_guard())
         observed = self.monotonic()
         require(isinstance(response, dict) and response.get('requestHash') == digest(body)
                 and response.get('clockSynchronized') is True, 503, EVIDENCE)
@@ -64,7 +119,7 @@ class Evidence:
     def __init__(self, value, started, observed):
         self.value, self.started, self.observed = value, started, observed
 
-    def check(self, clock, now):
+    def check(self, clock, now, *, deadline=None, active=None, valid_until=None):
         tick = clock.monotonic()
         remote = self.value['observedAtMs']
         # The observation can occur anywhere during the round trip.
@@ -72,11 +127,25 @@ class Evidence:
         high = remote + tick - self.started
         require(tick >= self.observed and high < self.value['validUntilMs'], 503, EVIDENCE)
         require(max(abs(now - low), abs(now - high)) <= clock.skew_ms, 503, CLOCK)
+        if clock.synchronized is not None:
+            require(remote > 0 and now < self.value['validUntilMs'], 503, EVIDENCE)
+            low, high = min(now, low), max(now, high)
+            if deadline is not None:
+                # First establish agreement, even for a phase-driven expiry.
+                require(not low < deadline <= high, 503, CLOCK)
+                if active is True:
+                    require(high < deadline, 403, 'ANALYSIS_MANDATE_EXPIRED')
+                elif active is False:
+                    require(low >= deadline, 409, 'ANALYSIS_FIRST_ROUND_ACTIVE')
+            if valid_until is not None:
+                require(high < valid_until, 503, EVIDENCE)
         return now + self.value['validUntilMs'] - high
 
 
 class BatchMandates:
     def __init__(self, config, audit, authorization, receipt_context, mcp_state, semantic, clock):
+        if local_profile(config) and (receipt_context is not None or not callable(clock.synchronized)):
+            raise ValueError('v3 requires local clock verification only')
         self.config, self.audit, self.clock = config, audit, clock
         self.authorization, self.receipt_context = authorization, receipt_context
         self.mcp_state, self.semantic = mcp_state, semantic
@@ -110,16 +179,27 @@ class BatchMandates:
             raise
         return result if action == 'dispatch' else (200, wire(result), {})
 
+    def binding_domain(self, domain):
+        # A previous binary must reject v3 even if it ignores extra fields.
+        return domain.removesuffix('-v1') + '-v2' if local_profile(self.config) else domain
+
     def sign(self, domain, value):
-        return sign_binding(self.config.binding_key, domain, value)
+        return sign_binding(self.config.binding_key, self.binding_domain(domain), value)
 
     def verify(self, proof, domain):
-        return verify_binding(proof, self.config.binding_key, domain, 'ANALYSIS_BINDING_PROOF_DENIED')
+        return verify_binding(proof, self.config.binding_key, self.binding_domain(domain),
+                              'ANALYSIS_BINDING_PROOF_DENIED')
 
     def start_binding(self, p):
         fields = {k: p[k] for k in ('installation', 'issuer', 'audience', 'tenant', 'subject',
                                      'client', 'workload', 'scope')}
         identity = [p[k] for k in ('installation', 'issuer', 'tenant', 'subject')]
+        if local_profile(self.config):
+            # Authorization hashes startRef even for proofless reconciliation.
+            # Keep issueKey stable but prevent a replay from crossing profiles.
+            identity.append(self.config.contract)
+            # Bind the consent without persisting its claims in MCP handles.
+            fields['consentHash'] = digest(wire([p['authTime'], p['acr'], p['amr']]))
         plan = p['plan']
         start_ref = uuid.UUID(hex=digest(wire([*identity, plan['commandKey']]))[:32], version=4)
         ref = plan.get('unitProfileRef')
@@ -197,6 +277,9 @@ class BatchMandates:
         payload.update(discovery)
         payload.update(issueKey=start['commandKey'], expectedVersion=0, policyEpoch=request['policyEpoch'])
         ctx.update(analysisId=payload['analysisId'], generation=1, policyEpoch=payload['policyEpoch'])
+        guard = self.clock.send_guard()
+        if local_profile(self.config):
+            self.clock.checked()
         if 'startProof' in request:
             require((not discovery or getattr(self.config, 'row_model_enabled', False) is True)
                     and (not start.get('tableMandate') or table_plan(start, self.config)),
@@ -211,7 +294,12 @@ class BatchMandates:
             payload['proof'] = dict(actorType='HUMAN', mode='BATCH_V1', phase='FIRST_ROUND',
                                     authenticatedAtMs=p['authTime'] * 1000, observedAtMs=now,
                                     validUntilMs=min(expires, now + 30_000, p['exp'] * 1000))
-        view = self.checked_view(binding, self.authorization.command('issue', payload))
+            if local_profile(self.config):
+                payload['proof'].update(acr=p['acr'], amr=p['amr'])
+                until = payload['proof']['validUntilMs']
+                state.check(self.clock, self.clock.checked(), valid_until=until)
+                guard = self.clock.send_guard(state, valid_until=until)
+        view = self.checked_view(binding, self.authorization.command('issue', payload, **guard))
         if view['state'] == 'ACTIVE':
             view = dict(view, mandateBinding=self.sign(MANDATE_BINDING, {**start, **view,
                                                                         'policyEpoch': payload['policyEpoch']}))
@@ -229,7 +317,8 @@ class BatchMandates:
     def read(self, request, ctx, _):
         require(exact(request, 'mandateRef generation mandateBinding') and type(request['generation']) is int)
         binding = self.mandate_binding(request, ctx)
-        view = self.authorization.command('read', {k: binding[k] for k in ('mandateRef', 'generation')})
+        view = self.authorization.command('read', {k: binding[k] for k in ('mandateRef', 'generation')},
+                                          **self.clock.send_guard())
         return self.checked_view(binding, view)
 
     def revoke(self, request, ctx, bearer):
@@ -262,16 +351,19 @@ class BatchMandates:
         state = self.state_proof(binding, 'expire')
         reason = state.value['phase']
         if reason not in CLOSED_PHASES:
-            require(self.clock.checked() >= binding['expiresAtMs'], 409, 'ANALYSIS_FIRST_ROUND_ACTIVE')
+            if not local_profile(self.config):
+                require(self.clock.checked() >= binding['expiresAtMs'], 409, 'ANALYSIS_FIRST_ROUND_ACTIVE')
             reason = 'ABSOLUTE_DEADLINE'
-        state.check(self.clock, self.clock.checked())
-        return self.expire_at_owner(binding, request['expectedVersion'], reason, ctx['correlationId'])
+        return self.expire_at_owner(binding, request['expectedVersion'], reason, ctx['correlationId'], state)
 
-    def expire_at_owner(self, binding, version, reason, correlation):
+    def expire_at_owner(self, binding, version, reason, correlation, state):
+        limits = dict(deadline=binding['expiresAtMs'], active=False if reason == 'ABSOLUTE_DEADLINE' else None)
+        state.check(self.clock, self.clock.checked(), **limits)
         payload = {k: binding[k] for k in ('mandateRef', 'generation', 'analysisId')}
         payload.update(self.discovery(binding))
         payload.update(expectedVersion=version, reason=reason, correlationId=correlation)
-        return self.checked_view(binding, self.authorization.command('expire', payload))
+        view = self.authorization.command('expire', payload, **self.clock.send_guard(state, **limits))
+        return self.checked_view(binding, view)
 
     def admitted_claims(self, admitted, binding):
         claims = admitted['receiptContext']
@@ -333,8 +425,7 @@ class BatchMandates:
         state = self.state_proof(binding, 'dispatch', **bound)
         phase = state.value['phase']
         if phase in CLOSED_PHASES:
-            state.check(self.clock, self.clock.checked())
-            self.expire_at_owner(binding, binding['version'], phase, request['correlationId'])
+            self.expire_at_owner(binding, binding['version'], phase, request['correlationId'], state)
             raise Denied(403, 'ANALYSIS_MANDATE_EXPIRED')
         require(state.value['policyEpoch'] == binding['policyEpoch'], 403, 'ANALYSIS_POLICY_EPOCH_CHANGED')
         work = None
@@ -353,15 +444,20 @@ class BatchMandates:
         admission = {k: binding[k] for k in ('mandateRef', 'generation', 'analysisId', 'workload', 'policyEpoch')}
         admission.update(bound, argumentsHash=owner_arguments_hash,
                          expectedVersion=binding['version'], correlationId=request['correlationId'])
-        state.check(self.clock, self.clock.checked())
-        admitted = self.checked_view(binding, self.authorization.command('admit', admission))
+        limits = dict(deadline=binding['expiresAtMs'], active=True)
+        state.check(self.clock, self.clock.checked(), **limits)
+        view = self.authorization.command('admit', admission, **self.clock.send_guard(state, **limits))
+        admitted = self.checked_view(binding, view)
         claims = self.admitted_claims(admitted, binding)
         body, headers = self.owner_call(op, args, idem, admission, claims, context, table=table)
         now = self.clock.checked()
-        expires = min(admitted['expiresAtMs'], state.check(self.clock, now), claims['validUntilMs'])
+        expires = min(admitted['expiresAtMs'], state.check(self.clock, now, **limits), claims['validUntilMs'])
         header, value = op.receipt(self.config.owner_keys[op.family], self.config.audience, claims, body, now, expires)
         headers[header] = value
-        status, data, headers = self.semantic.send(op.path, body, headers, self.config.max_result_bytes)
+        # The receipt is signed in whole seconds, possibly earlier than the
+        # mandate, admission context and MCP proof that bound its lifetime.
+        guard = self.clock.send_guard(state, **limits, valid_until=expires // 1000 * 1000)
+        status, data, headers = self.semantic.send(op.path, body, headers, self.config.max_result_bytes, **guard)
         if name == DISCOVERY_REQUEST and 200 <= status < 300:
             try:
                 result = parse(data)
