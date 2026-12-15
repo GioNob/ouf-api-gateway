@@ -6,6 +6,7 @@ from pathlib import Path
 from tools.apisix_request_schema import dispatch_validation
 from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS
+from tools.materialize_apisix_authorization_runtime import workload_guard
 from tools.release_family_source_api import conversation_resources, lua_dispatch, lua_screen, resources as fetch_resources
 
 ONBOARDING = '/api/internal/v2/onboarding/row-model/'
@@ -646,7 +647,7 @@ def bind_row_model_raw(installation, resources):
 
 
 def bind_row_model_file(installation, resources):
-    """Specialize F7 in place. A second route would leave the old selector open."""
+    """Keep the pre-practice Onboarding read separate from private F7 execution."""
     route, = (r['body'] for r in resources if r['id'] == FILE_ID)
     plugins = route['plugins']
     oidc = plugins['openid-connect']
@@ -655,6 +656,19 @@ def bind_row_model_file(installation, resources):
             or route['labels']['ouf-capability'] != 'ouf.object-storage.content.read'
             or oidc['required_scopes'] != [FILE_SCOPE]):
         raise ValueError('unexpected managed file binding')
+    # Keep F7's original selector, issuer, quota and upstream for profiling.
+    # The owner checks whether the upload already belongs to a CSV practice.
+    expected = workload_guard(['ouf-onboarding-workload', 'ouf-ingestion-workload'], ['SERVICE'],
+                              service_labels=True)
+    if plugins['serverless-post-function']['functions'] != [expected]:
+        raise ValueError('unexpected managed file workload gate')
+    own = copy.deepcopy(route)
+    own.update(name=FILE_ID + '-own', host=installation('gateway.publicApiHost'),
+               vars=[['host', '~=', installation('gateway.sourceApi.internalHost')]])
+    del own['labels']['ouf-ingestion-workload']
+    own['plugins']['serverless-post-function']['functions'] = [
+        workload_guard(['ouf-onboarding-workload'], ['SERVICE'], service_labels=True)]
+
     route['host'] = installation('gateway.sourceApi.internalHost')
     route['labels'].update(workload_bindings(installation, v2=True, exchange=True))
     route['labels'].update({'ouf-mediation': 'row-model-v2', 'ouf-action': 'file',
@@ -668,3 +682,4 @@ def bind_row_model_file(installation, resources):
     route['upstream'].update(scheme='https', retries=0, pass_host='rewrite',
                              upstream_host=installation('services.bindings.ouf-onboarding'),
                              timeout=dict(connect=10, send=10, read=10))
+    return {'kind': 'routes', 'id': own['name'], 'body': own}

@@ -173,8 +173,9 @@ The seven discovery additions bring v2 to 31 routes. Exchange adds the
 18 original channels and nine CSV publication and execution routes for
 58 row-model routes in total, plus the existing lake write and file read. The generator
 rejects `--include-row-model-exchange` without `--include-row-model-v2`.
-Both are off by default. Exchange adds no start signature, callback, public
-entry or IAM grant. The release workflow still needs a separate packaging
+Both are off by default. Exchange also binds two internal routes on
+`gateway.publicApiHost` for existing service clients. It adds no start
+signature, callback or IAM grant. The release workflow still needs a separate packaging
 switch. Keep the profile closed until the installed artifact is verified.
 
 | Method and path under `/api/internal/v1/` | Caller | Scope |
@@ -328,7 +329,29 @@ the same operation and immediate veto. No Gateway confirmation cache.
 Original file access uses `?ref=object://...` and the grant capability
 `ouf.object-storage.content.read`. The table gives its single OAuth scope.
 Onboarding verifies tenant, file, practice, publication, grant and revocation
-before storage access. There is one binding for each of file and RAW.
+before storage access. RAW keeps one binding. The file binding in the table
+uses the private host and client mTLS. With exchange enabled, the public API
+host also accepts `GET /internal/object-storage/v1/content?ref=object://...`
+from `iam.workloadClients.onboarding` alone. This preserves the F7 scope,
+quota and target for profiling before a source or practice exists. Onboarding
+rejects files already bound to a CSV practice. Never send Ingestion here.
+
+The same exchange profile publishes `POST /internal/capabilities/v1/recovery`
+on the public API host for the MCP service with `mcp.attempt.recover`
+(64 KiB, 5 seconds, no upstream retries). It is an outcome query with a
+matching correlation ID. The only tool with an owner outcome path in the
+current registry is `urban.object.related_search` on UDP. Missing bindings
+return 404 with `RECOVERY_BINDING_NOT_FOUND`, including the Onboarding create command. An owner contract
+and implementation are still required to reconcile an uncertain opening.
+The delegated row-model reconcile route covers proposals, not openings.
+
+[Release coverage](../tests/test_csv_release_routes.py) combines the frozen
+43 channels with the [additional selectors](../tests/fixtures/csv-gateway-routes.csv)
+from the MCP HTTP client and installation projection, Onboarding file and
+row-control clients, Semantic callbacks, Ingestion execution and publication
+clients, and UDP lot and publication APIs. Keep both inventories independent
+of generated output. `shared` identifies historical routes without a host
+restriction. The batch listener and direct owner calls are outside APISIX.
 
 The [offline matrix](../tests/test_csv_source_binding.py) verifies this
 inventory against the generated profile and exercises all four claim cases.

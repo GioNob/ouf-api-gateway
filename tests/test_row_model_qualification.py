@@ -163,7 +163,10 @@ def vectors(name='row-model-exchange'):
 
 
 def test_channels(profiles):
-    assert len(profiles[-1].keys() - profiles[3].keys()) == 27
+    added = profiles[-1].keys() - profiles[3].keys()
+    assert len([key for key in added if key.startswith('row-model-')]) == 27
+    assert {key for key in added if not key.startswith('row-model-')} == {
+        'onboarding-managed-file-read-own', 'mcp-generic-recovery'}
     assert_channels(profiles[-1])
 
 
