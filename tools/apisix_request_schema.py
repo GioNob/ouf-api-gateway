@@ -145,7 +145,7 @@ ARRAY_KEYWORDS = ('required', 'enum', 'type') + SCHEMA_LISTS
 # APISIX 3.18 matches patterns with PCRE over bytes, where \\uXXXX is not an
 # escape. Each entry is the exact UTF-8 byte form of an ECMA pattern.
 LUA_PATTERNS = {
-    r'^[^\u0000-\u001f\u007f-\u009f]+$': r'^(?:[^\x00-\x1f\x7f\xc2]|\xc2[^\x80-\x9f])+\z',
+    r'^[^\u0000-\u001f\u007f-\u009f]+$': r'^(?:[^\x00-\x1f\x7f\xc2]|\xc2[^\x80-\x9f])+$(?!\n)',
 }
 
 
