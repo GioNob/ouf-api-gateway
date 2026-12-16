@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse, copy, hashlib, json
+import argparse, copy, hashlib, json, re
 from pathlib import Path
 import sys
 
@@ -12,9 +12,15 @@ INSTALLATION_INGESTION_REF = "installation://iam.workloadClients.ingestion"
 INSTALLATION_UDP_REF = "installation://iam.workloadClients.udp"
 INSTALLATION_SEMANTIC_REF = "installation://iam.workloadClients.semantic"
 INSTALLATION_AUDIENCE_REF = "installation://iam.gatewayAudience"
+THS_CLIENT_FIELD = "iam.thsClientId"
 
 class ProjectionError(RuntimeError):
     pass
+
+def require_ths_client_id(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", value):
+        raise ProjectionError(f"CSV column access requires {THS_CLIENT_FIELD} matching [A-Za-z0-9._-]+")
+    return value
 
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
@@ -105,6 +111,8 @@ def apply_projection(compiled, projection):
         "semanticServiceIdentity": semantic_client,
         "serviceBindings": dict(sorted(service_bindings.items())),
     }
+    if "thsClientId" in projection["iam"]:
+        out["x-ouf-installation"]["thsClientId"] = require_ths_client_id(projection["iam"]["thsClientId"])
     if "managedUploadMediaTypes" in projection["gateway"]:
         out["x-ouf-installation"]["managedUploadMediaTypes"] = _require(projection, "gateway.managedUploadMediaTypes")
     base = dict(out)

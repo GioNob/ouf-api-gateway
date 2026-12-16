@@ -396,6 +396,7 @@ def row_model_profile(*, v2, exchange):
     profile = {'gateway.rateLimits.rowModel.count': 12, 'gateway.rateLimits.rowModel.timeWindowSeconds': 60}
     if not v2:
         return {**profile, 'gateway.rowModel.catalogMethod': 'GET'}
+    profile['iam.thsClientId'] = 'cometa-ths_2.demo'
     profile['gateway.rowModel.semanticOriginUrl'] = 'https://trusted.invalid:9443'
     profile['gateway.rowModel.exchangeHost'] = 'exchange.invalid'
     roles = ['onboarding', 'semantic', 'mcp', 'ingestion', 'udp']

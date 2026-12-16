@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ops.apisix.deploy_semantic_human import validate
 from tools.analysis_batch_protocol import INSTALLATIONS, INSTALLATION_V2
-from tools.apply_installation_projection import apply_projection
+from tools.apply_installation_projection import THS_CLIENT_FIELD, ProjectionError, apply_projection, require_ths_client_id
 from tools.compile_config import compile_config
 from tools.delegation_functions import INSTALLATION_LABELS
 from tools.materialize_apisix_internal_m2m_routes import materialize_route as internal_m2m
@@ -131,7 +131,7 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     onboarding = 'BUNDLE_INPUT_ONBOARDING'
     managed = managed_file(runtime, secret_ref, delegation, onboarding, use_route_labels=True)
     reviewed = onboarding_review(managed, runtime, delegation, onboarding, use_route_labels=True)
-    for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2):
+    for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2, release_template=True):
         resources.append(route_resource(route, 'ouf-onboarding', optional_labels='uris' in route))
     for route in onboarding_rest(bindings, runtime['x-ouf-installation'], secret_ref):
         resources.append(route_resource(route, 'ouf-onboarding'))
@@ -452,7 +452,9 @@ def main():
     parser.add_argument('--include-row-model', action='store_true',
                         help='include private row-model mediation and signed starts')
     parser.add_argument('--include-row-model-v2', action='store_true',
-                        help='publish the private v1/v2 routes without enabling new signed starts')
+                        help='publish the private v1/v2 routes and CSV column access (requires iam.thsClientId at the site)')
+    parser.add_argument('--check-site-profile', type=Path,
+                        help='validate the CSV THS client in the private executor profile before writing the portable bundle')
     parser.add_argument('--include-row-model-exchange', action='store_true',
                         help='requires --include-row-model-v2 (27 private routes, file and RAW bindings)')
     parser.add_argument('--csv-local-key', action='store_true',
@@ -462,6 +464,17 @@ def main():
         parser.error('--csv-local-key requires --include-row-model-v2')
     if args.include_row_model_exchange and not args.include_row_model_v2:
         parser.error('--include-row-model-exchange requires --include-row-model-v2')
+    if args.include_row_model_v2 and args.check_site_profile:
+        try:
+            profile = json.loads(args.check_site_profile.read_bytes())
+        except (OSError, ValueError):
+            parser.error('cannot read the site profile as JSON')
+        try:
+            require_ths_client_id(profile['gateway']['values'][THS_CLIENT_FIELD])
+        except (KeyError, TypeError):
+            parser.error(f'CSV column access requires gateway.values["{THS_CLIENT_FIELD}"] in the site profile')
+        except ProjectionError as exc:
+            parser.error(str(exc))
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     generate(args.output, commit, args.workflow_path, args.run_id, include_source_api=args.include_source_api,
              include_source_api_conversation=args.include_source_api_conversation,

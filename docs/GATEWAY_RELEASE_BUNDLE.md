@@ -230,6 +230,43 @@ python -m tools.gateway_release_bundle --output generated/gateway-release-bundle
 python -m pytest -q tests/test_gateway_release_bundle.py tests/test_semantic_human_routes.py tests/test_resolution_ths.py
 ```
 
+## Client THS per l'accesso alle colonne CSV
+
+Con `--include-row-model-v2` il pacchetto comune dichiara il segnaposto
+`iam.thsClientId` di tipo stringa. Sul sito valorizzare in
+`/opt/ouf-a2/profile.json` la chiave letterale `iam.thsClientId` dentro
+`gateway.values`, accanto a `iam.workloadClients.mcpServer`. Esempio di estratto
+con un client di fantasia da sostituire con il `client_id` IAM della THS.
+
+```json
+{"gateway":{"values":{"iam.thsClientId":"cometa-ths_2.demo"}}}
+```
+
+Il valore deve corrispondere per intero a `[A-Za-z0-9._-]+`, senza spazi o
+normalizzazioni. L'esecutore risolve il segnaposto nella label
+`ouf-ths-client-id` della sola rotta `trusted-human-onboarding-approvals-post`.
+Il valore resta un dato JSON separato dal codice Lua. Per `/review/access`
+la guardia richiede `azp` uguale al client e, se presente, `client_id` uguale
+allo stesso client. Restano obbligatori HUMAN e lo scope della rotta.
+`ouf-ths` identifica la registrazione Spring nei percorsi di login e callback.
+
+La CI pubblica lo stesso pacchetto per tutti i siti e usa un profilo sintetico
+nelle prove. Prima del piano, verificare il dato del sito in un ambiente
+autorizzato con il profilo privato o un suo estratto nella forma sopra.
+
+```sh
+python -m tools.gateway_release_bundle --output generated/gateway-release-bundle --workflow-path .github/workflows/ci.yml --run-id 33 --include-row-model-v2 --check-site-profile /opt/ouf-a2/profile.json
+```
+
+`--check-site-profile` ferma la generazione prima della scrittura se il campo
+manca o è invalido. Il pacchetto risultante conserva il segnaposto. Il
+risolutore esterno verifica la presenza e il tipo stringa. La guardia rifiuta
+anche una label assente o malformata. Per la proiezione D-058 usata da
+`tools.apply_installation_projection`, il campo annidato `iam.thsClientId`
+diventa `x-ouf-installation.thsClientId`. La materializzazione CSV con dati
+concreti lo richiede prima di produrre le rotte. Senza l'opzione v2 il
+pacchetto non richiede né dichiara questo campo.
+
 ## Recupero run e dispatch D-085
 
 | ID rotta | Metodo e percorso | Capability o scope | Percorso owner |
