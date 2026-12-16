@@ -1,10 +1,11 @@
 """F5a browser/session routes and HUMAN bearer APIs owned by Onboarding."""
 import copy
 
+from tools.apply_installation_projection import THS_CLIENT_FIELD, ProjectionError, require_ths_client_id
 from tools.materialize_managed_file_ths import materialize as picker
 from tools.materialize_trusted_human_authorization_runtime import materialize as authorization
 from tools.materialize_trusted_human_onboarding_runtime import (
-    ACCESS_PAGE_GUARD, ACCESS_PAGE_RESTORE, human_guard, materialize_route as approval,
+    ACCESS_PAGE_GUARD, ACCESS_PAGE_RESTORE, MaterializationError, human_guard, materialize_route as approval,
 )
 
 
@@ -17,7 +18,16 @@ ADMIN_IDS = ('trusted-human-authorization-get', 'trusted-human-authorization-pos
 ADMIN_IDS += ('trusted-human-authorization-put', 'trusted-human-authorization-delete')
 
 
-def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False):
+def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_template=False):
+    if csv:
+        # Keep the identifier in JSON data, never splice a site value into Lua.
+        if release_template:
+            ths_client = {'$installation': THS_CLIENT_FIELD}
+        else:
+            try:
+                ths_client = require_ths_client_id(runtime['x-ouf-installation'].get('thsClientId'))
+            except ProjectionError as exc:
+                raise MaterializationError(str(exc)) from exc
     # The permission materializer supplies the login variant actually installed.
     for route_id in PAGE_IDS:
         route, = (row for row in reviewed['routes'] if row['id'] == route_id)
@@ -33,6 +43,7 @@ def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False):
     for route_id in APPROVAL_IDS:
         route = approval(bindings[route_id], runtime['x-ouf-installation'], secret_ref)
         if csv and route_id == 'trusted-human-onboarding-approvals-post':
+            route['labels']['ouf-ths-client-id'] = ths_client
             route['plugins']['serverless-post-function']['functions'] = [human_guard(approvals=True)]
         route.update(priority=0, status=1)
         yield with_installation_limits(route, 'thsApprovals')

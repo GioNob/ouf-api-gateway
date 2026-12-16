@@ -76,6 +76,7 @@ def pre_csv_access_route(route_id, body):
         assert guards.pop() == ACCESS_PAGE_RESTORE
         guards.remove(ACCESS_PAGE_GUARD)
     elif route_id == 'trusted-human-onboarding-approvals-post':
+        assert body['labels'].pop('ouf-ths-client-id') == 'cometa-ths_2.demo'
         guards = body['plugins']['serverless-post-function']['functions']
         assert guards[0].count(ACCESS_OWNER_GUARD) == 1
         guards[0] = guards[0].replace(ACCESS_OWNER_GUARD, '', 1)

@@ -46,6 +46,18 @@ def test_branch_106_bundle_bytes(tmp_path):
         assert info['bundleSha256'] == digest(payload)
         assert info['resourcesSha256'] == current['resourcesSha256'] == digest(canonical_json(current['resources']))
         current['resources'] = before_request_alignment(current['resources'])
+        if opts.get('include_row_model_v2'):
+            # Reconstruct only the client binding from the historical CSV release.
+            field = 'iam.thsClientId'
+            current['placeholders'].remove({'name': field, 'type': 'string'})
+            info['placeholders'].remove(field)
+            route, = (r['body'] for r in current['resources'] if r['id'] == 'trusted-human-onboarding-approvals-post')
+            assert route['labels'].pop('ouf-ths-client-id') == {'$installation': field}
+            hooks = route['plugins']['serverless-post-function']['functions']
+            start = hooks[0].index('        local route = ctx and ctx.matched_route')
+            end = hooks[0].index('            return ngx.exit(403)', start)
+            original = "        if claims.azp ~= 'ouf-ths' or (claims.client_id ~= nil and claims.client_id ~= 'ouf-ths') then\n"
+            hooks[0] = hooks[0][:start] + original + hooks[0][end:]
         info['resourcesSha256'] = current['resourcesSha256'] = digest(canonical_json(current['resources']))
         info['bundleSha256'] = digest(canonical_json(current))
         assert info['bundleSha256'] == bundle

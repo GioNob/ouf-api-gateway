@@ -7,7 +7,7 @@ The Gateway signs the HUMAN start and mediates calls between owners. MCP must ob
 | Setting | Default and use |
 |---|---|
 | `OUF_GATEWAY_INCLUDE_ROW_MODEL` | Unset. Only the literal `true` passes `--include-row-model` to the release generator. |
-| `OUF_GATEWAY_INCLUDE_ROW_MODEL_V2` | Unset. Literal `true` adds `--include-row-model-v2` for dual private mediation. It grants no start authority. |
+| `OUF_GATEWAY_INCLUDE_ROW_MODEL_V2` | Unset. Literal `true` adds `--include-row-model-v2` for dual private mediation and CSV column access. Requires the site's `iam.thsClientId`. It grants no start authority. |
 | `--include-row-model` | Off. The bundle adds seven private routes and enables the signed start on authenticated MCP ingress. The standalone execute materializer supports the ingress portion with `--analysis-start-key-env`. Fetch and D-109 conversation have independent release flags. |
 | `rowModelEnabled` | Optional boolean, false in the absence of a setting in `ouf.analysis.batch.installation.v2`. Controls new starts and fresh issue proofs. |
 | `rowModelV2Enabled` | Optional listener boolean, false by default. Both listener flags and both row-model bundle flags are needed for a new six-operation table mandate. |
@@ -107,6 +107,11 @@ and the twenty-four below. It leaves the signed
 start and listener switches independent. Keep the owner flags off until the complete
 profile has been qualified. There is no public MCP manifest change, automatic run,
 ITEMS request, database migration or Gateway retry queue.
+
+Set `gateway.values["iam.thsClientId"]` in the executor's private
+`/opt/ouf-a2/profile.json` to the THS IAM client ID. The shared CI artifact
+contains the installation placeholder. See the [site validation command](GATEWAY_RELEASE_BUNDLE.md#client-ths-per-laccesso-alle-colonne-csv)
+for the identifier syntax and `--check-site-profile`.
 
 | Method and path | Admitted caller | Required scope |
 |---|---|---|
