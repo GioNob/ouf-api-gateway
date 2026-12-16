@@ -45,8 +45,9 @@ from tests.test_release_family_ths_owner_api import HTTP_CASES, check_owner_http
 from tests.test_csv_release_routes import ACCESS_COMMAND, ACCESS_OWNER, ACCESS_PAGE, ACCESS_SCOPE
 from tests.test_schema_change_routes import EVENTS, NOTICE_ID_VALUE, event, predecessor_event
 from tools.release_family_handoff_outcomes import PATH_PREFIX as HANDOFF_PREFIX, ROUTE_ID as HANDOFF_OUTCOME_ID
-from tools.analysis_batch_protocol import verify_start
-from tools.release_family_public_mcp import BATCH_START_KEY, PUBLIC_IDS
+from tools.analysis_batch_protocol import INSTALLATION_V2, INSTALLATION_V3, verify_start
+from tools.csv_lua import lua_source
+from tools.release_family_public_mcp import BATCH_START_KEY, ENDPOINT_ID, PUBLIC_IDS
 from tools.release_family_row_model import MANAGED_REVIEW, PRIVATE_EXECUTE, V2_ROUTES
 from tools.release_family_source_api import (
     ADAPTER, CONTROL_PATHS, DELTA_ID, FETCH_ID, FETCH_PATH, NOTICE_ID, NOTICE_HUMAN_READ_ID,
@@ -71,10 +72,28 @@ REGISTRATION_REF = 'gateway://sources/conversation-lab'
 BATCH_START_HEADER = 'X-OUF-Analysis-Batch-Start'
 
 
-def check_batch_start_http(request, token, installation, key, *, row_model=False, row_model_v2=False):
+def source_bundle_options(bundle, *, conversation, schema_change):
+    """Keep the original batch signer and row-model schemas when adding probe routes."""
+    routes = {row['id']: row['body'] for row in bundle['resources']}
+    hooks = routes[ENDPOINT_ID]['plugins']['serverless-post-function']['functions']
+    signed_rows = any('local ROW_MODEL = true' in code for code in hooks)
+    v2 = 'row-model-reconcile' in routes
+    v3_signer = lua_source('issue_analysis_batch_start.lua', csv=signed_rows and v2, batch_v3=True)
+    contract = INSTALLATION_V3 if any(v3_signer in code for code in hooks) else INSTALLATION_V2
+    assess = routes['row-model-assess']['plugins']['request-validation']['body_schema'] if v2 else {}
+    return dict(include_source_api=True, include_source_api_conversation=conversation,
+                include_handoff_outcome_read=True, include_schema_change=schema_change,
+                include_analysis_batch_start=any(p['name'] == BATCH_START_KEY for p in bundle['placeholders']),
+                analysis_batch_contract=contract, include_row_model=signed_rows, include_row_model_v2=v2,
+                include_row_model_exchange='row-model-udp-onboarding-withdrawals' in routes,
+                csv_local_key='"LOCAL_KEY"' in json.dumps(assess))
+
+
+def check_batch_start_http(request, token, installation, key, *, contract=INSTALLATION_V2,
+                           row_model=False, row_model_v2=False):
     settings = SimpleNamespace(installation=installation['installationId'], issuer=installation['issuerUrl'],
                                audience=installation['gatewayAudience'], workload=installation['mcpServiceIdentity'],
-                               start_key=key.encode('ascii'), row_model_enabled=row_model,
+                               start_key=key.encode('ascii'), contract=contract, row_model_enabled=row_model,
                                row_model_v2_enabled=row_model_v2)
     auth_time = int(time.time()) - 1
     human = token(auth_time=auth_time, scope='mcp.connect ouf.managed-source.preview')
@@ -891,17 +910,19 @@ def test_real_apisix_oidc_delegation_and_execute():
         base_profile = ci_profile(installation, server.server_port)
         profile = {**base_profile, **source_api_profile(server.server_port), **RATE_PROFILE}
         bundle = json.loads((bundle_path / 'bundle.json').read_bytes())
+        includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
+        includes_schema_change = any(row['id'] == NOTICE_READ_ID for row in bundle['resources'])
+        exercise_schema_change = includes_schema_change or os.environ.get('OUF_GATEWAY_SCHEMA_CHANGE_TEST') == '1'
+        exercise_conversation = includes_conversation or bool(bundle_dir) or exercise_schema_change
+        options = source_bundle_options(bundle, conversation=exercise_conversation, schema_change=exercise_schema_change)
         batch_start_key = None
-        if any(item['name'] == BATCH_START_KEY for item in bundle['placeholders']):
+        if options['include_analysis_batch_start']:
             import secrets
             batch_start_key = secrets.token_hex(32)
             profile[BATCH_START_KEY] = 'ANALYSIS_START_KEY'
         includes_rows = any(row['id'] == 'row-model-project' for row in bundle['resources'])
-        includes_v2 = any(row['id'] == 'row-model-reconcile' for row in bundle['resources'])
-        signed_rows = any('local ROW_MODEL = true' in code for row in bundle['resources']
-                          if row['body'].get('uri') == '/mcp'
-                          for code in row['body']['plugins']['serverless-post-function']['functions'])
-        includes_exchange = any(row['id'] == 'row-model-udp-onboarding-withdrawals' for row in bundle['resources'])
+        includes_v2 = options['include_row_model_v2']
+        includes_exchange = options['include_row_model_exchange']
         row_ids = []
         if includes_rows:
             row_ids = ['row-model-' + name for name in ('project', 'read', 'propose', 'catalog', 'assess',
@@ -915,11 +936,7 @@ def test_real_apisix_oidc_delegation_and_execute():
                     row_ids.extend('row-model-' + name for name, _, _ in exchange_resources())
                     row_ids.extend(('onboarding-managed-file-read-own', 'mcp-generic-recovery'))
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
-        includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
-        includes_schema_change = any(row['id'] == NOTICE_READ_ID for row in bundle['resources'])
         includes_handoff_outcome = any(row['id'] == HANDOFF_OUTCOME_ID for row in bundle['resources'])
-        exercise_schema_change = includes_schema_change or os.environ.get('OUF_GATEWAY_SCHEMA_CHANGE_TEST') == '1'
-        exercise_conversation = includes_conversation or bool(bundle_dir) or exercise_schema_change
         bindings_key = None
         if exercise_conversation:
             import secrets
@@ -936,11 +953,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         if (not includes_fetch or not includes_handoff_outcome or (exercise_conversation and not includes_conversation)
                 or exercise_schema_change != includes_schema_change):
             source_bundle = Path(folder, 'source-release')
-            generate(source_bundle, commit, workflow, run_id, include_source_api=True,
-                      include_source_api_conversation=exercise_conversation, include_handoff_outcome_read=True,
-                      include_schema_change=exercise_schema_change, include_analysis_batch_start=bool(batch_start_key),
-                      include_row_model=signed_rows, include_row_model_v2=includes_v2,
-                      include_row_model_exchange=includes_exchange)
+            generate(source_bundle, commit, workflow, run_id, **options)
         candidate = load_release_routes(source_bundle, commit, workflow, run_id, profile)
         private_ids = {MANAGED_REVIEW} | {'row-model-' + name for name in PRIVATE_EXECUTE}
         private_execute_uris = {r['uri'] for r in candidate if r['id'] in private_ids}
@@ -1061,7 +1074,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             check_onboarding_http(release, request, token, installation)
             check_public_mcp_http(request, token, installation)
             if batch_start_key:
-                check_batch_start_http(request, token, installation, batch_start_key, row_model=signed_rows,
+                check_batch_start_http(request, token, installation, batch_start_key,
+                                       contract=options['analysis_batch_contract'], row_model=options['include_row_model'],
                                        row_model_v2=includes_v2)
             check_owner_http(request, token)
             if includes_v2:

@@ -18,7 +18,7 @@ from zipfile import ZipFile
 import pytest
 import yaml
 
-from tests import test_row_model_gateway as gw, test_row_model_v2_gateway as v2
+from tests import test_execute_apisix_live as live, test_row_model_gateway as gw, test_row_model_v2_gateway as v2
 from tests import test_source_api_conversation as source
 from tests.test_execute_delegation import Denied, Engine, human, workload
 from tests.test_release_family_handoff_outcomes import RATE_PROFILE, ROUTE_ID as HISTORIC_READ, handoff_id
@@ -231,7 +231,7 @@ def assert_channels(profile):
     assert not routes
 
 
-def ci_package(root, run_id, *, signed='', v2='', exchange=''):
+def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', local_key=''):
     """Run the actual packaging step with synthetic Actions variables and no inherited opt-ins."""
     workflow = Path('.github/workflows/ci.yml')
     steps = yaml.safe_load(workflow.read_bytes())['jobs']['config-contract']['steps']
@@ -241,12 +241,92 @@ def ci_package(root, run_id, *, signed='', v2='', exchange=''):
         assert expression == '${{ vars.' + key + ' }}'
         env[key] = ''
     settings = {'OUF_GATEWAY_INCLUDE_ROW_MODEL': signed, 'OUF_GATEWAY_INCLUDE_ROW_MODEL_V2': v2,
-                'OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE': exchange}
+                'OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE': exchange,
+                'OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3': batch_v3, 'OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY': local_key}
     assert settings.keys() <= step['env'].keys()
     env.update(settings)
     # Git Bash on Windows may not have a python3 alias.
-    script = 'python3() { "$PYTHON" "$@"; }\n' + step['run']
+    script = 'python3() { echo "python3 $1 $2" >&2; "$PYTHON" "$@"; }\n' + step['run']
     return subprocess.run([shutil.which('bash'), '-e', '-c', script], env=env, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize('batch_v3,local_key,v2', [
+    ('', '', ''), ('true', '', ''), ('', 'true', 'true'), ('true', 'true', 'true'),
+    ('TRUE', '1', 'true'), ('1', 'true ', 'true'),
+])
+def test_ci_batch_v3_and_csv_local_key(tmp_path, batch_v3, local_key, v2):
+    result = ci_package(tmp_path, '754', v2=v2, batch_v3=batch_v3, local_key=local_key)
+    assert result.returncode == 0, result.stderr
+    assert 'python3 -m tools.gateway_release_bundle' in result.stderr
+
+    options = ['--include-analysis-batch-start']
+    expected = dict(include_analysis_batch_start=True)
+    if batch_v3 == 'true':
+        expected['analysis_batch_contract'] = 'ouf.analysis.batch.installation.v3'
+        options.extend(['--analysis-batch-contract', expected['analysis_batch_contract']])
+    if v2 == 'true':
+        expected['include_row_model_v2'] = True
+        options.append('--include-row-model-v2')
+    if local_key == 'true':
+        expected['csv_local_key'] = True
+        options.append('--csv-local-key')
+    manifest = json.loads((tmp_path / 'gateway-release-options.json').read_bytes())
+    assert manifest['options'] == options
+    commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+    gw.generate(tmp_path / 'expected', commit, '.github/workflows/ci.yml', '754', **expected)
+    bundle = tmp_path / 'gateway-release-bundle'
+    assert {p.name for p in bundle.iterdir()} == {'bundle.json', 'manifest.json', 'SHA256SUMS'}
+    for path in bundle.iterdir():
+        assert path.read_bytes() == (tmp_path / 'expected' / path.name).read_bytes()
+
+    original = json.loads((bundle / 'bundle.json').read_bytes())
+    probe = live.source_bundle_options(original, conversation=True, schema_change=False)
+    auxiliary = tmp_path / 'source-release'
+    gw.generate(auxiliary, commit, manifest['workflowPath'], manifest['runId'], **probe)
+    candidate = json.loads((auxiliary / 'bundle.json').read_bytes())['resources']
+    ids = {row['id'] for row in original['resources']}
+    assert [row for row in candidate if row['id'] in ids] == original['resources']
+
+
+@pytest.mark.parametrize('contract', [live.INSTALLATION_V2, live.INSTALLATION_V3])
+def test_apisix_batch_start_without_regeneration(tmp_path, contract):
+    args = ('1' * 40, '.github/workflows/ci.yml', '756')
+    gw.generate(tmp_path, *args, include_analysis_batch_start=True, analysis_batch_contract=contract,
+                include_source_api_conversation=True, include_handoff_outcome_read=True)
+    bundle = json.loads((tmp_path / 'bundle.json').read_bytes())
+    probe = live.source_bundle_options(bundle, conversation=True, schema_change=False)
+    routes = gw.resolve_routes(tmp_path, args, v2=False, exchange=False, overrides=RATE_PROFILE)
+    installation = dict(gw.lua.INSTALL, installationId='fixture')
+
+    def token(actor='HUMAN', **claims):
+        return dict(human(), ouf_actor_type=actor, **claims)
+
+    def request(method, path, rpc, claims=None, **kwargs):
+        if not claims:
+            return 401, b''
+        if claims['ouf_actor_type'] == 'SERVICE':
+            return 403, b''
+        plan = rpc['params']['arguments']
+        if plan['mode'] == 'INTERACTIVE':
+            return 200, b'{}'
+        try:
+            proof = gw.sign([routes], plan, enabled=False, claims=claims)
+        except Denied as exc:
+            return int(str(exc)), b''
+        return 200, json.dumps(dict(request=rpc, batchStart=proof))
+
+    with patch.object(live, 'time') as clock:
+        clock.time.return_value = 1000
+        clock.time_ns.return_value = 10**12
+        live.check_batch_start_http(request, token, installation, gw.lua.KEY, contract=probe['analysis_batch_contract'])
+
+
+@pytest.mark.parametrize('v2,batch_v3', [('', ''), ('TRUE', 'true')])
+def test_ci_csv_local_key_requires_v2(tmp_path, v2, batch_v3):
+    failed = ci_package(tmp_path, '755', signed='true', v2=v2, batch_v3=batch_v3, local_key='true')
+    assert failed.returncode == 2 and '--csv-local-key requires --include-row-model-v2' in failed.stderr
+    assert 'python3 -m tools.gateway_release_bundle' not in failed.stderr
+    assert not list(tmp_path.iterdir())
 
 
 def test_ci_exchange_requires_v2_and_literal_true(tmp_path):
