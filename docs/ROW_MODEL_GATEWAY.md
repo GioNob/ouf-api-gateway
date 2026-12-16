@@ -135,6 +135,13 @@ ITEMS request, database migration or Gateway retry queue.
 | GET `/api/internal/v1/handoff-outcomes` | Ingestion | `udp.candidate.write` |
 | GET `/api/internal/v1/handoffs/{handoffId}` | Ingestion | `udp.candidate.write` |
 
+Only the private `row-model-get` route signs the CSV verification receipt with
+`purpose=semantic-row-model-read-owner`. It requires `ouf.semantic.consultation.read`.
+Ordinary `mcp-semantic-get` keeps `purpose=semantic-read-owner`, including when v2 is enabled.
+Both use the same receipt fields, Semantic read key and HMAC domain
+`ouf-semantic-read-owner-v1.`. Semantic distinguishes the two on
+`/api/internal/v1/semantic/consultation/get` by the signed purpose, independently of TLS.
+
 Provision `gateway.rowModel.exchangeHost` as an exact lowercase private hostname
 distinct from `gateway.sourceApi.internalHost` and every historical R2B ingress.
 Route only the row-model point read above to this host. Both readers accept the
