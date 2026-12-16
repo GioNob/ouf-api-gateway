@@ -10,8 +10,58 @@ import yaml
 from tests.public_mcp_fixture import public_mcp_profile
 
 
+def pre_request_alignment(route_id, body):
+    """Remove only task 145 additions when verifying the historical bundle hashes."""
+    if route_id == 'row-model-get':
+        restored = copy.deepcopy(body)
+        functions = restored['plugins'].get('serverless-post-function', {}).get('functions')
+        if not functions:  # The compiled configuration precedes the generated signer.
+            return body
+        purpose = "purpose='semantic-row-model-read-owner'"
+        assert functions[-1].count(purpose) == 1
+        functions[-1] = functions[-1].replace(purpose, "purpose='semantic-read-owner'")
+        return restored
+    discovery = route_id in ('mcp-semantic-discovery-request', 'mcp-semantic-discovery-status',
+                             'mcp-semantic-discovery-candidates')
+    if not discovery and route_id not in ('mcp-ingestion-status', 'execute-urban-object-search',
+                                             'r4a-mcp-object-search'):
+        return body
+    restored = copy.deepcopy(body)
+    plugins = restored['plugins']
+    args = plugins['request-validation']['body_schema']['properties']['Arguments']
+    functions = plugins.get('serverless-post-function', {}).get('functions', [])
+    if discovery:
+        if route_id == 'mcp-semantic-discovery-request':
+            for name in ('description', 'rowClass', 'sampleValues'):
+                del args['properties'][name]
+        if functions:
+            functions[0] = functions[0].replace('["description"]=true,', '').replace(
+                ',["rowClass"]=true,["sampleValues"]=true', '')
+    else:
+        if 'oneOf' in args:  # CSV search retains the second branch.
+            args = args['oneOf'][0]
+        del args['anyOf']
+        if route_id == 'mcp-ingestion-status':
+            del args['properties']['publicationId']
+        else:
+            del args['properties']['publicationRef'], args['properties']['practiceRef']
+            if not functions:
+                return restored
+            start = functions[-1].index('for k,_ in pairs(a) do\n')
+            end = functions[-1].index('    then return fail(400) end\nend\n', start)
+            end += len('    then return fail(400) end\nend\n')
+            old = "for k,_ in pairs(a) do if k ~= 'type' and k ~= 'pageSize' and k ~= 'cursor' then return fail(400) end end\n"
+            functions[-1] = functions[-1][:start] + old + functions[-1][end:]
+    return restored
+
+
+def before_request_alignment(resources):
+    return [dict(row, body=pre_request_alignment(row['id'], row['body'])) for row in resources]
+
+
 def pre_geopackage_route(route_id, body):
     """Undo the F3 additions for comparisons against frozen predecessor digests."""
+    body = pre_request_alignment(route_id, body)
     if route_id not in ('mcp-managed-file-preview', 'mcp-managed-file-review-prepare'):
         return body
 

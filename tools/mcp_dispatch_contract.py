@@ -85,6 +85,41 @@ def search_batch_contract(*, csv):
     return batch
 
 
+def owner_request_schema(capability, schema):
+    """Project the 34901b0 additions onto the installed owner contracts.
+
+    Keep the historical snapshots intact. Use Draft 7 clauses for dependencies
+    because APISIX does not enforce dependentRequired.
+    """
+    if capability not in (DISCOVERY_SCOPE, 'ouf.ingestion.status', 'urban.object.search'):
+        return schema
+    fields = schema['properties'].copy()
+    result = {**schema, 'properties': fields}
+    if capability == DISCOVERY_SCOPE:
+        # SemanticDiscoveryProvider.Context limits rowClass and each sample.
+        fields.update(description={'type': 'string', 'maxLength': 500},
+                      rowClass={'type': 'string', 'minLength': 1, 'maxLength': 512},
+                      sampleValues={'type': 'array', 'maxItems': 8,
+                                    'items': {'type': 'string', 'maxLength': 128}})
+    elif capability == 'ouf.ingestion.status':
+        # OperationalAwarenessApi.Query only supports time zero by publicationId.
+        fields['publicationId'] = {
+            'type': 'string', 'format': 'uuid', 'maxLength': 36,
+            'pattern': '^(?!00000000-0000-0000-0000-000000000000$)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
+        }
+        result['anyOf'] = [{'not': {'required': ['publicationId']}},
+                           {'required': ['sourceId'], 'not': {'required': ['limit']}}]
+    else:
+        reference = {'type': 'string', 'minLength': 1, 'maxLength': 128}
+        fields['publicationRef'] = {
+            **reference, 'pattern': r'^[A-Za-z0-9][A-Za-z0-9_.:-]*:[A-Za-z0-9][A-Za-z0-9_.-]*:sha256:[0-9a-f]{64}(?![\s\S])',
+        }
+        fields['practiceRef'] = {**reference, 'pattern': r'^[A-Za-z0-9][A-Za-z0-9_.:-]*(?![\s\S])'}
+        result['anyOf'] = [{'required': ['publicationRef', 'practiceRef']},
+                           {'not': {'anyOf': [{'required': ['publicationRef']}, {'required': ['practiceRef']}]}}]
+    return result
+
+
 @cache
 def capability_contracts():
     rows = json.loads(MANIFEST.read_bytes())['capabilities']
@@ -133,6 +168,8 @@ def capability_contracts():
         if batch['capabilityId'] != SEARCH_BATCH or batch['provenance']['kind'] != 'contract-derived':
             raise ValueError('invalid provisional semantic batch declaration')
         by_id[SEARCH_BATCH] = batch
+    for capability, contract in by_id.items():
+        contract['inputSchema'] = owner_request_schema(capability, contract['inputSchema'])
     return by_id
 
 

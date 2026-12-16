@@ -57,6 +57,14 @@
           "minLength": 1,
           "maxLength": 500,
           "pattern": "\\S"
+        },
+        "sampleValues": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
         }
       }
     }

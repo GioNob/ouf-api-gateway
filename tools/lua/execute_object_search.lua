@@ -71,7 +71,16 @@ else
 if type(a) ~= 'table' or type(a.type) ~= 'string' or #a.type == 0 or #a.type > 128
     or a.type:find('[*%%%c]') or (a.pageSize ~= nil and (type(a.pageSize) ~= 'number' or a.pageSize % 1 ~= 0 or a.pageSize < 1 or a.pageSize > 100))
     or (a.cursor ~= nil and (type(a.cursor) ~= 'string' or #a.cursor == 0 or #a.cursor > 128 or a.cursor:find('[^%w_-]'))) then return fail(400) end
-for k,_ in pairs(a) do if k ~= 'type' and k ~= 'pageSize' and k ~= 'cursor' then return fail(400) end end
+for k,_ in pairs(a) do
+    if k ~= 'type' and k ~= 'pageSize' and k ~= 'cursor' and k ~= 'publicationRef' and k ~= 'practiceRef' then return fail(400) end
+end
+if a.publicationRef ~= nil or a.practiceRef ~= nil then
+    if type(a.publicationRef) ~= 'string' or #a.publicationRef > 128
+        or type(a.practiceRef) ~= 'string' or #a.practiceRef > 128
+        or not a.practiceRef:match('^[A-Za-z0-9][A-Za-z0-9_.:%-]*$')
+        or not ngx.re.find(a.publicationRef, [[^[A-Za-z0-9][A-Za-z0-9_.:-]*:[A-Za-z0-9][A-Za-z0-9_.-]*:sha256:[0-9a-f]{64}(?![\s\S])]], 'jo')
+        then return fail(400) end
+end
 -- BEGIN CSV
 end
 -- END CSV
