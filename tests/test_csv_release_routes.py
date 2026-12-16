@@ -122,6 +122,69 @@ def test_csv_contract(routes, plane, method, caller, uri):
         assert labels[f'ouf-{role}-workload'] == CLIENTS[role]
 
 
+ACCESS_COMMAND = {
+    'configurationHash': 'sha256:47845d5b00fb36f5f07d3b98682f92b08e597588c9b4aa69f59ce48b8f7db02d',
+    'expectedVersion': 4, 'commandKey': '10000000-0000-4000-8000-000000000009', 'openOrdinals': [1],
+}
+CHALLENGE_ID = '10000000-0000-4000-8000-000000000003'
+ACCESS_PAGE = '/trusted-human/onboarding/api/' + CHALLENGE_ID + '/access'
+ACCESS_OWNER = '/api/trusted-human/v1/approval-challenges/' + CHALLENGE_ID + '/review/access'
+ACCESS_SCOPE = 'ouf.onboarding.configuration.write'
+
+
+@pytest.mark.parametrize('path,route_id', [
+    (ACCESS_PAGE, 'trusted-human-onboarding-review'),
+    (ACCESS_OWNER, 'trusted-human-onboarding-approvals-post'),
+])
+def test_csv_access_only_through_ths(routes, path, route_id):
+    for host in ('public', 'private', 'exchange'):
+        assert [key for key, route in routes.items() if matches(route, HOSTS[host], 'POST', path)] == [route_id]
+    route = routes[route_id]
+    assert route['labels']['ouf-capability'] == ACCESS_SCOPE
+    assert route['upstream']['retries'] == 0
+    plugins = route['plugins']
+    assert 'proxy-rewrite' not in plugins
+    headers = {'Cookie': 'session=demo', 'X-CSRF-TOKEN': 'demo', 'X-OUF-Principal-ID': 'forged',
+               'X-OUF-CSV-Personal-Checked': '1'}
+    ths = dict(human(), azp='ouf-ths', scope=ACCESS_SCOPE)
+
+    def invoke(claims, size, target=path, command=ACCESS_COMMAND, method='POST'):
+        engine = Engine(claims, headers, command, uri=target)
+        engine.lua.globals()[b'ngx'][b'req'][b'get_method'] = lambda: method.encode()
+        engine.body = original = engine.body.ljust(size)
+        phases = ('serverless-pre-function', 'serverless-post-function')
+        gw.execute(engine, route, [phase for phase in phases if phase in plugins])
+        assert engine.body == original and b'x-ouf-principal-id' not in engine.headers
+        return engine.headers
+
+    if path == ACCESS_OWNER:
+        assert plugins['openid-connect']['required_scopes'] == [ACCESS_SCOPE]
+        for bad in (human(), dict(ths, azp=None), dict(ths, client_id='other'), dict(ths, ouf_actor_type='SERVICE')):
+            with pytest.raises(Denied, match='403'):
+                invoke(dict(bad, scope=ACCESS_SCOPE), 0)
+    for ordinals in ([], list(range(1024))):
+        invoke(ths, 0, command=dict(ACCESS_COMMAND, openOrdinals=ordinals))
+    with pytest.raises(Denied, match='422'):
+        invoke(ths, 0, command=dict(ACCESS_COMMAND, openOrdinals=list(range(1025))))
+    sent = invoke(ths, 16384)
+    assert sent[b'x-ouf-csv-personal-checked'] == b'1'
+    if path == ACCESS_PAGE:
+        assert b'authorization' not in sent and 'openid-connect' not in plugins
+        assert sent[b'cookie'] == b'session=demo' and sent[b'x-csrf-token'] == b'demo'
+    with pytest.raises(Denied, match='413'):
+        invoke(ths, 16385)
+    sibling = invoke(human(), 16385, path.removesuffix('access') + 'changes')
+    if path == ACCESS_PAGE:
+        assert b'x-ouf-csv-personal-checked' not in sibling
+        assert b'x-ouf-csv-personal-checked' not in invoke(ths, 0, method='GET')
+        for bad in ('1,unknown', '1' * 5121):
+            headers['X-OUF-CSV-Personal-Checked'] = bad
+            with pytest.raises(Denied, match='422'):
+                invoke(ths, 0)
+    del headers['X-OUF-CSV-Personal-Checked']
+    assert b'x-ouf-csv-personal-checked' not in invoke(ths, 0)
+
+
 @pytest.mark.parametrize('name', [FILE + '-own', RECOVERY])
 @pytest.mark.parametrize('defect', ['excluded', 'overlap'])
 def test_unreachable_or_ambiguous(routes, name, defect):

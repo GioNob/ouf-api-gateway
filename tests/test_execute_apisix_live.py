@@ -42,10 +42,12 @@ from tests.release_bundle_fixture import (ONBOARDING_IDS, READ_OPERATIONS_IDS, S
                                           ci_profile, load_release_routes, row_model_profile, source_api_profile)
 from tests.public_mcp_fixture import LEGACY_METADATA_PROBE, check_public_mcp_http
 from tests.test_release_family_ths_owner_api import HTTP_CASES, check_owner_http
+from tests.test_csv_release_routes import ACCESS_COMMAND, ACCESS_OWNER, ACCESS_PAGE, ACCESS_SCOPE
 from tests.test_schema_change_routes import EVENTS, NOTICE_ID_VALUE, event, predecessor_event
 from tools.release_family_handoff_outcomes import PATH_PREFIX as HANDOFF_PREFIX, ROUTE_ID as HANDOFF_OUTCOME_ID
-from tools.analysis_batch_protocol import verify_start
-from tools.release_family_public_mcp import BATCH_START_KEY, PUBLIC_IDS
+from tools.analysis_batch_protocol import INSTALLATION_V2, INSTALLATION_V3, verify_start
+from tools.csv_lua import lua_source
+from tools.release_family_public_mcp import BATCH_START_KEY, ENDPOINT_ID, PUBLIC_IDS
 from tools.release_family_row_model import MANAGED_REVIEW, PRIVATE_EXECUTE, V2_ROUTES
 from tools.release_family_source_api import (
     ADAPTER, CONTROL_PATHS, DELTA_ID, FETCH_ID, FETCH_PATH, NOTICE_ID, NOTICE_HUMAN_READ_ID,
@@ -70,10 +72,29 @@ REGISTRATION_REF = 'gateway://sources/conversation-lab'
 BATCH_START_HEADER = 'X-OUF-Analysis-Batch-Start'
 
 
-def check_batch_start_http(request, token, installation, key, *, row_model=False):
+def source_bundle_options(bundle, *, conversation, schema_change):
+    """Keep the original batch signer and row-model schemas when adding probe routes."""
+    routes = {row['id']: row['body'] for row in bundle['resources']}
+    hooks = routes[ENDPOINT_ID]['plugins']['serverless-post-function']['functions']
+    signed_rows = any('local ROW_MODEL = true' in code for code in hooks)
+    v2 = 'row-model-reconcile' in routes
+    v3_signer = lua_source('issue_analysis_batch_start.lua', csv=signed_rows and v2, batch_v3=True)
+    contract = INSTALLATION_V3 if any(v3_signer in code for code in hooks) else INSTALLATION_V2
+    assess = routes['row-model-assess']['plugins']['request-validation']['body_schema'] if v2 else {}
+    return dict(include_source_api=True, include_source_api_conversation=conversation,
+                include_handoff_outcome_read=True, include_schema_change=schema_change,
+                include_analysis_batch_start=any(p['name'] == BATCH_START_KEY for p in bundle['placeholders']),
+                analysis_batch_contract=contract, include_row_model=signed_rows, include_row_model_v2=v2,
+                include_row_model_exchange='row-model-udp-onboarding-withdrawals' in routes,
+                csv_local_key='"LOCAL_KEY"' in json.dumps(assess))
+
+
+def check_batch_start_http(request, token, installation, key, *, contract=INSTALLATION_V2,
+                           row_model=False, row_model_v2=False):
     settings = SimpleNamespace(installation=installation['installationId'], issuer=installation['issuerUrl'],
                                audience=installation['gatewayAudience'], workload=installation['mcpServiceIdentity'],
-                               start_key=key.encode('ascii'), row_model_enabled=row_model)
+                               start_key=key.encode('ascii'), contract=contract, row_model_enabled=row_model,
+                               row_model_v2_enabled=row_model_v2)
     auth_time = int(time.time()) - 1
     human = token(auth_time=auth_time, scope='mcp.connect ouf.managed-source.preview')
     forged = {BATCH_START_HEADER: 'fixture-forged'}
@@ -603,6 +624,8 @@ def test_real_apisix_oidc_delegation_and_execute():
     key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
     jwk=json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()));jwk.update(kid='fixture',use='sig',alg='RS256')
     csv_calls = []
+    access_routes = {'trusted-human-onboarding-review', 'trusted-human-onboarding-approvals-post'}
+    access_calls = []
     rt=runtime();installation=rt['x-ouf-installation'];issuer=installation['issuerUrl'];aud=installation['gatewayAudience'];workload=installation['mcpServiceIdentity']
     calls=[]
     terms_path = '/api/trusted-human/v1/semantic-published-terms'
@@ -674,6 +697,11 @@ def test_real_apisix_oidc_delegation_and_execute():
             else:self.send_error(404)
         def do_POST(self):
             body=self.rfile.read(int(self.headers.get('Content-Length','0')))
+            if self.path in (ACCESS_PAGE, ACCESS_OWNER):
+                access_calls.append((self.path, body, self.headers.get('Cookie'), self.headers.get('X-CSRF-TOKEN'),
+                                     bool(self.headers.get('Authorization')),
+                                     self.headers.get('X-OUF-CSV-Personal-Checked')))
+                return self.reply({'state': 'VERIFYING', 'revision': 2, 'version': 5}, 202)
             if reply_onboarding_owner(self, body): return
             if self.path.startswith('/api/internal/v1/onboarding/source-api/') or self.path in (
                     '/api/internal/v1/ingestion/operations/delta',
@@ -848,6 +876,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             for n,tenant in [(11,'tenant-a'),(22,'tenant-a'),(33,'tenant-a'),(44,'tenant-b')]:
                 rows.append(f"('00000000-0000-4000-8000-{n:012d}','ouf:Asset','ci-{n}','{tenant}')")
             sql='insert into ouf_udp.urban_object(urban_object_id,canonical_type,canonical_key,tenant_id) values '+','.join(rows)
+            # The baseline and CSV v2 runs share this disposable database.
+            sql += ' ON CONFLICT (urban_object_id) DO NOTHING'
             subprocess.run(['docker','run','--rm','--network','host','-e','PGPASSWORD='+udp_env['OUF_UDP_DB_PASSWORD'],
                 'postgres:17-alpine','psql','-h','127.0.0.1','-U',udp_env['OUF_UDP_DB_USER'],'-d','ouf_udp','-v','ON_ERROR_STOP=1','-c',sql],check=True,stdout=subprocess.DEVNULL)
         os.chmod(folder,0o755)
@@ -880,17 +910,19 @@ def test_real_apisix_oidc_delegation_and_execute():
         base_profile = ci_profile(installation, server.server_port)
         profile = {**base_profile, **source_api_profile(server.server_port), **RATE_PROFILE}
         bundle = json.loads((bundle_path / 'bundle.json').read_bytes())
+        includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
+        includes_schema_change = any(row['id'] == NOTICE_READ_ID for row in bundle['resources'])
+        exercise_schema_change = includes_schema_change or os.environ.get('OUF_GATEWAY_SCHEMA_CHANGE_TEST') == '1'
+        exercise_conversation = includes_conversation or bool(bundle_dir) or exercise_schema_change
+        options = source_bundle_options(bundle, conversation=exercise_conversation, schema_change=exercise_schema_change)
         batch_start_key = None
-        if any(item['name'] == BATCH_START_KEY for item in bundle['placeholders']):
+        if options['include_analysis_batch_start']:
             import secrets
             batch_start_key = secrets.token_hex(32)
             profile[BATCH_START_KEY] = 'ANALYSIS_START_KEY'
         includes_rows = any(row['id'] == 'row-model-project' for row in bundle['resources'])
-        includes_v2 = any(row['id'] == 'row-model-reconcile' for row in bundle['resources'])
-        signed_rows = any('local ROW_MODEL = true' in code for row in bundle['resources']
-                          if row['body'].get('uri') == '/mcp'
-                          for code in row['body']['plugins']['serverless-post-function']['functions'])
-        includes_exchange = any(row['id'] == 'row-model-udp-onboarding-withdrawals' for row in bundle['resources'])
+        includes_v2 = options['include_row_model_v2']
+        includes_exchange = options['include_row_model_exchange']
         row_ids = []
         if includes_rows:
             row_ids = ['row-model-' + name for name in ('project', 'read', 'propose', 'catalog', 'assess',
@@ -904,11 +936,7 @@ def test_real_apisix_oidc_delegation_and_execute():
                     row_ids.extend('row-model-' + name for name, _, _ in exchange_resources())
                     row_ids.extend(('onboarding-managed-file-read-own', 'mcp-generic-recovery'))
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
-        includes_conversation = any(row['id'] == NOTICE_ID for row in bundle['resources'])
-        includes_schema_change = any(row['id'] == NOTICE_READ_ID for row in bundle['resources'])
         includes_handoff_outcome = any(row['id'] == HANDOFF_OUTCOME_ID for row in bundle['resources'])
-        exercise_schema_change = includes_schema_change or os.environ.get('OUF_GATEWAY_SCHEMA_CHANGE_TEST') == '1'
-        exercise_conversation = includes_conversation or bool(bundle_dir) or exercise_schema_change
         bindings_key = None
         if exercise_conversation:
             import secrets
@@ -925,11 +953,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         if (not includes_fetch or not includes_handoff_outcome or (exercise_conversation and not includes_conversation)
                 or exercise_schema_change != includes_schema_change):
             source_bundle = Path(folder, 'source-release')
-            generate(source_bundle, commit, workflow, run_id, include_source_api=True,
-                      include_source_api_conversation=exercise_conversation, include_handoff_outcome_read=True,
-                      include_schema_change=exercise_schema_change, include_analysis_batch_start=bool(batch_start_key),
-                      include_row_model=signed_rows, include_row_model_v2=includes_v2,
-                      include_row_model_exchange=includes_exchange)
+            generate(source_bundle, commit, workflow, run_id, **options)
         candidate = load_release_routes(source_bundle, commit, workflow, run_id, profile)
         private_ids = {MANAGED_REVIEW} | {'row-model-' + name for name in PRIVATE_EXECUTE}
         private_execute_uris = {r['uri'] for r in candidate if r['id'] in private_ids}
@@ -969,6 +993,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         else:
             doc['routes'].extend(route for route in release if route['id'] in READ_OPERATIONS_IDS or route.get('uri') in wave2_dispatch
                                  or route['id'] == RECOVERY_PAGE_ID or route['id'] in RUN_ROUTES
+                                 or route['id'] in access_routes
                                  or route['id'] in R2B_ROUTE_IDS or route['id'] in ONBOARDING_IDS
                                  or route['id'] == HANDOFF_OUTCOME_ID or route['id'] in conversation_ids
                                  or route['id'] in PUBLIC_IDS or route['id'] in THS_OWNER_IDS + THS_RECOVERY_IDS)
@@ -1049,8 +1074,26 @@ def test_real_apisix_oidc_delegation_and_execute():
             check_onboarding_http(release, request, token, installation)
             check_public_mcp_http(request, token, installation)
             if batch_start_key:
-                check_batch_start_http(request, token, installation, batch_start_key, row_model=signed_rows)
+                check_batch_start_http(request, token, installation, batch_start_key,
+                                       contract=options['analysis_batch_contract'], row_model=options['include_row_model'],
+                                       row_model_v2=includes_v2)
             check_owner_http(request, token)
+            if includes_v2:
+                # Same wildcard IDs, two distinct boundaries. Only the THS client may reach the owner.
+                access = json.dumps(ACCESS_COMMAND).encode().ljust(16384)
+                ths = token(azp='ouf-ths', scope=ACCESS_SCOPE)
+                checked = {'X-OUF-CSV-Personal-Checked': '1'}
+                session = {'Cookie': 'session=demo', 'X-CSRF-TOKEN': 'demo', **checked}
+                assert request('POST', ACCESS_PAGE, access, token(), extra_headers=session)[0] == 202
+                assert request('POST', ACCESS_PAGE, access + b' ', extra_headers=session)[0] == 413
+                assert post(ACCESS_OWNER, access)[0] == 401
+                for other in (token(scope=ACCESS_SCOPE), token('SERVICE', scope=ACCESS_SCOPE),
+                              token(azp='ouf-ths', scope='other')):
+                    assert post(ACCESS_OWNER, access, other)[0] == 403
+                assert post(ACCESS_OWNER, access + b' ', ths)[0] == 413
+                assert request('POST', ACCESS_OWNER, access, ths, extra_headers=checked)[0] == 202
+                assert access_calls == [(ACCESS_PAGE, access, 'session=demo', 'demo', False, '1'),
+                                        (ACCESS_OWNER, access, None, None, True, '1')]
             check_r2b_mixed_window(request, token, installation, exchange=includes_exchange)
             check_handoff_outcome_http(request, token, installation, handoff_replies, handoff_calls)
             if includes_v2:
@@ -1484,6 +1527,14 @@ def test_real_apisix_oidc_delegation_and_execute():
                 result=json.loads(raw)
                 assert result['items']==[] and result['nextCursor'] is None and result['partial'] is True
                 assert '000000000033' not in raw.decode() and '000000000044' not in raw.decode()
+                if includes_v2:
+                    # The disposable PostgreSQL contains no promoted generation for this practice.
+                    absent = dict(sourceId='prisma-esclusione', canonicalType='MOD', limit=1,
+                                  publicationRef='bundle:1:sha256:' + 'a'*64,
+                                  practiceRef='10000000-0000-4000-8000-000000000003')
+                    status, answer = post(search_path, search_request(absent), token('SERVICE'), search_proof)
+                    deferred = udp_env.get('OUF_UDP_DEFERRED_VISIBILITY_ENABLED', 'false').lower() == 'true'
+                    assert status == (404 if deferred else 400) and not answer
                 direct=urllib.request.Request(f'http://127.0.0.1:{udp_port}/api/udp/v1/objects/search',data=b'{"type":"ouf:Asset"}',headers={'Content-Type':'application/json'})
                 with pytest.raises(urllib.error.HTTPError) as denied:urllib.request.urlopen(direct)
                 assert denied.value.code==403

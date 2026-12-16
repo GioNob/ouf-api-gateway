@@ -37,6 +37,22 @@ def test_apisix_lua_validator_keeps_the_mcp_verdict(tmp_path):
 
 
 @pytest.mark.skipif(os.environ.get('OUF_APISIX_LIVE_TEST') != '1', reason='requires Docker APISIX image')
+def test_apisix_csv_local_key(tmp_path):
+    from tests.test_csv_local_key import VECTORS, documents, invalid_documents, release, schema
+
+    routes = release(tmp_path / 'release', True)
+    corpus = [(action, body, True, name + revision)
+              for name, vector in VECTORS.items() for revision in ('revision1', 'revision2')
+              for action, body in documents(vector[revision]).items()]
+    corpus.extend((action, body, False, case) for case, bodies in invalid_documents()
+                  for action, body in bodies.items())
+    schemas = {action: schema(routes, action) for action, *_ in corpus}
+    lines = evaluate(tmp_path, schemas, corpus)
+    for (action, _, expected, case), (_, verdict, error) in zip(corpus, lines):
+        assert (verdict == '1') == expected, (action, case, error)
+
+
+@pytest.mark.skipif(os.environ.get('OUF_APISIX_LIVE_TEST') != '1', reason='requires Docker APISIX image')
 def test_apisix_control_free_text_accepts_every_printable_character(tmp_path):
     from tools.apisix_request_schema import LUA_PATTERNS, apisix_dialect
 

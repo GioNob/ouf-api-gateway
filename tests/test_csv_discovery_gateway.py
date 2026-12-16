@@ -6,12 +6,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft7Validator, FormatChecker
 
 from tests import test_row_model_gateway as gw, test_row_model_v2_gateway as v2
+from tests.test_dispatch_schema_contract import wave2_dispatch_cases
 from tests.test_execute_delegation import Denied, envelope, human, proof, workload
 from tools.analysis_batch_mandate import DISCOVERY_BINDING_HEADER
 from tools.analysis_batch_protocol import Denied as BatchDenied
-from tools.analysis_batch_protocol import digest, exact, parse, table_arguments, verify_binding, wire
+from tools.analysis_batch_protocol import arguments, digest, exact, parse, table_arguments, verify_binding, wire
 
 CSV = v2.vector('esempi/liste')
 SOURCE = CSV['source']
@@ -187,7 +189,7 @@ class Peers(gw.Peers):
             assert args == CLASSES
             result = dict(catalogHash=CATALOG, candidates=[], recommendedRef=None)
         elif path.endswith('/search-batch'):
-            assert args == BATCH
+            assert args in (BATCH, dict(BATCH, publicationSetId=CSV['catalog']['publicationSetId']))
             result = dict(contract=BATCH['contract'], results=[
                 dict(intentId='0', state='MATCH', hasMore=False, hits=[
                     dict(semanticId=ARGS['target']['path'][0], semanticVersion='1.0.0',
@@ -269,6 +271,55 @@ def test_worker_denials(routes):
     peers.restart()
     peers.dispatch(CLASS, CLASSES, 403)
     assert not peers.sent
+
+
+def test_live_catalog_batch_binds_only_the_optional_pin(routes):
+    peers = Peers()
+    peers.start(routes)
+    pin = CSV['catalog']['publicationSetId']
+    pinned = dict(BATCH, publicationSetId=pin)
+    with pytest.raises(BatchDenied):
+        arguments('semantic.search.batch', pinned)
+    batch_route = routes[1]['mcp-semantic-search-batch']
+    schema = batch_route['plugins']['request-validation']['body_schema']['properties']['Arguments']
+    check = Draft7Validator(schema, format_checker=FormatChecker())
+    _, accepted, rejected = wave2_dispatch_cases(list(routes[1].values()))[batch_route['uri']]
+    assert all(check.is_valid(candidate) for candidate in accepted)
+    assert not any(check.is_valid(candidate) for candidate in rejected)
+    assert check.is_valid(pinned)
+    for bad in (None, '', pin + '\n', pin.replace('-', ''), 'A' + pin[1:], 1, [pin]):
+        peers.dispatch('semantic.search.batch', dict(BATCH, publicationSetId=bad), 400)
+    for extra in ('terms', 'published', 'generation'):
+        peers.dispatch('semantic.search.batch', dict(pinned, **{extra: []}), 400)
+    peers.dispatch(CLASS, dict(CLASSES, publicationSetId=pin), 400)
+    peers.dispatch(ASSESS, dict(ARGS, published=None), 400, tableContext=CONTEXT)
+    assert not peers.sent
+    for args in (BATCH, pinned):
+        peers.dispatch('semantic.search.batch', args)
+        assert peers.sent[-1]['RequestHash'] == v2.H(args)[7:]
+    assert peers.sent[0]['RequestHash'] != peers.sent[1]['RequestHash']
+
+
+def test_live_catalog_returns_publication_and_term_receipts_unchanged(routes):
+    peers = Peers()
+    peers.start(routes)
+    send = peers.send
+    pin = dict(semanticId=ROW, semanticVersion='1.0.0', revisionId=gw.uid(),
+               publicationSetId=CSV['catalog']['publicationSetId'])
+    for name, args, extra, response in (
+        (CLASS, CLASSES, {}, dict(catalogHash=CATALOG, recommendedRef=ROW, candidates=[
+            dict(classRef=ROW, publicationRef=pin, published=pin)])),
+        (ASSESS, ARGS, dict(tableContext=CONTEXT), dict(verdict='FIT', published=None, terms=[
+            dict(semanticId=ROW, artifactType='CLASS', role='ROW_CLASS', published=pin,
+                 assessRef=gw.uid(), bindingHash='4'*64),
+            dict(semanticId=ARGS['target']['path'][0], artifactType='PROPERTY', role='COLUMN',
+                 published=None, assessRef=gw.uid(), bindingHash='5'*64)])),
+    ):
+        def reply(*params, **kwargs):
+            send(*params, **kwargs)  # verify the signed request at the peer
+            return 200, wire(response), {}
+        peers.send = reply
+        assert peers.dispatch(name, args, **extra) == response
 
 
 def test_remote_candidate_and_context_checks():
@@ -498,6 +549,11 @@ def test_c10_adopt_and_published(routes):
     receipt = verify_binding(engine.headers[b'x-ouf-semantic-proposal-receipt'].decode(), gw.OWNER_KEY.encode(),
                              'ouf-semantic-proposal-owner-v1', 'invalid')
     assert receipt['bodyHash'] == digest(engine.body)
+    adopted = delegated(route, cap, args, context=context, source=None)
+    assert parse(adopted.body)['Arguments'] == args
+    for invalid in ('x', 'csv-1-class-41', '', 'bad key', 'k' * 129, 'bad\n'):
+        with pytest.raises(Denied, match='400'):
+            delegated(route, cap, dict(args, commandKey=invalid), context=context, source=None)
     with pytest.raises(Denied, match='400'):
         delegated(route, cap, args, context=context, request_hash=v2.H([args, context])[7:])
     for invalid, ctx in ((args, None), (args, dict(context, extra=True)), (dict(args, **context), None)):
@@ -509,6 +565,24 @@ def test_c10_adopt_and_published(routes):
     delegated(get, 'ouf.semantic.consultation.read', ref)
     with pytest.raises(Denied):
         delegated(get, 'ouf.semantic.consultation.read', dict(ref, extra=1))
+
+
+def test_129_mixed_review_reaches_semantic_without_reclassifying_columns(routes):
+    model = v2.vector('casi-riferimento/esclusione')['model']
+    model.pop('result')
+    model['plan']['roots']['dataset'] = 'http://www.w3.org/ns/dcat#Dataset'
+    for leaf in model['plan']['leaves']:
+        opened = leaf['field'] == 'titolo'
+        leaf.update(dataAccessLabel='OPEN' if opened else 'RESTRICTED',
+                    accessReason='Apertura esplicita in THS.' if opened else 'Riservata per difetto.',
+                    policyRef='urn:ouf:csv:access:v1')
+    request = dict(MODEL, analysisId=model['analysisId'], basis=model)
+    route = routes[1]['row-model-assess']
+    forwarded = service(route, 'onboarding', 'ouf.semantic.row-model.assess', request, source=None)
+    assert parse(forwarded.body) == request
+    del model['plan']['leaves'][-1]['dataAccessLabel']
+    with pytest.raises(Denied):
+        service(route, 'onboarding', 'ouf.semantic.row-model.assess', request, source=None)
 
 
 def test_create_and_propose_csv(routes):

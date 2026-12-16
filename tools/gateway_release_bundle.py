@@ -131,7 +131,7 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     onboarding = 'BUNDLE_INPUT_ONBOARDING'
     managed = managed_file(runtime, secret_ref, delegation, onboarding, use_route_labels=True)
     reviewed = onboarding_review(managed, runtime, delegation, onboarding, use_route_labels=True)
-    for route in ths_pages(reviewed, runtime, bindings, secret_ref):
+    for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2):
         resources.append(route_resource(route, 'ouf-onboarding', optional_labels='uris' in route))
     for route in onboarding_rest(bindings, runtime['x-ouf-installation'], secret_ref):
         resources.append(route_resource(route, 'ouf-onboarding'))
@@ -149,7 +149,7 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     mediated = semantic_proposals(revisions, runtime, delegation, 'BUNDLE_INPUT_SEMANTIC', use_route_labels=True)
     discovery = discovery_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_DISCOVERY', 'BUNDLE_INPUT_SEMANTIC')
     mediated['routes'].extend(discovery)
-    mediated['routes'].extend(search_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_READ'))
+    mediated['routes'].extend(search_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_READ', csv=include_row_model_v2))
     semantic_mcp.materialize(mediated, runtime, delegation, 'BUNDLE_INPUT_READ')
     dispatch_bindings = {
         **semantic_mcp.DISPATCH_BINDINGS,
@@ -369,7 +369,9 @@ end"""
 def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
              include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
              include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
-             include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2):
+             include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False):
+    if csv_local_key and not include_row_model_v2:
+        raise ValueError('--csv-local-key requires --include-row-model-v2')
     if include_row_model_exchange and not include_row_model_v2:
         raise ValueError('private exchange requires --include-row-model-v2')
     if not re.fullmatch(r'[0-9a-f]{40}', source_commit):
@@ -391,7 +393,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         resources.extend(list(conversation_resources(installation, resources, schema_change=include_schema_change)))
     if include_row_model or include_row_model_v2:
         resources.extend(list(row_model_resources(installation, resources, v2=include_row_model_v2,
-                                                  exchange=include_row_model_exchange)))
+                                                  exchange=include_row_model_exchange, csv_local_key=csv_local_key)))
     if include_row_model_exchange:
         bind_row_model_raw(installation, resources)
         resources.append(bind_row_model_file(installation, resources))
@@ -453,7 +455,11 @@ def main():
                         help='publish the private v1/v2 routes without enabling new signed starts')
     parser.add_argument('--include-row-model-exchange', action='store_true',
                         help='requires --include-row-model-v2 (27 private routes, file and RAW bindings)')
+    parser.add_argument('--csv-local-key', action='store_true',
+                        help='allow technical keys on CSV v2 routes (requires --include-row-model-v2)')
     args = parser.parse_args()
+    if args.csv_local_key and not args.include_row_model_v2:
+        parser.error('--csv-local-key requires --include-row-model-v2')
     if args.include_row_model_exchange and not args.include_row_model_v2:
         parser.error('--include-row-model-exchange requires --include-row-model-v2')
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
@@ -463,7 +469,7 @@ def main():
              include_schema_change=args.include_schema_change, include_analysis_batch_start=args.include_analysis_batch_start,
              analysis_batch_contract=args.analysis_batch_contract,
              include_row_model=args.include_row_model, include_row_model_v2=args.include_row_model_v2,
-             include_row_model_exchange=args.include_row_model_exchange)
+             include_row_model_exchange=args.include_row_model_exchange, csv_local_key=args.csv_local_key)
 
 
 if __name__ == '__main__':

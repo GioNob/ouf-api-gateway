@@ -1,5 +1,6 @@
 """M8 option 47. Real bundle Lua and listener with in-memory transports only."""
 import ctypes
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -24,7 +25,7 @@ LOCAL = dict(mode='linux-adjtimex', maxErrorMs=500)
 
 
 def test_branch_106_bundle_bytes(tmp_path):
-    # Frozen before changing the materializer, including CSV selection and metadata.
+    # Original 106 pins for legacy profiles and post-129 CSV v2 with UUID-only adoption.
     for opts, bundle, manifest in [
         ({}, 'aad156adbdd0b2447fc120f16ea3d74e5e23a3fcb55dce30bd0c8fd0fe06fcea',
          '358bc29e75750f4f7218325451d49b395b3c5a970bf43a6d3615af38bdafc13f'),
@@ -32,13 +33,20 @@ def test_branch_106_bundle_bytes(tmp_path):
          'aef711f46d8fb2ac5082d3f58bb4046be08a0dc51b181ee67d3415cc0f8793ab',
          '56aed1fc000ee410d4cbcb6bc102a259005f74d9a046cc4cc47c9cbff718439f'),
         (dict(include_analysis_batch_start=True, include_row_model=True, include_row_model_v2=True),
-         'f86f8433f797b859fac14a081225397d731e6474205cc284dedb6a1e6606f660',
-         '53d754a67dd61538eb7f9275825212bb37f1cdb30e55d2b3986438eb4d5fd983'),
+         '919e4203d275116c6cd29341abc71b1276e587edbe8b42e1fb068b6fd280f61b',
+         'e89acaf82675251b3fb8896ad0c5b9c217018a8873c8741f79e0e8d2a79db388'),
     ]:
         gw.generate(tmp_path, *ARGS, **opts)
-        assert digest((tmp_path / 'bundle.json').read_bytes()) == bundle
-        assert digest((tmp_path / 'manifest.json').read_bytes()) == manifest
-        assert (tmp_path / 'SHA256SUMS').read_bytes() == f'{bundle}  bundle.json\n{manifest}  manifest.json\n'.encode()
+        payload = (tmp_path / 'bundle.json').read_bytes()
+        metadata = (tmp_path / 'manifest.json').read_bytes()
+        sums = f'{digest(payload)}  bundle.json\n{digest(metadata)}  manifest.json\n'.encode()
+        assert (tmp_path / 'SHA256SUMS').read_bytes() == sums
+        if opts.get('include_row_model_v2'):
+            current, info = json.loads(payload), json.loads(metadata)
+            assert info['bundleSha256'] == digest(payload)
+            assert info['resourcesSha256'] == current['resourcesSha256'] == digest(wire(current['resources']))
+        assert digest(payload) == bundle
+        assert digest(metadata) == manifest
 
 
 @pytest.fixture(scope='module')

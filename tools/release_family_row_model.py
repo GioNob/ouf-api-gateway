@@ -3,7 +3,7 @@ import copy
 import json
 from pathlib import Path
 
-from tools.apisix_request_schema import dispatch_validation
+from tools.apisix_request_schema import apisix_dialect, dispatch_validation
 from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS
 from tools.materialize_apisix_authorization_runtime import workload_guard
@@ -12,6 +12,7 @@ from tools.release_family_source_api import conversation_resources, lua_dispatch
 ONBOARDING = '/api/internal/v2/onboarding/row-model/'
 SEMANTIC = '/api/internal/v1/semantic/row-model/'
 LUA = Path(__file__).with_name('lua')
+CONTRACTS = LUA.parents[1] / 'contracts/ouf.row-model.v2'
 UUID = {'type': 'string', 'format': 'uuid', 'maxLength': 36,
         'pattern': '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'}
 UUID4 = {**UUID, 'pattern': '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'}
@@ -123,7 +124,7 @@ def csv_asset():
                   rowGroups={'type': 'array', 'items': {'type': 'string', 'pattern': r'\S'}, 'maxItems': 10000})
 
 
-def candidate_schema(install=False):
+def candidate_schema(install=False, *, csv_local_key=False):
     document = {'type': 'object', 'minProperties': 1}
     # Keep native documents open. Only constrain the identity-bearing paths.
     def native(*required, **fields):
@@ -156,10 +157,61 @@ def candidate_schema(install=False):
     candidate = closed(publication=publication, mapping=document, evidence=closed(**evidence))
     # Required only for CSV. The Lua guard binds this to the actual mapping mode.
     candidate['properties']['asset'] = csv_asset()
+    if csv_local_key:
+        constrain_csv_candidate(candidate)
     return candidate
 
 
-def exchange_resources():
+def props(**fields):
+    return {'properties': fields}
+
+
+LOCAL_TARGET = {'required': ['role'], **props(role={'enum': ['LOCAL_KEY']})}
+LOCAL_LEAF = {'required': ['target'], **props(target=LOCAL_TARGET)}
+NO_LOCAL_KEY = {'items': {'not': LOCAL_LEAF}}
+
+
+def technical_plan(leaves):
+    # CSV conventions 57 and 60. The owner checks membership, meaning and values.
+    policy = {'required': ['policyRef'], **props(policyRef={'enum': ['urn:ouf:csv:access:v1']})}
+    return props(roots=props(dataset={'enum': ['http://www.w3.org/ns/dcat#Dataset']}),
+                 groups={'items': props(scope={'enum': ['LOT']}, key={'minItems': 1})},
+                 **{leaves: {'not': NO_LOCAL_KEY, 'items': policy}})
+
+
+def constrain_csv_candidate(candidate):
+    # Both CHECK and INSTALL resolve pointers from the HTTP body. Keep mapping
+    # definitions separate even when names coincide with those of the model.
+    model, definitions = model_schema(basis=False, csv_only=True, csv_local_key=True)
+    mapping = json.loads((CONTRACTS / 'ouf.mapping-bundle.v1.csv-key-128.schema.json').read_bytes())
+    del mapping['$id']
+    mapping = apisix_dialect(mapping, csv_local_key=True)
+    pending = [mapping]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            if '$ref' in node:
+                if not node['$ref'].startswith('#/$defs/'):
+                    raise ValueError('expected local mapping definition')
+                node['$ref'] = '#/$defs/mapping/' + node['$ref'][2:]
+            pending.extend(node.values())
+        elif isinstance(node, list):
+            pending.extend(node)
+    candidate['$defs'] = {**definitions, 'mapping': mapping}
+
+    # Keep open historical documents on their existing path. A technical
+    # target in either copy requires both complete CSV documents.
+    ordinary = {'items': {'not': LOCAL_LEAF, **props(alternatives=NO_LOCAL_KEY)}}
+    legacy = props(mapping=props(include=ordinary),
+                   evidence=props(model=props(plan=props(leaves=ordinary))))
+    mapping['properties']['changeRepresentationProfile'] = {'enum': ['FULL_SNAPSHOT']}
+    mapping['allOf'].append(technical_plan('include'))
+    model['allOf'].append(props(plan=props(leaves={'not': NO_LOCAL_KEY})))
+    candidate['anyOf'] = [legacy, {'required': ['asset'], **props(
+        mapping={'$ref': '#/$defs/mapping'}, evidence=props(model=model))}]
+
+
+def exchange_resources(*, csv_local_key=False):
     identity = dict(eventId=UUID, tenant=REF, sourceId=REF)
     lookup = closed(**identity, bodyHash=HASH)
     common = dict(**identity, bundleRef=REF)
@@ -177,7 +229,9 @@ def exchange_resources():
             for kind, schema in channels.items():
                 controls.append((f'{recipient}-{producer}-{kind}', f'{recipient}/row-model/{producer}/{kind}',
                                  service, producer, f'ouf.{recipient}.{producer}.{kind}.write', schema))
-    install = closed(**common, candidate=candidate_schema(install=True))
+    install = closed(**common, candidate=candidate_schema(install=True, csv_local_key=csv_local_key))
+    if csv_local_key:
+        install['$defs'] = install['properties']['candidate'].pop('$defs')
     install['properties']['asset'] = csv_asset()
     conclusion = closed(**common, ingestionRunId=UUID, handoffId={'type': 'string', 'pattern': '^api:[0-9a-f]{64}$'},
                         decisionRef=UUID, disposition={'enum': ['APPLIED', 'RETRY_AUTHORIZED', 'TERMINAL_DISCARD']},
@@ -257,9 +311,10 @@ def lot_scope_guard(*, fetch=False):
 end"""
 
 
-def model_schema(*, basis, csv_only=False):
+def model_schema(*, basis, csv_only=False, csv_local_key=False):
     """Project the canonical model without changing its local reference root."""
-    document = json.loads((LUA.parents[1] / 'contracts/ouf.row-model.v2/ouf.row-model.v2.schema.json').read_bytes())
+    suffix = '.csv-key-128' if csv_local_key else ''
+    document = json.loads((CONTRACTS / f'ouf.row-model.v2{suffix}.schema.json').read_bytes())
     definitions = document['$defs']
     definitions.pop('referenceCase')  # Test wrapper points at the standalone schema root.
     v2 = document['oneOf'][1]
@@ -271,14 +326,23 @@ def model_schema(*, basis, csv_only=False):
         definitions.pop('v1')
         definitions['source']['properties']['mode'] = {'const': 'CSV'}
         definitions['unitProfileRef']['properties']['unitRef'] = {'const': 'table:0'}
-        return v2, definitions
+    if csv_local_key:
+        v2['allOf'].append(props(plan={'anyOf': [props(leaves=NO_LOCAL_KEY), technical_plan('leaves')]}))
+        # Keep the independent v1 branch byte-identical.
+        legacy = definitions.pop('v1', None)
+        document = apisix_dialect(document, csv_local_key=True)
+        definitions = document['$defs']
+        if legacy is not None:
+            definitions['v1'] = legacy
+    if csv_only:
+        return document['oneOf'][1], definitions
     return {'oneOf': document['oneOf']}, definitions
 
 
-def semantic_schemas():
+def semantic_schemas(*, csv_local_key=False):
     common = dict(practiceRef=UUID, analysisId=UUID, expectedVersion=COUNTER)
-    basis, basis_defs = model_schema(basis=True)
-    model, model_defs = model_schema(basis=False)
+    basis, basis_defs = model_schema(basis=True, csv_local_key=csv_local_key)
+    model, model_defs = model_schema(basis=False, csv_local_key=csv_local_key)
     manifest = closed(version=REF, publicationSetId=UUID, turtle={'type': 'string'},
                       valueMaps={'type': 'array', 'items': {'$ref': '#/$defs/valueMap'}})
     return {
@@ -289,12 +353,12 @@ def semantic_schemas():
     }
 
 
-def proposal_validation(api):
+def proposal_validation(api, *, csv_local_key=False):
     csv = copy.deepcopy(api)
     fields = csv['properties']
     fields['CapabilityID'] = {'const': CSV_PREPARE}
     fields['GatewayBindingRef'] = {'const': 'capability://' + CSV_PREPARE}
-    basis, definitions = model_schema(basis=True, csv_only=True)
+    basis, definitions = model_schema(basis=True, csv_only=True, csv_local_key=csv_local_key)
     fields['Arguments'] = closed(**BATCH, practiceRef=UUID, expectedVersion=COUNTER, commandKey=UUID, basis=basis)
     return dispatch_validation({'oneOf': [api, csv], '$defs': definitions}, CSV_LIMIT)
 
@@ -359,7 +423,7 @@ def private_arguments(action):
                                 revisionId=UUID, publicationSetId=UUID)}
 
 
-def v2_schemas():
+def v2_schemas(*, csv_local_key=False):
     text = {'type': 'string', 'pattern': r'\S'}
     value = closed(code={'type': 'string'})
     value['properties'].update(description={'type': 'string'}, count=POSITIVE)
@@ -371,7 +435,7 @@ def v2_schemas():
     occurrence = closed(ordinal=index, group=text, indices={'type': 'array', 'items': index}, node=text, step=index)
     handoff['properties']['payload'].update(required=['lotOccurrence'], properties={'lotOccurrence': occurrence})
     criterion = {'enum': ['NOTATION', 'LABEL', 'PAIR']}
-    candidate = candidate_schema()
+    candidate = candidate_schema(csv_local_key=csv_local_key)
     return {
         'terms': closed(catalog=closed(version=REF, publicationSetId=UUID, hash=HASH), generation=REF,
                         terms={'type': 'array', 'minItems': 1, 'maxItems': 512, 'uniqueItems': True,
@@ -404,18 +468,18 @@ def managed_arguments(legacy):
                   unitProfileRef=unit, rowModelBinding=closed(contract={'const': 'ouf.row-model.v2'}, **BATCH))
 
 
-def lua_guard(*files, v2=True):
-    source = '\n'.join(lua_source(name, csv=v2) for name in files)
+def lua_guard(*files, v2=True, csv_local_key=False):
+    source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key) for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
-def source_guard(name, *, v2=True):
+def source_guard(name, *, v2=True, csv_local_key=False):
     files = ['delegation.lua']
     if v2:
         files.append('source_branch.lua')
     if name != 'admit_csv_lot.lua':
         files.append('source_api_json.lua')
-    return lua_guard(*files, name, v2=v2)
+    return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key)
 
 
 def workload_bindings(installation, v2, exchange):
@@ -433,7 +497,9 @@ def workload_bindings(installation, v2, exchange):
     return bindings
 
 
-def row_model_resources(installation, resources, *, v2=False, exchange=False):
+def row_model_resources(installation, resources, *, v2=False, exchange=False, csv_local_key=False):
+    if csv_local_key and not v2:
+        raise ValueError('--csv-local-key requires --include-row-model-v2')
     if exchange and not v2:
         raise ValueError('private exchange requires v2')
     # Use the same OIDC/dispatch templates without publishing unrelated D-109 routes.
@@ -458,7 +524,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
             closed(**BATCH, operation={'const': 'PROPOSE'}, commandKey=UUID4, requestHash=HASH),
         ]}
         extra = V2_ROUTES.copy()
-        schemas = {**v2_schemas(), **semantic_schemas()}
+        schemas = {**v2_schemas(csv_local_key=csv_local_key), **semantic_schemas(csv_local_key=csv_local_key)}
         for action in PRIVATE_EXECUTE:
             arguments[action] = private_arguments(action)
         if exchange:
@@ -466,7 +532,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
                 lots.add(action)
                 extra[action] = spec
                 schemas[action] = schema
-            for action, spec, schema in exchange_resources():
+            for action, spec, schema in exchange_resources(csv_local_key=csv_local_key):
                 extra[action] = spec
                 if schema is not None:
                     controls.add(action)
@@ -526,7 +592,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
             if v2 and action == 'propose':
                 plugins['serverless-pre-function']['functions'] = [lua_screen(schema['CapabilityID']['const'], csv_proposal=True)]
                 route['labels']['ouf-csv-scope'] = CSV_PREPARE
-                plugins['request-validation'] = proposal_validation(plugins['request-validation']['body_schema'])
+                plugins['request-validation'] = proposal_validation(
+                    plugins['request-validation']['body_schema'], csv_local_key=csv_local_key)
                 plugins['client-control']['max_body_size'] = CSV_LIMIT
             elif v2 and action in ('read', 'reconcile'):
                 route['labels']['ouf-csv-scope'] = CSV_READ
@@ -585,7 +652,11 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
             if action in schemas:
                 plugins['request-validation'] = dispatch_validation(schemas[action], limit)
             functions = [lot_scope_guard()] if lot_route else []
-            functions.append(guard)
+            if csv_local_key and action in ('ingestion-mapping-compatibility', 'udp-mapping-compatibility',
+                                            'udp-onboarding-install'):
+                functions.append(source_guard('admit_row_model_service.lua', csv_local_key=True))
+            else:
+                functions.append(guard)
             if action in ('pin', 'source'):
                 # Use the same delegation and owner MAC domains as the private POSTs.
                 template = templates['mcp-source-api-read']['labels']

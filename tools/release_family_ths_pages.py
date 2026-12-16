@@ -1,7 +1,11 @@
 """F5a browser/session routes and HUMAN bearer APIs owned by Onboarding."""
+import copy
+
 from tools.materialize_managed_file_ths import materialize as picker
 from tools.materialize_trusted_human_authorization_runtime import materialize as authorization
-from tools.materialize_trusted_human_onboarding_runtime import materialize_route as approval
+from tools.materialize_trusted_human_onboarding_runtime import (
+    ACCESS_PAGE_GUARD, ACCESS_PAGE_RESTORE, human_guard, materialize_route as approval,
+)
 
 
 PAGE_IDS = (
@@ -13,16 +17,23 @@ ADMIN_IDS = ('trusted-human-authorization-get', 'trusted-human-authorization-pos
 ADMIN_IDS += ('trusted-human-authorization-put', 'trusted-human-authorization-delete')
 
 
-def materialize(reviewed, runtime, bindings, secret_ref):
+def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False):
     # The permission materializer supplies the login variant actually installed.
     for route_id in PAGE_IDS:
         route, = (row for row in reviewed['routes'] if row['id'] == route_id)
+        if csv and route_id == 'trusted-human-onboarding-review':
+            route = copy.deepcopy(route)
+            functions = route['plugins']['serverless-pre-function']['functions']
+            functions.insert(0, ACCESS_PAGE_GUARD)
+            functions.append(ACCESS_PAGE_RESTORE)
         yield dict(route, priority=0, status=1)
     managed_picker, _ = picker(runtime)['routes']
     yield managed_picker
 
     for route_id in APPROVAL_IDS:
         route = approval(bindings[route_id], runtime['x-ouf-installation'], secret_ref)
+        if csv and route_id == 'trusted-human-onboarding-approvals-post':
+            route['plugins']['serverless-post-function']['functions'] = [human_guard(approvals=True)]
         route.update(priority=0, status=1)
         yield with_installation_limits(route, 'thsApprovals')
     admin_routes = {route['id']: route for route in authorization(runtime, secret_ref)['routes']}

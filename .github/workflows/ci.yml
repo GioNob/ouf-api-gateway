@@ -36,7 +36,14 @@ jobs:
         env:
           OUF_APISIX_LIVE_TEST: '1'
           OUF_UDP_JAR: ${{ github.workspace }}/.pairwise/udp/target/udp-object-resolution-1.0.0-SNAPSHOT.jar
-        run: python -m pytest -q tests/test_execute_apisix_live.py
+        run: |
+          python -m pytest -q tests/test_execute_apisix_live.py
+          export OUF_GATEWAY_RELEASE_BUNDLE="$RUNNER_TEMP/udp-csv-v2"
+          export OUF_GATEWAY_RELEASE_COMMIT="$(git rev-parse HEAD)"
+          python -m tools.gateway_release_bundle --output "$OUF_GATEWAY_RELEASE_BUNDLE" \
+            --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID" \
+            --include-analysis-batch-start --include-row-model --include-row-model-v2
+          python -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
 
   object-search-pairwise:
     runs-on: ubuntu-24.04
@@ -179,8 +186,10 @@ jobs:
       - run: bash scripts/verify.sh
       - name: Generate Gateway release bundle from the tested checkout
         env:
+          OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3: ${{ vars.OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3 }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_V2: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_V2 }}
+          OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY: ${{ vars.OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE }}
           OUF_GATEWAY_INCLUDE_SOURCE_API: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API }}
           OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION }}
@@ -188,8 +197,18 @@ jobs:
           OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ: ${{ vars.OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ }}
         run: |
           options=(--include-analysis-batch-start)
+          if [[ "$OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3" == 'true' ]]; then
+            options+=(--analysis-batch-contract ouf.analysis.batch.installation.v3)
+          fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL" == 'true' ]]; then options+=(--include-row-model); fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_V2" == 'true' ]]; then options+=(--include-row-model-v2); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY" == 'true' ]]; then
+            if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_V2" != 'true' ]]; then
+              echo '--csv-local-key requires --include-row-model-v2' >&2
+              exit 2
+            fi
+            options+=(--csv-local-key)
+          fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE" == 'true' ]]; then options+=(--include-row-model-exchange); fi
           if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API" == 'true' ]]; then options+=(--include-source-api); fi
           if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION" == 'true' ]]; then options+=(--include-source-api-conversation); fi

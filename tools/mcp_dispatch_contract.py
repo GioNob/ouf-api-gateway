@@ -78,6 +78,13 @@ def manifest_execute_uri(binding_ref):
     return f'{EXECUTE_PATH}/{name}'
 
 
+def search_batch_contract(*, csv):
+    batch = json.loads(SEARCH_BATCH_CONTRACT.read_bytes())
+    if not csv:
+        del batch['inputSchema']['properties']['publicationSetId']
+    return batch
+
+
 @cache
 def capability_contracts():
     rows = json.loads(MANIFEST.read_bytes())['capabilities']
@@ -122,7 +129,7 @@ def capability_contracts():
         raise ValueError('expected the two distinct semantic review batch MCP declarations')
     by_id.update(batch_updates)
     if SEARCH_BATCH not in by_id:
-        batch = json.loads(SEARCH_BATCH_CONTRACT.read_bytes())
+        batch = search_batch_contract(csv=False)
         if batch['capabilityId'] != SEARCH_BATCH or batch['provenance']['kind'] != 'contract-derived':
             raise ValueError('invalid provisional semantic batch declaration')
         by_id[SEARCH_BATCH] = batch

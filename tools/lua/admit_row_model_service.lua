@@ -403,6 +403,43 @@ if method == 'POST' and action ~= 'catalog' then
         local asset = candidate.asset
         if (mode == 'CSV') ~= (asset ~= nil) then return fail(400) end
         if asset then
+-- BEGIN CSV_LOCAL_KEY
+            -- A technical column stays in the ordered INCLUDE projection.
+            -- Leave open, pre-extension candidates to their existing owners.
+            local plan = evidence.model.plan
+            local function has_local(leaves)
+                if type(leaves) ~= 'table' then return false end
+                for _, leaf in ipairs(leaves) do
+                    if child(child(leaf, 'target'), 'role') == 'LOCAL_KEY' then return true end
+                end
+                return false
+            end
+            if has_local(mapping.include) or has_local(child(plan, 'leaves')) then
+                if type(child(plan, 'leaves')) ~= 'table' or type(plan.groups) ~= 'table'
+                    or evidence.changeRepresentationProfile ~= 'FULL_SNAPSHOT' then return fail(400) end
+                local function equal(expected, actual)
+                    if type(expected) ~= 'table' then return expected == actual end
+                    if type(actual) ~= 'table' then return false end
+                    for key, value in pairs(expected) do
+                        if not equal(value, actual[key]) then return false end
+                    end
+                    for key in pairs(actual) do
+                        if expected[key] == nil then return false end
+                    end
+                    return true
+                end
+                local expected = {groups = plan.groups, include = {}}
+                for _, leaf in ipairs(plan.leaves) do
+                    if leaf.action == 'INCLUDE' then
+                        local entry = {}
+                        for key, value in pairs(leaf) do entry[key] = value end
+                        entry.alternatives = {}
+                        expected.include[#expected.include + 1] = entry
+                    end
+                end
+                if not equal(expected, {groups = mapping.groups, include = mapping.include}) then return fail(400) end
+            end
+-- END CSV_LOCAL_KEY
             local source = evidence.model.source
             if type(source.observed) ~= 'table' or asset.fileHash ~= source.observed.fileHash
                 or #asset.rowGroups ~= #asset.rowHashes or #asset.rowHashes ~= source.observed.rowCount
