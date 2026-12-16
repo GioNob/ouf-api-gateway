@@ -399,9 +399,12 @@ def private_get_signer(source):
     # The historic get signer also serves the old ouf.semantic.read scope.
     # Specialize only this private route. Fail release on template drift.
     legacy = "get={'ouf.semantic.consultation.read','READ','ouf.semantic.read'}"
-    if source.count(legacy) != 1 or "local READ_MODE = \"get\"" not in source:
+    purpose = "purpose='semantic-read-owner'"
+    if (source.count(legacy) != 1 or source.count('local READ_MODE = "get"') != 1
+            or source.count(purpose) != 1 or f"local receipt = {{v=1,{purpose},method='POST'," not in source):
         raise ValueError('unexpected Semantic get signer')
-    return source.replace(legacy, "get={'ouf.semantic.consultation.read','READ'}")
+    return source.replace(legacy, "get={'ouf.semantic.consultation.read','READ'}").replace(
+        purpose, "purpose='semantic-row-model-read-owner'")
 
 
 def private_arguments(action):

@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, Mock
 import pytest
 
 from tests import test_execute_delegation as lua, test_row_model_gateway as gw
+from tests.release_bundle_fixture import before_request_alignment, canonical_json
 from tests.test_csv_discovery_gateway import BATCH
 from tools import analysis_batch_service as service
 from tools.analysis_batch_mandate import BatchMandates, Clock, MANDATE_BINDING
@@ -41,12 +42,14 @@ def test_branch_106_bundle_bytes(tmp_path):
         metadata = (tmp_path / 'manifest.json').read_bytes()
         sums = f'{digest(payload)}  bundle.json\n{digest(metadata)}  manifest.json\n'.encode()
         assert (tmp_path / 'SHA256SUMS').read_bytes() == sums
-        if opts.get('include_row_model_v2'):
-            current, info = json.loads(payload), json.loads(metadata)
-            assert info['bundleSha256'] == digest(payload)
-            assert info['resourcesSha256'] == current['resourcesSha256'] == digest(wire(current['resources']))
-        assert digest(payload) == bundle
-        assert digest(metadata) == manifest
+        current, info = json.loads(payload), json.loads(metadata)
+        assert info['bundleSha256'] == digest(payload)
+        assert info['resourcesSha256'] == current['resourcesSha256'] == digest(canonical_json(current['resources']))
+        current['resources'] = before_request_alignment(current['resources'])
+        info['resourcesSha256'] = current['resourcesSha256'] = digest(canonical_json(current['resources']))
+        info['bundleSha256'] = digest(canonical_json(current))
+        assert info['bundleSha256'] == bundle
+        assert digest(canonical_json(info)) == manifest
 
 
 @pytest.fixture(scope='module')

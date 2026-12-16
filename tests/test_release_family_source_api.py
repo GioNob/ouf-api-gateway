@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from lupa import LuaRuntime
 
-from tests.release_bundle_fixture import canonical_json, ci_profile, load_release_routes, sha256, source_api_profile
+from tests.release_bundle_fixture import before_request_alignment, canonical_json, ci_profile, load_release_routes, sha256, source_api_profile
 from tools.gateway_release_bundle import generate
 from tools.release_family_source_api import upstream_tls_configuration
 
@@ -102,7 +102,7 @@ def test_predecessor_routes_survive_addition_and_return(release, tmp_path):
     bundle, routes = release
     previous = [item for item in bundle['resources'] if item['id'] != ROUTE]
     # Pinned independently from origin/main (7b30a46, before train V).
-    assert sha256(canonical_json(previous)) == '2c893353dbc121d5d3bb7035c516973f31dea3472230cc42ab6d679f17af0328'
+    assert sha256(canonical_json(before_request_alignment(previous))) == '2c893353dbc121d5d3bb7035c516973f31dea3472230cc42ab6d679f17af0328'
     assert bundle['retiredSha256'] == 'b437cc6112220ebf34a4f7c912935ac3193fed85fe0ff6063b8419a0aca198eb'
     default = tmp_path / 'default'
     commit = '1' * 40

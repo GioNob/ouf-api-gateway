@@ -9,8 +9,9 @@ import pytest
 from jsonschema import Draft7Validator, FormatChecker
 
 from tests import test_row_model_gateway as gw, test_row_model_v2_gateway as v2
+from tests.release_bundle_fixture import before_request_alignment, canonical_json
 from tests.test_dispatch_schema_contract import wave2_dispatch_cases
-from tests.test_execute_delegation import Denied, envelope, human, proof, workload
+from tests.test_execute_delegation import Denied, Engine, KEY, envelope, human, proof, workload
 from tools.analysis_batch_mandate import DISCOVERY_BINDING_HEADER
 from tools.analysis_batch_protocol import Denied as BatchDenied
 from tools.analysis_batch_protocol import arguments, digest, exact, parse, table_arguments, verify_binding, wire
@@ -567,6 +568,31 @@ def test_c10_adopt_and_published(routes):
         delegated(get, 'ouf.semantic.consultation.read', dict(ref, extra=1))
 
 
+def test_get_receipts_distinguish_csv_from_ordinary_consultation(routes):
+    private, ordinary = routes[1]['row-model-get'], routes[1]['mcp-semantic-get']
+    cap = 'ouf.semantic.consultation.read'
+    ref = dict(semanticId=ROW, revisionId=gw.uid(), publicationSetId=gw.uid())
+    csv = delegated(private, cap, ref, source=None)
+    body = parse(csv.body)
+    headers = {'X-OUF-Delegation': proof(dict(human(), tenant_id=TENANT, scope='ouf.semantic.read')),
+               'X-Correlation-ID': body['CorrelationID'], 'X-Tool-Attempt-ID': body['AttemptID'],
+               'Idempotency-Key': body['IdempotencyKey']}
+    regular = Engine(dict(workload(), tenant_id=TENANT), headers, body, uri=ordinary['uri'])
+    regular.body = csv.body
+    gw.execute(regular, ordinary, ('serverless-pre-function', 'serverless-post-function'), reencode=True)
+
+    def receipt(engine):
+        signed = verify_binding(engine.headers[b'x-ouf-semantic-read-receipt'].decode(), KEY.encode(),
+                                'ouf-semantic-read-owner-v1', 'invalid')
+        assert signed.pop('bodyHash') == digest(engine.body)
+        return signed
+
+    normal, verification = receipt(regular), receipt(csv)
+    assert parse(regular.body) == body
+    assert normal['purpose'] == 'semantic-read-owner'
+    assert verification == dict(normal, purpose='semantic-row-model-read-owner', scope=cap)
+
+
 def test_129_mixed_review_reaches_semantic_without_reclassifying_columns(routes):
     model = v2.vector('casi-riferimento/esclusione')['model']
     model.pop('result')
@@ -720,10 +746,13 @@ def test_discovery_limits_untrusted_fields_and_inactive_start(routes):
 def test_pre_csv_bundle_bytes(tmp_path, enabled, sha):
     gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
                 include_source_api_conversation=True, include_row_model=enabled)
-    assert digest((tmp_path / 'bundle.json').read_bytes()) == sha
+    bundle = json.loads((tmp_path / 'bundle.json').read_bytes())
+    bundle['resources'] = before_request_alignment(bundle['resources'])
+    bundle['resourcesSha256'] = digest(canonical_json(bundle['resources']))
+    assert digest(canonical_json(bundle)) == sha
 
 
-@pytest.mark.parametrize('where', ['hints', 'path', 'rowClass', 'column', 'target', 'counts', 'intent'])
+@pytest.mark.parametrize('where', ['hints', 'path', 'rowClass', 'column', 'target', 'counts', 'intent', 'samples'])
 def test_semantic_boundaries(where):
     binding = dict(analysisId=gw.BATCH, unitProfileRef=UNIT, schemaHash=PROFILE['schemaHash'])
     def validate(bad):
@@ -733,6 +762,8 @@ def test_semantic_boundaries(where):
             args['hints'] = ['x'] * (8 + int(bad and where == 'hints'))
             if bad and where == 'column':
                 args['profileSummary']['columns'][0]['dataType'] = 'OTHER'
+        elif where == 'samples':
+            op, args = REMOTE, dict(REQUEST, sampleValues=['x' * (128 + int(bad))] * 8)
         elif where in ('rowClass', 'intent'):
             op, args = REMOTE, dict(REQUEST, rowClass='x' * (512 + int(bad and where == 'rowClass')))
             if bad and where == 'intent':
