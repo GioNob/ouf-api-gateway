@@ -14,25 +14,29 @@ def pre_request_alignment(route_id, body):
     """Remove only task 145 additions when verifying the historical bundle hashes."""
     if route_id == 'row-model-get':
         restored = copy.deepcopy(body)
-        functions = restored['plugins']['serverless-post-function']['functions']
+        functions = restored['plugins'].get('serverless-post-function', {}).get('functions')
+        if not functions:  # The compiled configuration precedes the generated signer.
+            return body
         purpose = "purpose='semantic-row-model-read-owner'"
         assert functions[-1].count(purpose) == 1
         functions[-1] = functions[-1].replace(purpose, "purpose='semantic-read-owner'")
         return restored
     discovery = route_id in ('mcp-semantic-discovery-request', 'mcp-semantic-discovery-status',
                              'mcp-semantic-discovery-candidates')
-    if not discovery and route_id not in ('mcp-ingestion-status', 'execute-urban-object-search'):
+    if not discovery and route_id not in ('mcp-ingestion-status', 'execute-urban-object-search',
+                                             'r4a-mcp-object-search'):
         return body
     restored = copy.deepcopy(body)
     plugins = restored['plugins']
     args = plugins['request-validation']['body_schema']['properties']['Arguments']
-    functions = plugins['serverless-post-function']['functions']
+    functions = plugins.get('serverless-post-function', {}).get('functions', [])
     if discovery:
         if route_id == 'mcp-semantic-discovery-request':
             for name in ('description', 'rowClass', 'sampleValues'):
                 del args['properties'][name]
-        functions[0] = functions[0].replace('["description"]=true,', '').replace(
-            ',["rowClass"]=true,["sampleValues"]=true', '')
+        if functions:
+            functions[0] = functions[0].replace('["description"]=true,', '').replace(
+                ',["rowClass"]=true,["sampleValues"]=true', '')
     else:
         if 'oneOf' in args:  # CSV search retains the second branch.
             args = args['oneOf'][0]
@@ -41,6 +45,8 @@ def pre_request_alignment(route_id, body):
             del args['properties']['publicationId']
         else:
             del args['properties']['publicationRef'], args['properties']['practiceRef']
+            if not functions:
+                return restored
             start = functions[-1].index('for k,_ in pairs(a) do\n')
             end = functions[-1].index('    then return fail(400) end\nend\n', start)
             end += len('    then return fail(400) end\nend\n')
