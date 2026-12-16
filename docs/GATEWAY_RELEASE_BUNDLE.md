@@ -242,7 +242,7 @@ con un client di fantasia da sostituire con il `client_id` IAM della THS.
 {"gateway":{"values":{"iam.thsClientId":"cometa-ths_2.demo"}}}
 ```
 
-Il valore deve corrispondere per intero a `[A-Za-z0-9._-]+`, senza spazi o
+Il valore deve corrispondere per intero a `[A-Za-z0-9._-]{1,256}`, senza spazi o
 normalizzazioni. L'esecutore risolve il segnaposto nella label
 `ouf-ths-client-id` della sola rotta `trusted-human-onboarding-approvals-post`.
 Il valore resta un dato JSON separato dal codice Lua. Per `/review/access`

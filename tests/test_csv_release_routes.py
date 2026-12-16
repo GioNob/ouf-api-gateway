@@ -220,13 +220,14 @@ def test_csv_site_profile_checked_before_writing_portable_bundle(tmp_path, monke
     monkeypatch.setattr('sys.argv', ['gateway_release_bundle', '--output', str(output),
                                     '--workflow-path', '.github/workflows/ci.yml', '--run-id', '152',
                                     '--include-row-model-v2', '--check-site-profile', str(profile)])
-    for values in ({}, {'iam.thsClientId': ''}, {'iam.thsClientId': "secret'\n"}):
+    for values in ({}, {'iam.thsClientId': ''}, {'iam.thsClientId': "secret'\n"}, {'iam.thsClientId': 'x'*257}):
         profile.write_text(json.dumps({'gateway': {'values': values}}))
         with pytest.raises(SystemExit) as exc:
             gateway_release_bundle.main()
         err = capsys.readouterr().err
         assert exc.value.code == 2 and 'iam.thsClientId' in err and 'secret' not in err
         assert not output.exists()
+    gateway_release_bundle.require_ths_client_id('x'*256)
     profile.write_text(json.dumps({'gateway': {'values': {'iam.thsClientId': 'luna-THS'}}}))
     gateway_release_bundle.main()
     assert 'iam.thsClientId' in json.loads((output / 'manifest.json').read_bytes())['placeholders']
