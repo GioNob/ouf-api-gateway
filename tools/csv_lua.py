@@ -15,7 +15,8 @@ def _select(name, source, marker, enabled):
     return prefix
 
 
-def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False):
+def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, lot_state=False):
     source = (Path(__file__).with_name('lua') / name).read_text(encoding='utf-8')
     source = _select(name, source, 'CSV_LOCAL_KEY', csv_local_key)
+    source = _select(name, source, 'LOT_STATE', lot_state)
     return _select(name, _select(name, source, 'CSV', csv), 'M8', batch_v3)
