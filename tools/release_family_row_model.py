@@ -471,18 +471,18 @@ def managed_arguments(legacy):
                   unitProfileRef=unit, rowModelBinding=closed(contract={'const': 'ouf.row-model.v2'}, **BATCH))
 
 
-def lua_guard(*files, v2=True, csv_local_key=False):
-    source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key) for name in files)
+def lua_guard(*files, v2=True, csv_local_key=False, lot_state=False):
+    source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key, lot_state=lot_state) for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
-def source_guard(name, *, v2=True, csv_local_key=False):
+def source_guard(name, *, v2=True, csv_local_key=False, lot_state=False):
     files = ['delegation.lua']
     if v2:
         files.append('source_branch.lua')
     if name != 'admit_csv_lot.lua':
         files.append('source_api_json.lua')
-    return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key)
+    return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key, lot_state=lot_state)
 
 
 def workload_bindings(installation, v2, exchange):
@@ -658,6 +658,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             if csv_local_key and action in ('ingestion-mapping-compatibility', 'udp-mapping-compatibility',
                                             'udp-onboarding-install'):
                 functions.append(source_guard('admit_row_model_service.lua', csv_local_key=True))
+            elif action == 'onboarding-ingestion-decision':
+                functions.append(source_guard('admit_row_model_service.lua', lot_state=True))
             else:
                 functions.append(guard)
             if action in ('pin', 'source'):

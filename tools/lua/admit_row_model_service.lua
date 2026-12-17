@@ -480,6 +480,26 @@ else
     ngx.req.read_body()
     if ngx.req.get_body_file() or #(ngx.req.get_body_data() or '') > 0 then return fail(400) end
 end
+-- BEGIN LOT_STATE
+-- Optional news for the person waiting, never a permission. Drop an unusable value
+-- without refusing the decision it travels with. New reasons need no Gateway release.
+local lot_state = headers['x-ouf-lot-state']
+if lot_state then
+    local doc = #lot_state <= 512 and cjson.decode(lot_state)
+    local told = type(doc) == 'table' and doc.state
+    local instant = [[\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z\z]]
+    local fields = {state=[[\A(WAITING|RUNNING|CLOSED)\z]],
+                    lotId=[[\A[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\z]]}
+    if told ~= 'RUNNING' then fields.reason, fields.since = [[\A[A-Z_]{1,64}\z]], instant end
+    if told == 'WAITING' then fields.nextAttemptAt = instant end
+    local valid = told and unique_members(cjson, lot_state)
+    for name in pairs(fields) do valid = valid and (name == 'lotId' or doc[name] ~= nil) end
+    for name, value in pairs(valid and doc or {}) do
+        valid = valid and fields[name] and type(value) == 'string' and ngx.re.find(value, fields[name], 'jo')
+    end
+    if not valid then lot_state = nil end
+end
+-- END LOT_STATE
 for name in pairs(headers) do
     local session = human and (name == 'cookie' or name == 'x-xsrf-token' or name == 'origin')
 -- BEGIN CSV
@@ -498,3 +518,6 @@ end
 -- BEGIN CSV
 if owner then ngx.req.set_header('X-OUF-Source-Binding', 'OWNER') end
 -- END CSV
+-- BEGIN LOT_STATE
+if lot_state then ngx.req.set_header('X-OUF-Lot-State', lot_state) end
+-- END LOT_STATE

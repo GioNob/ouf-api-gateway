@@ -300,6 +300,11 @@ API and CSV share that negotiation. On RAW the object ID is opaque, including
 IDs starting with `sha256:`. The CSV identity check applies at handoff and at
 the owner.
 Historical writes without negotiation retain the three-field receipt.
+On the Onboarding ingestion decision, Ingestion may send `X-OUF-Lot-State`
+(at most 512 bytes, closed JSON described by its owner). The Gateway forwards a
+valid value byte for byte and drops an unusable one without refusing the read.
+Every other route drops it. Owner answers pass unchanged: status, body (including
+the `code` of a 409 from UDP) and `Retry-After`.
 Require pack and segment proof for COMPACTED at the owner. A lost ACK never triggers an automatic resend here.
 
 ## CSV after confirmation (convention 48, pending HUMAN approval)
