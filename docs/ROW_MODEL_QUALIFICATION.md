@@ -14,8 +14,8 @@ Grafo Git locale verificato nella direzione #154 `f94ef41` → #153 `ba37082` �
 | v2 + batch-start | 31 | sì | no |
 | `--include-row-model` con o senza batch-start | 7 | sì | sì |
 | row-model + v2 | 31 | sì | sì |
-| v2 + `--include-row-model-exchange` | 56 | no | no |
-| row-model + v2 + `--include-row-model-exchange` | 56 | sì | sì |
+| v2 + `--include-row-model-exchange` | 58 | no | no |
+| row-model + v2 + `--include-row-model-exchange` | 58 | sì | sì |
 | exchange senza v2 | generazione negata | — | — |
 
 Il task 106 aggiunge sette rotte private v2 per apertura, pin, documento congelato, termini, assessment HUMAN, adozione e lettura puntuale. La proposta CSV condivide la rotta di proposta API, con autorizzazione e limite distinti. I vettori congelati delle ondate precedenti conservano la loro numerazione. La suite dedicata si trova in `tests/test_csv_discovery_gateway.py`. Il mandato tabellare richiede entrambi i flag nel bundle e nel listener (`rowModelEnabled` e `rowModelV2Enabled`).
@@ -40,7 +40,7 @@ Dopo i controlli, confrontare `gateway-release-options-<runId>/gateway-release-o
 
 La lettura storica R2B richiede separatamente `OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ=true`. Se manca, il gate APISIX la aggiunge solo al bundle di prova. Su `gateway.sourceApi.internalHost` verificare la lettura R2B sia di `legacy-handoff` sia di `api:<64 hex>`, anche con i due punti codificati.
 
-Con v2 configurare sempre `gateway.rowModel.exchangeHost`, anche se i 25 canali opzionali sono spenti. Entrambi i contratti accettano la stessa GET con ID API. Per la sola lettura puntuale row-model usare quindi un nome privato esatto, in minuscolo e distinto da tutti gli host storici, con mTLS. Su questo host gli ID fuori formato devono dare 404 senza ripiego su R2B. Se i due nomi coincidono, entrambe le letture restano bloccate su quel nome. Verificare la separazione dei listener prima dell’attivazione.
+Con v2 configurare sempre `gateway.rowModel.exchangeHost`, anche se i 27 canali opzionali sono spenti. Entrambi i contratti accettano la stessa GET con ID API. Per la sola lettura puntuale row-model usare quindi un nome privato esatto, in minuscolo e distinto da tutti gli host storici, con mTLS. Su questo host gli ID fuori formato devono dare 404 senza ripiego su R2B. Se i due nomi coincidono, entrambe le letture restano bloccate su quel nome. Verificare la separazione dei listener prima dell’attivazione.
 
 ## Matrice dei confini
 

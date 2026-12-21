@@ -103,7 +103,14 @@ class Engine:
         ngx[b'say'] = lambda value: setattr(self, 'response_body', value + b'\n')
         def re_find(value, pattern, options):
             flags = re.DOTALL if b's' in options else 0
-            match = re.search(pattern.decode().replace(r'\z', r'\Z'), value.decode(), flags)
+            # Python str patterns already use Unicode properties (PCRE *UCP).
+            expression = pattern.decode().removeprefix('(*UCP)').replace(r'\z', r'\Z')
+            try:
+                match = re.search(expression, value.decode(), flags)
+            except UnicodeDecodeError:
+                if b'u' in options:
+                    return None, None, b'invalid UTF-8'
+                raise
             return (match.start() + 1, match.end()) if match else None
         ngx[b're'] = self.lua.table_from({b'find': re_find})
     def run(self,kind): self.lua.execute(function(kind,INSTALL,'TEST_KEY').encode())(None,None)

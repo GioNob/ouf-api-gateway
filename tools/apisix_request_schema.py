@@ -12,6 +12,7 @@ def verify_dispatch_arguments(resources):
     """Check every released execute route against its declaration, including nested constraints."""
     from tools.release_family_read_operations_mcp import ROUTES, arguments as read_arguments
     from tools.release_family_row_model import MANAGED_REVIEW, PRIVATE_EXECUTE, managed_arguments, private_arguments
+    reject_untranslated_patterns(resources)
     from tools.release_family_source_api import NOTICE_READ_ID, REVISION_ID, dispatch_declarations, schema_change_revision_arguments
     schema_change = any(item['id'] == NOTICE_READ_ID for item in resources)
     source_api = dispatch_declarations(schema_change=schema_change) if any(
@@ -85,6 +86,22 @@ def verify_dispatch_arguments(resources):
             raise ValueError(f'{route_id}: Arguments differ from {capability} contract')
 
 
+def reject_untranslated_patterns(resources):
+    """One gate over the final routes, whatever path embedded each schema."""
+    pending = [(item['id'], item['body']) for item in resources]
+    while pending:
+        owner, node = pending.pop()
+        if isinstance(node, list):
+            pending.extend((owner, child) for child in node)
+        elif isinstance(node, dict):
+            patterns = [node['pattern']] if isinstance(node.get('pattern'), str) else []
+            if isinstance(node.get('patternProperties'), dict):
+                patterns += node['patternProperties']
+            if any('\\u' in pattern for pattern in patterns):
+                raise ValueError(f'{owner}: pattern without an exact APISIX Lua form')
+            pending.extend((owner, child) for child in node.values())
+
+
 def dispatch_validation(schema, request_limit):
     return {
         'max_req_body_size': request_limit,
@@ -139,6 +156,20 @@ SCHEMA_LISTS = ('allOf', 'anyOf', 'oneOf', 'prefixItems')
 ARRAY_KEYWORDS = ('required', 'enum', 'type') + SCHEMA_LISTS
 
 
+# APISIX 3.18 matches patterns with PCRE over bytes, where \\uXXXX is not an
+# escape. Each entry is the exact UTF-8 byte form of an ECMA pattern.
+LUA_PATTERNS = {
+    r'^[^\u0000-\u001f\u007f-\u009f]+$': r'^(?:[^\x00-\x1f\x7f\xc2]|\xc2[^\x80-\x9f])+$(?!\n)',
+}
+
+
+def lua_pattern(pattern):
+    pattern = LUA_PATTERNS.get(pattern, pattern)
+    if '\\u' in pattern:
+        raise ValueError('pattern without an exact APISIX Lua form')
+    return pattern
+
+
 def apisix_dialect(schema):
     """Exact rewrite into the forms APISIX 3.18's Lua validator evaluates like JSON Schema.
 
@@ -168,6 +199,8 @@ def apisix_dialect(schema):
                                for name, child in value.items()}
             elif key in SCHEMA_LISTS and isinstance(value, list):
                 result[key] = [walk(child, hidden, resolving) for child in value]
+            elif key == 'pattern' and isinstance(value, str):
+                result[key] = lua_pattern(value)
             elif key in SCHEMA_VALUES:
                 result[key] = ([walk(child, hidden, resolving) for child in value]
                                if isinstance(value, list) else walk(value, hidden, resolving))

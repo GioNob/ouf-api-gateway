@@ -38,10 +38,12 @@ def strip_untrusted_headers():
         "end"
     )
 
-def workload_guard(allowed_services, allowed_actors, *, service_labels=False):
+def workload_guard(allowed_services, allowed_actors, *, service_labels=False, consistent_client=False):
     services = ",".join(f"[ctx.matched_route.value.labels[{lua_quote(v)}]]=true" if service_labels
                         else f"[{lua_quote(v)}]=true" for v in allowed_services)
     actors = ",".join(f"[{lua_quote(v)}]=true" for v in allowed_actors)
+    check_client = ("if claims.client_id~=nil and claims.azp~=nil and claims.client_id~=claims.azp "
+                    "then return ngx.exit(403) end; " if consistent_client else "")
     return (
         "return function(conf, ctx) "
         "local cjson=require('cjson.safe'); "
@@ -60,7 +62,7 @@ def workload_guard(allowed_services, allowed_actors, *, service_labels=False):
         f"local allowed_actors={{{actors}}}; "
         "local actor=claims['ouf_actor_type']; "
         "if type(actor)~='string' or not allowed_actors[actor] then return ngx.exit(403) end; "
-        "local service=claims['client_id'] or claims['azp']; "
+        f"{check_client}local service=claims['client_id'] or claims['azp']; "
         "if type(service)~='string' or not allowed_services[service] then return ngx.exit(403) end; "
         "local required={'sub','tenant_id','acr','iss','scope'}; "
         "for _,k in ipairs(required) do if claims[k]==nil or tostring(claims[k])=='' then return ngx.exit(401) end end; "

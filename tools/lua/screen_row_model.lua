@@ -87,19 +87,10 @@ if not labels['ouf-caller'] then
     local required = scope or (ctx.ouf_csv and labels['ouf-csv-scope']) or labels['ouf-api-scope']
     if not text(required) or claims.scope ~= required then return ngx.exit(403) end
 end
--- D-147. Only the closed private table bindings and CSV branches may omit
--- the claim. Access checks the validated model on the two mixed services.
-local draft = scope or ctx.ouf_csv or action == 'pin' or action == 'source'
-    or action == 'csv-evidence' or action == 'codelist' or action == 'assess' or action == 'attest'
-if action ~= 'catalog' and action ~= 'terms' and action ~= 'catalog-changed'
-    and (not draft or claims.source_id ~= nil) and
+if not source_branch(labels, claims, ctx.ouf_csv) then return ngx.exit(403) end
 --[[ LEGACY
 if action ~= 'catalog' and action ~= 'catalog-changed' and
---]]
--- END CSV
     (not text(claims.source_id) or claims.source_id:find('%s')) then return ngx.exit(403) end
--- BEGIN CSV
---[[ LEGACY
 if not action and route.name == 'row-model-managed-review-prepare' then
     local body = require('apisix.core').request.get_body(route.plugins['client-control'].max_body_size)
     if not body then return ngx.exit(413) end

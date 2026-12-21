@@ -21,8 +21,9 @@ from tools.release_family_onboarding_mcp import family_routes as onboarding_mcp
 from tools.release_family_onboarding_rest import materialize as onboarding_rest
 from tools.release_family_module_api import module_api_routes
 from tools.release_family_read_operations_mcp import materialize as read_operations
+from tools.release_family_mcp_recovery import recovery_resource
 from tools.release_family_public_mcp import public_mcp_resources
-from tools.release_family_row_model import bind_row_model_raw, lot_scope_guard, row_model_resources
+from tools.release_family_row_model import bind_row_model_file, bind_row_model_raw, lot_scope_guard, row_model_resources
 from tools.release_family_ths_pages import materialize as ths_pages
 from tools.materialize_managed_file_mcp import materialize as managed_file
 from tools.materialize_onboarding_review import RECOVERY_PAGE_ID, RUN_ROUTES, materialize as onboarding_review
@@ -91,7 +92,7 @@ def placeholder_type(name):
 
 
 def release_resources(*, include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
-                      analysis_batch_contract=INSTALLATION_V2):
+                      include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2):
     if analysis_batch_contract not in INSTALLATIONS:
         raise ValueError('unknown analysis batch contract')
     if analysis_batch_contract != INSTALLATION_V2 and not (include_analysis_batch_start or include_row_model):
@@ -185,6 +186,8 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
                      onboarding_mcp(runtime, managed, secret_ref, delegation, onboarding, installation))
     generic, = (r for r in managed['routes'] if r['id'] == 'mcp-generic-execution')
     resources.extend(read_operations(runtime, generic, route_resource, installation, csv=include_row_model_v2))
+    if include_row_model_exchange:
+        resources.append(recovery_resource(installation, bindings, resources))
     resources.extend(public_mcp_resources(managed, runtime['x-ouf-installation'], installation, route_resource,
                                           include_analysis_batch_start=include_analysis_batch_start,
                                           analysis_batch_contract=analysis_batch_contract,
@@ -341,6 +344,28 @@ def load_retired_routes(path, resources):
     return retired
 
 
+def protect_source_binding(resources):
+    """Reserve the header on the complete v2 bundle, including legacy routes."""
+    guard = """return function(conf, ctx)
+    local headers, err = ngx.req.get_headers(0)
+    if err then return ngx.exit(400) end
+    for name in pairs(headers) do
+        if name:lower() == 'x-ouf-source-binding' then return ngx.exit(400) end
+    end
+end"""
+    for resource in resources:
+        if resource['kind'] != 'routes':
+            continue
+        plugins = resource['body']['plugins']
+        hook = plugins.setdefault('serverless-pre-function', {'phase': 'rewrite', 'functions': []})
+        if hook['phase'] in ('header_filter', 'body_filter'):
+            # Search and schema notices already use the pre hook on the response.
+            hook = plugins['serverless-post-function']
+        if hook['phase'] not in ('rewrite', 'access'):
+            raise ValueError(f"{resource['id']}: missing request hook for source binding")
+        hook['functions'].insert(0, guard)
+
+
 def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
              include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
              include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
@@ -355,7 +380,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         raise ValueError('expected numeric workflow run ID')
     resources = release_resources(include_analysis_batch_start=include_analysis_batch_start,
                                   analysis_batch_contract=analysis_batch_contract,
-                                  include_row_model=include_row_model, include_row_model_v2=include_row_model_v2)
+                                  include_row_model=include_row_model, include_row_model_v2=include_row_model_v2,
+                                  include_row_model_exchange=include_row_model_exchange)
     if include_source_api or include_source_api_conversation or include_schema_change:
         fetch, = source_api_resources(installation)
         if include_row_model_exchange:
@@ -368,10 +394,13 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                                                   exchange=include_row_model_exchange)))
     if include_row_model_exchange:
         bind_row_model_raw(installation, resources)
+        resources.append(bind_row_model_file(installation, resources))
     if include_schema_change:
         extend_revision_prepare(resources)
     if include_handoff_outcome_read:
         resources.append(outcome_resource(installation, resources))
+    if include_row_model_v2:
+        protect_source_binding(resources)
     resources = ordered_resources(resources)
     verify_dispatch_arguments(resources)
     encoded = canonical(resources)
@@ -423,7 +452,7 @@ def main():
     parser.add_argument('--include-row-model-v2', action='store_true',
                         help='publish the private v1/v2 routes without enabling new signed starts')
     parser.add_argument('--include-row-model-exchange', action='store_true',
-                        help='requires --include-row-model-v2 (25 private routes and RAW negotiation)')
+                        help='requires --include-row-model-v2 (27 private routes, file and RAW bindings)')
     args = parser.parse_args()
     if args.include_row_model_exchange and not args.include_row_model_v2:
         parser.error('--include-row-model-exchange requires --include-row-model-v2')

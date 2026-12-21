@@ -17,7 +17,11 @@ local body = require('apisix.core').request.get_body(limit)
 if not body or #body > limit then return fail(413) end
 local doc = cjson.decode(body)
 if type(doc) ~= 'table' or not unique_members(cjson, body) or doc.idempotencyKey ~= key then return fail(400) end
-if claims.source_id ~= doc.sourceId or (doc.tenant ~= nil and claims.tenant_id ~= doc.tenant) then return fail(403) end
+local branch = source_branch(route.labels, claims)
+if not valid_source_id(doc.sourceId)
+    or (branch == 'OWNER' and not ctx.ouf_raw_receipt)
+    or (branch ~= 'OWNER' and (branch ~= 'API' or claims.source_id ~= doc.sourceId))
+    or (doc.tenant ~= nil and claims.tenant_id ~= doc.tenant) then return fail(403) end
 -- API and CSV share the RAW key and receipt: the object ID stays opaque here.
 -- The CSV identity is bound at handoff and by the owner.
 if key:sub(1,4) == 'raw:' or ctx.ouf_raw_receipt then
@@ -36,3 +40,4 @@ if ctx.ouf_raw_receipt then
         or not ngx.re.find(doc.runId, [[^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$]], 'jo') then return fail(400) end
     ngx.req.set_header('X-OUF-Lake-Receipt', ctx.ouf_raw_receipt)
 end
+if branch == 'OWNER' then ngx.req.set_header('X-OUF-Source-Binding', 'OWNER') end
