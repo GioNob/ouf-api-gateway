@@ -6,6 +6,8 @@ local claims = jwt_claims()
 local headers = ngx.req.get_headers(0)
 local doc = ctx.ouf_row_document
 if not doc or not ctx.ouf_row_body then return fail(503) end
+if action == 'lot-candidate' and doc.contract
+    and (claims.azp or claims.client_id) ~= labels['ouf-udp-workload'] then return fail(403) end
 if not ngx.re.find(ctx.ouf_row_body, [[\A.*\z]], 'jsu') then return fail(400) end
 local branch = source_branch(labels, claims)
 if branch ~= 'OWNER' and branch ~= 'API' then return fail(403) end

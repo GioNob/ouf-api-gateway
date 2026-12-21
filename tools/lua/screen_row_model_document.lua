@@ -12,6 +12,7 @@ local safe_numbers = action == 'assess' or action == 'attest' or action == 'cata
     or kind == 'lot-write' or action == 'csv-evidence' or action == 'codelist'
 local integers = (kind == 'withdrawals' or kind == 'decisions') and
     {sequence=true, authorityVersion=true, configRevision=true}
+if action == 'lot-candidate' then integers = {configRevision=true} end
 local doc = core.json.decode(body)
 if type(doc) ~= 'table' or not body:find('^%s*{') or not unique_members(cjson, body, integers, safe_numbers)
     or not core.schema.check(validation.body_schema, doc) then return ngx.exit(400) end
