@@ -44,6 +44,15 @@ class GatewaySummaryTest {
     return db;
   }
 
+  @Test void updatesRequireFreshEvidenceWhenEnabled() throws Exception {
+    var env=new MockEnvironment().withProperty("ouf.summary.database-file",store(true).toString())
+        .withProperty("ouf.summary.max-evidence-age-seconds","120")
+        .withProperty("UPDATE_INCIDENT_COLLECTOR_ENABLED","true");
+    var result=new GatewaySummary(env).summary(JSON.readTree("{}"));
+    assertThat(result.get("status")).isEqualTo("UNKNOWN");
+    assertThat(result.get("partial")).isEqualTo(true);
+  }
+
   private GatewaySummary owner(Path db){
     var env=new MockEnvironment()
       .withProperty("ouf.summary.database-file",db.toString())

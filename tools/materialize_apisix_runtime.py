@@ -82,7 +82,7 @@ def trusted_post_function(allowed_actors):
         "ngx.req.set_header('X-OUF-Authentication-Context-Ref',tostring(claims['acr'])); "
         "ngx.req.set_header('X-OUF-Token-Issuer',tostring(claims['iss'])); "
         "ngx.req.set_header('X-OUF-Token-Audience',tostring(aud)); "
-        "ngx.req.set_header('X-OUF-Granted-Scopes',tostring(claims['scope'])); "
+        "ngx.req.set_header('X-OUF-Granted-Scopes',ctx and ctx.ouf_mcp_scopes or tostring(claims['scope'])); "
         "ngx.req.clear_header('Authorization'); "
         "end"
     )

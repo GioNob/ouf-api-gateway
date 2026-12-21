@@ -53,6 +53,14 @@ class GatewayIncidentsTest {
   assertThat(second.get("items")).isEqualTo(List.of());
   assertThat(second.get("partial")).isEqualTo(true);
  }
+ @Test void updatesNeverExposeNoticeReferences()throws Exception{
+  emit("a","OPEN","TENANT_OPERATIONAL");
+  try(var c=DriverManager.getConnection("jdbc:sqlite:"+db);var s=c.createStatement()){
+   s.executeUpdate("update gateway_incident_transition set projection=json_set(projection,'$.event_type','UPDATE_REQUIRED','$.endpoint_ref','private-card','$.correlation_id','private-notice','$.impact_summary','private-advisory')");
+  }
+  assertThat(json.writeValueAsString(owner.page(json.readTree("{}"),"tenant:reader")))
+      .contains("UPDATE_REQUIRED").doesNotContain("private-","endpoint_ref","correlation_id");
+ }
  @Test void criticalFilterMustBeAccepted()throws Exception{
   assertThatCode(()->owner.page(json.readTree("{\"severity\":\"CRITICAL\"}"),"tenant:reader")).doesNotThrowAnyException();
  }

@@ -126,6 +126,19 @@ def capability_contracts():
         if batch['capabilityId'] != SEARCH_BATCH or batch['provenance']['kind'] != 'contract-derived':
             raise ValueError('invalid provisional semantic batch declaration')
         by_id[SEARCH_BATCH] = batch
+    updates = json.loads(MANIFEST.with_name("mcp-capabilities-updates.json").read_bytes())["capabilities"]
+    expected = {"ouf.operations.updates." + mode for mode in ("list", "read", "review.prepare")}
+    if len(updates) != 3 or {row["capabilityId"] for row in updates} != expected or expected & by_id.keys():
+        raise ValueError("unexpected updates manifest")
+    for row in updates:
+        cap = row["capabilityId"]
+        if (row["owner"] != "onboarding" or row["allowedActors"] != ["HUMAN"]
+                or row["requiredAuthorizationCapability"] != "ouf.updates.read"
+                or row["requiredScope"] != "ouf.updates.read" or not row["toolEligible"]
+                or row["gatewayBindingRef"] != "capability://" + cap or row["publicationState"] != "INACTIVE"
+                or row["operationClass"] != ("COMMAND" if cap.endswith(".prepare") else "READ")):
+            raise ValueError("inconsistent updates capability")
+        by_id[cap] = row
     return by_id
 
 

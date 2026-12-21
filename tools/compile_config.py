@@ -82,9 +82,18 @@ def ths_link_documents(config_root, contracts):
             yield path, doc
 
 
-def compile_config(config_root):
+def compile_config(config_root, *, update_routes=False):
     contracts = capability_contracts()
     docs = load_documents(config_root) + list(ths_link_documents(config_root, contracts))
+    selected = []
+    for path, doc in docs:
+        meta = doc["metadata"]
+        update = meta["id"].startswith(("ouf.operations.updates.", "ouf.updates.", "mcp-updates-", "trusted-human-updates-"))
+        if update != (meta.get("status") == "INACTIVE"):
+            raise ConfigError(f"{path}: updates must remain inactive")
+        if not update or update_routes is True:
+            selected.append((path, doc))
+    docs = selected
     indexed={}
     for path,doc in docs:
         key=(doc["kind"],ref(doc))
@@ -160,6 +169,8 @@ def compile_config(config_root):
                 schema = json.loads((ROOT / 'schemas' / filename).read_bytes())
                 arguments = dispatch_input_schema(capability_id, contract['inputSchema'])
             fields = schema['properties']
+            if capability_id.startswith('ouf.operations.updates.'):
+                fields['Identity']['properties']['ActorType'] = {'const': 'HUMAN'}
             fields['Arguments'] = envelope_refs(arguments)
             for field, value in {
                 'CapabilityID': capability_id,

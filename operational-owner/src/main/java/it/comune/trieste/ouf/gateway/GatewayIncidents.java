@@ -88,6 +88,13 @@ public class GatewayIncidents {
             for(String key:List.of("incident_id","module","event_type","lifecycle_state","severity","first_seen_at","last_seen_at","resolved_at","error_code","impact_summary","visibility_class","correlation_id","endpoint_ref")){
               JsonNode value=row.get(key);if(value!=null&&!value.isNull()){if(!value.isTextual()||value.asText().length()>2048)throw unavailable();item.put(key,value.asText());}
             }
+            if ("UPDATE_REQUIRED".equals(item.get("event_type"))) {
+              item.remove("correlation_id");
+              item.remove("endpoint_ref");
+              item.put("impact_summary","Administrator action required");
+              if ("RESOLVED".equals(item.get("lifecycle_state"))) item.put("impact_summary","Treatment verified");
+              item.put("error_code","UPDATE_OVERDUE".equals(item.get("error_code")) ? "UPDATE_OVERDUE" : "UPDATE_REQUIRED");
+            }
             item.put("action_required",row.path("action_required").asBoolean());item.put("occurrence_count",row.path("occurrence_count").asLong());items.add(item);
           }}
         }

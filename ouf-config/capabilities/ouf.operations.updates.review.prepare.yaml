@@ -1,0 +1,9 @@
+apiVersion: ouf.trieste.it/v1
+kind: Capability
+metadata: {id: ouf.operations.updates.review.prepare, version: 1.0.0, status: INACTIVE}
+spec:
+  owner: onboarding
+  operationType: COMMAND
+  scope: ouf.updates.read
+  classification: [SECURITY_SENSITIVE]
+  mcp: {toolEligible: true, humanRequired: false}

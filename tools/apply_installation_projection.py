@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse, copy, hashlib, json
+import argparse, copy, hashlib, json, re
 from pathlib import Path
 import sys
 
@@ -107,6 +107,30 @@ def apply_projection(compiled, projection):
     }
     if "managedUploadMediaTypes" in projection["gateway"]:
         out["x-ouf-installation"]["managedUploadMediaTypes"] = _require(projection, "gateway.managedUploadMediaTypes")
+    flags = projection["gateway"]
+    enabled = all(flags.get(k) is True for k in ("UPDATE_ROUTES_ENABLED", "UPDATE_ADMIN_GRANTS_ENABLED"))
+    if enabled:
+        settings = {key: _require(projection, "iam.updates." + key) for key in ("tenantId", "thsClient")}
+        for mode in ("read", "confirm"):
+            permission = "ouf.updates." + mode
+            placeholder = "iam." + permission + ".externalRole"
+            role = projection.get(placeholder)
+            roles = projection["iam"].get("updateRoles", {})
+            if not isinstance(roles, dict) or (role is not None and roles.get(permission, role) != role):
+                raise ProjectionError("inconsistent updates role")
+            settings[mode + "Role"] = roles.get(permission, role)
+        clients = projection["iam"]["workloadClients"]
+        for key in ("updateProducer", "updateRelease"):
+            if key in clients:
+                settings[key] = _require(clients, key)
+                if list(clients.values()).count(settings[key]) != 1:
+                    raise ProjectionError("shared updates workload")
+        if (not all(isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_:./-]{1,128}", value) for value in settings.values())
+                or settings["thsClient"] in projection["iam"]["workloadClients"].values()):
+            raise ProjectionError("invalid updates role or HUMAN client")
+        out["x-ouf-installation"]["updates"] = settings
+    else:
+        out["routes"] = [r for r in out["routes"] if not r["id"].startswith(("mcp-updates-", "trusted-human-updates-"))]
     base = dict(out)
     base.pop("configurationSha256", None)
     out["configurationSha256"] = hashlib.sha256(canonical(base).encode()).hexdigest()

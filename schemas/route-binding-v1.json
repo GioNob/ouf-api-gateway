@@ -4,7 +4,7 @@
   "required": ["apiVersion", "kind", "metadata", "spec"],
   "properties": {
     "apiVersion": {"const": "ouf.trieste.it/v1"}, "kind": {"const": "RouteBinding"},
-    "metadata": {"type": "object", "additionalProperties": false, "required": ["id", "version", "status"], "properties": {"id": {"type": "string"}, "version": {"type": "string"}, "status": {"const": "ACTIVE"}}},
+    "metadata": {"type": "object", "additionalProperties": false, "required": ["id", "version", "status"], "properties": {"id": {"type": "string"}, "version": {"type": "string"}, "status": {"enum": ["ACTIVE", "INACTIVE"]}}},
     "spec": {"type": "object", "additionalProperties": false, "required": ["direction", "exposure", "capabilityRef", "sourceRef", "match", "backendBinding", "policy"], "properties": {
       "direction": {"enum": ["northbound", "southbound"]}, "exposure": {"enum": ["public", "internal"]},
       "capabilityRef": {"type": "string"}, "sourceRef": {"type": "string"}, "extractionProfileRef": {"type": "string"},

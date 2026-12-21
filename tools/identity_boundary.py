@@ -14,6 +14,7 @@ class VerifiedCredential:
     credential_id: str
     authentication_context_ref: str
     tenant_id: str = ""
+    external_roles: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ class NormalizedIdentity:
     scopes: frozenset[str]
     credential_id: str
     authentication_context_ref: str
+    external_roles: frozenset[str] = frozenset()
 
 
 class CredentialVerifier(Protocol):
@@ -68,6 +70,7 @@ class IdentityBoundary:
             issuer=verified.issuer,
             audience=verified.audience,
             scopes=verified.scopes,
+            external_roles=verified.external_roles,
             credential_id=verified.credential_id,
             authentication_context_ref=verified.authentication_context_ref,
         )
