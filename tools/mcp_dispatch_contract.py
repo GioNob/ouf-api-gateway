@@ -1,6 +1,7 @@
 """Pinned MCP input and result contracts for Gateway JSON dispatch."""
 import json
 import re
+from collections import UserDict
 from functools import cache
 from pathlib import Path
 
@@ -8,6 +9,8 @@ from tools import release_family_semantic_mcp as semantic_mcp
 
 
 MANIFEST = Path(__file__).resolve().parents[1] / 'contracts/mcp-capabilities.json'
+UPDATES_MANIFEST = MANIFEST.with_name('mcp-capabilities-updates.json')
+UPDATE_IDS = tuple('ouf.operations.updates.' + mode for mode in ('list', 'read', 'review.prepare'))
 DISCOVERY_REVIEW_MANIFEST = MANIFEST.with_name('mcp-discovery-review-capabilities.json')
 REVIEW_BATCH_MANIFEST = MANIFEST.with_name('mcp-semantic-review-batch-capabilities.json')
 REVIEW_BATCH_CAPABILITIES = {'ouf.semantic.approval.request', 'ouf.semantic.proposal.read'}
@@ -126,9 +129,28 @@ def capability_contracts():
         if batch['capabilityId'] != SEARCH_BATCH or batch['provenance']['kind'] != 'contract-derived':
             raise ValueError('invalid provisional semantic batch declaration')
         by_id[SEARCH_BATCH] = batch
-    updates = json.loads(MANIFEST.with_name("mcp-capabilities-updates.json").read_bytes())["capabilities"]
-    expected = {"ouf.operations.updates." + mode for mode in ("list", "read", "review.prepare")}
-    if len(updates) != 3 or {row["capabilityId"] for row in updates} != expected or expected & by_id.keys():
+    if by_id.keys() & UPDATE_IDS:
+        raise ValueError("unexpected updates manifest")
+    return _Contracts(by_id)
+
+
+class _Contracts(UserDict):
+    """Keep the pinned IDs enumerable without opening the optional manifest."""
+
+    def __init__(self, base):
+        super().__init__(base)
+        self.data.update(dict.fromkeys(UPDATE_IDS))
+
+    def __getitem__(self, key):
+        if key in UPDATE_IDS and self.data[key] is None:
+            self.data.update(_update_contracts())
+        return self.data[key]
+
+
+def _update_contracts():
+    updates = json.loads(UPDATES_MANIFEST.read_bytes())["capabilities"]
+    by_id = {}
+    if len(updates) != len(UPDATE_IDS) or {row["capabilityId"] for row in updates} != set(UPDATE_IDS):
         raise ValueError("unexpected updates manifest")
     for row in updates:
         cap = row["capabilityId"]

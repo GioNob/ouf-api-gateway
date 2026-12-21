@@ -4,7 +4,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-from tools.apply_installation_projection import apply_projection
+from tools.apply_installation_projection import apply_projection, update_routes_enabled
 from tools.compile_config import ROOT, compile_config
 from tools.delegation_functions import function
 from tools.materialize_apisix_execute_runtime import materialize as execute
@@ -45,7 +45,7 @@ def technical_routes(template, installation, oidc_ref):
 
 
 def materialize(projection, oidc_ref, delegation_env, owner_env):
-    runtime = apply_projection(compile_config(ROOT / "ouf-config", update_routes=True), projection)
+    runtime = apply_projection(compile_config(ROOT / "ouf-config", update_routes=update_routes_enabled(projection)), projection)
     installation = runtime["x-ouf-installation"]
     settings = installation.get("updates")
     result = execute(runtime, oidc_ref, delegation_env)

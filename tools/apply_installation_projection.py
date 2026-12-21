@@ -29,6 +29,11 @@ def _require(obj, path):
         raise ProjectionError(f"invalid projection field {path}")
     return current
 
+def update_routes_enabled(projection):
+    flags = projection.get("gateway", {})
+    return all(flags.get(k) is True for k in ("UPDATE_ROUTES_ENABLED", "UPDATE_ADMIN_GRANTS_ENABLED"))
+
+
 def apply_projection(compiled, projection):
     out = copy.deepcopy(compiled)
     mcp_client = _require(projection, "iam.workloadClients.mcpServer")
@@ -107,9 +112,7 @@ def apply_projection(compiled, projection):
     }
     if "managedUploadMediaTypes" in projection["gateway"]:
         out["x-ouf-installation"]["managedUploadMediaTypes"] = _require(projection, "gateway.managedUploadMediaTypes")
-    flags = projection["gateway"]
-    enabled = all(flags.get(k) is True for k in ("UPDATE_ROUTES_ENABLED", "UPDATE_ADMIN_GRANTS_ENABLED"))
-    if enabled:
+    if update_routes_enabled(projection):
         settings = {key: _require(projection, "iam.updates." + key) for key in ("tenantId", "thsClient")}
         for mode in ("read", "confirm"):
             permission = "ouf.updates." + mode
