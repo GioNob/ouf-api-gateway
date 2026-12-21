@@ -540,10 +540,11 @@ def managed_arguments(legacy):
                   unitProfileRef=unit, rowModelBinding=closed(contract={'const': 'ouf.row-model.v2'}, **BATCH))
 
 
-def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False):
+def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False,
+              exchange=False):
     source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key,
                                    csv_reader_proofs=csv_reader_proofs, codelist=codelist,
-                                   lot_state=lot_state) for name in files)
+                                   lot_state=lot_state, exchange=exchange) for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
@@ -904,7 +905,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
         if csv_reader_proofs and action in READER_PROBES:
             yield reader_probe(route, reader_guard)
         if action in schemas:
-            pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua'))
+            pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua',
+                                              exchange=exchange))
         if csv_reader_proofs and action in ('pin', 'source'):
             reader_response_guard(route)
         yield {'kind': 'routes', 'id': route_id, 'body': route}
