@@ -432,8 +432,8 @@ def managed_arguments(legacy):
                   unitProfileRef=unit, rowModelBinding=closed(contract={'const': 'ouf.row-model.v2'}, **BATCH))
 
 
-def lua_guard(*files, v2=True):
-    source = '\n'.join(lua_source(name, csv=v2) for name in files)
+def lua_guard(*files, v2=True, exchange=False):
+    source = '\n'.join(lua_source(name, csv=v2, exchange=exchange) for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
@@ -650,7 +650,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False):
         pre = plugins.setdefault('serverless-pre-function', {'phase': 'rewrite', 'functions': []})
         pre['functions'].insert(0, source_guard('screen_row_model.lua', v2=v2))
         if action in schemas:
-            pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua'))
+            pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua',
+                                              exchange=exchange))
         upstream = route['upstream']
         host = installation('services.bindings.' + backend)
         upstream.update(scheme='https', retries=0, pass_host='rewrite', upstream_host=host,

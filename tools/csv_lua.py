@@ -15,6 +15,7 @@ def _select(name, source, marker, enabled):
     return prefix
 
 
-def lua_source(name, *, csv=False, batch_v3=False):
+def lua_source(name, *, csv=False, batch_v3=False, exchange=False):
     source = (Path(__file__).with_name('lua') / name).read_text(encoding='utf-8')
+    source = _select(name, source, 'EXCHANGE', exchange)
     return _select(name, _select(name, source, 'CSV', csv), 'M8', batch_v3)
