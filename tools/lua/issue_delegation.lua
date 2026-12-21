@@ -9,7 +9,7 @@ if roles == nil then return fail(401) end
 for _, key in ipairs({'sub','tenant_id','acr','scope','ouf_actor_type'}) do
     if not text(claims[key]) then return fail(401) end
 end
--- MATERIALIZE UPDATE SCOPES
+-- MATERIALIZE ADMIN NOTICE SCOPES
 local proof = cjson.encode({v=1, purpose='mcp-execute', aud=AUDIENCE, iss=ISSUER,
     workload=MCP_WORKLOAD, iat=now, exp=math.min(claims.exp, now+60),
     principal=claims.sub, tenant=claims.tenant_id, actor=claims.ouf_actor_type,
