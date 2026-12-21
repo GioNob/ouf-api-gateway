@@ -47,6 +47,25 @@ def test_pinned_mcp_declarations():
         "9424cf4f8f1c0c318fee85284f5b248fcb74d58c60fa377432c4234296c0ea47")
 
 
+def test_update_scope_projection_is_gated(enabled):
+    def functions(runtime):
+        return runtime["public-mcp-endpoint"]["plugins"]["serverless-post-function"]["functions"]
+
+    delegation, headers = functions(enabled)
+    _, marker, tail = delegation.partition("-- Project the same reduced authority")
+    projection, proof, _ = tail.partition("local proof =")
+    assert marker and proof
+    assert hashlib.sha256((marker + projection).encode()).hexdigest() == (
+        "fc4ca903ba6fc661c0f76a6a2d9c03132f3eff0423e0cee59c888f30dcb95a33")
+    for flag in ("UPDATE_ROUTES_ENABLED", "UPDATE_ADMIN_GRANTS_ENABLED"):
+        p = profile()
+        p["gateway"][flag] = False
+        assert functions(routes(p)) == [
+            delegation.replace(marker + projection, ""),
+            headers.replace("ctx and ctx.ouf_mcp_scopes or ", ""),
+        ]
+
+
 def test_independent_switches_and_no_chat_decision(enabled):
     for flag in ("UPDATE_ROUTES_ENABLED", "UPDATE_ADMIN_GRANTS_ENABLED"):
         p = profile()

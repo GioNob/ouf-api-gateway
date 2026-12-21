@@ -1,6 +1,5 @@
 """GW-60e adoption evidence against the published bundle and the installed route images."""
 import copy
-import hashlib
 import json
 import re
 from pathlib import Path
@@ -70,11 +69,6 @@ def check_delegation_lua(installed, released):
     assert [line.split(' = ')[0] for line in old_prefix.splitlines()[1:]] == [
         'local DELEGATION_KEY_ENV', 'local ISSUER', 'local AUDIENCE', 'local MCP_WORKLOAD']
     assert old_split == split == marker and 'fail(400)' not in old_logic
-    # Pin the sole additional proof transformation while preserving the installed predecessor.
-    before, marker, tail = logic.partition("-- Project the same reduced authority")
-    projection, proof, after = tail.partition("local proof =")
-    assert hashlib.sha256((marker + projection).encode()).hexdigest() == "fc4ca903ba6fc661c0f76a6a2d9c03132f3eff0423e0cee59c888f30dcb95a33"
-    logic = before + proof + after
     assert logic == old_logic.replace('local function fail(status)\n', 'local function fail(status)\n' + diagnostic)
 
 
@@ -199,9 +193,6 @@ def test_adoption_and_return(artifact, source):
             old_lua = old['plugins'][code]['functions'][0]
             new_lua = new['plugins'][code]['functions'][0]
             check_delegation_lua(old_lua, new_lua)
-            assert new["plugins"][code]["functions"][1] == old["plugins"][code]["functions"][1].replace(
-                "tostring(claims['scope'])", "ctx and ctx.ouf_mcp_scopes or tostring(claims['scope'])")
-            paths.add("/plugins/serverless-post-function/functions/1")
             paths.update(('/plugins/openid-connect/claim_validator/issuer', '/upstream/nodes',
                           '/plugins/serverless-post-function/functions/0'))
         else:

@@ -115,6 +115,9 @@ def function(kind, installation, key_env, owner_key_env=None, operational_bindin
         raise ValueError('invalid function')
     template = 'execute_semantic_proposals' if kind == 'execute_discovery_adopt' else kind
     source = (ROOT / (template + '.lua')).read_text()
+    if kind == 'issue_delegation':
+        projection = (ROOT / 'update_scopes.lua').read_text() if installation.get('updates') else ''
+        source = source.replace('-- MATERIALIZE UPDATE SCOPES\n', projection)
     if kind == 'execute_semantic_read':
         from tools.mcp_dispatch_contract import SEARCH_SCOPE, capability_contracts
         source = source.replace('USE_CAPTURED_READ_BODY', 'false' if read_mode == 'get' else 'READ_MODE')
