@@ -519,3 +519,67 @@ def test_route_inventory(routes):
     table = doc.read_text(encoding='utf-8').split('<!-- source-branches -->')
     assert len(table) == 3
     assert table[1].strip().splitlines()[2:] == list(inventory(routes))
+
+def recheck():
+    digest = csv.PREFLIGHT['candidateHash']
+    return dict(contract='ouf.lot-recheck.v1', effect='INSTALL', scope=csv.SCOPE,
+                attestationRef=csv.LOT['lotId'], onboardingVersionId=csv.LOT['ingestionRunId'],
+                candidateHash=digest, publicationHash=digest, configurationHash=digest,
+                configRevision=1, bundleHash=digest)
+
+
+def test_udp_recheck(routes):
+    body = recheck()
+
+    def post(doc, role='udp', **options):
+        return send(routes, 'lot-candidate', body=doc, role=role, **options)
+
+    for effect in ('INSTALL', 'PROMOTE:' + body['bundleHash']):
+        raw = gw.wire(dict(body, effect=effect)).ljust(4096)
+        assert post(body, raw=raw, certificate='udp').body == raw
+        with pytest.raises(Denied):
+            post(body, raw=raw + b' ')
+    for options in (dict(role='ingestion', certificate='ingestion'), dict(certificate='ingestion'),
+                    dict(token=dict(scope='ouf.onboarding.lot-run.read')), dict(claim='correct')):
+        with pytest.raises(Denied):
+            post(body, **options)
+    for change in (dict(effect='PROMOTE'), dict(effect='PROMOTE:' + 'a'*64), dict(effect='INSTALL:x'),
+                   dict(configRevision=0), dict(configRevision=2**53), dict(publicationHash='bad'),
+                   dict(contract='ouf.lot-recheck.v2'), dict(evidenceHash=body['bundleHash']),
+                   dict(scope=dict(csv.SCOPE, extra=True)), dict(scope=dict(csv.SCOPE, tenant=OTHER))):
+        with pytest.raises(Denied):
+            post(dict(body, **change))
+    for key in body:
+        with pytest.raises(Denied):
+            post({k: v for k, v in body.items() if k != key})
+
+
+@pytest.mark.parametrize('owner', ['onboarding', 'authorization'])
+def test_renewal_contracts(owner):
+    from jsonschema import Draft202012Validator
+    from tools.release_family_row_model import decision_response, recheck_response
+
+    now = 1800000000000
+    utc = '2027-12-01T10:00:00.123Z'
+    request = recheck()
+    decision = dict(producer=owner.upper(), recipient='INGESTION_RUNTIME', scope=csv.SCOPE,
+                    allowed=True, sequence=1, version=1, grantHash=request['bundleHash'],
+                    effectiveAt=utc, expiresAt=utc)
+    proof = dict(request=request, state='APPROVED', proofRef='12345678-1234-4123-a123-123456789abc',
+                 validUntil=now + 30000)
+    assert Draft202012Validator(decision_response(owner, csv.SCOPE, renewal=False)).is_valid(decision)
+    renew = Draft202012Validator(decision_response(owner, csv.SCOPE, renewal=True)).is_valid
+    check = Draft202012Validator(recheck_response(request, now)).is_valid
+    assert renew(dict(decision, allowed=False))
+    for valid, doc in ((renew, decision), (check, proof)):
+        assert not valid(doc)
+        for expiry in (None, utc):
+            assert valid(dict(doc, consentExpiresAt=expiry))
+        for expiry in (now, '', utc[:-1], 'null'):
+            assert not valid(dict(doc, consentExpiresAt=expiry))
+        assert not valid(dict(doc, consentExpiresAt=None, consentUntil=None))
+    for change in (dict(producer='UDP'), dict(recipient='UDP'), dict(scope=dict(csv.SCOPE, tenant=OTHER))):
+        assert not renew(dict(decision, consentExpiresAt=None, **change))
+    for change in (dict(validUntil=now), dict(validUntil=now+30001), dict(proofRef='bad'),
+                   dict(proofRef=request['attestationRef']), dict(request=dict(request, configRevision=2))):
+        assert not check(dict(proof, consentExpiresAt=None, **change))

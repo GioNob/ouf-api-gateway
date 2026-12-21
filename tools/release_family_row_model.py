@@ -195,6 +195,28 @@ def exchange_resources():
             f'ouf.{owner}.ingestion-decision.read'), None
 
 
+CONSENT = {'oneOf': [TIMESTAMP, {'type': 'null'}]}
+
+
+def decision_response(owner, scope, *, renewal):
+    """Owner wire contract. Only the reader knows whether this GET renews a grant."""
+    fields = dict(producer={'const': owner.upper()}, recipient={'const': 'INGESTION_RUNTIME'},
+                  scope={'const': scope}, sequence=COUNTER, version=COUNTER, grantHash=HASH,
+                  effectiveAt=TIMESTAMP, expiresAt=TIMESTAMP)
+    if not renewal:
+        return closed(**fields, allowed={'type': 'boolean'})
+    return {'oneOf': [closed(**fields, allowed={'const': False}),
+                      closed(**fields, allowed={'type': 'boolean'}, consentExpiresAt=CONSENT)]}
+
+
+def recheck_response(request, now_ms):
+    """Positive owner proof for this exact UDP request at receipt time."""
+    proof = {**UUID, 'not': {'enum': [request['attestationRef'], '00000000-0000-0000-0000-000000000000']}}
+    return closed(request={'const': request}, state={'const': 'APPROVED'}, proofRef=proof,
+                  validUntil={'type': 'integer', 'minimum': now_ms + 1, 'maximum': now_ms + 30000},
+                  consentExpiresAt=CONSENT)
+
+
 def csv_lot_resources():
     """Five UDP reads, two Onboarding confirmations and two writes."""
     identifier = {**UUID, 'not': {'enum': ['00000000-0000-0000-0000-000000000000']}}
@@ -205,9 +227,15 @@ def csv_lot_resources():
     tenant = {'type': 'string', 'minLength': 1, 'maxLength': 256, 'pattern': r'^\S+$'}
     identity = dict(tenant=tenant, sourceId=ref, bundleRef=ref)
     scope = closed(**identity, typeCode=ref, bundleVersion=ref)
+    candidate = closed(scope=scope, candidateHash=HASH, evidenceHash=HASH)
+    effect = {'oneOf': [{'const': 'INSTALL'},
+                        {'type': 'string', 'pattern': '^PROMOTE:sha256:[0-9a-f]{64}$', 'maxLength': 79}]}
+    recheck = closed(contract={'const': 'ouf.lot-recheck.v1'}, effect=effect, attestationRef=identifier,
+                     candidateHash=HASH, publicationHash=HASH, scope=scope, onboardingVersionId=identifier,
+                     configurationHash=HASH, configRevision=COUNTER, bundleHash=HASH)
     yield 'lot-candidate', (
         'POST', INTERNAL + 'onboarding/lot-candidates/resolve', 'ouf-onboarding',
-        'ingestion-or-udp', 'ouf.onboarding.lot-candidate.read'), closed(scope=scope, candidateHash=HASH, evidenceHash=HASH)
+        'ingestion-or-udp', 'ouf.onboarding.lot-candidate.read'), {'oneOf': [candidate, recheck]}
     yield 'lot-run', (
         'POST', INTERNAL + 'onboarding/lot-runs/resolve', 'ouf-onboarding',
         'udp', 'ouf.onboarding.lot-run.read'), closed(ingestionRunId=identifier, sourceId=REF,
