@@ -220,7 +220,7 @@ su `pull_request` e risolve i segnaposto con un profilo di test. Il gate esegue
 tre avvii indipendenti di APISIX e si ferma al primo errore. Prima dei dispatch
 attende un diniego OIDC `401` su `/mcp` e su ogni rotta di dispatch del bundle.
 Per i termini semantici verifica l’inoltro della query, i dinieghi di
-autorizzazione e i mancati match per metodo o percorso. Su pull request, a gate
+autorizzazione e i mancati match per metodo o percorso. Su pull request e push su `main`, a gate
 superato, l’artefatto `gateway-release-bundle-<runId>` contiene `bundle.json`,
 `manifest.json` e `SHA256SUMS`. I comandi seguenti riproducono il formato in
 locale con un ID di prova.
@@ -229,6 +229,20 @@ locale con un ID di prova.
 python -m tools.gateway_release_bundle --output generated/gateway-release-bundle --workflow-path .github/workflows/ci.yml --run-id 33
 python -m pytest -q tests/test_gateway_release_bundle.py tests/test_semantic_human_routes.py tests/test_resolution_ths.py
 ```
+
+## Conservazione del predecessore D-130
+
+Dopo un push su `main` con CI riuscita, `publish-predecessor.yml` conserva
+gli ZIP originali del bundle e del quota reader nella prerelease
+`predecessor/gateway-<commit7>`. Include anche `gateway-authority-image-<runId>`
+se la stessa run lo produce. In questa revisione manca il produttore authority.
+La copia locale D-167 resta separata.
+
+Lo script confronta il digest Actions prima del caricamento e alla rilettura.
+Una riesecuzione verifica gli asset già presenti e completa quelli mancanti.
+In caso di errore il job si ferma senza sovrascrivere asset. La ripresa richiede
+una nuova esecuzione del job di pubblicazione mentre gli ZIP Actions sono disponibili.
+Prova offline con `python -m unittest discover -s tests -p test_publish_predecessor.py`.
 
 ## Recupero run e dispatch D-085
 
