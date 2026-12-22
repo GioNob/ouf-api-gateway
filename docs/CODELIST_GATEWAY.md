@@ -16,7 +16,7 @@ Il generatore verifica il manifesto del proprietario, compila i riferimenti loca
 ## Confini del contratto
 
 - `exchange.schema.json:9917–9925` chiude Arguments di OPEN senza readerProofsContract. `contracts/ouf.csv-reader-proofs.v1/CONTRATTO.md:17` richiede il campo nella create tipizzata. Per aprire la pratica mista rimane la create nativa già governata da `--csv-reader-proofs`. Proposta per Onboarding, aggiungere una variante OPEN_MIXED con schema, vettore e dinieghi nella prossima versione.
-- `CONTRATTO.md:38–42` riconosce 502, 503 e 504 fra i 5xx transitori. Per gli altri 5xx la mediazione blocca con 409 vuoto. Se si intende includere 500, il proprietario deve specificarne la ripetibilità e aggiungerlo alla matrice e ai vettori.
+- I guasti passeggeri restano attese (D-174). 408, 429 e i 5xx del contratto passano invariati, ogni altro 5xx diventa 503. Un Retry-After valido si conserva, uno inutilizzabile si toglie. Un nodo non raggiungibile è 503. Solo un certificato che non corrisponde è un rifiuto.
 - `CONTRATTO.md:77,83–88` assegna effetti e recupero al titolare del lavoro. Nessuna coda o migrazione Gateway. Ogni richiesta autorizzata effettua al massimo una chiamata. Un esito di trasporto incerto dopo l'invio richiede riconciliazione presso il titolare per i comandi. Il Gateway conserva la causa e Retry-After, verifica il 204 e inoltra l'epoch. Il confronto con l'epoch persistito, il limite orario, i 128 tentativi o 24 ore, la nuova sessione automatica e il fence restano presso il titolare. Le prove di riavvio usano un checkpoint del titolare simulato. Non attestano budget, concorrenza o riavvio di servizi reali.
 
 ## Evidenza locale
