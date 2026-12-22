@@ -125,6 +125,9 @@ def csv_asset():
                   rowGroups={'type': 'array', 'items': {'type': 'string', 'pattern': r'\S'}, 'maxItems': 10000})
 
 
+EXTENSIONS = {'type': 'array', 'minItems': 1, 'maxItems': 1, 'items': {'enum': ['ouf.codelist.v1']}}
+
+
 def candidate_schema(install=False, *, csv_local_key=False):
     document = {'type': 'object', 'minProperties': 1}
     # Keep native documents open. Only constrain the identity-bearing paths.
@@ -155,7 +158,11 @@ def candidate_schema(install=False, *, csv_local_key=False):
                        configurationHash=HASH, configRevision=COUNTER, bundleHash=HASH,
                        compatible={'const': True}, expiresAt=TIMESTAMP)
         evidence['attestations'] = {'type': 'array', 'minItems': 2, 'maxItems': 2, 'items': proof}
+        for part in (proof, publication):
+            part['properties']['extensions'] = EXTENSIONS
     candidate = closed(publication=publication, mapping=document, evidence=closed(**evidence))
+    if install:
+        candidate['properties']['evidence']['properties']['extensions'] = EXTENSIONS
     # Required only for CSV. The Lua guard binds this to the actual mapping mode.
     candidate['properties']['asset'] = csv_asset()
     if csv_local_key:
@@ -268,6 +275,7 @@ def csv_lot_resources():
         'udp', 'ouf.onboarding.lot-run.read'), closed(ingestionRunId=identifier, sourceId=REF,
                                                       operation={'enum': ['RAW', 'HANDOFF', 'OUTCOME', 'PROMOTE']})
     query = closed(**identity, candidateHash=HASH, attestationRef=identifier)
+    query['properties']['extensions'] = EXTENSIONS
     head = closed(scope=scope, partitionKey=ref)
     for role in ('onboarding', 'authorization', 'ingestion'):
         if role != 'ingestion':
@@ -292,6 +300,9 @@ def csv_lot_resources():
     base = closed(scope=scope, partitionKey=ref, sequenceNo=index, lotId=nullable(identifier),
                   ingestionRunId=nullable(identifier), outcomeHash=nullable(HASH), visibleHash=nullable(HASH))
     grant_request = closed(publicationId=identifier, lot=lot, base=base, commandHash=HASH)
+    periodic = closed(**grant_request['properties'], receiptId=identifier, scopeId=identifier,
+                      dueAt=instant, snapshotGeneration=COUNTER)
+    grant_request = {'oneOf': [grant_request, periodic]}
     yield 'lot-grant', ('POST', INTERNAL + 'onboarding/lot-grants', 'ouf-onboarding',
                         'ingestion', 'ouf.onboarding.lot-grant.request'), grant_request
 

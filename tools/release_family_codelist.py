@@ -1,0 +1,140 @@
+"""Materialize Onboarding's private HTTP matrix only in the exchange release."""
+import copy
+import hashlib
+import json
+from pathlib import Path
+
+from tools.csv_lua import lua_source
+from tools.delegation_functions import INSTALLATION_LABELS
+from tools.release_family_source_api import ADAPTER, resources as fetch_resources
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / 'contracts/ouf.codelist-exchange.v1'
+MANIFEST = 'e9d11a639ae062289b109a5d13e12c4577a33f567bff28c197433a770accc28e'
+ROLES = dict(M='mcp', S='semantic', O='onboarding', I='ingestion', U='udp')
+SERVICES = dict(S='ouf-semantic-registry', O='ouf-onboarding', I='ouf-ingestion-runtime',
+                U='ouf-udp-object-resolution', SOURCE=ADAPTER)
+
+
+def load_exchange():
+    raw = (PACKAGE / 'manifest.json').read_bytes()
+    if hashlib.sha256(raw).hexdigest() != MANIFEST:
+        raise ValueError('unrecognized exchange manifest')
+    files = {path.name: path.read_bytes() for path in PACKAGE.iterdir() if path.name != 'manifest.json'}
+    if {k: 'sha256:' + hashlib.sha256(v).hexdigest() for k, v in files.items()} != json.loads(raw)['files']:
+        raise ValueError('exchange package drift')
+    return json.loads(files['routes.json']), json.loads(files['exchange.schema.json'])['$defs']
+
+
+def definitions(schema, names, local_key):
+    """Compile the transitive closure of local pointers, including array indexes."""
+    result = {}
+    pending = [name for name in names if name]
+
+    def project(value):
+        if isinstance(value, list):
+            return [project(v) for v in value]
+        if not isinstance(value, dict):
+            return value
+        if not local_key and value.get('const') == 'LOCAL_KEY':
+            return False
+        if '$ref' in value:
+            pending.append(value['$ref'])
+        return {k: project(v) for k, v in value.items() if k != '$defs'}
+
+    while pending:
+        name = pending.pop()
+        if name in result:
+            continue
+        if name.startswith('#/$defs/'):
+            value = schema
+            for part in name[8:].split('/'):
+                value = value[int(part)] if isinstance(value, list) else value[part]
+        else:
+            value = schema[name]
+        result[name] = project(value)
+    return result
+
+
+def literal(value):
+    data = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    if ']==]' in data:
+        raise ValueError('invalid Lua delimiter')
+    return '[==[' + data + ']==]'
+
+
+def install_guard(schema, local_key):
+    names = ('check', 'checkINGESTION_RUNTIME', 'checkUDP')
+    source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True) for name in (
+        'source_api_json.lua', 'codelist_schema.lua', 'codelist_install.lua'))
+    return ("return function(conf, ctx)\nlocal cjson = require('cjson.safe')\n"
+            + source.replace('__DEFS__', literal(definitions(schema, names, local_key)))
+            + '\nend')
+
+
+def exchange_routes(installation, resources, *, local_key):
+    from tools.release_family_row_model import workload_bindings
+    contract, schema = load_exchange()
+    grouped = {}
+    for case, spec in contract['routes'].items():
+        grouped.setdefault((spec['method'], spec['path']), {})[case] = spec
+    fetch, = fetch_resources(installation)
+    templates = {row['id']: row['body'] for row in resources}
+    install = templates['row-model-udp-onboarding-install']
+    install['plugins']['serverless-pre-function']['functions'].append(install_guard(schema, local_key))
+    workload = workload_bindings(installation, True, True)
+    source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True) for name in (
+        'delegation.lua', 'source_api_json.lua', 'codelist_schema.lua', 'codelist_exchange.lua'))
+    for (method, path), variants in grouped.items():
+        name, first = next(iter(variants.items()))
+        route_id = 'codelist-' + name.lower().replace('_', '-')
+        route = copy.deepcopy(fetch['body'])
+        route.update(name=route_id, host=installation('gateway.rowModel.exchangeHost'), uri=path,
+                     methods=[method], vars=[['host', '~=', fetch['body']['host']]])
+        labels = route['labels'] = {**workload, 'ouf-installation': installation('installationId'),
+                                    'ouf-contract-sha256': MANIFEST, 'ouf-mediation': contract['contract'],
+                                    'ouf-owner-response-limit': str(max(v['responseBytes'] for v in variants.values()))}
+        if any(v['from'] == 'M' for v in variants.values()):
+            template = templates['row-model-create' if name == 'OPEN' else 'row-model-pin']
+            labels.update({key: template['labels'][key] for key in INSTALLATION_LABELS.values()})
+        plugins = route['plugins']
+        oidc = plugins['openid-connect']
+        scopes = sorted({v['scope'] for v in variants.values()})
+        if method == 'HEAD':
+            del plugins['openid-connect']  # dedicated certificate scope, no bearer
+            labels['ouf-capability'] = first['scope']
+        elif len(scopes) == 1:
+            oidc['required_scopes'] = scopes
+        else:
+            # OIDC requires ALL listed scopes. Lua checks the single scope of the selected variant.
+            del oidc['required_scopes']
+        rules = []
+        for v in variants.values():
+            if any(v[k] != first[k] for k in ('to', 'requestBytes', 'success', 'pending', 'idempotencyKey')):
+                raise ValueError('ambiguous exchange route')
+            row = dict(caller=ROLES[v['from']], scope=v['scope'], request=v['request'] or '',
+                       response=v['response'] or '', limit=v['responseBytes'])
+            if row not in rules:
+                rules.append(row)
+        names = [r[k] for r in rules for k in ('request', 'response')]
+        policy = dict(rules=rules, pending=first['pending'], keyed=first['idempotencyKey'] == 'H(body)',
+                      native=first['to'] == 'SOURCE', abstention=first.get('abstention'),
+                      transient=contract['transient'], permanent=contract['permanent'])
+        body = source.replace('__POLICY__', literal(policy)).replace(
+            '__DEFS__', literal(definitions(schema, names + [first.get('abstention')], local_key)))
+        plugins['serverless-post-function']['functions'] = ['return function(conf, ctx)\n'
+            "local route = ctx.matched_route.value\n"
+            "local labels = route.labels\n"
+            "local DELEGATION_KEY_ENV = labels['ouf-delegation-key-env']\n" + body + '\nend']
+        plugins['client-control']['max_body_size'] = first['requestBytes']
+        quota = plugins['limit-count']
+        quota['_meta']['priority'] = -1999
+        quota.pop('rejected_msg', None)
+        quota.update(key=route_id, count=installation('gateway.rateLimits.rowModel.count'),
+                     time_window=installation('gateway.rateLimits.rowModel.timeWindowSeconds'))
+        plugins['response-rewrite'] = {'headers': {'set': {'Cache-Control': 'no-store'}}}
+        service = SERVICES[first['to']]
+        host = installation('services.bindings.' + service)
+        route['upstream'].update(upstream_host=host, nodes=[
+            dict(host=host, port=installation('services.ports.' + service), weight=1)])
+        yield {'kind': 'routes', 'id': route_id, 'body': route}

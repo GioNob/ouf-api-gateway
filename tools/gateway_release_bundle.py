@@ -402,6 +402,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                                                   csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
                                                   csv_reader_create=csv_reader_proofs)))
     if include_row_model_exchange:
+        from tools.release_family_codelist import exchange_routes
+        resources.extend(list(exchange_routes(installation, resources, local_key=csv_local_key)))
         bind_row_model_raw(installation, resources)
         resources.append(bind_row_model_file(installation, resources))
     if include_schema_change:
@@ -462,7 +464,7 @@ def main():
     parser.add_argument('--include-row-model-v2', action='store_true',
                         help='publish the private v1/v2 routes without enabling new signed starts')
     parser.add_argument('--include-row-model-exchange', action='store_true',
-                        help='requires --include-row-model-v2 (27 private routes, file and RAW bindings)')
+                        help='requires --include-row-model-v2 (private controls, codelists, file and RAW bindings)')
     parser.add_argument('--csv-local-key', action='store_true',
                         help='allow technical keys on CSV v2 routes (requires --include-row-model-v2)')
     readers = parser.add_mutually_exclusive_group()

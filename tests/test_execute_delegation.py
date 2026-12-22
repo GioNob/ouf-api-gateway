@@ -77,6 +77,7 @@ class Engine:
             if isinstance(v,list):return setmetatable(self.lua.table_from([lua_value(val) for val in v]), array_mt)
             return v
         cjson = self.lua.table_from({b'encode':lambda v:json.dumps(primitive(v),separators=(',',':')).encode(),b'decode':lambda v:lua_value(json.loads(v)),b'array_mt':array_mt})
+        cjson[b'decode_invalid_numbers'] = lambda enabled: None
         cjson[b'new'] = lambda: cjson
         cjson[b'decode_array_with_array_mt'] = lambda enabled: None
         self.modules[b'cjson.safe'] = cjson

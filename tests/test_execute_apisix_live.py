@@ -934,6 +934,8 @@ def test_real_apisix_oidc_delegation_and_execute():
                     from tools.release_family_row_model import csv_lot_resources, exchange_resources
                     row_ids.extend('row-model-' + name for name, _, _ in csv_lot_resources())
                     row_ids.extend('row-model-' + name for name, _, _ in exchange_resources())
+                    from tests.release_bundle_fixture import CODELIST_IDS
+                    row_ids.extend(sorted(CODELIST_IDS))
                     row_ids.extend(('onboarding-managed-file-read-own', 'mcp-generic-recovery'))
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
         includes_handoff_outcome = any(row['id'] == HANDOFF_OUTCOME_ID for row in bundle['resources'])

@@ -2,6 +2,8 @@
 
 The Gateway signs the HUMAN start and mediates calls between owners. MCP must obtain an active mandate for its batch before projecting a new, eligible practice. MCP checks mandate state, expiration, version, policy epoch and revocation. Each owner rechecks current authority and source policy. Only THS can promote a candidate. The Gateway neither approves a model nor starts ingestion.
 
+The [codelist exchange](CODELIST_GATEWAY.md) uses the private exchange host and the existing exchange release option.
+
 ## Configuration register (D-065)
 
 | Setting | Default and use |

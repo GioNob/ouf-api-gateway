@@ -1,0 +1,374 @@
+-- Single request under current authority. No retries, redirects or owner diagnostics.
+local policy = json.decode(__POLICY__)
+local client
+local function reply(status, body, headers)
+    if client then client:close() end
+    ngx.status = status
+    ngx.header['Cache-Control'] = 'no-store'
+    for k,v in pairs(headers or {}) do ngx.header[k] = v end
+    if body then ngx.header.content_type = 'application/json' end
+    if body then ngx.print(body) else ngx.send_headers() end
+    return ngx.exit(status)
+end
+local function positive(s) return type(s) == 'string' and s:match('^[1-9]%d*$') end
+local method, target = ngx.req.get_method(), ngx.var.request_uri
+local headers, err = ngx.req.get_headers(0)
+if err or method ~= route.methods[1] or headers.expect or headers['transfer-encoding']
+    or headers['content-encoding'] then return reply(400) end
+for _,v in pairs(headers) do if type(v) ~= 'string' then return reply(400) end end
+local head, get = method == 'HEAD', method == 'GET'
+local ssl = require('ngx.ssl')
+if ngx.var.ouf_source_api_tls_verified ~= '1' or ngx.var.ssl_client_verify ~= 'SUCCESS'
+    or not ngx.var.ssl_client_raw_cert then return reply(403) end
+local der = ssl.cert_pem_to_der(ngx.var.ssl_client_raw_cert)
+if not der then return reply(403) end
+local pins, ids = {}, {}
+for _,role in ipairs({'semantic','onboarding','ingestion','udp','mcp','authorization'}) do
+    local id, pin = labels['ouf-'..role..'-workload'], labels['ouf-'..role..'-cert']
+    if not text(id) or id:find('%s') or ids[id] or not text(pin) or #pin ~= 64
+        or pin:find('[^0-9a-f]') or pins[pin] then return reply(403) end
+    pins[pin], ids[id] = role, true
+end
+local role = pins[digest(der)]
+if not role then return reply(403) end
+local claims, grant, scope
+local oidc = route.plugins['openid-connect']
+if head then
+    scope = labels['ouf-capability']
+    if headers.authorization then return reply(403) end
+else
+    -- The route's bearer-only OIDC plugin has already verified the token.
+    local auth = headers.authorization
+    if not auth or auth ~= ngx.var.http_authorization then return reply(403) end
+    local token = decode64(auth:match('^[Bb]earer%s+[^.]+%.([^.]+)%.[^.%s]+$'))
+    claims = token and document(token)
+    local id = labels['ouf-'..role..'-workload']
+    if not claims or claims.ouf_actor_type ~= 'SERVICE' or not text(claims.sub)
+        or claims.iss ~= oidc.claim_validator.issuer.valid_issuers[1] or not audience_has(claims.aud,oidc.client_id)
+        or not text(claims.tenant_id) or claims.tenant_id:find('%s') or type(claims.exp) ~= 'number'
+        or claims.exp <= ngx.time() or (claims.azp or claims.client_id) ~= id
+        or claims.client_id ~= nil and claims.client_id ~= id
+        or claims.azp ~= nil and claims.azp ~= id then return reply(403) end
+    grant, scope = claims.ouf_codelist, claims.scope
+    if type(grant) ~= 'table' or grant.path ~= route.uri then return reply(403) end
+end
+
+local function selectors()
+    local path, q = target:match('^([^?]+)%?(.+)$')
+    if path ~= route.uri or not q or #q > 270 then return end
+    local id,version,tail = q:match('^profileId=([0-9a-f%-]+)&profileVersion=([1-9]%d*)(.*)$')
+    if not id then return end
+    local a = {profileId=id,profileVersion=tonumber(version)}
+    if tail == '' then
+        if #q <= 256 then return a end
+        return
+    end
+    local p,b,i,r = tail:match('^&practiceRef=([0-9a-f%-]+)&batchId=([0-9a-f]+)&analysisId=([0-9a-f%-]+)&expectedRevision=(%d+)$')
+    if not p or r ~= '0' and not positive(r) then return end
+    a.practiceRef,a.batchId,a.analysisId,a.expectedRevision = p,b,i,tonumber(r)
+    return a
+end
+local raw, a, capture = '', nil, {}
+local limit = route.plugins['client-control'].max_body_size
+if not get and target ~= route.uri then return reply(400) end
+if limit == 0 then
+    ngx.req.read_body()
+    if headers['content-length'] and headers['content-length'] ~= '0' or ngx.req.get_body_file()
+        or #(ngx.req.get_body_data() or '') > 0 then return reply(400) end
+    if get then a = selectors() end
+else
+    raw = require('apisix.core').request.get_body(limit)
+    if not raw or #raw > limit then return reply(413) end
+    if headers['content-length'] and headers['content-length'] ~= tostring(#raw) then return reply(400) end
+    if headers['content-type'] ~= 'application/json' then return reply(415) end
+    a = document(raw,capture)
+end
+if get and (grant.mode ~= 'CSV' and grant.mode ~= 'API' or grant.mode == 'API' and grant.readers)
+    then return reply(403) end
+local rule, allowed
+for _,r in ipairs(policy.rules) do
+    if role == r.caller and scope == r.scope then allowed = true end
+    if role == r.caller and scope == r.scope and (r.request == '' or a and matches(defs[r.request],a)) then
+        -- Technical projections share the selector. The authorized unit selects CSV or API.
+        if r.response ~= 'pinApi' and r.response ~= 'pinCsv'
+            or (r.response == 'pinCsv') == (grant.mode == 'CSV') then rule = r end
+    end
+end
+if not rule then return reply(allowed and 400 or 403) end
+local kind = rule.request
+local send = {Accept='application/json'}
+if limit > 0 then send['Content-Type'] = 'application/json' end
+if headers['idempotency-key'] ~= (policy.keyed and hash(a) or nil) then return reply(400) end
+send['Idempotency-Key'] = headers['idempotency-key']
+local cause, ready = headers['ouf-ready-cause'], headers['ouf-ready-scope']
+if head then
+    if not text(ready) or #ready ~= 71 or not ready:match('^sha256:[0-9a-f]+$')
+        or not includes({'SOURCE_UNAVAILABLE','SOURCE_RATE_LIMITED','SOURCE_OUTCOME_UNKNOWN'},cause)
+        or headers['cache-control'] ~= 'no-cache' then return reply(400) end
+    send['OUF-Ready-Cause'], send['OUF-Ready-Scope'], send['Cache-Control'] = cause, ready, 'no-cache'
+elseif cause or ready or grant.requestHash ~= hash(a or json.null) then return reply(403)
+else send.Authorization = headers.authorization end
+if role ~= 'mcp' and headers['x-ouf-delegation'] then return reply(403) end
+
+local function delegate()
+    local token = headers['x-ouf-delegation']
+    if type(token) ~= 'string' or #token > 16384 or not DELEGATION_KEY_ENV then return false end
+    local payload, mac = token:match('^([%w_-]+)%.([%w_-]+)$')
+    local expected = payload and sign(payload)
+    if not expected or not same(encode64(expected),mac) then return false end
+    local decoded = decode64(payload)
+    local p, now = decoded and document(decoded), ngx.time()
+    if not p or p.v ~= 1 or p.purpose ~= 'mcp-execute' or p.actor ~= 'HUMAN'
+        or p.iss ~= claims.iss or p.aud ~= oidc.client_id or p.workload ~= labels['ouf-mcp-workload']
+        or p.tenant ~= claims.tenant_id or not text(p.principal) or not text(p.acr) or not text(p.client)
+        or type(p.exp) ~= 'number' or type(p.iat) ~= 'number' or p.exp <= now or p.iat > now or p.exp-p.iat > 60
+        or not scope_has(p.scope,get and 'ouf.managed-source.preview' or scope) then return false end
+    local roles, key = role_header(p.roles), os.getenv(labels['ouf-owner-key-env'])
+    if not roles or not key or #key ~= 64 or key:find('[^0-9a-fA-F]') or same(key,os.getenv(DELEGATION_KEY_ENV))
+        then return false end
+    if not get then
+        local i, args = a.Identity,a.Arguments
+        if i.PrincipalID ~= p.principal or i.TenantID ~= p.tenant or i.ActorType ~= p.actor
+            or i.AuthenticationContextRef ~= p.acr or i.ServicePrincipalID ~= p.client or a.CapabilityID ~= scope
+            or a.GatewayBindingRef ~= 'capability://'..scope or a.Owner ~= 'onboarding'
+            or not capture.last or digest(raw:sub(capture.first,capture.last)) ~= a.RequestHash
+            or a.OperationClass == 'COMMAND' and a.IdempotencyKey ~= (args.commandKey or args.analysisId)
+            or args.basis and (args.basis.tenant ~= p.tenant or args.basis.analysisId ~= args.analysisId)
+            then return false end
+        send.Authorization = nil
+    end
+    local purpose = kind == 'open' and 'managed-file-owner' or 'source-api-owner'
+    local receipt = {v=1,purpose=purpose,method=method,path=target,bodyHash=digest(raw),capability=scope,
+        iat=now,exp=math.min(now+30,p.exp,claims.exp),issuer=p.iss,audience=p.aud,workload=p.workload,
+        subject=p.principal,tenant=p.tenant,acr=p.acr,roles=roles,scope=p.scope,idempotencyKey=a.IdempotencyKey}
+    local encoded = encode64(json.encode(receipt))
+    local signature = require('resty.openssl.hmac').new(key,'sha256'):final('ouf-'..purpose..'-v1.'..encoded)
+    local header = kind == 'open' and 'X-OUF-Managed-File-Receipt' or 'X-OUF-Source-Api-Receipt'
+    send[header] = encoded .. '.' .. encode64(signature)
+    return true
+end
+if role == 'mcp' and not delegate() then return reply(403) end
+
+-- The signed practice binding is stable across page, finalization and pin reads.
+if kind == 'verify' or kind == 'chunk' or kind == 'finalize' or kind == 'selectorCsv' or kind == 'propose' then
+    local x = a.Arguments or a
+    if (x.expectedRevision ~= nil) ~= (grant.readers ~= nil) then return reply(403) end
+    if x.expectedRevision ~= nil then
+        local group = {practiceRef=x.practiceRef,batchId=x.batchId,analysisId=x.analysisId,
+                       expectedRevision=x.expectedRevision}
+        if not equal(group,grant.readers) then return reply(403) end
+    end
+end
+
+local subject = a and (a.request or a.context or a.evidence or a.scope or a)
+local function bound(x)
+    return (not x.tenant or x.tenant == claims.tenant_id)
+        and (not x.sourceId or x.sourceId == claims.source_id)
+        and (not x.generation or x.generation == grant.generation)
+end
+if a and (not bound(a) or not bound(subject) or subject.target and not bound(subject.target)
+    or a.Arguments and a.Arguments.basis and not bound(a.Arguments.basis.source)) then return reply(403) end
+if kind == 'verify' or kind == 'chunk' or kind == 'finalize' then
+    if a.sourceId ~= subject.sourceId or a.proposal.field ~= subject.field
+        or a.practiceRef and (a.practiceRef ~= subject.practiceRef or a.analysisId ~= subject.analysisId
+            or subject.basis ~= 'CSV_FILE')
+        or a.pageHash and (a.pageHash ~= hash(a,'pageHash') or a.offset+#a.observations > a.observationCount)
+        then return reply(400) end
+elseif kind == 'preflight' then
+    if a.onboardingClient ~= labels['ouf-onboarding-workload'] or a.expiresAt ~= a.attestationExpiresAt
+        or a.scope.bundleRef:match('^.+:([^:]+):sha256:') ~= a.scope.bundleVersion then return reply(403) end
+elseif kind == 'check' then
+    local m,e,p = a.mapping,a.evidence,a.publication
+    if not equal(m.scope,e.scope) or not bound(m.scope) or not bound(m) or not bound(e.model)
+        or not bound(e.model.source) or not bound(p.source) or p.checksum ~= hash(p,'checksum')
+        or m.bundleHash ~= hash(m,'bundleHash') or m.scope.bundleRef ~= p.bundleId..':'..p.bundleVersion..':'..p.checksum
+        or m.bundleHash ~= e.bundleHash or m.configurationHash ~= e.configurationHash
+        or m.configRevision ~= e.configRevision then return reply(409) end
+end
+if subject and subject.target then
+    local key = '['..quote(subject.occurrenceId)..','..quote(subject.expectedSourceRevision)..','..quote(subject.target.ruleHash)..']'
+    if subject.idempotencyKey ~= 'sha256:'..digest(key) then return reply(409) end
+end
+
+local function same_fields(left,right,keys)
+    for _,k in ipairs(keys) do if not equal(left[k],right[k]) then return false end end
+    return true
+end
+local function counts(s)
+    for _,c in ipairs({s.rows,s.distinct}) do
+        if c.total ~= c.matched+c.unmatched+(c.missing or 0) or c.ambiguous > c.unmatched then return false end
+    end
+    return true
+end
+local function verified(b)
+    local s,c,r,d = b.summary,b.candidate,b.receipt,b.descriptor
+    if not counts(s) or s.field ~= subject.field or (c ~= nil) ~= (s.status == 'VERIFIED'
+        or s.status == 'VERIFIED_PARTIAL') then return false end
+    if not r then return s.rows.matched == 0 and s.distinct.matched == 0 and not c end
+    if r.evidenceHash ~= (a.evidenceHash or hash(a.evidence))
+        or not same_fields(r,subject,{'tenant','sourceId','practiceRef','analysisId','field','revision',
+            'profileHash','catalogHash','generation','basis','evidenceRef','pinVersion'})
+        or not same_fields(s,r,{'status','field','rows','distinct'}) then return false end
+    if not c then return true end
+    local v = c.rule.vocabulary
+    return hash(c.rule) == c.ruleHash and c.ruleHash == r.ruleHash and c.evidenceRef == subject.evidenceRef
+        and c.verification.assessmentRef == r.assessmentRef and c.verification.receiptHash == hash(r)
+        and c.rule.valueMapRef == d.valueMapRef and v.revisionId == d.revisionId
+        and same_fields(v,d.definition,{'indexHash','indexRef'})
+        and d.definitionSha256 == digest(canonical(d.definition))
+        and same_fields(c.rule,a.proposal,{'node','field','match','propertyIri','rangeIri','normalization','validity'})
+end
+local function response_ok(b,status)
+    if status == 422 then
+        local args = a.Arguments
+        local s = b.codelistSummaries[1]
+        if not counts(s) or s.status:match('^VERIFIED') then return false end
+        for _,item in ipairs(args.codelistProposals or args.basis.plan.leaves) do
+            local proposal = args.codelistProposals and item or item.codelist
+            if proposal and proposal.field == s.field then return true end
+        end
+        return false
+    end
+    if not bound(b) then return false end
+    if get then
+        if not same_fields(b.unitProfileRef,a,{'profileId','profileVersion'}) then return false end
+        if rule.response == 'source' then return b.schemaHash == b.unitProfileRef.schemaHash end
+        if b.profileHash ~= grant.profileHash or (a.practiceRef ~= nil) ~= (b.readerProofs ~= nil)
+            or (b.readerProofs ~= nil) ~= (b.typedColumns ~= nil) then return false end
+        for i,h in ipairs(b.evidenceHashes or {}) do
+            if i > 1 and h <= b.evidenceHashes[i-1] then return false end
+        end
+        if b.readerProofs then
+            local proof = b.readerProofs
+            for i,column in ipairs(proof.columns) do
+                local n = column.nonNullCount
+                if column.ordinal ~= i-1 or column.nullCount + column.blankCount + n ~= proof.rowCount
+                    or column.INTEGER_V1.validCount + column.INTEGER_V1.invalidCount ~= n
+                    or column.DATE_ISO_V1.validCount + column.DATE_ISO_V1.invalidCount ~= n then return false end
+            end
+            return b.practiceRef == a.practiceRef and b.typedColumns.proofHash == hash(b.readerProofs)
+                and same_fields(b.readerProofs,b,{'profileHash','fileHash','unitProfileRef'})
+        end
+    elseif kind == 'verify' or kind == 'finalize' then return verified(b)
+    elseif kind == 'chunk' then return b.pageHash == a.pageHash and b.nextOffset == a.offset+#a.observations
+    elseif kind == 'manifestRequest' then
+        local n = 0
+        for i,page in ipairs(b.pages) do
+            if page.ordinal ~= i-1 then return false end
+            n = n+page.count
+        end
+        return n == b.conceptCount and same_fields(b,a,{'indexRef','indexHash'})
+    elseif kind == 'pageRequest' then return hash(b.concepts) == grant.pageHash
+    elseif kind == 'artifact' then
+        return same_fields(a,b,{'kind','digest'}) and hash(b.content) == a.digest
+            and (a.kind == 'localMap' or same_fields(b.content,a,{'tenant','sourceId','generation'}))
+    elseif kind == 'check' then
+        return same_fields(b,a.mapping,{'bundleHash','configurationHash','configRevision'})
+            and (b.consumer ~= 'INGESTION_RUNTIME' or b.attestationRef == 'ingestion:'..digest(canonical(a)))
+    elseif kind == 'preflight' then return b.preflightHash == hash(a)
+    elseif kind == 'firstLot' then
+        for k,v in pairs(b.evidence) do
+            if k ~= 'inputHash' and k ~= 'observations' and not equal(v,a[k]) then return false end
+        end
+        return b.requestHash == hash(a)
+    elseif kind == 'recheck' then
+        return b.targetBundleRef == a.target.bundleRef and (not b.value or b.value.ruleHash == a.target.ruleHash)
+            and same_fields(a,b,{'operationId','occurrenceId','idempotencyKey','expectedOccurrenceVersion',
+                'expectedSourceRevision','tenant','sourceId'})
+    elseif a and a.request then
+        if b.requestHash ~= hash(subject) or a.fence ~= b.fence
+            or b.generation ~= (subject.target or subject).generation then return false end
+        if a.action == 'PROBE' then
+            return b.healthy == true and same_fields(a,b,{'operation','dependency','pin'})
+        elseif kind == 'snapshot' then
+            local page = b.page
+            return equal(a.cursor,b.cursor) and (page.next == json.null) == page.snapshotComplete
+                and page.hasMore ~= page.snapshotComplete and (not grant.inputHash or page.inputHash == grant.inputHash)
+                and same_fields(page,subject,{'epoch','collection','schemaVersion','fieldsSha256'})
+        elseif kind == 'read' and b.status == 'CURRENT' then
+            return same_fields(b,subject,{'origin','target','originalRef'}) and hash(b.published.rule) == b.target.ruleHash
+        end
+    elseif kind == 'propose' then
+        return b.practiceRef == a.Arguments.practiceRef and b.version == a.Arguments.expectedVersion+1
+    elseif b.codelistSummaries then
+        local seen = {}
+        for _,s in ipairs(b.codelistSummaries) do
+            if not counts(s) or seen[s.field] then return false end
+            seen[s.field] = true
+        end
+        return b.analysisId == a.Arguments.batchId and b.basisHash == grant.basisHash
+            and b.version >= grant.minVersion and (not b.practiceRef or b.practiceRef == a.Arguments.practiceRef)
+    end
+    return true
+end
+
+-- Resolve native sources from installation data, never from a caller address.
+local upstream = route.upstream
+local node, timeout = upstream.nodes[1], upstream.timeout
+if upstream.scheme ~= 'https' or #upstream.nodes ~= 1 then return reply(409) end
+if policy.native then
+    local registry = os.getenv('OUF_CODELIST_NATIVE_BINDINGS')
+    local bindings = registry and #registry <= 262144 and document(registry)
+    local key = hash({tenant=subject.tenant,sourceId=subject.sourceId,generation=subject.generation,
+        collection=subject.collection})
+    node = bindings and bindings[key]
+    if type(node) ~= 'table' or not text(node.host) or not node.host:match('^[a-z0-9][a-z0-9%.%-]*$')
+        or type(node.port) ~= 'number' or node.port < 1 or node.port > 65535 then return reply(403) end
+end
+local pem, key = os.getenv('OUF_CODELIST_CLIENT_CERT'), os.getenv('OUF_CODELIST_CLIENT_KEY')
+local cert, private = pem and ssl.parse_pem_cert(pem), key and ssl.parse_pem_priv_key(key)
+if not cert or not private then return reply(409) end
+if kind == 'preflight' and a.gatewayCertificateSha256 ~= 'sha256:'..digest(ssl.cert_pem_to_der(pem)) then
+    return reply(409)
+end
+client = require('resty.http').new()
+if not client then return reply(503) end
+client:set_timeouts(timeout.connect*1000,timeout.send*1000,timeout.read*1000)
+local connected, reason = client:connect({scheme='https',host=node.host,port=node.port,ssl_verify=true,
+    ssl_server_name=node.host,ssl_client_cert=cert,ssl_client_priv_key=private})
+if not connected then
+    if reason == 'timeout' then return reply(504) end
+    return reply(reason == 'connection refused' and 503 or 409)
+end
+local response = client:request({method=method,path=target,headers=send,body=limit > 0 and raw or nil})
+if not response then return reply(504) end
+local status,h = response.status,response.headers
+local after = h['Retry-After']
+if after and (not positive(after) or status ~= 202 and not includes(policy.transient,status)) then return reply(409) end
+if status == 202 or includes(policy.transient,status) then
+    if status == 202 and (not policy.pending or not after) then return reply(409) end
+    return reply(status,nil,{['Retry-After']=after})
+end
+local abstain = status == 422 and policy.abstention ~= json.null
+if includes(policy.permanent,status) and not abstain then return reply(status) end
+if head then
+    if status ~= 204 or h['OUF-Ready-Scope'] ~= ready or h['OUF-Ready-Cause'] ~= cause
+        or h['OUF-Ready-Profile'] ~= 'ouf.codelist.v1' or not positive(h['OUF-Ready-Epoch'])
+        or h['Content-Length'] and h['Content-Length'] ~= '0' or h['Transfer-Encoding'] or h['Content-Encoding']
+        then return reply(409) end
+    return reply(204,nil,{['OUF-Ready-Scope']=ready,['OUF-Ready-Cause']=cause,
+        ['OUF-Ready-Profile']=h['OUF-Ready-Profile'],['OUF-Ready-Epoch']=h['OUF-Ready-Epoch']})
+end
+if status ~= 200 and not abstain then return reply(409) end
+local length = h['Content-Length']
+local maximum = math.min(rule.limit,a and a.MaxResultBytes or rule.limit)
+if length and positive(length) and tonumber(length) > maximum then return reply(413) end
+if h['Content-Encoding'] or h['Content-Type'] ~= 'application/json' or not response.body_reader
+    or length and (not positive(length) or h['Transfer-Encoding']) then return reply(abstain and 422 or 409) end
+local size, chunks = 0, {}
+while true do
+    local chunk, failure = response.body_reader(math.min(16384,maximum+1-size))
+    if failure then return reply(504) end
+    if not chunk or #chunk == 0 then break end
+    size = size + #chunk
+    if size > maximum then return reply(413) end
+    chunks[#chunks+1] = chunk
+end
+if length and size ~= tonumber(length) then return reply(409) end
+local body = table.concat(chunks)
+local ok, valid = pcall(function()
+    local b = document(body)
+    return b and matches(defs[abstain and policy.abstention or rule.response],b) and response_ok(b,status)
+end)
+if not ok or not valid then return reply(abstain and 422 or 409) end
+return reply(status,body)
