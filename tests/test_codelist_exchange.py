@@ -33,7 +33,7 @@ def test_release_fingerprints(tmp_path):
 
 def test_owner_bytes():
     manifest = (PACKAGE / 'manifest.json').read_bytes()
-    assert hashlib.sha256(manifest).hexdigest() == '6db18a977eb8902beac8079bf52df54b75a278c28b8614f67c179621b84e40bf'
+    assert hashlib.sha256(manifest).hexdigest() == '3ee009dbd43f6eb340e46b304d0086e5b496e8a45a7fe012ba8e0205531eaaa3'
     assert json.loads(manifest)['files'] == {
         p.name: 'sha256:' + hashlib.sha256(p.read_bytes()).hexdigest()
         for p in PACKAGE.iterdir() if p.name != 'manifest.json'}

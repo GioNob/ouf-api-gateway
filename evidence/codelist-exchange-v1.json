@@ -1,13 +1,13 @@
 {
-  "ownerManifest": "6db18a977eb8902beac8079bf52df54b75a278c28b8614f67c179621b84e40bf",
+  "ownerManifest": "3ee009dbd43f6eb340e46b304d0086e5b496e8a45a7fe012ba8e0205531eaaa3",
   "disabled": {
     "resourcesSha256": "a6ccd36efed546066ce596220c434135a9093b90c3e8228a29ac6877041cbdf1",
     "bundleSha256": "2ce1718658510fe83d40818693d1baa6ea06eeaeba8a8a33342a4377c04134d4",
     "retiredSha256": "b437cc6112220ebf34a4f7c912935ac3193fed85fe0ff6063b8419a0aca198eb"
   },
   "exchange": {
-    "resourcesSha256": "0f8da847ee339f8ad52ac934d7ef0f5e56a33a8067b37cb90cd12ea6b493c94e",
-    "bundleSha256": "81274fd65ec65004291bc600d5aec52663f302dc037f2a1c3fa3d9af74f1796e",
+    "resourcesSha256": "f4203e64c52aea235b754e7cc616212d3620bba0b75c7ecc489b72b478c63283",
+    "bundleSha256": "3d60c99592b82cacf3d6b3bf23a83bc10db2372815de31306dc42b5711f79f4b",
     "retiredSha256": "b437cc6112220ebf34a4f7c912935ac3193fed85fe0ff6063b8419a0aca198eb"
   }
 }
