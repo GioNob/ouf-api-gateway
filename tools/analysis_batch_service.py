@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-from tools.analysis_batch_clock import synchronized
+from tools.analysis_batch_clock import discipline
 from tools.analysis_batch_mandate import (
     AUTHORIZATION_INVALID, AUTHORIZATION_TLS, AUTHORIZATION_UNAVAILABLE, DISCOVERY_BINDING_HEADER,
     UNAVAILABLE, BatchMandates, Clock,
@@ -346,11 +346,16 @@ def application(config):
         raise ValueError('closed installation profile required')
     skew = positive_int(config, 'clockSkewMs', 100, 10_000)
     probe = None
+    holdover_ms = 0
     if local:
         source = config['localClock']
-        if not exact(source, 'mode maxErrorMs') or source['mode'] != 'linux-adjtimex':
+        if not (exact(source, 'mode maxErrorMs') or exact(source, 'mode maxErrorMs holdoverMs')):
             raise ValueError('invalid localClock')
-        probe = partial(synchronized, positive_int(source, 'maxErrorMs', 1, skew))
+        if source['mode'] != 'linux-adjtimex':
+            raise ValueError('invalid localClock')
+        if 'holdoverMs' in source:
+            holdover_ms = positive_int(source, 'holdoverMs', 0, 30000)
+        probe = partial(discipline, positive_int(source, 'maxErrorMs', 1, skew))
     if not all(identity_value(config[k]) for k in ('installationId', 'issuer', 'audience', 'workload')):
         raise ValueError('installation identities required')
     keys = []
@@ -380,7 +385,7 @@ def application(config):
     api = BatchMandates(settings, audit, Authorization(config['authorization'], timeout),
                         None if local else HTTPS(config['rights'], timeout), HTTPS(config['mcpState'], timeout),
                         HTTPS(config['semantic'], timeout, origin=True),
-                        Clock(skew, synchronized=probe))
+                        Clock(skew, synchronized=probe, holdover_ms=holdover_ms))
     server = Listener((listener['host'], port), api, tls_context(listener, server=True),
                       {listener['mcpCertSha256']: 'mcp', listener['humanRelayCertSha256']: 'human'}, timeout, capacity)
     return server, positive_int(config, 'readinessSeconds', 1, 300)

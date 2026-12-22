@@ -5,6 +5,7 @@ import threading
 import time
 import uuid
 
+from tools.analysis_batch_clock import UNSYNC
 from tools.analysis_batch_protocol import (
     ASSESS, ROW_CLASSES, TABLE_OPERATIONS, canonical, table_arguments, table_plan,
     Denied, MAX_REQUEST, OPERATIONS, api_discovery, arguments, b64, digest, exact, hash_ref, identity_value,
@@ -27,9 +28,12 @@ DISCOVERY_BINDING = 'ouf-analysis-batch-discovery-v1'
 
 
 class Clock:
-    def __init__(self, skew_ms, wall=None, monotonic=None, *, synchronized=None):
+    def __init__(self, skew_ms, wall=None, monotonic=None, *, synchronized=None, holdover_ms=0):
         self.skew_ms = skew_ms
         self.synchronized = synchronized
+        self.holdover_ms = holdover_ms
+        self.state = 'UNVERIFIED'
+        self.last_sync = None
         # Idle nodes have no work to attest. After a failure, a TLS probe
         # alone cannot attest time, nor can a proof renew the previous probe.
         self.mcp_failures = self.mcp_verified = self.mcp_probed = 0
@@ -41,19 +45,52 @@ class Clock:
     def checked(self):
         with self.lock:
             if self.synchronized is not None:
-                require(self.synchronized() is True, 503, CLOCK)
+                return self._checked_local()
             now, tick = self.wall(), self.monotonic()
             previous = self.last
             if previous is not None:
                 wall_delta, tick_delta = now - previous[0], tick - previous[1]
-                # Never adopt a regressed sample as the new v3 baseline.
-                if self.synchronized is not None:
-                    require(wall_delta >= 0 and tick_delta >= 0, 503, CLOCK)
             self.last = now, tick
             if previous is not None:
                 require(wall_delta >= 0 and tick_delta >= 0
                         and abs(wall_delta - tick_delta) <= self.skew_ms, 503, CLOCK)
             return now
+
+    def _transition(self, state):
+        if state == 'UNVERIFIED':
+            self.last_sync = None
+        if state != self.state:
+            LOG.info('clock %s -> %s', self.state, state)
+            self.state = state
+        require(state != 'UNVERIFIED', 503, CLOCK)
+
+    def _checked_local(self):
+        # Under lock, last guards against regression between successive checks.
+        # Only a successful SYNCED check can move the holdover reference.
+        result = self.synchronized()
+        if result is not True and not (result is UNSYNC and self.holdover_ms and self.last_sync):
+            self._transition('UNVERIFIED')
+
+        now, tick = self.wall(), self.monotonic()
+        if self.last is not None and (now < self.last[0] or tick < self.last[1]):
+            self._transition('UNVERIFIED')
+
+        baseline = self.last_sync or self.last
+        if result is True:
+            # Preserve the synchronized rebase on a non-regressing jump.
+            self.last = now, tick
+        if baseline is not None and abs((now - baseline[0]) - (tick - baseline[1])) > self.skew_ms:
+            self._transition('UNVERIFIED')
+
+        if result is True:
+            self.last_sync = now, tick
+            self._transition('SYNCED')
+        elif tick - self.last_sync[1] < self.holdover_ms:
+            self.last = now, tick
+            self._transition('HOLDOVER')
+        else:
+            self._transition('UNVERIFIED')
+        return now
 
     def send_guard(self, proof=None, **limits):
         if self.synchronized is None:
