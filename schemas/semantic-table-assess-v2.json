@@ -1,0 +1,260 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "Arguments",
+    "TableContext"
+  ],
+  "properties": {
+    "Arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "analysisId",
+        "expectedRevision",
+        "candidate",
+        "target"
+      ],
+      "properties": {
+        "analysisId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "candidate": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "termRef"
+              ],
+              "properties": {
+                "termRef": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+                  "maxLength": 36
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "requestId",
+                "candidateId"
+              ],
+              "properties": {
+                "requestId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+                  "maxLength": 36
+                },
+                "candidateId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+                  "maxLength": 36
+                }
+              }
+            }
+          ]
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ordinal",
+            "subjectRef",
+            "path",
+            "transform"
+          ],
+          "properties": {
+            "ordinal": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "subjectRef": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "pattern": "\\S",
+              "not": {
+                "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"
+              }
+            },
+            "path": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "not": {
+                  "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"
+                }
+              },
+              "minItems": 1,
+              "maxItems": 8
+            },
+            "transform": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "version",
+                "args"
+              ],
+              "properties": {
+                "id": {
+                  "enum": [
+                    "INTEGER_V1",
+                    "DATE_ISO_V1"
+                  ]
+                },
+                "version": {
+                  "const": 1
+                },
+                "args": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "proofHash"
+                  ],
+                  "properties": {
+                    "proofHash": {
+                      "type": "string",
+                      "pattern": "^sha256:[0-9a-f]{64}$",
+                      "maxLength": 71
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "TableContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile",
+        "catalogHash",
+        "rowClassRef",
+        "targetContextDigest",
+        "targetProfile"
+      ],
+      "properties": {
+        "profile": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "profileId",
+            "profileVersion",
+            "unitRef",
+            "schemaHash",
+            "profileDigest"
+          ],
+          "properties": {
+            "profileId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+              "maxLength": 36
+            },
+            "profileVersion": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "unitRef": {
+              "const": "table:0"
+            },
+            "schemaHash": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "maxLength": 64
+            },
+            "profileDigest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "maxLength": 64
+            }
+          }
+        },
+        "catalogHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "rowClassRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "\\S",
+          "not": {
+            "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"
+          }
+        },
+        "targetContextDigest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "targetProfile": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ordinal",
+            "dataType",
+            "nonNullCount",
+            "subjectRef",
+            "invalidCount"
+          ],
+          "properties": {
+            "ordinal": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "dataType": {
+              "type": "string",
+              "enum": [
+                "INTEGER",
+                "DATE"
+              ]
+            },
+            "nonNullCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "subjectRef": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "pattern": "\\S",
+              "not": {
+                "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"
+              }
+            },
+            "invalidCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 0
+            }
+          }
+        }
+      }
+    }
+  }
+}

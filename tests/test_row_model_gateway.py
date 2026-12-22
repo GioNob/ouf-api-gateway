@@ -92,6 +92,7 @@ def routes(tmp_path_factory):
 def execute(engine, route, phases, *, reencode=False):
     decode = engine.modules[b'cjson.safe'][b'decode']
     ctx = decode(wire(dict(matched_route=dict(value=route))))
+    engine.request_context = ctx
     for phase in phases:
         for code in route['plugins'][phase]['functions']:
             engine.lua.execute(code.encode())(None, ctx)
@@ -328,7 +329,10 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
     engine.lua.globals()[b'OWNER'] = OWNER_KEY.encode()
     engine.lua.execute(b"os.getenv=function(name) if name=='OWNER' or name=='OWNER_KEY' or name=='DISCOVERY_KEY' then return OWNER end return TEST_KEY end")
     original = engine.body
-    execute(engine, route, ('serverless-pre-function', 'serverless-post-function'),
+    phases = ('serverless-pre-function', 'serverless-post-function')
+    if plugins['serverless-pre-function']['phase'] in ('header_filter', 'body_filter'):
+        phases = ('serverless-post-function',)
+    execute(engine, route, phases,
             reencode='request-validation' in plugins and route['labels']['ouf-mediation'] == 'row-model-v2')
     assert engine.body == original
     return engine

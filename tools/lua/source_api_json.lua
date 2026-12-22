@@ -25,7 +25,12 @@ local function unique_members(cjson, raw, integers)
                     return false
                 end
 -- BEGIN CSV
+-- BEGIN READER_PROOFS
+                if capture and #stack == 1 and key == (capture.key or 'Arguments') then
+--[[ LEGACY
                 if capture and #stack == 1 and key == 'Arguments' then
+--]]
+-- END READER_PROOFS
                     capture.first = raw:find('%S', after+1)
                 end
 -- END CSV

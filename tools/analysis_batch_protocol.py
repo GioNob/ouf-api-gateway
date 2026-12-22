@@ -253,12 +253,31 @@ def canonical(value):
 
 
 @cache
-def table_validator(action):
-    schema = json.loads((ROOT / 'schemas' / f'semantic-table-{action}-v1.json').read_bytes())
+def table_validator(action, version=1):
+    schema = json.loads((ROOT / 'schemas' / f'semantic-table-{action}-v{version}.json').read_bytes())
     return Draft202012Validator(schema, format_checker=FormatChecker())
 
 
-def table_arguments(name, args, context, binding):
+CSV_READERS = {'INTEGER_V1': 'INTEGER', 'DATE_ISO_V1': 'DATE'}
+
+
+def typed_assess(envelope, transform, binding):
+    args, context = envelope['Arguments'], envelope['TableContext']
+    proof = transform.get('args')
+    require(isinstance(proof, dict) and token(proof.get('proofHash'), r'sha256:[0-9a-f]{64}'),
+            400, 'CSV_READER_PROOF_INVALID')
+    require(table_validator('assess', 2).is_valid(envelope), 400, 'ANALYSIS_ARGUMENTS_INVALID')
+    target, profile = context['targetProfile'], context['profile']
+    require(args['analysisId'] == binding['analysisId'] and profile['schemaHash'] == binding['schemaHash']
+            and all(profile[k] == binding['unitProfileRef'][k] for k in ('profileId', 'profileVersion', 'unitRef'))
+            and target['dataType'] == CSV_READERS[transform['id']]
+            and context['targetContextDigest'] == digest(canonical(target))
+            and all(target[k] == args['target'][k] for k in ('ordinal', 'subjectRef')),
+            400, 'CSV_READER_CONTEXT_MISMATCH')
+    return digest(canonical(args))
+
+
+def table_arguments(name, args, context, binding, *, csv_reader_proofs=False):
     code = 'ANALYSIS_ARGUMENTS_INVALID'
     op = TABLE_OPERATIONS[name]
     envelope = {'Arguments': args}
@@ -266,6 +285,11 @@ def table_arguments(name, args, context, binding):
         envelope['TableContext'] = context
     # JSON Schema considers 1.0 an integer. The table wire does not.
     parse(canonical(envelope), integers_only=True)
+    if name == ASSESS and csv_reader_proofs is True:
+        target = args.get('target') if isinstance(args, dict) else None
+        transform = target.get('transform') if isinstance(target, dict) else None
+        if isinstance(transform, dict) and isinstance(transform.get('id'), str) and transform['id'] in CSV_READERS:
+            return typed_assess(envelope, transform, binding)
     if op.action in ('request', 'row-classes', 'assess'):
         require(table_validator(op.action).is_valid(envelope), 400, code)
     else:

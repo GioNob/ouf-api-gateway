@@ -7,7 +7,13 @@ if type(claims) ~= 'table' or (claims.azp and claims.client_id and claims.azp ~=
 end
 if not ctx.ouf_source_api_body then return fail(503) end
 local route = ctx.matched_route.value
+-- BEGIN READER_PROOFS
+local typed_create = route.name == 'row-model-create' and ctx.ouf_source_api_envelope.Arguments.readerProofsContract
+if typed_create or route.name == 'row-model-discovery-assess' or route.name == 'row-model-adopt' then
+--[[ LEGACY
 if route.name == 'row-model-discovery-assess' or route.name == 'row-model-adopt' then
+--]]
+-- END READER_PROOFS
     -- Only these closed schemas: ASCII keys, safe integers, strings without
     -- controls, one nonempty path array and objects (including empty args).
     -- The hash input never replaces the validated request bytes.
@@ -37,6 +43,17 @@ if route.name == 'row-model-discovery-assess' or route.name == 'row-model-adopt'
     if route.name == 'row-model-discovery-assess' then
         local t, c = e.Arguments.target, e.TableContext
         local p = c.targetProfile
+-- BEGIN READER_PROOFS
+        local reader = t.transform
+        if reader.id ~= 'IDENTITY' then
+            local kinds = {INTEGER_V1='INTEGER', DATE_ISO_V1='DATE'}
+            local hash = reader.args.proofHash
+            if reader.version ~= 1 or kinds[reader.id] ~= p.dataType
+                or p.nonNullCount < 1 or p.invalidCount ~= 0
+                or type(hash) ~= 'string' or #hash ~= 71 or not hash:match('^sha256:[0-9a-f]+$')
+                then return fail(400) end
+        end
+-- END READER_PROOFS
         if p.invalidCount > p.nonNullCount or t.subjectRef ~= p.subjectRef or t.ordinal ~= p.ordinal
             or fingerprint(p) ~= c.targetContextDigest then return fail(400) end
     end

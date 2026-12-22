@@ -169,7 +169,7 @@ class Peers(gw.Peers):
         expected = v2.H(doc['Arguments'])[7:] if self.table else digest(wire(doc['Arguments']))
         assert doc['RequestHash'] == self.calls[-1][1]['argumentsHash'] == expected
         if assess:
-            assert doc['TableContext'] == CONTEXT and doc['OperationClass'] == 'COMMAND'
+            assert doc['TableContext'] == getattr(self, 'expected_context', CONTEXT) and doc['OperationClass'] == 'COMMAND'
         self.sent.append(doc)
         args = doc['Arguments']
         if path.endswith('/request'):
@@ -197,7 +197,7 @@ class Peers(gw.Peers):
                          revisionId=ARGS['candidate']['termRef'], publicationSetId=CSV['catalog']['publicationSetId'],
                          score=100, reasons=['LEXICAL_MATCH'])])])
         else:
-            assert assess and args == ARGS
+            assert assess and args == getattr(self, 'expected_args', ARGS)
             result = dict(verdict='FIT', assessRef=gw.uid(), bindingHash='f'*64, expiresAt='2026-01-15T10:00:00Z',
                           evidence=[dict(code='IDENTITY_TRANSFORM', ordinal=0, details=dict(version=1))],
                           gaps=[], reasonCodes=[])
@@ -342,6 +342,8 @@ def service(route, caller, scope, body=None, *, source=SOURCE['sourceId'], token
 
 PIN_READ = 'ouf.onboarding.row-model.pin.read'
 SELECTORS = '?profileId=' + UNIT['profileId'] + '&profileVersion=' + str(UNIT['profileVersion'])
+PIN_QUERY = (SELECTORS + '&practiceRef=' + gw.uid() + '&batchId=' + gw.BATCH
+             + '&analysisId=' + gw.uid() + '&expectedRevision=0')
 
 
 @pytest.mark.parametrize('action', ['pin', 'source'])
@@ -473,6 +475,11 @@ def delegated(route, cap, args, *, context=None, source=SOURCE['sourceId'], scop
                'X-Correlation-ID': body['CorrelationID'], 'X-Tool-Attempt-ID': body['AttemptID'],
                'Idempotency-Key': body['IdempotencyKey']}
     kw.setdefault('raw', json.dumps(body, indent=1).encode().ljust(padding))
+    typed = 'readerProofsContract' in args or args.get('target', {}).get('transform', {}).get('id') in (
+        'INTEGER_V1', 'DATE_ISO_V1')
+    length = kw.pop('length', str(len(kw['raw'])) if typed else None)
+    if length is not None:
+        headers['Content-Length'] = length
     return service(route, 'mcp', required, body, source=source, headers=headers, **kw)
 
 
@@ -670,8 +677,8 @@ def test_outage_restart_revocation_and_historical_binding(routes):
 
 def test_container_has_worker_schemas():
     root = Path(__file__).resolve().parents[1]
-    for action in ('request', 'assess', 'row-classes'):
-        name = f'schemas/semantic-table-{action}-v1.json'
+    for action in ('request-v1', 'assess-v1', 'assess-v2', 'row-classes-v1'):
+        name = f'schemas/semantic-table-{action}.json'
         assert (root / name).is_file()
         assert name in (root / 'deploy/authority/Dockerfile').read_text()
         assert '!' + name in (root / 'deploy/authority/Dockerfile.dockerignore').read_text()
@@ -955,6 +962,12 @@ def test_listener_context_without_sockets(monkeypatch):
     for flags, enabled in (({}, False), (dict(rowModelV2Enabled=False), False), (dict(rowModelV2Enabled=True), True)):
         api, interval = service.application(dict(config, **flags))
         assert interval == 10 and api.config.row_model_v2_enabled is enabled
+    assert api.config.csv_reader_proofs is False
+    enabled, _ = service.application(dict(config, rowModelV2Enabled=True, csvReaderProofsEnabled=True))
+    assert enabled.config.csv_reader_proofs is True
+    for invalid in (1, 'true', True):
+        with pytest.raises(ValueError, match='csvReaderProofsEnabled'):
+            service.application(dict(config, csvReaderProofsEnabled=invalid))
     with pytest.raises(ValueError, match='rowModelV2Enabled'):
         service.application(dict(config, rowModelV2Enabled=1))
 
@@ -1033,3 +1046,470 @@ def test_interactive_unicode_and_closed_context(routes):
         assert raw != sent.body
         with pytest.raises(Denied, match='400'):
             delegated(route, cap, args, context=ctx, raw=raw)
+
+
+PROOFS = v2.ROOT.with_name('ouf.csv-reader-proofs.v1')
+VECTOR = json.loads((PROOFS / '01.json').read_bytes())
+
+
+@pytest.fixture(scope='module')
+def typed_routes(tmp_path_factory):
+    directory = tmp_path_factory.mktemp('typed')
+    args = ('1' * 40, '.github/workflows/ci.yml', '11')
+    gw.generate(directory, *args, include_analysis_batch_start=True, include_row_model=True,
+                include_row_model_v2=True, csv_reader_proofs=True)
+    manifest = json.loads((directory / 'manifest.json').read_bytes())
+    frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
+    for key in ('resourcesSha256', 'retiredSha256', 'bundleSha256'):
+        assert manifest[key] == frozen['bundles']['enabled'][key]
+    return gw.resolve_routes(directory, args, v2=True, exchange=False)
+
+
+def test_reader_disabled_bytes(tmp_path):
+    gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
+                include_row_model=True, include_row_model_v2=True, csv_reader_proofs=False)
+    raw = (tmp_path / 'bundle.json').read_bytes()
+    # Frozen before adding readiness routes and the R1 query.
+    assert digest(raw) == '2ce1718658510fe83d40818693d1baa6ea06eeaeba8a8a33342a4377c04134d4'
+
+
+@pytest.mark.parametrize('caller', ['mcp', 'semantic'])
+def test_reader_pin_query(typed_routes, caller):
+    route = copy.deepcopy(typed_routes['row-model-pin'])
+    route['plugins']['serverless-post-function']['functions'].pop()  # owner response
+    headers = {}
+    if caller == 'mcp':
+        headers['X-OUF-Delegation'] = proof(dict(human(), tenant_id=TENANT, scope=PIN_READ))
+
+    def get(query):
+        return service(route, caller, PIN_READ, uri=route['uri'] + query, headers=headers, source=None)
+
+    if caller == 'mcp':
+        with pytest.raises(Denied, match='400'):
+            service(route, caller, PIN_READ, uri=route['uri'] + SELECTORS, source=None)
+    parts = PIN_QUERY[1:].split('&')
+    for i, part in enumerate(parts):
+        for bad in (parts[:i] + parts[i+1:], parts + [part]):
+            with pytest.raises(Denied, match='400'):
+                get('?' + '&'.join(bad))
+    for bad in ('', SELECTORS, PIN_QUERY + '&x=1', PIN_QUERY + '1', PIN_QUERY[:-1] + '2147483648',
+                PIN_QUERY.replace('batchId=', 'batchId=A'), PIN_QUERY.replace('practiceRef=', 'practiceRef=X'),
+                PIN_QUERY.replace('analysisId=', 'analysisId=%'), '?' + '&'.join(reversed(parts))):
+        with pytest.raises(Denied, match='400'):
+            get(bad)
+    for query in (PIN_QUERY, PIN_QUERY[:-1] + '2147483647'):
+        sent = get(query)
+        if caller == 'mcp':
+            receipt = verify_binding(sent.headers[b'x-ouf-source-api-receipt'].decode(), gw.OWNER_KEY.encode(),
+                                     'ouf-source-api-owner-v1', 'invalid')
+            assert receipt['path'] == route['uri'] + query
+        else:
+            assert sent.headers.keys() == {b'authorization'}
+
+
+@pytest.mark.parametrize('drain', [False, True])
+def test_reader_heads(tmp_path, drain):
+    args = ('1'*40, '.github/workflows/ci.yml', '11')
+    gw.generate(tmp_path, *args, include_analysis_batch_start=True, include_row_model=True,
+                include_row_model_v2=True, csv_reader_proofs=not drain, csv_reader_drain=drain)
+    typed_routes = gw.resolve_routes(tmp_path, args, v2=True, exchange=False)
+    probes = {r['uri']: r for r in typed_routes.values() if 'HEAD' in r.get('methods', [])
+              and r['id'].startswith('row-model-')}
+    cases = {'pin': ('semantic', 'PIN'), 'csv-evidence': ('semantic', 'EVIDENCE'),
+             'attest': ('semantic', 'ATTEST'), 'catalog': ('onboarding', 'CATALOG_UNAVAILABLE'),
+             'assess': ('onboarding', 'SOURCE_UNAVAILABLE')}
+    assert set(probes) == {typed_routes['row-model-' + a]['uri'] for a in cases}
+    for action, (caller, cause) in cases.items():
+        base = typed_routes['row-model-' + action]
+        route = probes[base['uri']]
+        scope = 'ouf.semantic.row-model.read' if caller == 'onboarding' else base['labels']['ouf-capability']
+        assert route['methods'] == ['HEAD']
+        assert route['plugins']['proxy-rewrite'] == {'uri': base['uri']}
+        assert route['labels']['ouf-caller'] == base['labels']['ouf-caller']
+        assert route['host'] == base['host'] and route['upstream'] == base['upstream']
+        assert route['plugins']['openid-connect']['required_scopes'] == [scope]
+        assert route['plugins']['client-control'] == base['plugins']['client-control']
+        assert route['plugins']['limit-count']['key'] == base['plugins']['limit-count']['key']
+        assert route['plugins']['response-rewrite']['headers']['set']['Cache-Control'] == 'no-store'
+        ready = {'OUF-Ready-Scope': 'sha256:' + 'a'*64, 'OUF-Ready-Cause': cause}
+
+        def head(who=caller, permission=scope, headers=ready, **kw):
+            if action == 'pin':
+                kw.setdefault('uri', route['uri'] + PIN_QUERY)
+            return service(route, who, permission, headers=headers, source=None, **kw)
+
+        if action == 'pin':
+            for query, status in [('', '400'), (PIN_QUERY, '403')]:
+                with pytest.raises(Denied, match=status):
+                    head('mcp', uri=route['uri'] + query)
+            with pytest.raises(Denied, match='403'):
+                head('mcp', headers={**ready, 'X-OUF-Delegation': 'invalid'})
+            delegated_headers = {**ready, 'X-OUF-Delegation': proof(dict(human(), tenant_id=TENANT, scope=scope))}
+            sent = head('mcp', headers=delegated_headers)
+            receipt = verify_binding(sent.headers[b'x-ouf-source-api-receipt'].decode(), gw.OWNER_KEY.encode(),
+                                     'ouf-source-api-owner-v1', 'invalid')
+            assert receipt['path'] == route['uri'] + PIN_QUERY
+            assert b'x-ouf-delegation' not in sent.headers
+            assert route['plugins']['serverless-post-function']['functions'] == (
+                base['plugins']['serverless-post-function']['functions'][:-1])
+
+        sent = head(headers={**ready, 'X-OUF-Source-Api-Receipt': 'forged'})
+        assert not sent.body and sent.headers.keys() == {b'authorization', b'ouf-ready-scope', b'ouf-ready-cause'}
+        assert sent.headers[b'ouf-ready-cause'] == cause.encode()
+        assert sent.headers[b'ouf-ready-scope'] == ready['OUF-Ready-Scope'].encode()
+        if action == 'catalog':
+            head(headers={**ready, 'OUF-Ready-Cause': 'SOURCE_UNAVAILABLE'})
+        for kw in (dict(mtls=False), dict(certificate='ingestion'), dict(who='ingestion'),
+                   dict(permission=scope + '.extra'), dict(uri=route['uri'] + '?x=1'), dict(raw=b'x'),
+                   dict(headers={}), dict(headers={**ready, 'Idempotency-Key': 'x'}),
+                   dict(headers={**ready, 'OUF-Ready-Scope': 'sha256:' + 'A'*64}),
+                   dict(headers={**ready, 'OUF-Ready-Cause': [cause, cause]}),
+                   dict(headers={**ready, 'OUF-Ready-Cause': 'OTHER'})):
+            with pytest.raises(Denied):
+                head(**kw)
+
+
+def reader_case(index=0):
+    reader, kind = [('INTEGER_V1', 'INTEGER'), ('DATE_ISO_V1', 'DATE')][index]
+    column = VECTOR['transport']['columns'][index]
+    transform = dict(id=reader, version=1, args=dict(proofHash=VECTOR['proofHash']))
+    args = dict(ARGS, target=dict(ARGS['target'], ordinal=index, transform=transform))
+    profile = dict(TARGET, ordinal=index, dataType=kind, nonNullCount=column['nonNullCount'],
+                   invalidCount=column[reader]['invalidCount'])
+    return args, dict(CONTEXT, targetProfile=profile, targetContextDigest=v2.H(profile)[7:])
+
+
+@pytest.mark.parametrize('index', [0, 1])
+def test_reader_worker(routes, index):
+    peers = Peers()
+    peers.start(routes)
+    args, ctx = reader_case(index)
+    peers.dispatch(ASSESS, args, 400, tableContext=ctx)
+    assert not peers.sent
+    peers.settings.csv_reader_proofs = True
+    peers.restart()
+    peers.expected_args, peers.expected_context = args, ctx
+    peers.dispatch(ASSESS, dict(args, analysisId='0'*64), 400, tableContext=ctx)
+    assert not peers.sent
+    peers.dispatch(ASSESS, args, tableContext=ctx)
+    assert peers.sent[-1]['RequestHash'] == v2.H(args)[7:]
+    peers.expected_args, peers.expected_context = ARGS, CONTEXT
+    peers.dispatch(ASSESS, ARGS, tableContext=CONTEXT)
+
+
+@pytest.mark.parametrize('index', [0, 1])
+def test_reader_interactive(routes, typed_routes, index):
+    args, ctx = reader_case(index)
+    key = 'row-model-discovery-assess'
+    delegated(typed_routes[key], 'ouf.' + ASSESS, ARGS, context=CONTEXT)
+    with pytest.raises(Denied):
+        delegated(routes[1][key], 'ouf.' + ASSESS, args, context=ctx)
+    sent = delegated(typed_routes[key], 'ouf.' + ASSESS, args, context=ctx, padding=4096)
+    assert len(sent.body) == 4096 and parse(sent.body)['Arguments'] == args
+    receipt = verify_binding(sent.headers[b'x-ouf-semantic-discovery-receipt'].decode(), gw.OWNER_KEY.encode(),
+                             'ouf-semantic-discovery-owner-v1', 'invalid')
+    assert receipt['bodyHash'] == digest(sent.body)
+    with pytest.raises(Denied):
+        delegated(typed_routes[key], 'ouf.' + ASSESS, args, context=ctx, request_hash=v2.H(ARGS)[7:])
+
+
+def test_reader_mutations(routes, typed_routes):
+    peers = Peers()
+    peers.settings.csv_reader_proofs = True
+    peers.start(routes)
+    args, ctx = reader_case()
+    t = args['target']
+    transform = t['transform']
+    cases = [(args, dict(ctx, targetContextDigest='0'*64))]
+    for change in (dict(version=2), dict(id='YEAR_V1'), dict(id='DECIMAL_V1'), dict(args={}),
+                   dict(args=dict(transform['args'], extra=True)), dict(args=dict(proofHash='a'*64)),
+                   dict(args=dict(proofHash='sha256:' + 'A'*64))):
+        cases.append((dict(args, target=dict(t, transform=dict(transform, **change))), ctx))
+    for change in (dict(dataType='DATE'), dict(ordinal=1), dict(subjectRef='urn:other'),
+                   dict(invalidCount=4), dict(invalidCount=1), dict(nonNullCount=0)):
+        profile = dict(ctx['targetProfile'], **change)
+        cases.append((args, dict(ctx, targetProfile=profile, targetContextDigest=v2.H(profile)[7:])))
+    for bad, context in cases:
+        error = peers.dispatch(ASSESS, bad, 400, tableContext=context)
+        if bad == args:
+            assert error['code'] in ('CSV_READER_CONTEXT_MISMATCH', 'ANALYSIS_ARGUMENTS_INVALID')
+        elif 'proofHash' not in bad['target']['transform']['args']:
+            assert error['code'] == 'CSV_READER_PROOF_INVALID'
+        with pytest.raises(Denied, match='400'):
+            delegated(typed_routes['row-model-discovery-assess'], 'ouf.' + ASSESS, bad, context=context)
+    assert not peers.sent
+
+
+def test_reader_create(routes, typed_routes):
+    _, cap, old, _ = PRIVATE_CSV_CASES[0]
+    new = dict(old, readerProofsContract=VECTOR['transport']['contract'])
+    key = 'row-model-create'
+    with pytest.raises(Denied):
+        delegated(routes[1][key], cap, new, source=None)
+    with pytest.raises(Denied):
+        delegated(typed_routes[key], cap, new, source=None, request_hash=v2.H(old)[7:])
+    for args in (new, old):
+        assert parse(delegated(typed_routes[key], cap, args, source=None).body)['Arguments'] == args
+    with pytest.raises(Denied):
+        delegated(typed_routes[key], cap, dict(new, readerProofsContract='unknown'), source=None)
+
+
+def test_reader_recovery_and_revocation(routes):
+    peers = Peers()
+    peers.settings.csv_reader_proofs = True
+    peers.start(routes)
+    args, ctx = reader_case()
+    peers.expected_args, peers.expected_context = args, ctx
+    request = dict(peers.read, analysisId=gw.BATCH, operation=ASSESS, arguments=args,
+                   attemptId=gw.uid(), correlationId=gw.uid(), tableContext=ctx)
+    assert peers.request('dispatch', dict(request, padding='x'*65536), 413)['code'] == 'ROW_SIZE'
+    peers.outage = True
+    peers.request('dispatch', request, 503)
+    peers.now += 4 * 3600_000
+    peers.restart()
+    assert not peers.sent
+    peers.outage = False
+    peers.request('dispatch', request)
+    assert peers.sent[0]['IdempotencyKey'] == request['attemptId']
+    peers.view['state'] = 'REVOKED'
+    peers.restart()
+    peers.request('dispatch', request, 403)
+    assert len(peers.sent) == 1
+
+
+def test_reader_drain(tmp_path, typed_routes):
+    base = ('1'*40, '.github/workflows/ci.yml', '11')
+    with pytest.raises(ValueError):
+        gw.generate(tmp_path, *base, csv_reader_proofs=True)
+    gw.generate(tmp_path, *base, include_analysis_batch_start=True, include_row_model=True,
+                include_row_model_v2=True, csv_reader_drain=True)
+    frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
+    assert digest((tmp_path / 'bundle.json').read_bytes()) == frozen['bundles']['drain']['bundleSha256']
+    drain = gw.resolve_routes(tmp_path, base, v2=True, exchange=False)
+    assert {key for key in drain if drain[key] != typed_routes[key]} == {'row-model-create'}
+    _, cap, args, _ = PRIVATE_CSV_CASES[0]
+    with pytest.raises(Denied):
+        delegated(drain['row-model-create'], cap, dict(args, readerProofsContract=VECTOR['transport']['contract']),
+                  source=None)
+    delegated(drain['row-model-create'], cap, args, source=None)
+
+
+def test_reader_property_query():
+    from tests.test_semantic_provider_boundary import admit, gold_query
+    query = gold_query('text-property-portable')
+    assert 'OPTIONAL { ?resource rdfs:range ?rng . FILTER(isIRI(?rng)) }' in query
+    assert admit(query) == dict(query=query, artifactType='PROPERTY', rowLimit=400)
+
+
+def test_reader_proof_binding_and_owner_denial(routes, typed_routes):
+    args, ctx = reader_case()
+    changed = copy.deepcopy(args)
+    changed['target']['transform']['args']['proofHash'] = VECTOR['transport']['columns'][1]['columnHash']
+    with pytest.raises(Denied, match='400'):
+        delegated(typed_routes['row-model-discovery-assess'], 'ouf.' + ASSESS, changed, context=ctx,
+                  request_hash=v2.H(args)[7:])
+    peers = Peers()
+    peers.settings.csv_reader_proofs = True
+    peers.start(routes)
+    # A freshly hashed substitution can only be recognized by the owner of the pin.
+    def owner(path, raw, headers, limit):
+        assert parse(raw)['RequestHash'] == v2.H(changed)[7:] != v2.H(args)[7:]
+        return 409, wire(dict(code='CSV_TYPED_NOT_NEGOTIATED')), {}
+    peers.send = owner
+    assert peers.dispatch(ASSESS, changed, 409, tableContext=ctx)['code'] == 'CSV_TYPED_NOT_NEGOTIATED'
+
+
+def test_reader_postgres_frozen_pin():
+    """Optional integration with a synthetic V85 practice in an isolated Onboarding test database."""
+    import os
+    dsn = os.getenv('OUF_TEST_READER_DSN')
+    if not dsn:
+        pytest.skip('OUF_TEST_READER_DSN and OUF_TEST_READER_PRACTICE required')
+    import psycopg
+    with psycopg.connect(dsn, connect_timeout=5) as db:
+        db.read_only = True
+        row = db.execute("""
+            select k.document, k.reader_pin_hash, r.transport, r.proof_hash
+            from ouf_onboarding.csv_reader_proofs r join ouf_onboarding.csv_pin k using (practice_id)
+            where k.practice_id=%s and k.version=1
+        """, (os.environ['OUF_TEST_READER_PRACTICE'],)).fetchone()
+    assert row is not None
+    document, pin_hash, transport, proof_hash = row
+    pin, proofs = json.loads(document), json.loads(transport)
+    assert v2.H(pin) == pin_hash and v2.H(proofs) == proof_hash
+    assert pin['typedColumns'] == dict(contract='ouf.csv-reader-proofs.v1', proofHash=proof_hash)
+    assert all(pin[k] == proofs[k] for k in ('unitProfileRef', 'profileHash', 'fileHash'))
+    for i in (0, 1):
+        args, ctx = reader_case(i)
+        transform = args['target']['transform']
+        transform['args']['proofHash'] = proof_hash
+        column = proofs['columns'][i]
+        assert column['ordinal'] == i and column[transform['id']]['invalidCount'] == 0
+        target = dict(ctx['targetProfile'], nonNullCount=column['nonNullCount'])
+        unit = pin['unitProfileRef']
+        profile = dict(unit, schemaHash=unit['schemaHash'][7:], profileDigest=pin['profileHash'][7:])
+        ctx.update(profile=profile, targetProfile=target, targetContextDigest=v2.H(target)[7:])
+        binding = dict(analysisId=gw.BATCH, unitProfileRef=unit, schemaHash=profile['schemaHash'])
+        assert table_arguments(ASSESS, args, ctx, binding, csv_reader_proofs=True) == v2.H(args)[7:]
+
+
+@pytest.mark.parametrize('length', [None, '1', '0001', '65535'])
+def test_reader_exact_length(typed_routes, length):
+    _, cap, old, _ = PRIVATE_CSV_CASES[0]
+    new = dict(old, readerProofsContract=VECTOR['transport']['contract'])
+    args, ctx = reader_case()
+    for key, capability, payload, options in [
+            ('create', cap, new, dict(source=None)),
+            ('discovery-assess', 'ouf.' + ASSESS, args, dict(context=ctx))]:
+        with pytest.raises(Denied, match='400'):
+            delegated(typed_routes['row-model-' + key], capability, payload, length=length, **options)
+
+
+@pytest.mark.parametrize('offset', [None, -1, 0, 1])
+def test_reader_worker_framing(offset):
+    from email.message import Message
+    from io import BytesIO
+    from types import SimpleNamespace
+    from tools.analysis_batch_service import BASE, Handler
+
+    args, ctx = reader_case()
+    raw = wire(dict(operation=ASSESS, arguments=args, tableContext=ctx))
+    handler = Handler.__new__(Handler)
+    handler.path = BASE + 'dispatch'
+    handler.headers = Message()
+    handler.headers['Content-Type'] = 'application/json'
+    if offset is not None:
+        handler.headers['Content-Length'] = str(len(raw) + offset)
+    handler.connection = SimpleNamespace(getpeercert=lambda **kw: b'peer')
+    handler.server = SimpleNamespace(data=None, pins={digest(b'peer'): 'mcp'},
+                                     api=SimpleNamespace(config=SimpleNamespace(csv_reader_proofs=True)))
+    handler.rfile = BytesIO(raw)
+    result = []
+    handler.reject = lambda _, error: result.append(error.status)
+    def admit(_, body, *rest):
+        try:
+            parse(body)
+        except BatchDenied as error:
+            result.append(error.status)
+        else:
+            result.append(200)
+    handler.run_action = admit
+    handler.do_POST()
+    assert result == [200 if offset == 0 else 400]
+
+
+def reader_strings(value, path=()):
+    if isinstance(value, str):
+        yield path, value
+    elif isinstance(value, (list, dict)):
+        for k, v in (enumerate(value) if isinstance(value, list) else value.items()):
+            yield from reader_strings(v, path + (k,))
+
+
+def test_reader_create_strings(typed_routes):
+    from tools.release_family_row_model import private_arguments
+    route = typed_routes['row-model-create']
+    _, cap, old, _ = PRIVATE_CSV_CASES[0]
+    original = dict(old, readerProofsContract=VECTOR['transport']['contract'])
+    validator = Draft7Validator(private_arguments('create', csv_reader_create=True)['Arguments'])
+    for path, value in reader_strings(original):
+        for new in (value + '\n', value + '\x00', value + '\x7f', value + '\x85',
+                    '', value[:-1], value, value + 'x', 'invalid-byte-marker'):
+            args = copy.deepcopy(original)
+            node = args
+            for key in path[:-1]:
+                node = node[key]
+            node[path[-1]] = new
+            if new == 'invalid-byte-marker':
+                raw = wire(dict(Arguments=args)).replace(b'invalid-byte-marker', b'\xff')
+                with pytest.raises(BatchDenied):
+                    parse(raw)
+                with pytest.raises(Denied, match='400'):
+                    delegated(route, cap, original, source=None, raw=raw)
+                continue
+            assert validator.is_valid(args) == (new == value)
+            if new == value:
+                delegated(route, cap, args, source=None)
+            else:
+                with pytest.raises(Denied, match='400'):
+                    delegated(route, cap, args, source=None)
+
+
+def test_reader_string_parity(typed_routes):
+    binding = dict(analysisId=gw.BATCH, unitProfileRef=UNIT, schemaHash=PROFILE['schemaHash'])
+    route = typed_routes['row-model-discovery-assess']
+    for candidate in (ARGS['candidate'], dict(requestId=gw.uid(), candidateId=gw.uid())):
+        args, ctx = reader_case()
+        args['candidate'] = candidate
+        original = [args, ctx]
+        for path, value in reader_strings(original):
+            if candidate != ARGS['candidate'] and 'candidate' not in path:
+                continue
+            broken = copy.deepcopy(original)
+            node = broken
+            for key in path[:-1]:
+                node = node[key]
+            node[path[-1]] = 'invalid-byte-marker'
+            invalid = wire(dict(Arguments=broken[0], TableContext=broken[1])).replace(b'invalid-byte-marker', b'\xff')
+            with pytest.raises(BatchDenied):
+                parse(invalid)
+            with pytest.raises(Denied, match='400'):
+                delegated(route, 'ouf.' + ASSESS, args, context=ctx, raw=invalid)
+            free = path[-1] in ('subjectRef', 'rowClassRef', 0)
+            limit = 2048 if free else len(value)
+            for new in (value + '\n', value + '\x00', value + '\x7f', value + '\x85',
+                        '', 'x', 'a' * (limit - 1), '\U0001f600' * limit, 'a' * (limit + 1), value):
+                pair = copy.deepcopy(original)
+                node = pair
+                for k in path[:-1]:
+                    node = node[k]
+                node[path[-1]] = new
+                a, c = pair
+                if path[-1] == 'subjectRef':
+                    a['target']['subjectRef'] = c['targetProfile']['subjectRef'] = new
+                if path[-1] != 'targetContextDigest':
+                    c['targetContextDigest'] = v2.H(c['targetProfile'])[7:]
+                expected = new == value or (free and new in ('x', 'a' * (limit - 1), '\U0001f600' * limit))
+                try:
+                    table_arguments(ASSESS, a, c, binding, csv_reader_proofs=True)
+                    worker = True
+                except BatchDenied:
+                    worker = False
+                try:
+                    delegated(route, 'ouf.' + ASSESS, a, context=c)
+                    interactive = True
+                except Denied:
+                    interactive = False
+                assert worker == interactive == expected, (path, repr(new)[:30])
+
+
+def test_reader_schema_drift(tmp_path, monkeypatch):
+    original = Path.read_bytes
+
+    def relaxed(path):
+        data = original(path)
+        if path.name == 'semantic-table-assess-v2.json':
+            schema = json.loads(data)
+            schema['properties']['TableContext']['properties']['targetProfile']['additionalProperties'] = True
+            return wire(schema)
+        return data
+
+    monkeypatch.setattr(Path, 'read_bytes', relaxed)
+    gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
+                include_row_model=True, include_row_model_v2=True, csv_reader_proofs=True)
+    frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
+    assert digest((tmp_path / 'bundle.json').read_bytes()) != frozen['bundles']['enabled']['bundleSha256']
+
+
+def test_reader_frozen_inputs(typed_routes):
+    from tools.release_family_row_model import reader_schema_hashes
+    root = PROOFS.parents[1]
+    frozen = json.loads((root / 'evidence/csv-reader-proofs-v1.json').read_bytes())
+    assert reader_schema_hashes() == frozen['schemasLF']
+    labels = typed_routes['row-model-discovery-assess']['labels']
+    for path, expected in frozen['schemasLF'].items():
+        assert labels['ouf-schema-' + Path(path).stem] == expected
+    for path, expected in frozen['vectors'].items():
+        assert digest((root / path).read_bytes()) == expected, path
+    for path, expected in frozen['authorityInputsLF'].items():
+        assert digest((root / path).read_bytes().replace(b'\r\n', b'\n')) == expected, path

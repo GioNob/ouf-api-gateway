@@ -416,7 +416,8 @@ class BatchMandates:
         args, context = request['arguments'], request.get('tableContext')
         if table:
             require(op.scope in binding['scope'], 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
-            fingerprint = table_arguments(name, args, context, binding)
+            fingerprint = table_arguments(name, args, context, binding,
+                                          csv_reader_proofs=getattr(self.config, 'csv_reader_proofs', False))
         else:
             fingerprint = arguments(name, args)
         bound = dict(operation=name, argumentsHash=fingerprint, attemptId=request['attemptId'])
