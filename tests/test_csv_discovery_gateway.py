@@ -342,6 +342,8 @@ def service(route, caller, scope, body=None, *, source=SOURCE['sourceId'], token
 
 PIN_READ = 'ouf.onboarding.row-model.pin.read'
 SELECTORS = '?profileId=' + UNIT['profileId'] + '&profileVersion=' + str(UNIT['profileVersion'])
+PIN_QUERY = (SELECTORS + '&practiceRef=' + gw.uid() + '&batchId=' + gw.BATCH
+             + '&analysisId=' + gw.uid() + '&expectedRevision=0')
 
 
 @pytest.mark.parametrize('action', ['pin', 'source'])
@@ -1061,6 +1063,88 @@ def typed_routes(tmp_path_factory):
     for key in ('resourcesSha256', 'retiredSha256', 'bundleSha256'):
         assert manifest[key] == frozen['bundles']['enabled'][key]
     return gw.resolve_routes(directory, args, v2=True, exchange=False)
+
+
+def test_reader_disabled_bytes(tmp_path):
+    gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
+                include_row_model=True, include_row_model_v2=True, csv_reader_proofs=False)
+    raw = (tmp_path / 'bundle.json').read_bytes()
+    # Frozen before adding readiness routes and the R1 query.
+    assert digest(raw) == '2ce1718658510fe83d40818693d1baa6ea06eeaeba8a8a33342a4377c04134d4'
+
+
+@pytest.mark.parametrize('caller', ['mcp', 'semantic'])
+def test_reader_pin_query(typed_routes, caller):
+    route = copy.deepcopy(typed_routes['row-model-pin'])
+    route['plugins']['serverless-post-function']['functions'].pop()  # owner response
+    headers = {}
+    if caller == 'mcp':
+        headers['X-OUF-Delegation'] = proof(dict(human(), tenant_id=TENANT, scope=PIN_READ))
+
+    def get(query):
+        return service(route, caller, PIN_READ, uri=route['uri'] + query, headers=headers, source=None)
+
+    if caller == 'mcp':
+        with pytest.raises(Denied, match='400'):
+            service(route, caller, PIN_READ, uri=route['uri'] + SELECTORS, source=None)
+    parts = PIN_QUERY[1:].split('&')
+    for i, part in enumerate(parts):
+        for bad in (parts[:i] + parts[i+1:], parts + [part]):
+            with pytest.raises(Denied, match='400'):
+                get('?' + '&'.join(bad))
+    for bad in ('', SELECTORS, PIN_QUERY + '&x=1', PIN_QUERY + '1', PIN_QUERY[:-1] + '2147483648',
+                PIN_QUERY.replace('batchId=', 'batchId=A'), PIN_QUERY.replace('practiceRef=', 'practiceRef=X'),
+                PIN_QUERY.replace('analysisId=', 'analysisId=%'), '?' + '&'.join(reversed(parts))):
+        with pytest.raises(Denied, match='400'):
+            get(bad)
+    for query in (PIN_QUERY, PIN_QUERY[:-1] + '2147483647'):
+        sent = get(query)
+        if caller == 'mcp':
+            receipt = verify_binding(sent.headers[b'x-ouf-source-api-receipt'].decode(), gw.OWNER_KEY.encode(),
+                                     'ouf-source-api-owner-v1', 'invalid')
+            assert receipt['path'] == route['uri'] + query
+        else:
+            assert sent.headers.keys() == {b'authorization'}
+
+
+def test_reader_heads(typed_routes):
+    probes = {r['uri']: r for r in typed_routes.values() if 'HEAD' in r.get('methods', [])
+              and r['id'].startswith('row-model-')}
+    cases = {'pin': ('semantic', 'PIN'), 'csv-evidence': ('semantic', 'EVIDENCE'),
+             'attest': ('semantic', 'ATTEST'), 'catalog': ('onboarding', 'CATALOG_UNAVAILABLE'),
+             'assess': ('onboarding', 'SOURCE_UNAVAILABLE')}
+    assert set(probes) == {typed_routes['row-model-' + a]['uri'] for a in cases}
+    for action, (caller, cause) in cases.items():
+        base = typed_routes['row-model-' + action]
+        route = probes[base['uri']]
+        scope = 'ouf.semantic.row-model.read' if caller == 'onboarding' else base['labels']['ouf-capability']
+        assert route['methods'] == ['HEAD']
+        assert route['plugins']['proxy-rewrite'] == {'uri': base['uri']}
+        assert route['labels']['ouf-caller'] == base['labels']['ouf-caller']
+        assert route['host'] == base['host'] and route['upstream'] == base['upstream']
+        assert route['plugins']['openid-connect']['required_scopes'] == [scope]
+        assert route['plugins']['client-control'] == base['plugins']['client-control']
+        assert route['plugins']['limit-count']['key'] == base['plugins']['limit-count']['key']
+        assert route['plugins']['response-rewrite']['headers']['set']['Cache-Control'] == 'no-store'
+        ready = {'OUF-Ready-Scope': 'sha256:' + 'a'*64, 'OUF-Ready-Cause': cause}
+
+        def head(who=caller, permission=scope, headers=ready, **kw):
+            return service(route, who, permission, headers=headers, source=None, **kw)
+
+        sent = head(headers={**ready, 'X-OUF-Source-Api-Receipt': 'forged'})
+        assert not sent.body and sent.headers.keys() == {b'authorization', b'ouf-ready-scope', b'ouf-ready-cause'}
+        assert sent.headers[b'ouf-ready-cause'] == cause.encode()
+        assert sent.headers[b'ouf-ready-scope'] == ready['OUF-Ready-Scope'].encode()
+        if action == 'catalog':
+            head(headers={**ready, 'OUF-Ready-Cause': 'SOURCE_UNAVAILABLE'})
+        for kw in (dict(mtls=False), dict(certificate='ingestion'), dict(who='ingestion'),
+                   dict(permission=scope + '.extra'), dict(uri=route['uri'] + '?x=1'), dict(raw=b'x'),
+                   dict(headers={}), dict(headers={**ready, 'Idempotency-Key': 'x'}),
+                   dict(headers={**ready, 'OUF-Ready-Scope': 'sha256:' + 'A'*64}),
+                   dict(headers={**ready, 'OUF-Ready-Cause': [cause, cause]}),
+                   dict(headers={**ready, 'OUF-Ready-Cause': 'OTHER'})):
+            with pytest.raises(Denied):
+                head(**kw)
 
 
 def reader_case(index=0):

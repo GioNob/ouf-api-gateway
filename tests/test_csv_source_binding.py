@@ -535,11 +535,11 @@ def test_reader_response_limit(typed_routes, action, caller, limit):
     headers = {}
     if caller == 'mcp':
         headers['X-OUF-Delegation'] = proof(dict(human(), tenant_id=draft.TENANT, scope=draft.PIN_READ))
-    engine = draft.service(route, caller, draft.PIN_READ, source=None, headers=headers,
-                           uri=route['uri'] + draft.SELECTORS)
+    target = route['uri'] + (draft.PIN_QUERY if action == 'pin' else draft.SELECTORS)
+    engine = draft.service(route, caller, draft.PIN_READ, source=None, headers=headers, uri=target)
     with pytest.raises(Denied):
         draft.service(route, caller, draft.PIN_READ, source=None, headers={**headers, HEADER: 'forged'},
-                      uri=route['uri'] + draft.SELECTORS)
+                      uri=target)
     lua = engine.lua
     guard = lua.execute(response.encode())
     ngx = lua.globals()[b'ngx']

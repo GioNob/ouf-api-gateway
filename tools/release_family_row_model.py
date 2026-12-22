@@ -485,13 +485,13 @@ def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False):
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
-def source_guard(name, *, v2=True, csv_local_key=False):
+def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False):
     files = ['delegation.lua']
     if v2:
         files.append('source_branch.lua')
     if name != 'admit_csv_lot.lua':
         files.append('source_api_json.lua')
-    return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key)
+    return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key, csv_reader_proofs=csv_reader_proofs)
 
 
 def workload_bindings(installation, v2, exchange):
@@ -567,6 +567,24 @@ def reader_response_schema(action):
     return {'oneOf': [source, closed(contract=contract, source=source, readerProofs=transport)]}
 
 
+READER_PROBES = {'pin', 'csv-evidence', 'attest', 'catalog', 'assess'}
+
+
+def reader_probe(route, guard):
+    # Keep the private host, workload pins, quota key and HTTPS proxy of the operation.
+    probe = copy.deepcopy(route)
+    probe['name'] += '-ready'
+    probe['methods'] = ['HEAD']
+    plugins = probe['plugins']
+    plugins.pop('request-validation', None)
+    labels = probe['labels']
+    if labels['ouf-action'] == 'assess':
+        labels['ouf-capability'] = SERVICES['catalog'][2]
+        plugins['openid-connect']['required_scopes'] = [labels['ouf-capability']]
+    plugins['serverless-post-function']['functions'] = [guard]
+    return {'kind': 'routes', 'id': probe['name'], 'body': probe}
+
+
 def reader_response_guard(route):
     plugins = route['plugins']
     route['labels']['ouf-owner-response-limit'] = str(2 * 1024 * 1024)
@@ -628,6 +646,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
         legacy = review['plugins']['request-validation']['body_schema']['properties']['Arguments']
         arguments['managed-review-prepare'] = managed_arguments(legacy)
     guard = source_guard('admit_row_model_service.lua', v2=v2)
+    if csv_reader_proofs:
+        reader_guard = source_guard('admit_row_model_service.lua', csv_reader_proofs=True)
     for action in (*arguments, *SERVICES, *extra):
         route_id = 'row-model-' + action
         if action in PRIVATE_EXECUTE or route_id == MANAGED_REVIEW:
@@ -745,7 +765,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                                             'udp-onboarding-install'):
                 functions.append(source_guard('admit_row_model_service.lua', csv_local_key=True))
             else:
-                functions.append(guard)
+                functions.append(reader_guard if csv_reader_proofs and action == 'pin' else guard)
             if action in ('pin', 'source'):
                 # Use the same delegation and owner MAC domains as the private POSTs.
                 template = templates['mcp-source-api-read']['labels']
@@ -786,14 +806,16 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
         if csv_reader_proofs and action == 'discovery-assess':
             for path, digest in reader_schema_hashes().items():
                 route['labels']['ouf-schema-' + Path(path).stem] = digest
-        if action in schemas:
-            pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua'))
-        if csv_reader_proofs and action in ('pin', 'source'):
-            reader_response_guard(route)
         upstream = route['upstream']
         host = installation('services.bindings.' + backend)
         upstream.update(scheme='https', retries=0, pass_host='rewrite', upstream_host=host,
                         nodes=[{'host': host, 'port': installation('services.ports.' + backend), 'weight': 1}])
+        if csv_reader_proofs and action in READER_PROBES:
+            yield reader_probe(route, reader_guard)
+        if action in schemas:
+            pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua'))
+        if csv_reader_proofs and action in ('pin', 'source'):
+            reader_response_guard(route)
         yield {'kind': 'routes', 'id': route_id, 'body': route}
 
 

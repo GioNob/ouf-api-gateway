@@ -22,7 +22,12 @@ if type(claims) ~= 'table'
     or type(claims.exp) ~= 'number' or claims.exp <= ngx.time() then return fail(403) end
 local headers, err = ngx.req.get_headers(0)
 local method = ngx.req.get_method()
+-- BEGIN READER_PROOFS
+if err or method ~= route.methods[1] or (method ~= 'GET' and method ~= 'HEAD')
+--[[ LEGACY
 if err or method ~= route.methods[1] or (method ~= 'GET' and method ~= 'POST')
+--]]
+-- END READER_PROOFS
     or headers.expect or headers['transfer-encoding'] or headers['content-encoding']
     or type(headers.authorization) ~= 'string' then return fail(400) end
 if human then
@@ -69,6 +74,17 @@ else
     elseif client ~= labels['ouf-' .. caller .. '-workload'] then return fail(403) end
 end
 
+-- BEGIN READER_PROOFS
+if method == 'HEAD' then
+    local scope, cause = headers['ouf-ready-scope'], headers['ouf-ready-cause']
+    local causes = {pin='PIN', ['csv-evidence']='EVIDENCE', attest='ATTEST',
+                    catalog='CATALOG_UNAVAILABLE', assess='SOURCE_UNAVAILABLE'}
+    if ngx.var.request_uri ~= route.uri or headers['idempotency-key']
+        or not text(scope) or #scope ~= 71 or not scope:match('^sha256:[0-9a-f]+$')
+        or not text(cause) or (cause ~= causes[action]
+            and not (action == 'catalog' and cause == 'SOURCE_UNAVAILABLE')) then return fail(400) end
+end
+-- END READER_PROOFS
 if action == 'publication-active' or action == 'handoff-read' then
     -- Compare the raw target too. Reject aliases, extra segments and query overrides.
     if not ngx.re.find(ngx.var.request_uri, route.vars[1][3], 'j')
@@ -82,7 +98,12 @@ if action == 'publication-active' or action == 'handoff-read' then
         and claims.source_id ~= ngx.var.request_uri:match('/([^/]+)/active$') then return fail(403) end
 elseif method == 'GET' and action ~= 'catalog' then
     if ngx.var.request_uri:match('^([^?]+)%?') ~= route.uri then return fail(400) end
+-- BEGIN READER_PROOFS
+    local args, truncated = ngx.req.get_uri_args(6)
+--[[ LEGACY
     local args, truncated = ngx.req.get_uri_args(5)
+--]]
+-- END READER_PROOFS
     if truncated then return fail(400) end
     local feed = action == 'handoff-outcomes'
     local raw_query = ngx.var.request_uri:match('%?(.+)$')
@@ -100,12 +121,33 @@ elseif method == 'GET' and action ~= 'catalog' then
         if not text(args.ref) or not args.ref:match('^object://[a-z0-9._/%-]+$') then return fail(400) end
     end
     if action == 'pin' or action == 'source' then
+-- BEGIN READER_PROOFS
+        local function uuid(value)
+            return text(value) and #value == 36
+                and ngx.re.find(value, [[^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$]], 'jo')
+        end
+        local revision = args.expectedRevision
+        if not uuid(args.profileId) or not uuid(args.practiceRef) or not uuid(args.analysisId)
+            or not text(args.profileVersion) or not args.profileVersion:match('^[1-9]%d*$')
+            or tonumber(args.profileVersion) > 2147483647
+            or not text(args.batchId) or #args.batchId ~= 64 or args.batchId:find('[^0-9a-f]')
+            or not text(revision) or (revision ~= '0' and not revision:match('^[1-9]%d*$'))
+            or tonumber(revision) > 2147483647 then return fail(400) end
+        required = {profileId=true, profileVersion=true, practiceRef=true, batchId=true,
+                    analysisId=true, expectedRevision=true}
+        local target = 'profileId=' .. args.profileId .. '&profileVersion=' .. args.profileVersion
+            .. '&practiceRef=' .. args.practiceRef .. '&batchId=' .. args.batchId
+            .. '&analysisId=' .. args.analysisId .. '&expectedRevision=' .. revision
+        if raw_query ~= target then return fail(400) end
+--[[ LEGACY
         required = {profileId=true, profileVersion=true}
         if not text(args.profileId) or not text(args.profileVersion)
             or not ngx.re.find(args.profileId, [[^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$]], 'jo')
             or not args.profileVersion:match('^[1-9]%d*$') or tonumber(args.profileVersion) > 2147483647
             or raw_query ~= 'profileId=' .. args.profileId .. '&profileVersion=' .. args.profileVersion
             then return fail(400) end
+--]]
+-- END READER_PROOFS
         -- The header allowlist below removes both caller-supplied proofs and receipts.
         if (claims.azp or claims.client_id) == labels['ouf-mcp-workload'] then
             ctx.ouf_get_delegation = headers['x-ouf-delegation']
@@ -484,6 +526,9 @@ for name in pairs(headers) do
     local session = human and (name == 'cookie' or name == 'x-xsrf-token' or name == 'origin')
 -- BEGIN CSV
     local common = name == 'accept' or name == 'x-correlation-id'
+-- BEGIN READER_PROOFS
+    if method == 'HEAD' and (name == 'ouf-ready-scope' or name == 'ouf-ready-cause') then common = true end
+-- END READER_PROOFS
     local json_header = name == 'content-type' and method == 'POST' and action ~= 'catalog'
     if not session and not common and name ~= 'host' and name ~= 'content-length' and not json_header and name ~= 'authorization'
 --[[ LEGACY

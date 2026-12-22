@@ -80,7 +80,7 @@ Onboarding resolves that pair to the authorized practice, then matches the
 persisted revision by the same key and H(proposal arguments). The API branch
 keeps the original rights and result ceilings of 1 MiB and 64 KiB respectively.
 
-Both GETs require the exact query `profileId=<lowercase UUID>&profileVersion=<positive int32>`
+By default both GETs require the exact query `profileId=<lowercase UUID>&profileVersion=<positive int32>`
 in that order, with no escapes, duplicate parameters or leading zeroes. Semantic
 can read only the technical pin. MCP supplies `X-OUF-Delegation` for both reads.
 The Gateway verifies the HUMAN proof for the tenant and pin scope, strips
@@ -472,6 +472,33 @@ cohort. The CLI has no effect on a running installation.
 | Neither | Closed | Closed to typed assess, historical GET rules |
 | `--csv-reader-proofs` | Explicit `readerProofsContract=ouf.csv-reader-proofs.v1` | Enabled |
 | `--csv-reader-drain` | Closed, including typed create replays | Enabled |
+
+In enabled and drain modes, GET `/source` keeps the two default selectors.
+GET `/pin` requires exactly this order for MCP and Semantic:
+`profileId=...&profileVersion=...&practiceRef=...&batchId=...&analysisId=...&expectedRevision=...`.
+Profile, practice and R1 analysis identifiers are canonical lowercase UUIDs.
+The batch is the 64 lowercase hex digits of the discovery analysis identifier.
+Version and revision use canonical decimal int32 values, positive for version
+and nonnegative for revision. Invalid queries return 400 before signing.
+The MCP receipt covers the complete raw target.
+
+Both modes also forward these private HEAD requests over the same authenticated
+routes with the same workload certificate checks, limits and HTTPS upstreams.
+
+| Owner | Path | OUF-Ready-Cause | Required scope |
+| --- | --- | --- | --- |
+| Onboarding | `/pin` | `PIN` | `ouf.onboarding.row-model.pin.read` |
+| Onboarding | `/csv-evidence` | `EVIDENCE` | `ouf.onboarding.row-model.evidence.read` |
+| Onboarding | `/attest` | `ATTEST` | `ouf.onboarding.row-model.attest` |
+| Semantic | `/catalog` | `CATALOG_UNAVAILABLE` or `SOURCE_UNAVAILABLE` | `ouf.semantic.row-model.read` |
+| Semantic | `/assess` | `SOURCE_UNAVAILABLE` | `ouf.semantic.row-model.read` |
+
+Each probe carries one cause and one `OUF-Ready-Scope` (`sha256:` followed by
+64 lowercase hex digits), without query, body or idempotency key. The proxy
+preserves HEAD and returns headers only with `Cache-Control: no-store`.
+The caller accepts only 204 with matching scope and cause, `OUF-Ready-Profile`
+equal to `ouf.csv-reader-proofs.v1` and a positive int64 `OUF-Ready-Epoch`.
+Execution still requires current authority.
 
 Set the batch listener boolean `csvReaderProofsEnabled` only with
 `rowModelEnabled` and `rowModelV2Enabled`. Retain the listener during drain.
