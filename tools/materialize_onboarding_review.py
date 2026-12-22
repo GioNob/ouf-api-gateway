@@ -38,6 +38,7 @@ def review_schema(mode):
 
 def review_page(picker, flow):
     capability, read_timeout = {
+        'updates': ('ouf.updates.read', 10),
         'onboarding': ('ouf.onboarding.configuration.write', 60),
         'semantic': ('ouf.semantic.review', 10),
         # An owner THS decision can perform two sequential 15s Ingestion calls.

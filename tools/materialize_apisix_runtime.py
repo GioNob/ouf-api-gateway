@@ -50,7 +50,10 @@ def trusted_pre_function(headers):
     )
 
 
-def trusted_post_function(allowed_actors):
+def trusted_post_function(allowed_actors, *, updates=False):
+    scopes = "tostring(claims['scope'])"
+    if updates:
+        scopes = "ctx and ctx.ouf_mcp_scopes or " + scopes
     allowed = ",".join(f"[{lua_quote(a)}]=true" for a in allowed_actors)
     return (
         "return function(conf, ctx) "
@@ -82,7 +85,7 @@ def trusted_post_function(allowed_actors):
         "ngx.req.set_header('X-OUF-Authentication-Context-Ref',tostring(claims['acr'])); "
         "ngx.req.set_header('X-OUF-Token-Issuer',tostring(claims['iss'])); "
         "ngx.req.set_header('X-OUF-Token-Audience',tostring(aud)); "
-        "ngx.req.set_header('X-OUF-Granted-Scopes',tostring(claims['scope'])); "
+        f"ngx.req.set_header('X-OUF-Granted-Scopes',{scopes}); "
         "ngx.req.clear_header('Authorization'); "
         "end"
     )
@@ -191,7 +194,7 @@ def materialize_mcp_route(route, installation, oidc_secret_ref):
         },
         "serverless-post-function": {
             "phase": "access",
-            "functions": [trusted_post_function(allowed_actors)],
+            "functions": [trusted_post_function(allowed_actors, updates=bool(installation.get("updates")))],
         },
     }
 

@@ -32,7 +32,7 @@ def operational_source(with_receipt):
 
 def function(kind, installation, key_env, owner_key_env=None, operational_binding=None, *,
              use_route_labels=False, ths_link=None, issue_handoff=False, discovery_mode=None, read_mode=None,
-             spatial_review=False):
+             spatial_review=False, update_binding=None):
     if use_route_labels and kind not in ('issue_delegation', 'execute_semantic_proposals', 'execute_source_revision', 'execute_managed_file',
                                          'execute_managed_file_retained', 'execute_semantic_discovery', 'execute_discovery_adopt',
                                          'execute_semantic_read', 'execute_managed_upload', 'execute_permissions',
@@ -115,6 +115,9 @@ def function(kind, installation, key_env, owner_key_env=None, operational_bindin
         raise ValueError('invalid function')
     template = 'execute_semantic_proposals' if kind == 'execute_discovery_adopt' else kind
     source = (ROOT / (template + '.lua')).read_text()
+    if kind == 'issue_delegation':
+        projection = (ROOT / 'update_scopes.lua').read_text() if installation.get('updates') else ''
+        source = source.replace('-- MATERIALIZE ADMIN NOTICE SCOPES\n', projection)
     if kind == 'execute_semantic_read':
         from tools.mcp_dispatch_contract import SEARCH_SCOPE, capability_contracts
         source = source.replace('USE_CAPTURED_READ_BODY', 'false' if read_mode == 'get' else 'READ_MODE')
@@ -144,6 +147,18 @@ def function(kind, installation, key_env, owner_key_env=None, operational_bindin
         source = source.replace('-- MATERIALIZE SPATIAL REVIEW\n', spatial_guard)
         file_binding = 'local binding = ths_link'
         receipt_capability = 'e.CapabilityID'
+        if update_binding:
+            from tools.mcp_dispatch_contract import capability_contracts
+            cap = update_binding
+            if not cap.startswith("ouf.operations.updates.") or ths_link or issue_handoff:
+                raise ValueError("invalid updates binding")
+            contract = capability_contracts()[cap]
+            path = "/api/internal/v1/onboarding/updates/" + cap.split("updates.")[1].replace(".", "-")
+            settings = dict(capability=cap, binding=contract["gatewayBindingRef"], path=path,
+                            operation=contract["operationClass"], scope=contract["requiredScope"])
+            file_binding = ("local binding = {" + ", ".join(f"{k}={json.dumps(v)}" for k,v in settings.items())
+                            + "}\n" + (ROOT / "updates_guard.lua").read_text())
+            receipt_capability = "binding.scope"
         if issue_handoff:
             from tools.mcp_dispatch_contract import picker_contract
             contract = picker_contract('mcp-managed-file-handoff-issue')

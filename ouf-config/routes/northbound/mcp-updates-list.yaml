@@ -1,0 +1,16 @@
+apiVersion: ouf.trieste.it/v1
+kind: RouteBinding
+metadata: {id: mcp-updates-list, version: 1.0.0, status: INACTIVE}
+spec:
+  direction: northbound
+  exposure: internal
+  capabilityRef: ouf.operations.updates.list@1.0.0
+  sourceRef: r2b-onboarding@1.0.0
+  match: {method: POST, path: /internal/capabilities/v1/execute/ouf.operations.updates.list}
+  backendBinding: {service: ouf-onboarding, port: 8080, path: /api/internal/v1/onboarding/updates/list}
+  policy:
+    identity: M2M
+    allowedServiceIdentities: [installation://iam.workloadClients.mcpServer]
+    allowedActorTypes: [HUMAN]
+    maxRequestBytes: 65536
+    timeoutSeconds: 3

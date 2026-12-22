@@ -13,11 +13,13 @@ import org.springframework.web.server.ResponseStatusException;
 /** Reads the existing Gateway-owned incident store. Creates no store and owns no domain data. */
 @RestController
 public class GatewaySummary {
-  private static final Set<String> REQUIRED_COLLECTORS=Set.of("APISIX","ETCD");
+  private final Set<String> requiredCollectors;
   private final Path database;
   private final long maxEvidenceAgeSeconds;
 
   public GatewaySummary(Environment env){
+    requiredCollectors="true".equals(env.getProperty("UPDATE_INCIDENT_COLLECTOR_ENABLED"))
+        ? Set.of("APISIX","ETCD","UPDATES") : Set.of("APISIX","ETCD");
     database=Path.of(env.getRequiredProperty("ouf.summary.database-file")).toAbsolutePath();
     try{maxEvidenceAgeSeconds=Long.parseLong(env.getRequiredProperty("ouf.summary.max-evidence-age-seconds"));}
     catch(RuntimeException e){throw new IllegalArgumentException("invalid ouf.summary.max-evidence-age-seconds",e);}
@@ -90,7 +92,7 @@ public class GatewaySummary {
       // A pre-collector store is valid historical evidence but cannot prove current health.
       return false;
     }
-    for(String source:REQUIRED_COLLECTORS){
+    for(String source:requiredCollectors){
       Instant at=observed.get(source);
       if(at==null||at.isAfter(now.plusSeconds(5))||Duration.between(at,now).getSeconds()>maxEvidenceAgeSeconds)return false;
     }

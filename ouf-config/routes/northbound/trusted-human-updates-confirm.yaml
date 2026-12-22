@@ -1,0 +1,15 @@
+apiVersion: ouf.trieste.it/v1
+kind: RouteBinding
+metadata: {id: trusted-human-updates-confirm, version: 1.0.0, status: INACTIVE}
+spec:
+  direction: northbound
+  exposure: public
+  capabilityRef: ouf.updates.confirm@1.0.0
+  sourceRef: r2b-onboarding@1.0.0
+  match: {method: POST, path: /trusted-human/updates/*}
+  backendBinding: {service: ouf-onboarding, port: 8080, path: /trusted-human/updates/*}
+  policy:
+    identity: OIDC
+    allowedActorTypes: [HUMAN]
+    maxRequestBytes: 65536
+    timeoutSeconds: 3

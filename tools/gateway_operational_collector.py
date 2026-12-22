@@ -8,6 +8,7 @@ are never persisted in the operational incident store.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -212,7 +213,14 @@ def _epoch(value) -> bool:
 
 
 def read_authority_status(path: Path, *, owner: tuple[int, int] = (0, 0)) -> dict:
-    """Read the renewal job status with root custody and an exact closed schema."""
+    value = _read_status(path, owner, AUTHORITY_STATUS_LIMIT)
+    def require(condition):
+        if not condition:
+            raise AuthorityStatusUnavailable("AUTHORITY_MANDATE_STATUS_UNREADABLE")
+    return _validate_authority(value, require)
+
+
+def _read_status(path, owner, limit):
     unreadable = "AUTHORITY_MANDATE_STATUS_UNREADABLE"
 
     def require(condition):
@@ -220,7 +228,7 @@ def read_authority_status(path: Path, *, owner: tuple[int, int] = (0, 0)) -> dic
             raise AuthorityStatusUnavailable(unreadable)
 
     path = Path(path)
-    require(path.is_absolute() and ".." not in path.parts)
+    require(hasattr(os, "O_NOFOLLOW") and path.is_absolute() and ".." not in path.parts)
     try:
         for parent in path.parents:
             info = parent.lstat()
@@ -233,8 +241,8 @@ def read_authority_status(path: Path, *, owner: tuple[int, int] = (0, 0)) -> dic
             info = os.fstat(fd)
             require(stat.S_ISREG(info.st_mode) and (info.st_uid, info.st_gid) == owner
                     and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1
-                    and 0 < info.st_size <= AUTHORITY_STATUS_LIMIT)
-            raw = os.read(fd, AUTHORITY_STATUS_LIMIT + 1)
+                    and 0 < info.st_size <= limit)
+            raw = os.read(fd, limit + 1)
             require(len(raw) == info.st_size)
         finally:
             os.close(fd)
@@ -253,6 +261,10 @@ def read_authority_status(path: Path, *, owner: tuple[int, int] = (0, 0)) -> dic
                            parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
     except (ValueError, UnicodeError, RecursionError):
         raise AuthorityStatusUnavailable(unreadable) from None
+    return value
+
+
+def _validate_authority(value, require):
     require(type(value) is dict and set(value) == AUTHORITY_STATUS_FIELDS
             and value["schema"] == AUTHORITY_STATUS_SCHEMA and _epoch(value["checkedAt"])
             and value["outcome"] in ("NOOP", "RENEWED", "BLOCKED")
@@ -317,6 +329,56 @@ def authority_mandates_probe(args, *, now: float | None = None, owner: tuple[int
         store.close()
 
 
+def update_changes(status, tenant, installation, now, max_age):
+    """Closed operational projection, distinct from the private notice contract."""
+    def require(ok):
+        if not ok:
+            raise ValueError("UPDATE_STATUS_INVALID")
+
+    require(type(max_age) is int and max_age > 0)
+    require(type(status) is dict and set(status) == {
+        "schema", "generation", "tenantId", "installationRef", "checkedAt", "complete", "items"})
+    require(status["schema"] == "ouf.update-incident-status.v1" and status["complete"] is True
+            and tenant and installation and status["tenantId"] == tenant
+            and status["installationRef"] == installation
+            and type(status["generation"]) is int and 0 < status["generation"] < 2**63
+            and type(status["checkedAt"]) is int and 0 <= now - status["checkedAt"] <= max_age
+            and type(status["items"]) is list and len(status["items"]) <= 5000)
+    seen, changes = set(), []
+    for row in status["items"]:
+        require(type(row) is dict and set(row) == {"dedupKey", "severity", "firstSeenAt", "treatmentVerified"})
+        severity, first, key = row["severity"], row["firstSeenAt"], row["dedupKey"]
+        require(severity in ("LOW", "MEDIUM", "HIGH", "CRITICAL") and type(first) is int
+                and 0 < first <= status["checkedAt"] and type(row["treatmentVerified"]) is bool
+                and isinstance(key, str) and re.fullmatch(r"[a-zA-Z0-9._:-]{1,256}", key) and key not in seen)
+        seen.add(key)
+        digest = hashlib.sha256(json.dumps([tenant, installation, key]).encode()).hexdigest()
+        if severity in ("HIGH", "CRITICAL") or row["treatmentVerified"]:
+            due = first + (86400 if severity == "CRITICAL" else 7 * 86400)
+            changes.append(("updates:" + digest, severity, row["treatmentVerified"], now >= due))
+    return changes
+
+
+def updates_probe(args, *, now=None):
+    if os.environ.get("UPDATE_INCIDENT_COLLECTOR_ENABLED") != "true":
+        return 0
+    store = SQLiteOperationalIncidentStore(args.store)
+    try:
+        status = _read_status(args.status, (args.uid, args.gid), 2**21)
+        changes = update_changes(status, args.tenant, args.installation, time.time() if now is None else now,
+                                 args.max_age)
+        fingerprint = hashlib.sha256(json.dumps(status, sort_keys=True).encode()).hexdigest()
+        scope = hashlib.sha256(json.dumps([args.tenant, args.installation]).encode()).hexdigest()
+        store.reconcile_updates(scope, status["generation"], status["checkedAt"], fingerprint, changes)
+        store.mark_collector_observed("UPDATES")
+        return 0
+    except (AuthorityStatusUnavailable, ValueError):
+        store.update_coverage_lost()
+        return 1
+    finally:
+        store.close()
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="mode", required=True)
@@ -340,6 +402,14 @@ def parser() -> argparse.ArgumentParser:
     m.add_argument("--store", type=Path, required=True)
     m.add_argument("--status", type=Path, required=True)
     m.set_defaults(run=authority_mandates_probe)
+    u = sub.add_parser("updates")
+    for option in ("store", "status"):
+        u.add_argument("--" + option, type=Path, required=True)
+    for option in ("tenant", "installation"):
+        u.add_argument("--" + option, required=True)
+    for option in ("uid", "gid", "max-age"):
+        u.add_argument("--" + option, type=int, required=True)
+    u.set_defaults(run=updates_probe)
     return p
 
 

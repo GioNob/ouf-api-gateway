@@ -104,6 +104,7 @@ class SQLiteOperationalIncidentStore:
         endpoint_ref: str | None = None,
         action_required: bool = True,
         visibility_class: str = "RESTRICTED_OPERATIONAL",
+        commit: bool = True,
     ) -> OperationalIncident:
         if severity not in {"INFO", "WARNING", "ERROR", "CRITICAL"}:
             raise ValueError("invalid severity")
@@ -147,7 +148,8 @@ class SQLiteOperationalIncidentStore:
                 (event_type, severity, now, correlation_id, endpoint_ref, error_code, impact_summary,
                  int(action_required), occurrences, visibility_class, dedup_key),
             )
-        self.db.commit()
+        if commit:
+            self.db.commit()
         return self.get(incident_id)
 
     def recovering(self, dedup_key: str, impact_summary: str) -> OperationalIncident | None:
@@ -161,7 +163,7 @@ class SQLiteOperationalIncidentStore:
         self.db.commit()
         return self.get(row["incident_id"])
 
-    def resolve_incident(self, dedup_key: str, impact_summary: str) -> OperationalIncident | None:
+    def resolve_incident(self, dedup_key: str, impact_summary: str, *, commit: bool = True) -> OperationalIncident | None:
         row = self.db.execute("select incident_id,lifecycle_state from gateway_operational_incident where dedup_key=?", (dedup_key,)).fetchone()
         if row is None or row["lifecycle_state"] == "RESOLVED":
             return None
@@ -171,8 +173,57 @@ class SQLiteOperationalIncidentStore:
             impact_summary=?,action_required=0 where dedup_key=?""",
             (now, now, impact_summary, dedup_key),
         )
-        self.db.commit()
+        if commit:
+            self.db.commit()
         return self.get(row["incident_id"])
+
+    def _refresh_update(self, key):
+        # Limit transition snapshots while keeping observations in the 24-hour window.
+        now = self._now()
+        self.db.execute("""update gateway_operational_incident set last_seen_at=?
+            where dedup_key=? and lifecycle_state='OPEN'
+            and julianday(last_seen_at)<=julianday(?, '-6 hours')""", (now, key, now))
+
+    def update_coverage_lost(self):
+        with self.db:
+            self.db.execute("begin immediate")
+            if self.active_incident_keys("updates:coverage"):
+                self._refresh_update("updates:coverage")
+            else:
+                self.open_incident(dedup_key="updates:coverage", event_type="UPDATE_COVERAGE", severity="WARNING",
+                                   error_code="COVERAGE_INCOMPLETE", impact_summary="Operational coverage incomplete",
+                                   visibility_class="TENANT_OPERATIONAL", commit=False)
+
+    def reconcile_updates(self, scope, generation, checked_at, fingerprint, changes):
+        """One installation per store. Missing rows never prove treatment."""
+        with self.db:
+            self.db.execute("begin immediate")
+            self.db.execute("""create table if not exists gateway_update_checkpoint(
+                singleton integer primary key check(singleton=1), scope text not null,
+                generation integer not null, checked_at integer not null, fingerprint text not null)""")
+            previous = self.db.execute("select * from gateway_update_checkpoint").fetchone()
+            if previous and (scope != previous["scope"] or checked_at < previous["checked_at"]
+                             or generation < previous["generation"]
+                             or generation == previous["generation"] and fingerprint != previous["fingerprint"]):
+                raise ValueError("UPDATE_STATUS_DRIFT")
+            for key, severity, treated, overdue in changes:
+                if treated:
+                    self.resolve_incident(key, "Treatment verified", commit=False)
+                    continue
+                code = "UPDATE_OVERDUE" if overdue else "UPDATE_REQUIRED"
+                level = "CRITICAL" if severity == "CRITICAL" or overdue else "ERROR"
+                current = self.db.execute("""select severity,error_code from gateway_operational_incident
+                    where dedup_key=? and lifecycle_state='OPEN'""", (key,)).fetchone()
+                # A newer observation alone cannot undo escalation.
+                if current and (current["error_code"] == "UPDATE_OVERDUE" or tuple(current) == (level, code)):
+                    self._refresh_update(key)
+                    continue
+                self.open_incident(dedup_key=key, event_type="UPDATE_REQUIRED", severity=level,
+                                   error_code=code, impact_summary="Administrator action required",
+                                   visibility_class="TENANT_OPERATIONAL", commit=False)
+            self.db.execute("insert or replace into gateway_update_checkpoint values(1,?,?,?,?)",
+                            (scope, generation, checked_at, fingerprint))
+            self.resolve_incident("updates:coverage", "Coverage restored", commit=False)
 
     def get(self, incident_id: str) -> OperationalIncident:
         row = self.db.execute("select * from gateway_operational_incident where incident_id=?", (incident_id,)).fetchone()
@@ -246,6 +297,9 @@ class SQLiteOperationalIncidentStore:
         for row in rows[:limit]:
             item=json.loads(row["projection"])
             if row["current_visibility"] not in {"PUBLIC_OPERATIONAL","TENANT_OPERATIONAL"} or item["visibility_class"] not in {"PUBLIC_OPERATIONAL","TENANT_OPERATIONAL"}: partial=True;continue
+            if item["event_type"] == "UPDATE_REQUIRED":
+                for field in ("dedup_key", "correlation_id", "endpoint_ref"):
+                    item.pop(field, None)
             item["action_required"]=bool(item["action_required"]);items.append(item)
         out={"items":items,"partial":partial,"authorization":"REDACTED" if partial else "AUTHORIZED","hasMore":len(rows)>limit,"since":c["since"],"until":c["until"]}
         if len(rows)>limit:
@@ -269,7 +323,7 @@ class SQLiteOperationalIncidentStore:
         return {row["dedup_key"] for row in rows}
 
     def mark_collector_observed(self, source: str, *, event: bool = False) -> None:
-        if source not in {"APISIX", "ETCD"}:
+        if source not in {"APISIX", "ETCD", "UPDATES"}:
             raise ValueError("unknown collector source")
         now = self._now()
         self.db.execute(
@@ -318,6 +372,9 @@ class SQLiteOperationalIncidentStore:
         open_count = counts.get("OPEN", 0); recovering_count = counts.get("RECOVERING", 0)
         result = {"module":"GATEWAY", "status":"DEGRADED" if open_count else "RECOVERING" if recovering_count else "HEALTHY",
                   "items":[asdict(self._incident(row)) for row in rows[:limit]], "partial":partial}
+        for item in result["items"]:
+            if item["event_type"] == "UPDATE_REQUIRED":
+                item.pop("dedup_key", None)
         result.update(openIncidents=open_count, recoveringIncidents=recovering_count)
         return result
 
