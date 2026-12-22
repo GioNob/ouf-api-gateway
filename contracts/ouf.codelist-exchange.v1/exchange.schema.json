@@ -12584,8 +12584,7 @@
       "properties": {
         "activatedAt": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
+          "format": "date-time"
         },
         "bundleId": {
           "type": "string",
@@ -12593,7 +12592,7 @@
         },
         "bundleVersion": {
           "type": "string",
-          "minLength": 1,
+          "pattern": "^[1-9][0-9]*$",
           "maxLength": 4096
         },
         "changeRepresentationProfile": {
@@ -12604,9 +12603,7 @@
           ],
           "properties": {
             "mode": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 4096
+              "const": "FULL_SNAPSHOT"
             }
           }
         },
@@ -12634,14 +12631,19 @@
             ],
             "properties": {
               "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 4096
+                "enum": [
+                  "OPEN",
+                  "ANONYMOUS",
+                  "PERSONAL",
+                  "SENSITIVE",
+                  "RESTRICTED"
+                ]
               },
               "scope": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 4096
+                "enum": [
+                  "PROPERTY",
+                  "RELATIONSHIP"
+                ]
               },
               "target": {
                 "type": "string",
@@ -12650,13 +12652,12 @@
               }
             }
           },
-          "minItems": 0,
+          "minItems": 1,
           "maxItems": 10000
         },
         "effectiveFrom": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
+          "format": "date-time"
         },
         "environment": {
           "type": "string",
@@ -12681,16 +12682,19 @@
             "projection": {
               "type": "object",
               "minProperties": 1,
-              "additionalProperties": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
-                },
-                "minItems": 1,
-                "maxItems": 1024
-              }
+              "patternProperties": {
+                "\\S": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "minItems": 1,
+                  "maxItems": 1024
+                }
+              },
+              "additionalProperties": false
             },
             "runtime": {
               "type": "object",
@@ -12708,9 +12712,10 @@
                   "pattern": "^sha256:[a-f0-9]{64}$"
                 },
                 "csvDelimiter": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
+                  "enum": [
+                    ",",
+                    ";"
+                  ]
                 },
                 "execution": {
                   "type": "object",
@@ -12734,24 +12739,16 @@
                   ],
                   "properties": {
                     "acquisitionMode": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4096
+                      "const": "INTERNAL_MANAGED_CSV"
                     },
                     "adapterId": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4096
+                      "const": "managed-tabular-v1"
                     },
                     "adapterProfileRef": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4096
+                      "const": "adapter://managed-tabular/1"
                     },
                     "adapterRuntimeVersion": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4096
+                      "const": "1.0.0"
                     },
                     "authorityPolicyRef": {
                       "type": "string",
@@ -12760,8 +12757,8 @@
                     },
                     "expectedSize": {
                       "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
+                      "minimum": 1,
+                      "maximum": 10485760
                     },
                     "mappingRefs": {
                       "type": "array",
@@ -12769,28 +12766,20 @@
                         "type": "string",
                         "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
                       },
-                      "minItems": 0,
-                      "maxItems": 10000
+                      "minItems": 1,
+                      "maxItems": 1
                     },
                     "maxCellChars": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
+                      "const": 1000000
                     },
                     "maxColumns": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
+                      "const": 1024
                     },
                     "maxRows": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
+                      "const": 10000
                     },
                     "observationPolicy": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4096
+                      "const": "ACQUISITION_TIME"
                     },
                     "semanticPublicationSetRef": {
                       "type": "string",
@@ -12837,19 +12826,10 @@
                       ],
                       "properties": {
                         "bitemporalProperties": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 4096
-                          },
-                          "minItems": 0,
-                          "maxItems": 10000
+                          "const": []
                         },
                         "checkpointInterval": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
+                          "const": 100
                         },
                         "policyRef": {
                           "type": "string",
@@ -12870,9 +12850,13 @@
                             ],
                             "properties": {
                               "accessLabel": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 4096
+                                "enum": [
+                                  "OPEN",
+                                  "ANONYMOUS",
+                                  "PERSONAL",
+                                  "SENSITIVE",
+                                  "RESTRICTED"
+                                ]
                               },
                               "authorityOrder": {
                                 "type": "array",
@@ -12881,7 +12865,7 @@
                                   "minLength": 1,
                                   "maxLength": 4096
                                 },
-                                "minItems": 0,
+                                "minItems": 1,
                                 "maxItems": 10000
                               },
                               "datatype": {
@@ -12901,7 +12885,7 @@
                               }
                             }
                           },
-                          "minItems": 0,
+                          "minItems": 1,
                           "maxItems": 10000
                         }
                       }
@@ -12910,9 +12894,7 @@
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "canonicalKeyProperty",
                         "canonicalType",
-                        "matchProperty",
                         "policyRef",
                         "strategyId",
                         "strategyVersion"
@@ -12939,14 +12921,90 @@
                           "maxLength": 4096
                         },
                         "strategyId": {
+                          "const": "SOURCE"
+                        },
+                        "strategyVersion": {
+                          "const": "1"
+                        }
+                      },
+                      "dependentRequired": {
+                        "matchProperty": [
+                          "canonicalKeyProperty"
+                        ],
+                        "canonicalKeyProperty": [
+                          "matchProperty"
+                        ]
+                      }
+                    },
+                    "spatial": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "policyRef",
+                        "relationships",
+                        "geometry"
+                      ],
+                      "properties": {
+                        "policyRef": {
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 4096
                         },
-                        "strategyVersion": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 4096
+                        "relationships": {
+                          "const": []
+                        },
+                        "geometry": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "sourceField",
+                            "accessLabel",
+                            "expectedSourceCrs",
+                            "canonicalSrid",
+                            "normalizationVersion",
+                            "crsPolicy"
+                          ],
+                          "properties": {
+                            "sourceField": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4096
+                            },
+                            "accessLabel": {
+                              "enum": [
+                                "OPEN",
+                                "ANONYMOUS",
+                                "PERSONAL",
+                                "SENSITIVE",
+                                "RESTRICTED"
+                              ]
+                            },
+                            "expectedSourceCrs": {
+                              "const": "EPSG:4326"
+                            },
+                            "canonicalSrid": {
+                              "const": 4326
+                            },
+                            "normalizationVersion": {
+                              "const": "POINT_FROM_LAT_LON_V1"
+                            },
+                            "crsPolicy": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "sourceAxisOrder",
+                                "mismatchAction"
+                              ],
+                              "properties": {
+                                "sourceAxisOrder": {
+                                  "const": "XY"
+                                },
+                                "mismatchAction": {
+                                  "const": "REJECT"
+                                }
+                              }
+                            }
+                          }
                         }
                       }
                     }
@@ -12977,7 +13035,7 @@
                     },
                     "profileVersion": {
                       "type": "integer",
-                      "minimum": 0,
+                      "minimum": 1,
                       "maximum": 9007199254740991
                     },
                     "schemaHash": {
@@ -12985,18 +13043,14 @@
                       "pattern": "^sha256:[a-f0-9]{64}$"
                     },
                     "unitRef": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4096
+                      "const": "table:0"
                     }
                   }
                 }
               }
             },
             "version": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 4096
+              "const": "1"
             }
           }
         },
@@ -13033,8 +13087,8 @@
               }
             }
           },
-          "minItems": 0,
-          "maxItems": 10000
+          "minItems": 1,
+          "maxItems": 1
         },
         "semanticMapping": {
           "type": "object",
@@ -13084,7 +13138,7 @@
                   }
                 }
               },
-              "minItems": 0,
+              "minItems": 1,
               "maxItems": 10000
             },
             "semanticRefs": {
@@ -13094,7 +13148,7 @@
                 "minLength": 1,
                 "maxLength": 4096
               },
-              "minItems": 0,
+              "minItems": 1,
               "maxItems": 10000
             },
             "sourceType": {
@@ -13133,45 +13187,13 @@
                   }
                 }
               },
-              "minItems": 0,
+              "minItems": 1,
               "maxItems": 10000
             }
           }
         },
         "semanticReferenceBindings": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "publicationSetId",
-              "revisionId",
-              "semanticId",
-              "semanticVersion"
-            ],
-            "properties": {
-              "publicationSetId": {
-                "type": "string",
-                "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
-              },
-              "revisionId": {
-                "type": "string",
-                "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
-              },
-              "semanticId": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 4096
-              },
-              "semanticVersion": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 4096
-              }
-            }
-          },
-          "minItems": 0,
-          "maxItems": 10000
+          "$ref": "#/$defs/nativeBindings"
         },
         "semanticRefs": {
           "type": "array",
@@ -13180,7 +13202,7 @@
             "minLength": 1,
             "maxLength": 4096
           },
-          "minItems": 0,
+          "minItems": 1,
           "maxItems": 10000
         },
         "source": {
@@ -13193,9 +13215,7 @@
           ],
           "properties": {
             "acquisitionMode": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 4096
+              "const": "MANAGED"
             },
             "sourceId": {
               "type": "string",
@@ -13203,9 +13223,7 @@
               "maxLength": 4096
             },
             "sourceKind": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 4096
+              "const": "INTERNAL_MANAGED"
             }
           }
         },
@@ -13217,21 +13235,14 @@
           ],
           "properties": {
             "sourceFields": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 4096
-              },
-              "minItems": 0,
-              "maxItems": 10000
+              "const": [
+                "$managedRowOrdinal"
+              ]
             }
           }
         },
         "status": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
+          "const": "ACTIVE"
         },
         "syncProfile": {
           "type": "object",
@@ -13269,7 +13280,9 @@
         "configurationHash",
         "status",
         "checksum",
-        "extensions"
+        "extensions",
+        "sourceObjectIdentityPolicy",
+        "semanticReferenceBindings"
       ],
       "properties": {
         "bundleId": {
@@ -13278,7 +13291,7 @@
         },
         "bundleVersion": {
           "type": "string",
-          "minLength": 1,
+          "pattern": "^[1-9][0-9]*$",
           "maxLength": 4096
         },
         "environment": {
@@ -13301,21 +13314,16 @@
               "maxLength": 4096
             },
             "sourceKind": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 4096
+              "const": "EXTERNAL_API"
             },
             "acquisitionMode": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 4096
+              "const": "PULL"
             }
           }
         },
         "bindingRef": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
+          "pattern": "^gateway://sources/[a-z0-9][a-z0-9-]{0,62}$"
         },
         "extractionProfileRef": {
           "type": "string",
@@ -13376,13 +13384,11 @@
                     },
                     "profileVersion": {
                       "type": "integer",
-                      "minimum": 0,
+                      "minimum": 1,
                       "maximum": 9007199254740991
                     },
                     "unitRef": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4096
+                      "const": "collection:0"
                     },
                     "schemaHash": {
                       "type": "string",
@@ -13396,13 +13402,11 @@
                 },
                 "bindingRef": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
+                  "pattern": "^gateway://sources/[a-z0-9][a-z0-9-]{0,62}$"
                 },
                 "collection": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
+                  "pattern": "^[a-z][a-z0-9_-]{0,62}$"
                 }
               }
             },
@@ -13426,77 +13430,114 @@
                 "retainedFrom",
                 "epoch",
                 "schemaVersion",
-                "fieldsSha256"
+                "fieldsSha256",
+                "maxLateness"
               ],
               "properties": {
                 "mode": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
+                  "enum": [
+                    "CURSOR",
+                    "WATERMARK",
+                    "SNAPSHOT"
+                  ]
                 },
                 "pageSize": {
                   "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
+                  "minimum": 1,
+                  "maximum": 1000
                 },
                 "pollInterval": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 4096
+                  "maxLength": 4096,
+                  "pattern": "^P(?=[0-9T])(?:[0-9]+[DW])?(?:T(?=[0-9])(?:[0-9]+H)?(?:[0-9]+M)?(?:[0-9]+(?:[.,][0-9]{1,9})?S)?)?$"
                 },
                 "lookback": {
-                  "const": null
+                  "anyOf": [
+                    {
+                      "const": null
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "pattern": "^P(?=[0-9T])(?:[0-9]+[DW])?(?:T(?=[0-9])(?:[0-9]+H)?(?:[0-9]+M)?(?:[0-9]+(?:[.,][0-9]{1,9})?S)?)?$"
+                    }
+                  ]
                 },
                 "clockMargin": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 4096
+                  "maxLength": 4096,
+                  "pattern": "^P(?=[0-9T])(?:[0-9]+[DW])?(?:T(?=[0-9])(?:[0-9]+H)?(?:[0-9]+M)?(?:[0-9]+(?:[.,][0-9]{1,9})?S)?)?$"
                 },
                 "revisionFrom": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
+                  "enum": [
+                    "REVISION",
+                    "CHANGED_AT"
+                  ]
                 },
                 "maxInFlightPages": {
                   "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
+                  "minimum": 1,
+                  "maximum": 16
                 },
                 "massDeletionGuard": {
                   "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
+                  "minimum": 1,
+                  "maximum": 100
                 },
                 "reconcileEvery": {
-                  "const": null
+                  "anyOf": [
+                    {
+                      "const": null
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "pattern": "^P(?=[0-9T])(?:[0-9]+[DW])?(?:T(?=[0-9])(?:[0-9]+H)?(?:[0-9]+M)?(?:[0-9]+(?:[.,][0-9]{1,9})?S)?)?$"
+                    }
+                  ]
                 },
                 "bootstrap": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
+                  "enum": [
+                    "SNAPSHOT",
+                    "CURSOR_FROM_START"
+                  ]
                 },
                 "deletions": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
+                  "enum": [
+                    "EXPLICIT",
+                    "SNAPSHOT_ABSENCE"
+                  ]
                 },
                 "deltaModes": {
                   "type": "array",
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 4096
+                    "enum": [
+                      "CURSOR",
+                      "WATERMARK",
+                      "SNAPSHOT"
+                    ]
                   },
-                  "minItems": 0,
-                  "maxItems": 10000
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "uniqueItems": true
                 },
                 "retention": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 4096
+                  "maxLength": 4096,
+                  "pattern": "^P(?=[0-9T])(?:[0-9]+[DW])?(?:T(?=[0-9])(?:[0-9]+H)?(?:[0-9]+M)?(?:[0-9]+(?:[.,][0-9]{1,9})?S)?)?$"
                 },
                 "retainedFrom": {
-                  "const": null
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 4096
                 },
                 "epoch": {
                   "type": "string",
@@ -13510,24 +13551,56 @@
                 },
                 "fieldsSha256": {
                   "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "maxLateness": {
+                  "type": "string",
                   "minLength": 1,
-                  "maxLength": 4096
+                  "maxLength": 4096,
+                  "pattern": "^P(?=[0-9T])(?:[0-9]+[DW])?(?:T(?=[0-9])(?:[0-9]+H)?(?:[0-9]+M)?(?:[0-9]+(?:[.,][0-9]{1,9})?S)?)?$"
+                }
+              },
+              "if": {
+                "properties": {
+                  "mode": {
+                    "const": "WATERMARK"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "lookback": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "pattern": "^P(?=[0-9T])(?:[0-9]+[DW])?(?:T(?=[0-9])(?:[0-9]+H)?(?:[0-9]+M)?(?:[0-9]+(?:[.,][0-9]{1,9})?S)?)?$"
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "lookback": {
+                    "const": null
+                  }
                 }
               }
             },
             "projection": {
               "type": "object",
               "minProperties": 1,
-              "additionalProperties": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
-                },
-                "minItems": 1,
-                "maxItems": 1024
-              }
+              "patternProperties": {
+                "\\S": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "minItems": 1,
+                  "maxItems": 1024
+                }
+              },
+              "additionalProperties": false
             },
             "runtime": {
               "type": "object",
@@ -13542,66 +13615,16 @@
               ],
               "properties": {
                 "unitKind": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
+                  "const": "COLLECTION"
                 },
                 "unitRef": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
+                  "const": "collection:0"
                 },
                 "recordModel": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
+                  "const": "ONE_ITEM_ONE_SOURCE_OBJECT"
                 },
                 "readParameters": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "api"
-                  ],
-                  "properties": {
-                    "api": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "collection",
-                        "deltaMode",
-                        "pageSize",
-                        "schemaVersion",
-                        "fieldsSha256"
-                      ],
-                      "properties": {
-                        "collection": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 4096
-                        },
-                        "deltaMode": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 4096
-                        },
-                        "pageSize": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
-                        },
-                        "schemaVersion": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 4096
-                        },
-                        "fieldsSha256": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 4096
-                        }
-                      }
-                    }
-                  }
+                  "$ref": "#/$defs/nativeReadParameters"
                 },
                 "execution": {
                   "type": "object",
@@ -13635,19 +13658,13 @@
                       "maxLength": 4096
                     },
                     "adapterProfileRef": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4096
+                      "const": "adapter://vertical-source/1"
                     },
                     "acquisitionMode": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4096
+                      "const": "VERTICAL_SOURCE_V1"
                     },
                     "adapterId": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4096
+                      "const": "vertical-source-v1"
                     },
                     "adapterRuntimeVersion": {
                       "type": "string",
@@ -13671,18 +13688,18 @@
                     },
                     "maxRows": {
                       "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
+                      "minimum": 1,
+                      "maximum": 2147483647
                     },
                     "maxColumns": {
                       "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
+                      "minimum": 1,
+                      "maximum": 2147483647
                     },
                     "maxCellChars": {
                       "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
+                      "minimum": 1,
+                      "maximum": 2147483647
                     },
                     "mappingRefs": {
                       "type": "array",
@@ -13691,7 +13708,7 @@
                         "minLength": 1,
                         "maxLength": 4096
                       },
-                      "minItems": 0,
+                      "minItems": 1,
                       "maxItems": 10000
                     },
                     "semanticPublicationSetRef": {
@@ -13699,51 +13716,7 @@
                       "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
                     },
                     "readParameters": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "api"
-                      ],
-                      "properties": {
-                        "api": {
-                          "type": "object",
-                          "additionalProperties": false,
-                          "required": [
-                            "collection",
-                            "deltaMode",
-                            "pageSize",
-                            "schemaVersion",
-                            "fieldsSha256"
-                          ],
-                          "properties": {
-                            "collection": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 4096
-                            },
-                            "deltaMode": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 4096
-                            },
-                            "pageSize": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "schemaVersion": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 4096
-                            },
-                            "fieldsSha256": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 4096
-                            }
-                          }
-                        }
-                      }
+                      "$ref": "#/$defs/nativeReadParameters"
                     }
                   }
                 },
@@ -13798,9 +13771,13 @@
                                 "maxLength": 4096
                               },
                               "accessLabel": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 4096
+                                "enum": [
+                                  "OPEN",
+                                  "ANONYMOUS",
+                                  "PERSONAL",
+                                  "SENSITIVE",
+                                  "RESTRICTED"
+                                ]
                               },
                               "authorityOrder": {
                                 "type": "array",
@@ -13809,18 +13786,18 @@
                                   "minLength": 1,
                                   "maxLength": 4096
                                 },
-                                "minItems": 0,
+                                "minItems": 1,
                                 "maxItems": 10000
                               }
                             }
                           },
-                          "minItems": 0,
+                          "minItems": 1,
                           "maxItems": 10000
                         },
                         "checkpointInterval": {
                           "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
+                          "minimum": 1,
+                          "maximum": 2147483647
                         },
                         "bitemporalProperties": {
                           "type": "array",
@@ -13853,34 +13830,30 @@
           ],
           "properties": {
             "bootstrap": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 4096
+              "const": "FULL_SNAPSHOT"
             },
             "incremental": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 4096
+              "enum": [
+                "CHANGE_TOKEN",
+                "LAST_MODIFIED",
+                "SNAPSHOT_DIFF"
+              ]
             },
             "pageSize": {
               "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
+              "minimum": 1,
+              "maximum": 1000
             },
             "pollInterval": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 4096
+              "maxLength": 4096,
+              "pattern": "^P(?=[0-9T])(?:[0-9]+[DW])?(?:T(?=[0-9])(?:[0-9]+H)?(?:[0-9]+M)?(?:[0-9]+(?:[.,][0-9]{1,9})?S)?)?$"
             },
             "retryBackoffSeconds": {
-              "type": "array",
-              "items": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "minItems": 0,
-              "maxItems": 10000
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
             },
             "operationalPolicy": {
               "type": "object",
@@ -13903,38 +13876,41 @@
                 },
                 "misfireToleranceSeconds": {
                   "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
+                  "minimum": 1,
+                  "maximum": 86400
                 },
                 "sourceTimeoutSeconds": {
                   "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
+                  "minimum": 1,
+                  "maximum": 300
                 },
                 "maxRetryAttempts": {
                   "type": "integer",
                   "minimum": 0,
-                  "maximum": 9007199254740991
+                  "maximum": 100
                 },
                 "maxRetryElapsedSeconds": {
                   "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
+                  "minimum": 1,
+                  "maximum": 86400
                 },
                 "incidentDedupWindowSeconds": {
                   "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
+                  "minimum": 1,
+                  "maximum": 86400
                 },
                 "operationalRetentionDays": {
                   "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
+                  "minimum": 30,
+                  "maximum": 3650
                 },
                 "operationalVisibilityClass": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
+                  "enum": [
+                    "PUBLIC_OPERATIONAL",
+                    "TENANT_OPERATIONAL",
+                    "RESTRICTED_OPERATIONAL",
+                    "SECURITY_SENSITIVE"
+                  ]
                 }
               }
             }
@@ -13948,9 +13924,7 @@
           ],
           "properties": {
             "mode": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 4096
+              "const": "FULL_SNAPSHOT"
             }
           }
         },
@@ -13966,9 +13940,10 @@
             ],
             "properties": {
               "scope": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 4096
+                "enum": [
+                  "PROPERTY",
+                  "RELATIONSHIP"
+                ]
               },
               "target": {
                 "type": "string",
@@ -13976,13 +13951,17 @@
                 "maxLength": 4096
               },
               "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 4096
+                "enum": [
+                  "OPEN",
+                  "ANONYMOUS",
+                  "PERSONAL",
+                  "SENSITIVE",
+                  "RESTRICTED"
+                ]
               }
             }
           },
-          "minItems": 0,
+          "minItems": 1,
           "maxItems": 10000
         },
         "semanticRefs": {
@@ -13992,7 +13971,7 @@
             "minLength": 1,
             "maxLength": 4096
           },
-          "minItems": 0,
+          "minItems": 1,
           "maxItems": 10000
         },
         "semanticMapping": {
@@ -14002,7 +13981,8 @@
             "mappingId",
             "sourceType",
             "semanticRefs",
-            "propertyMappings"
+            "propertyMappings",
+            "targetClasses"
           ],
           "properties": {
             "mappingId": {
@@ -14037,7 +14017,7 @@
                 "minLength": 1,
                 "maxLength": 4096
               },
-              "minItems": 0,
+              "minItems": 1,
               "maxItems": 10000
             },
             "propertyMappings": {
@@ -14064,10 +14044,46 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4096
+                  },
+                  "transform": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
                   }
                 }
               },
-              "minItems": 0,
+              "minItems": 1,
+              "maxItems": 10000
+            },
+            "targetClasses": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "ontologyId",
+                  "ontologyVersion",
+                  "classIri"
+                ],
+                "properties": {
+                  "ontologyId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "ontologyVersion": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "classIri": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  }
+                }
+              },
+              "minItems": 1,
               "maxItems": 10000
             }
           }
@@ -14100,8 +14116,8 @@
               }
             }
           },
-          "minItems": 0,
-          "maxItems": 10000
+          "minItems": 1,
+          "maxItems": 1
         },
         "createdFromOnboardingVersion": {
           "type": "string",
@@ -14109,22 +14125,18 @@
         },
         "effectiveFrom": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
+          "format": "date-time"
         },
         "activatedAt": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
+          "format": "date-time"
         },
         "configurationHash": {
           "type": "string",
           "pattern": "^sha256:[a-f0-9]{64}$"
         },
         "status": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
+          "const": "ACTIVE"
         },
         "checksum": {
           "type": "string",
@@ -14134,6 +14146,23 @@
           "const": [
             "ouf.codelist.v1"
           ]
+        },
+        "sourceObjectIdentityPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sourceFields"
+          ],
+          "properties": {
+            "sourceFields": {
+              "const": [
+                "id"
+              ]
+            }
+          }
+        },
+        "semanticReferenceBindings": {
+          "$ref": "#/$defs/nativeBindings"
         }
       }
     },
@@ -16295,6 +16324,141 @@
                 "type": "string",
                 "pattern": "^sha256:[0-9a-f]{64}$"
               }
+            }
+          }
+        }
+      }
+    },
+    "nativeBinding": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "publicationSetId",
+            "revisionId",
+            "semanticId",
+            "semanticVersion"
+          ],
+          "properties": {
+            "publicationSetId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+            },
+            "revisionId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+            },
+            "semanticId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "semanticVersion": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "publicationSetId",
+            "revisionId",
+            "semanticId",
+            "semanticVersion",
+            "valueMapRef",
+            "targetVocabulary",
+            "definition",
+            "definitionSha256"
+          ],
+          "properties": {
+            "publicationSetId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+            },
+            "revisionId": {
+              "$ref": "#/$defs/model/$defs/uuid"
+            },
+            "semanticId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "semanticVersion": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "valueMapRef": {
+              "$ref": "#/$defs/model/$defs/pin"
+            },
+            "targetVocabulary": {
+              "$ref": "#/$defs/model/$defs/pin"
+            },
+            "definition": {
+              "$ref": "#/$defs/model/$defs/definition"
+            },
+            "definitionSha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      ]
+    },
+    "nativeBindings": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 512,
+      "items": {
+        "$ref": "#/$defs/nativeBinding"
+      }
+    },
+    "nativeReadParameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "api"
+      ],
+      "properties": {
+        "api": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "collection",
+            "deltaMode",
+            "pageSize",
+            "schemaVersion",
+            "fieldsSha256"
+          ],
+          "properties": {
+            "collection": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+            },
+            "deltaMode": {
+              "enum": [
+                "CURSOR",
+                "WATERMARK",
+                "SNAPSHOT"
+              ]
+            },
+            "pageSize": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "schemaVersion": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "fieldsSha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
             }
           }
         }

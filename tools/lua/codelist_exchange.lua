@@ -328,16 +328,21 @@ local connected, reason = client:connect({scheme='https',host=node.host,port=nod
     ssl_server_name=node.host,ssl_client_cert=cert,ssl_client_priv_key=private})
 if not connected then
     if reason == 'timeout' then return reply(504) end
-    return reply(reason == 'connection refused' and 503 or 409)
+    -- Only an identity that does not match is a refusal. The rest is a neighbour not reachable now.
+    return reply(tostring(reason):find('certificate',1,true) and 409 or 503)
 end
 local response = client:request({method=method,path=target,headers=send,body=limit > 0 and raw or nil})
 if not response then return reply(504) end
 local status,h = response.status,response.headers
 local after = h['Retry-After']
-if after and (not positive(after) or status ~= 202 and not includes(policy.transient,status)) then return reply(409) end
-if status == 202 or includes(policy.transient,status) then
-    if status == 202 and (not policy.pending or not after) then return reply(409) end
-    return reply(status,nil,{['Retry-After']=after})
+-- A temporary failure stays temporary. An unusable delay is dropped, an unlisted 5xx becomes 503.
+if includes(policy.transient,status) or status >= 500 then
+    return reply(includes(policy.transient,status) and status or 503,nil,{['Retry-After']=positive(after) and after or nil})
+end
+if after and (status ~= 202 or not positive(after)) then return reply(409) end
+if status == 202 then
+    if not policy.pending or not after then return reply(409) end
+    return reply(202,nil,{['Retry-After']=after})
 end
 local abstain = status == 422 and policy.abstention ~= json.null
 if includes(policy.permanent,status) and not abstain then return reply(status) end

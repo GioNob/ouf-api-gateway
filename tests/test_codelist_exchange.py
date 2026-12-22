@@ -33,7 +33,7 @@ def test_release_fingerprints(tmp_path):
 
 def test_owner_bytes():
     manifest = (PACKAGE / 'manifest.json').read_bytes()
-    assert hashlib.sha256(manifest).hexdigest() == 'e9d11a639ae062289b109a5d13e12c4577a33f567bff28c197433a770accc28e'
+    assert hashlib.sha256(manifest).hexdigest() == 'ba978896482a2c03d95e5d71e7b6dc369fa671e106499ae298479be450e9243a'
     assert json.loads(manifest)['files'] == {
         p.name: 'sha256:' + hashlib.sha256(p.read_bytes()).hexdigest()
         for p in PACKAGE.iterdir() if p.name != 'manifest.json'}
@@ -293,14 +293,19 @@ def test_pause_restart_probe(routes, name, cause):
     v = deepcopy(CASES[name])
     q, s = v['request'], v['response']
     q['headers']['OUF-Ready-Cause'] = s['headers']['OUF-Ready-Cause'] = cause
-    for status in (429, 502, 503, 504):
+    for status in (429, 500, 502, 503, 504):
         error = dict(status=status, headers={'Retry-After': '3600'}, body={'token': 'diagnostic'})
         code, body, h, calls, _ = invoke(routes, name, request=q, response=error)
         assert code == status and not body and h[b'Retry-After'] == b'3600' and len(calls) == 1
         assert calls[0][b'headers'][b'OUF-Ready-Cause'] == cause.encode()
     for after in ('0', '-1', '1, 2', ['10', '20']):
         error = dict(status=429, headers={'Retry-After': after}, body=None)
-        assert invoke(routes, name, request=q, response=error)[0] == 409
+        code, _, h, _, _ = invoke(routes, name, request=q, response=error)
+        assert code == 429 and b'Retry-After' not in h
+    for status in (501, 507):
+        error = dict(status=status, headers={'Retry-After': '7200'}, body={'token': 'diagnostic'})
+        code, body, h, _, _ = invoke(routes, name, request=q, response=error)
+        assert code == 503 and not body and h[b'Retry-After'] == b'7200'
     assert invoke(routes, name, request=q, outage=True)[0] == 504
     assert not invoke(routes, name, request=q, mtls=False)[3]
     assert invoke(routes, name, request=q, response=s)[0] == 204
@@ -400,9 +405,9 @@ def test_framing_and_safe_diagnostics(routes):
         assert invoke(routes, name, response=s)[:2] == (409, b'')
         body = wire(s['body'])
         assert invoke(routes, name, owner_raw=b'{"extra":1,"extra":2,'+body[1:])[:2] == (409, b'')
-    for status in (400, 401, 403, 404, 409, 410, 413, 415, 422, 500):
+    for status in (400, 401, 403, 404, 409, 410, 413, 415, 422):
         s = dict(status=status, headers={}, body={'debug': 'private'})
-        assert invoke(routes, 'PROPOSE', response=s)[:2] == (409 if status == 500 else status, b'')
+        assert invoke(routes, 'PROPOSE', response=s)[:2] == (status, b'')
 
 
 @pytest.mark.parametrize('name,probe', [('FIRST_LOT', 'READY_FIRST_LOT'), ('VERIFY', 'READY_VERIFY')])

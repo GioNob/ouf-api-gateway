@@ -437,6 +437,40 @@ function check(name,{request:q,response:s,history}) {
 }
 
 let negatives=0;
+const native = load('native-vectors.json');
+export function checkNative(publications) {
+  assert.deepEqual(Object.keys(publications).sort(),['nativeApi','nativeCsv']);
+  for (const [name,publication] of Object.entries(publications)) {
+    assert(matches(schema.$defs[name],publication),name);
+    assert.equal(hash(omit(publication,'checksum')),publication.checksum,name);
+    assert.deepEqual(publication,native[name].publication,name);
+  }
+}
+checkNative(Object.fromEntries(Object.entries(native).map(([k,v])=>[k,v.publication])));
+
+// Isolate schema failures from stale checksums and other envelope invariants.
+function modified(publication,changes) {
+  const copy=structuredClone(publication);
+  for (const [pointer,value] of Object.entries(changes)) {
+    const path=pointer.split('/').slice(1);
+    const key=path.pop();
+    const parent=path.reduce((x,k)=>x[k],copy);
+    if (value===undefined) {
+      assert(Object.hasOwn(parent,key),pointer);
+      delete parent[key];
+    } else parent[key]=value;
+  }
+  return copy;
+}
+for (const [name,{publication,accept,reject}] of Object.entries(native)) {
+  const shape=schema.$defs[name];
+  for (const changes of accept) assert(matches(shape,modified(publication,changes)),JSON.stringify(changes));
+  for (const {path,set} of reject) {
+    assert(!matches(shape,modified(publication,{[path]:set})),name+' '+path);
+    negatives++;
+  }
+}
+
 // All non-empty strict subsets must fail the schema, even without an owner lookup.
 for (const name of ['VERIFY_MIXED','VERIFY_PAGE_MIXED','VERIFY_FINAL_MIXED','PIN_CSV_MIXED']) {
   const q=cases[name].request;
