@@ -71,44 +71,52 @@ def digest(value):
     return 'sha256:' + hashlib.sha256(wire(value)).hexdigest()
 
 
-def authority(name):
-    """Simulated IAM and practice state. Never derive authority from the message under test."""
-    q = CASES[name]['request']
-    pin = API if name in ('CATALOG', 'PROJECT', 'SUMMARY_API', 'PIN_API', 'FIRST_LOT', 'VERIFY',
-                          'VERIFY_ABSTAIN', 'MANDATE', 'SNAPSHOT', 'PROBE_SNAPSHOT', 'PROBE_MANDATE',
-                          'ARTIFACT_I_localMap', 'ARTIFACT_U_localMap') else CSV
-    if name.endswith('_MIXED'):
-        pin = CASES['PIN_CSV_MIXED']['response']['body']
-    grant = dict(path=q['path'], requestHash=digest(q.get('query', q['body'])), generation=pin['generation'],
-                 profileHash=pin['profileHash'], mode='API' if pin is API else 'CSV')
-    if name.endswith('_MIXED'):
-        args = CASES['PROPOSE_MIXED']['request']['body']['Arguments']
-        grant['readers'] = {k: args[k] for k in ('practiceRef', 'batchId', 'analysisId', 'expectedRevision')}
-    if name.startswith('PAGE_'):
-        grant['pageHash'] = CASES['MANIFEST_' + name[-1]]['response']['body']['pages'][0]['hash']
-    if name.startswith('SUMMARY'):
-        grant.update(basisHash=CASES[name]['response']['body']['basisHash'], minVersion=4 if pin is API else 6)
-    if name == 'SNAPSHOT':
-        grant['inputHash'] = CASES['FIRST_LOT']['response']['body']['evidence']['inputHash']
-    return dict(tenant_id=pin['tenant'], source_id=pin['sourceId'], ouf_codelist=grant)
+# Tokens as the real clients obtain them. Onboarding admits source_id on its inverse reads and requires it
+# on API verification. Its pins, the CSV routes, MCP and the readers' per-scope files never carry one.
+SOURCE_BOUND = {'FIRST_LOT', 'VERIFY', 'VERIFY_ABSTAIN', 'MANDATE', 'PROBE_MANDATE', 'SNAPSHOT', 'PROBE_SNAPSHOT'}
+PINS = [n for n in CASES if n.startswith('PIN_') or n == 'SOURCE_CHAT']
+
+
+def source_of(name):
+    """The source named by the request, wherever its schema puts it."""
+    body = CASES[name]['request'].get('body') or {}
+    for part in (body, body.get('request'), body.get('scope'), (body.get('mapping') or {}).get('scope'),
+                 ((body.get('Arguments') or {}).get('basis') or {}).get('source')):
+        if part and 'sourceId' in part:
+            return part['sourceId']
+
+
+def service_claims(name):
+    native = name in SOURCE_BOUND | {'CATALOG', 'PROJECT', 'SUMMARY_API', 'PIN_API',
+                                     'ARTIFACT_I_localMap', 'ARTIFACT_U_localMap'}
+    claims = dict(tenant_id=(API if native else CSV)['tenant'])
+    if name in SOURCE_BOUND:
+        claims['source_id'] = source_of(name)
+    return claims
+
+
+ABSENT = object()
 
 
 def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, certificate=None, token=None,
-           delegated=True, owner_raw=None, registry=None, mtls=True, outage=False):
+           delegated=True, owner_raw=None, registry=None, mtls=True, outage=False, refused=None,
+           pem=(b'gateway', b'private')):
     q = request or CASES[name]['request']
     s = response or CASES[name]['response']
     route = select(routes, q)
     labels = route['labels']
     role = ROLES[ROUTES[name]['from']]
-    claims = dict(lua.workload(), **authority(name), azp=labels['ouf-'+role+'-workload'], scope=q['scope'])
+    claims = dict(lua.workload(), azp=labels['ouf-'+role+'-workload'], scope=q['scope'])
+    claims.update(service_claims(name))
     claims.update(token or {})
     headers = dict(q['headers'])
     if role == 'mcp' and delegated:
         scope = 'ouf.managed-source.preview' if q['method'] == 'GET' else q['scope']
-        headers['X-OUF-Delegation'] = lua.proof(dict(lua.human(), tenant_id=claims['tenant_id'], sub='operator',
+        tenant = CSV['tenant'] if claims['tenant_id'] is ABSENT else claims['tenant_id']
+        headers['X-OUF-Delegation'] = lua.proof(dict(lua.human(), tenant_id=tenant, sub='operator',
                                                    azp='mcp', acr='session', scope=scope))
     target = uri or q['path'] + ('?' + urlencode(q['query']) if 'query' in q else '')
-    engine = lua.Engine(claims, headers, uri=q['path'])
+    engine = lua.Engine({k: v for k, v in claims.items() if v is not ABSENT}, headers, uri=q['path'])
     if q['method'] == 'HEAD':
         engine.headers.pop(b'authorization')
         if q['scope'] != labels['ouf-capability']:
@@ -125,8 +133,7 @@ def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, cer
     ngx[b'send_headers'] = lambda: None
     ngx[b'print'] = lambda v: setattr(engine, 'response_body', v)
     engine.modules[b'ngx.ssl'] = engine.lua.table_from({
-        b'cert_pem_to_der': lambda pem: pem, b'parse_pem_cert': lambda pem: pem,
-        b'parse_pem_priv_key': lambda pem: pem})
+        b'cert_pem_to_der': lambda pem: None if pem == b'malformed' else pem})
     # The generic harness drops null object members. Use a distinct cjson.null here.
     cj = engine.modules[b'cjson.safe']
     null = cj[b'null'] = engine.lua.table()
@@ -153,10 +160,11 @@ def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, cer
     bindings = {ref: dict(host='native.invalid', port=7443)} if registry is None else registry
     env[b'owner_key'] = gw.OWNER_KEY.encode()
     env[b'native'] = wire(bindings)
+    env[b'client_cert'], env[b'client_key'] = pem
     engine.lua.execute(b"""os.getenv=function(k)
         if k=='OUF_CODELIST_NATIVE_BINDINGS' then return native end
-        if k=='OUF_CODELIST_CLIENT_CERT' then return 'gateway' end
-        if k=='OUF_CODELIST_CLIENT_KEY' then return 'private' end
+        if k=='OUF_CODELIST_CLIENT_CERT' then return client_cert end
+        if k=='OUF_CODELIST_CLIENT_KEY' then return client_key end
         if k=='OWNER' or k=='OWNER_KEY' then return owner_key end
         return TEST_KEY end""")
     # Synthetic preflight certificate digest is supplied by the TLS fixture.
@@ -170,6 +178,8 @@ def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, cer
     stream = io.BytesIO(payload)
 
     def send(_, outbound):
+        if b'?' in outbound[b'path']:
+            return None, b'invalid characters found in path'  # as the real client, the query is separate
         calls.append(outbound)
         if outage:
             return None
@@ -178,7 +188,8 @@ def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, cer
 
     engine.modules[b'resty.http'] = engine.lua.table_from({b'new': lambda: engine.lua.table_from({
         b'set_timeouts': lambda *_: None, b'close': lambda *_: None,
-        b'connect': lambda _, opts: connections.append(opts) or True, b'request': send})})
+        b'connect': lambda _, opts: connections.append(opts) or ((None, refused.encode()) if refused else True),
+        b'request': send})})
     with pytest.raises(lua.Denied) as exit:
         gw.execute(engine, route, ('serverless-pre-function', 'serverless-post-function'))
     assert len(calls) <= 1
@@ -200,9 +211,16 @@ def test_exchange(routes, name):
                            for k, val in s['headers'].items()}
         sent, = calls
         connection, = connections
-        assert connection[b'ssl_verify'] and connection[b'ssl_client_cert'] and connection[b'ssl_client_priv_key']
+        # The options read by api7-lua-resty-http 0.2.3. It ignores any other name without an error.
+        assert {k: v for k, v in connection.items() if k not in (b'host', b'port')} == {
+            b'scheme': b'https', b'ssl_verify': True, b'ssl_server_name': connection[b'host'],
+            b'ssl_cert': b'gateway', b'ssl_key': b'private'}
+        # Without source_id Ingestion and UDP demand the existing CSV obligation, elsewhere it is forbidden.
+        assert sent[b'headers'][b'X-OUF-Source-Binding'] == (
+            b'OWNER' if name in ('PREFLIGHT', 'CHECK_I', 'CHECK_U') else None)
         assert sent[b'method'] == q['method'].encode()
-        assert sent[b'path'] == (q['path'] + ('?' + urlencode(q['query']) if 'query' in q else '')).encode()
+        assert sent[b'path'] == q['path'].encode()
+        assert sent[b'query'] == (urlencode(q['query']).encode() if 'query' in q else None)
         assert sent[b'body'] == (wire(q['body']) if q['body'] is not None else None)
         for header, value in q['headers'].items():
             assert sent[b'headers'][header.encode()] == value.encode()
@@ -215,7 +233,7 @@ def test_exchange(routes, name):
             assert sent[b'headers'][receipt] and not sent[b'headers'][b'X-OUF-Delegation']
             domain = 'ouf-managed-file-owner-v1' if name == 'OPEN' else 'ouf-source-api-owner-v1'
             signed = gw.verify_binding(sent[b'headers'][receipt].decode(), gw.OWNER_KEY.encode(), domain, 'bad')
-            assert signed['path'] == sent[b'path'].decode() and signed['method'] == q['method']
+            assert signed['path'] == q['path'] + ('?' + urlencode(q['query']) if 'query' in q else '') and signed['method'] == q['method']
             assert signed['bodyHash'] == gw.digest(sent[b'body'] or b'') and signed['capability'] == q['scope']
 
 
@@ -229,8 +247,27 @@ def mutate(name, change):
     return vector
 
 
+GROUP = ('practiceRef', 'batchId', 'analysisId', 'expectedRevision')
+# Valid, coherent requests for the wrong resource. Only the recipient holds the current grant or state.
+RECIPIENT = {
+    'PIN_CSV': {'/request/query/profileVersion'}, 'PIN_API': {'/request/query/profileVersion'},
+    'PIN_CHAT': {'/request/query/profileVersion'},
+    'PIN_CSV_MIXED': {'/request/query without group', *('/request/query/'+k for k in GROUP)},
+    'RECHECK': {'/request/body/target/'+k for k in ('bundleRef', 'generation', 'approvalRef')},
+    'VERIFY_MIXED': {'/request/body without group', '/request/body/batchId', '/request/body/expectedRevision'},
+    'VERIFY_PAGE_MIXED': {'/request/body without group'},
+    'VERIFY_FINAL_MIXED': {'/request/body without group', '/request/body/batchId', '/request/body/expectedRevision'},
+    **{'ARTIFACT_'+n: {'/request/body/generation'} for n in ('I_receipt', 'I_evidence', 'U_receipt', 'U_evidence')}}
+# Digests of data absent from this exchange. The caller compares them with what it already verified.
+CONSUMER = {
+    'PIN_CSV': {'/response/body/profileHash'}, 'PIN_API': {'/response/body/profileHash'},
+    'PAGE_I': {'/response/body/concepts/0/iri'}, 'PAGE_U': {'/response/body/concepts/0/iri'},
+    'SNAPSHOT': {'/response/body/page/inputHash'}, 'SUMMARY': {'/response/body/basisHash', '/response/body/version'}}
+
+
 @pytest.mark.parametrize('name', CASES)
 def test_mutations(routes, name):
+    recipient, consumer = set(RECIPIENT.get(name, ())), set(CONSUMER.get(name, ()))
     for change in CASES[name]['reject']:
         v = mutate(name, change)
         path = change['path']
@@ -243,10 +280,24 @@ def test_mutations(routes, name):
                     or any(h[step]['expectedVersion'] != i for i, step in
                            enumerate(('assessment', 'prepare', 'review'), 2)))
             continue
+        if isinstance(change['set'], dict) and not change['set'].keys() & set(GROUP):
+            path += ' without group'
+        malformed = path.endswith('/generation') and ':' not in change['set']
+        if path in recipient and not malformed:
+            recipient.remove(path)
+            refusal = dict(status=403, headers={}, body={'private': 'reason'})
+            status, body, _, calls, _ = invoke(routes, name, request=v['request'], response=refusal)
+            assert (status, body, len(calls)) == (403, b'', 1), (name, path)
+            continue
         status, body, _, calls, _ = invoke(routes, name, request=v['request'], response=v['response'])
+        if path in consumer:
+            consumer.remove(path)
+            assert (status, body) == (200, wire(v['response']['body'])), (name, path)
+            continue
         assert status >= 400 and not body, (name, path, status)
         if path.startswith('/request/'):
             assert not calls, (name, path)
+    assert not recipient and not consumer
 
 
 @pytest.mark.parametrize('name', CASES)
@@ -261,7 +312,8 @@ def test_identity_and_limits(routes, name):
         assert not invoke(routes, name, delegated=False)[3]
     if q['method'] != 'HEAD':
         assert not invoke(routes, name, token=dict(scope=q['scope']+' other'))[3]
-        assert not invoke(routes, name, token=dict(ouf_codelist=None))[3]
+        for field, value in (('tenant_id', ABSENT), ('azp', 'other'), ('ouf_actor_type', 'HUMAN'), ('exp', 999)):
+            assert not invoke(routes, name, token={field: value})[3]
 
 
 @pytest.mark.parametrize('name', ['VERIFY_MIXED', 'VERIFY_PAGE_MIXED', 'VERIFY_FINAL_MIXED', 'PIN_CSV_MIXED'])
@@ -274,8 +326,7 @@ def test_partial_duplicate_extra(routes, name):
         for i, k in enumerate(selectors):
             if mask & (1<<i):
                 del bad[key][k]
-        grant = dict(authority(name)['ouf_codelist'], requestHash=digest(bad[key]))
-        assert not invoke(routes, name, request=bad, token=dict(ouf_codelist=grant))[3]
+        assert not invoke(routes, name, request=bad)[3]
     if key == 'query':
         pairs = list(q[key].items())
         for fields in (pairs[:2]+pairs[2:][::-1], pairs+[pairs[-1]], pairs+[('extra', '1')]):
@@ -373,26 +424,18 @@ def test_periodic_grant(routes):
 def test_query_boundaries_and_no_downgrade(routes):
     name = 'PIN_CSV_MIXED'
     q = deepcopy(CASES[name]['request'])
-    grant = authority(name)['ouf_codelist']
     for revision in (0, 2147483647):
         q['query'].update(expectedRevision=revision, profileVersion=2147483647)
-        grant.update(requestHash=digest(q['query']))
-        grant['readers']['expectedRevision'] = revision
-        status, _, _, calls, _ = invoke(routes, name, request=q, token=dict(ouf_codelist=grant))
+        status, _, _, calls, _ = invoke(routes, name, request=q)
         # Request accepted. The owner returns the stale profileVersion 1.
         assert status == 409 and len(calls) == 1
-        assert len(calls[0][b'path'].split(b'?')[1]) == (270 if revision else 261)
-    q['query'] = {k: q['query'][k] for k in ('profileId', 'profileVersion')}
-    grant.update(requestHash=digest(q['query']))
-    assert not invoke(routes, name, request=q, token=dict(ouf_codelist=grant))[3]
-
-
-@pytest.mark.parametrize('name', ['PROPOSE_MIXED', 'VERIFY_MIXED', 'VERIFY_PAGE_MIXED', 'VERIFY_FINAL_MIXED', 'PIN_CSV_MIXED'])
-def test_fresh_service_grant_cannot_change_reader_binding(routes, name):
-    for key in ('practiceRef', 'batchId', 'analysisId', 'expectedRevision'):
-        grant = authority(name)['ouf_codelist']
-        grant['readers'][key] = {'expectedRevision':18, 'batchId': 'a'*64}.get(key, gw.uid())
-        assert not invoke(routes, name, token=dict(ouf_codelist=grant))[3]
+        assert len(calls[0][b'query']) == (270 if revision else 261)
+    # Onboarding knows whether the practice has proofs. Its refusal passes, a mixed answer never does.
+    q['query'] = {k: CASES[name]['request']['query'][k] for k in ('profileId', 'profileVersion')}
+    assert invoke(routes, name, request=q, response=dict(status=403, headers={}, body=None))[0] == 403
+    assert invoke(routes, name, request=q)[:2] == (409, b'')
+    q = CASES['PIN_CSV']['request']
+    assert invoke(routes, 'PIN_CSV', request=dict(q, query=CASES[name]['request']['query']))[:2] == (409, b'')
 
 
 def test_framing_and_safe_diagnostics(routes):
@@ -447,24 +490,18 @@ def test_fresh_authority_does_not_replace_validation(routes):
         for field in ('GatewayBindingRef', 'RequestHash'):
             q = deepcopy(CASES[name]['request'])
             q['body'][field] = 'a'*64
-            grant = dict(authority(name)['ouf_codelist'], requestHash=digest(q['body']))
-            assert not invoke(routes, name, request=q, token=dict(ouf_codelist=grant))[3]
+            assert not invoke(routes, name, request=q)[3]
     for name in ('VERIFY', 'VERIFY_PAGE', 'VERIFY_FINAL', 'RECHECK', 'READ', 'SNAPSHOT'):
         doc = CASES[name]['request']['body']
         for field, value in (('source_id', 'other'), ('tenant_id', 'other'), ('exp', 999)):
             assert not invoke(routes, name, token={field: value})[3]
-        grant = dict(authority(name)['ouf_codelist'], generation='urn:other')
-        assert not invoke(routes, name, token=dict(ouf_codelist=grant))[3]
-        bad = dict(doc, extra=True)
-        grant = dict(authority(name)['ouf_codelist'], requestHash=digest(bad))
-        assert not invoke(routes, name, request=dict(CASES[name]['request'], body=bad),
-                          token=dict(ouf_codelist=grant))[3]
+        assert not invoke(routes, name, request=dict(CASES[name]['request'], body=dict(doc, extra=True)))[3]
 
 
 def test_exchange_crossed_paths_and_raw_keys(routes):
     for first, second in [('READ', 'PROBE_READ'), ('RECHECK', 'PROBE_RECHECK'), ('MANDATE', 'SNAPSHOT'),
                           ('PROBE_MANDATE', 'PROBE_SNAPSHOT'), ('FIRST_LOT', 'RECHECK')]:
-        assert not invoke(routes, first, token=authority(second))[3]
+        assert not invoke(routes, first, token=dict(scope=CASES[second]['request']['scope']))[3]
     for name, crossed in [('PIN_CHAT', 'PIN_CSV'), ('PIN_CSV', 'PIN_CHAT')]:
         assert invoke(routes, name, response=CASES[crossed]['response'])[:2] == (409, b'')
     for name in ('FIRST_LOT', 'PREFLIGHT'):
@@ -474,8 +511,71 @@ def test_exchange_crossed_paths_and_raw_keys(routes):
         assert not invoke(routes, name, request=dict(q, headers={'Content-Type': 'application/json'}))[3]
     for name in ('PIN_CHAT', 'PIN_API', 'SOURCE_CHAT'):
         q = dict(CASES[name]['request'], query=CASES['PIN_CSV_MIXED']['request']['query'])
-        grant = dict(authority(name)['ouf_codelist'], requestHash=digest(q['query']))
-        assert not invoke(routes, name, request=q, token=dict(ouf_codelist=grant))[3]
+        status, body, _, calls, _ = invoke(routes, name, request=q)
+        # Semantic shares one pin scope. Its extended form is sent, but only a CSV answer can satisfy it.
+        assert status >= 400 and not body and len(calls) == (name == 'PIN_API')
 
 
+@pytest.mark.parametrize('name', [n for n in CASES if CASES[n]['request']['method'] != 'HEAD'])
+def test_source_claim_follows_the_services(routes, name):
+    source = source_of(name)
+    if name in PINS:
+        # The request names no source. Onboarding refuses the claim, the answer must still agree with it.
+        assert invoke(routes, name, token=dict(source_id=CASES[name]['response']['body']['sourceId']))[0] == 200
+        assert invoke(routes, name, token=dict(source_id='other'))[:2] == (409, b'')
+        return
+    if not source:
+        return
+    status, _, _, (sent,), _ = invoke(routes, name, token=dict(source_id=source))
+    assert status == 200 and sent[b'headers'][b'X-OUF-Source-Binding'] is None
+    for value in ('other', '', None, 7):
+        status, _, _, calls, _ = invoke(routes, name, token=dict(source_id=value))
+        assert status == 403 and not calls
+    status, _, _, calls, _ = invoke(routes, name, token=dict(source_id=ABSENT))
+    assert (status, len(calls)) == ((403, 0) if name in SOURCE_BOUND else (200, 1))
 
+
+def test_request_and_answer_share_one_context(routes):
+    """One tenant, source and generation in the whole exchange, without knowing the practice in advance."""
+    for name in ('CHECK_I', 'CHECK_U'):
+        for part in (('evidence', 'generation'), ('mapping', 'generation'), ('evidence', 'scope', 'sourceId')):
+            q = deepcopy(CASES[name]['request'])
+            node = q['body']
+            for key in part[:-1]:
+                node = node[key]
+            node[part[-1]] = 'sha256:' + '0'*64
+            assert not invoke(routes, name, request=q)[3]
+    for name in ('MANDATE', 'SNAPSHOT', 'READ', 'PROBE_READ', 'PROBE_RECHECK', 'ARTIFACT_I_receipt'):
+        s = deepcopy(CASES[name]['response'])
+        (s['body'].get('content') or s['body'])['generation'] = 'urn:other'
+        assert invoke(routes, name, response=s)[:2] == (409, b'')
+
+
+@pytest.mark.parametrize('reason,status', [
+    ('certificate host mismatch', 409),
+    ('10: certificate has expired', 503),
+    ('9: certificate is not yet valid', 503),
+    ('20: unable to get local issuer certificate', 503),
+    ('18: self-signed certificate', 503),
+    ('ssl/tls set client certificate failed', 503),
+    ('PEM_read_bio_X509_AUX() failed', 503),
+    ('handshake failed', 503), ('connection refused', 503), ('timeout', 504)])
+def test_only_another_server_identity_is_a_refusal(routes, reason, status):
+    for name in ('VERIFY', 'PAGE_I', 'READY_VERIFY'):
+        code, body, _, calls, connections = invoke(routes, name, refused=reason)
+        assert code == status and not body and not calls and connections[0][b'ssl_verify'] is True
+
+
+def test_missing_or_unreadable_client_certificate_waits(routes):
+    for name in ('VERIFY', 'PREFLIGHT', 'READY_FIRST_LOT'):
+        for pem in ((None, b'private'), (b'gateway', None), (None, None)):
+            assert invoke(routes, name, pem=pem)[0::3] == (503, [])
+    assert invoke(routes, 'PREFLIGHT', pem=(b'malformed', b'private'))[0::3] == (503, [])
+    # A renewed certificate no longer matches the attested one. Only a new preflight can say so.
+    assert invoke(routes, 'PREFLIGHT', pem=(b'renewed', b'private'))[0::3] == (409, [])
+
+
+def test_no_unobtainable_claim(routes):
+    exchange = [r for r in routes.values() if r.get('host') == 'exchange.invalid' and r['labels'].get('ouf-mediation') == 'ouf.codelist-exchange.v1']
+    assert len(exchange) == 24
+    assert 'ouf_codelist' not in json.dumps(exchange)

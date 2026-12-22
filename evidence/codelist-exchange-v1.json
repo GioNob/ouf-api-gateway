@@ -6,8 +6,8 @@
     "retiredSha256": "b437cc6112220ebf34a4f7c912935ac3193fed85fe0ff6063b8419a0aca198eb"
   },
   "exchange": {
-    "resourcesSha256": "ee35fd5b34752ced9aa8cfb82b4b33136eccc5783b10a000145379f21f1c87a1",
-    "bundleSha256": "a354dfbf3a3ae1242a1b511b18b2d2124c466ee7216b2ba4ec7c881df71fe487",
+    "resourcesSha256": "02e9da1981c810058fe70df0eb446602cf4031e081044189c1c86483994c1107",
+    "bundleSha256": "401f387b036e035eb32d682e4bde5c3fed8f3c15f45b0f2e19b45d26c8fa44af",
     "retiredSha256": "b437cc6112220ebf34a4f7c912935ac3193fed85fe0ff6063b8419a0aca198eb"
   }
 }

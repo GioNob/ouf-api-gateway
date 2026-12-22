@@ -31,7 +31,7 @@ for _,role in ipairs({'semantic','onboarding','ingestion','udp','mcp','authoriza
 end
 local role = pins[digest(der)]
 if not role then return reply(403) end
-local claims, grant, scope
+local claims, scope
 local oidc = route.plugins['openid-connect']
 if head then
     scope = labels['ouf-capability']
@@ -49,8 +49,7 @@ else
         or claims.exp <= ngx.time() or (claims.azp or claims.client_id) ~= id
         or claims.client_id ~= nil and claims.client_id ~= id
         or claims.azp ~= nil and claims.azp ~= id then return reply(403) end
-    grant, scope = claims.ouf_codelist, claims.scope
-    if type(grant) ~= 'table' or grant.path ~= route.uri then return reply(403) end
+    scope = claims.scope
 end
 
 local function selectors()
@@ -83,17 +82,15 @@ else
     if headers['content-type'] ~= 'application/json' then return reply(415) end
     a = document(raw,capture)
 end
-if get and (grant.mode ~= 'CSV' and grant.mode ~= 'API' or grant.mode == 'API' and grant.readers)
-    then return reply(403) end
-local rule, allowed
+local rules, allowed = {}, nil
 for _,r in ipairs(policy.rules) do
     if role == r.caller and scope == r.scope then allowed = true end
     if role == r.caller and scope == r.scope and (r.request == '' or a and matches(defs[r.request],a)) then
-        -- Technical projections share the selector. The authorized unit selects CSV or API.
-        if r.response ~= 'pinApi' and r.response ~= 'pinCsv'
-            or (r.response == 'pinCsv') == (grant.mode == 'CSV') then rule = r end
+        rules[#rules+1] = r
     end
 end
+-- The technical pins of a table and of an API share the short selector. The answer tells them apart.
+local rule = rules[1]
 if not rule then return reply(allowed and 400 or 403) end
 local kind = rule.request
 local send = {Accept='application/json'}
@@ -106,7 +103,7 @@ if head then
         or not includes({'SOURCE_UNAVAILABLE','SOURCE_RATE_LIMITED','SOURCE_OUTCOME_UNKNOWN'},cause)
         or headers['cache-control'] ~= 'no-cache' then return reply(400) end
     send['OUF-Ready-Cause'], send['OUF-Ready-Scope'], send['Cache-Control'] = cause, ready, 'no-cache'
-elseif cause or ready or grant.requestHash ~= hash(a or json.null) then return reply(403)
+elseif cause or ready then return reply(403)
 else send.Authorization = headers.authorization end
 if role ~= 'mcp' and headers['x-ouf-delegation'] then return reply(403) end
 
@@ -149,25 +146,32 @@ local function delegate()
 end
 if role == 'mcp' and not delegate() then return reply(403) end
 
--- The signed practice binding is stable across page, finalization and pin reads.
-if kind == 'verify' or kind == 'chunk' or kind == 'finalize' or kind == 'selectorCsv' or kind == 'propose' then
-    local x = a.Arguments or a
-    if (x.expectedRevision ~= nil) ~= (grant.readers ~= nil) then return reply(403) end
-    if x.expectedRevision ~= nil then
-        local group = {practiceRef=x.practiceRef,batchId=x.batchId,analysisId=x.analysisId,
-                       expectedRevision=x.expectedRevision}
-        if not equal(group,grant.readers) then return reply(403) end
-    end
-end
-
 local subject = a and (a.request or a.context or a.evidence or a.scope or a)
+-- One tenant, source and generation across request and answer. Current grants belong to the recipient.
+local source, generation = claims and claims.source_id, nil
 local function bound(x)
-    return (not x.tenant or x.tenant == claims.tenant_id)
-        and (not x.sourceId or x.sourceId == claims.source_id)
-        and (not x.generation or x.generation == grant.generation)
+    if x.tenant and x.tenant ~= claims.tenant_id then return false end
+    if x.sourceId then
+        if source ~= nil and x.sourceId ~= source then return false end
+        source = x.sourceId
+    end
+    if x.generation then
+        if generation and x.generation ~= generation then return false end
+        generation = x.generation
+    end
+    return true
 end
 if a and (not bound(a) or not bound(subject) or subject.target and not bound(subject.target)
+    or kind == 'check' and not bound(a.mapping.scope)
     or a.Arguments and a.Arguments.basis and not bound(a.Arguments.basis.source)) then return reply(403) end
+-- These workloads hold one token per scope, or the recipient forbids source_id. Elsewhere it is required.
+local owner = kind == 'preflight' or kind == 'check' and a.mapping.source.mode == 'CSV'
+if claims and claims.source_id == nil then
+    if source and role ~= 'mcp' and not owner and subject.basis ~= 'CSV_FILE'
+        and not includes({'recheck','probeRECHECK','read','probeREAD','artifact'},kind) then return reply(403) end
+    -- Same obligation as the previous routes. The recipient applies the approved CSV rule.
+    if owner then send['X-OUF-Source-Binding'] = 'OWNER' end
+end
 if kind == 'verify' or kind == 'chunk' or kind == 'finalize' then
     if a.sourceId ~= subject.sourceId or a.proposal.field ~= subject.field
         or a.practiceRef and (a.practiceRef ~= subject.practiceRef or a.analysisId ~= subject.analysisId
@@ -233,7 +237,7 @@ local function response_ok(b,status)
     if get then
         if not same_fields(b.unitProfileRef,a,{'profileId','profileVersion'}) then return false end
         if rule.response == 'source' then return b.schemaHash == b.unitProfileRef.schemaHash end
-        if b.profileHash ~= grant.profileHash or (a.practiceRef ~= nil) ~= (b.readerProofs ~= nil)
+        if (a.practiceRef ~= nil) ~= (b.readerProofs ~= nil)
             or (b.readerProofs ~= nil) ~= (b.typedColumns ~= nil) then return false end
         for i,h in ipairs(b.evidenceHashes or {}) do
             if i > 1 and h <= b.evidenceHashes[i-1] then return false end
@@ -258,7 +262,6 @@ local function response_ok(b,status)
             n = n+page.count
         end
         return n == b.conceptCount and same_fields(b,a,{'indexRef','indexHash'})
-    elseif kind == 'pageRequest' then return hash(b.concepts) == grant.pageHash
     elseif kind == 'artifact' then
         return same_fields(a,b,{'kind','digest'}) and hash(b.content) == a.digest
             and (a.kind == 'localMap' or same_fields(b.content,a,{'tenant','sourceId','generation'}))
@@ -283,7 +286,7 @@ local function response_ok(b,status)
         elseif kind == 'snapshot' then
             local page = b.page
             return equal(a.cursor,b.cursor) and (page.next == json.null) == page.snapshotComplete
-                and page.hasMore ~= page.snapshotComplete and (not grant.inputHash or page.inputHash == grant.inputHash)
+                and page.hasMore ~= page.snapshotComplete
                 and same_fields(page,subject,{'epoch','collection','schemaVersion','fieldsSha256'})
         elseif kind == 'read' and b.status == 'CURRENT' then
             return same_fields(b,subject,{'origin','target','originalRef'}) and hash(b.published.rule) == b.target.ruleHash
@@ -296,8 +299,8 @@ local function response_ok(b,status)
             if not counts(s) or seen[s.field] then return false end
             seen[s.field] = true
         end
-        return b.analysisId == a.Arguments.batchId and b.basisHash == grant.basisHash
-            and b.version >= grant.minVersion and (not b.practiceRef or b.practiceRef == a.Arguments.practiceRef)
+        return b.analysisId == a.Arguments.batchId
+            and (not b.practiceRef or b.practiceRef == a.Arguments.practiceRef)
     end
     return true
 end
@@ -316,22 +319,25 @@ if policy.native then
         or type(node.port) ~= 'number' or node.port < 1 or node.port > 65535 then return reply(403) end
 end
 local pem, key = os.getenv('OUF_CODELIST_CLIENT_CERT'), os.getenv('OUF_CODELIST_CLIENT_KEY')
-local cert, private = pem and ssl.parse_pem_cert(pem), key and ssl.parse_pem_priv_key(key)
-if not cert or not private then return reply(409) end
-if kind == 'preflight' and a.gatewayCertificateSha256 ~= 'sha256:'..digest(ssl.cert_pem_to_der(pem)) then
-    return reply(409)
-end
+local leaf = pem and ssl.cert_pem_to_der(pem)
+-- Our own certificate is being installed or renewed. Never a verdict on the request.
+if not leaf or not key then return reply(503) end
+if kind == 'preflight' and a.gatewayCertificateSha256 ~= 'sha256:'..digest(leaf) then return reply(409) end
 client = require('resty.http').new()
 if not client then return reply(503) end
 client:set_timeouts(timeout.connect*1000,timeout.send*1000,timeout.read*1000)
+-- APISIX 3.18.0 ships api7-lua-resty-http 0.2.3: ssl_cert and ssl_key are PEM strings.
 local connected, reason = client:connect({scheme='https',host=node.host,port=node.port,ssl_verify=true,
-    ssl_server_name=node.host,ssl_client_cert=cert,ssl_client_priv_key=private})
+    ssl_server_name=node.host,ssl_cert=pem,ssl_key=key})
 if not connected then
     if reason == 'timeout' then return reply(504) end
-    -- Only an identity that does not match is a refusal. The rest is a neighbour not reachable now.
-    return reply(tostring(reason):find('certificate',1,true) and 409 or 503)
+    -- Only another server identity is a refusal. An expired certificate, an incomplete chain or our own
+    -- certificate are repaired in place, so the work waits. No case connects without verification.
+    return reply(tostring(reason):find('certificate host mismatch',1,true) and 409 or 503)
 end
-local response = client:request({method=method,path=target,headers=send,body=limit > 0 and raw or nil})
+-- The client refuses a question mark in the path. The selectors are already checked in their only form.
+local response = client:request({method=method,path=route.uri,query=get and target:sub(#route.uri+2) or nil,
+    headers=send,body=limit > 0 and raw or nil})
 if not response then return reply(504) end
 local status,h = response.status,response.headers
 local after = h['Retry-After']
@@ -373,7 +379,12 @@ if length and size ~= tonumber(length) then return reply(409) end
 local body = table.concat(chunks)
 local ok, valid = pcall(function()
     local b = document(body)
-    return b and matches(defs[abstain and policy.abstention or rule.response],b) and response_ok(b,status)
+    if not b then return false end
+    if abstain then return matches(defs[policy.abstention],b) and response_ok(b,status) end
+    for _,r in ipairs(rules) do
+        if matches(defs[r.response],b) then rule = r; return response_ok(b,status) end
+    end
+    return false
 end)
 if not ok or not valid then return reply(abstain and 422 or 409) end
 return reply(status,body)
