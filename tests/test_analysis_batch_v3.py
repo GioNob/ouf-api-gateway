@@ -638,6 +638,34 @@ def test_holdover_restart(discipline):
         s.start().checked()
 
 
+def test_holdover_age_starts_before_the_kernel_query(discipline):
+    s = discipline
+    probe = s.clock.synchronized
+
+    def paused():
+        result = probe()
+        s.tick += 9000
+        return result
+
+    s.clock.synchronized = paused
+    s.clock.checked()
+    s.clock.synchronized = probe
+    s.status, s.result, s.error = 0x40, 5, 16_000_000
+    with pytest.raises(Denied):
+        s.clock.checked()
+
+
+def test_holdover_disabled_adds_no_log(discipline, caplog):
+    s = discipline
+    clock = s.start(LOCAL)
+    caplog.set_level('INFO')
+    clock.checked()
+    s.status = 0x40
+    with pytest.raises(Denied):
+        clock.checked()
+    assert not caplog.messages
+
+
 def test_holdover_accepts_the_kernel_unsync_sample(discipline):
     # Measured sample after a step: TIME_ERROR, STA_UNSYNC, maxerror = NTP_PHASE_LIMIT.
     s = discipline

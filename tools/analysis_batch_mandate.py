@@ -60,13 +60,16 @@ class Clock:
         if state == 'UNVERIFIED':
             self.last_sync = None
         if state != self.state:
-            LOG.info('clock %s -> %s', self.state, state)
+            if self.holdover_ms:
+                LOG.info('clock %s -> %s', self.state, state)
             self.state = state
         require(state != 'UNVERIFIED', 503, CLOCK)
 
     def _checked_local(self):
         # Under lock, last guards against regression between successive checks.
         # Only a successful SYNCED check can move the holdover reference.
+        # A proof is as old as its query, even if the process pauses before reading time.
+        started = self.monotonic()
         result = self.synchronized()
         if result is not True and not (result is UNSYNC and self.holdover_ms and self.last_sync):
             self._transition('UNVERIFIED')
@@ -83,9 +86,9 @@ class Clock:
             self._transition('UNVERIFIED')
 
         if result is True:
-            self.last_sync = now, tick
+            self.last_sync = now, tick, started
             self._transition('SYNCED')
-        elif tick - self.last_sync[1] < self.holdover_ms:
+        elif tick - self.last_sync[2] < self.holdover_ms:
             self.last = now, tick
             self._transition('HOLDOVER')
         else:
