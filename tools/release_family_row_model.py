@@ -1,5 +1,6 @@
 """Opt-in row-model routes on private installation hosts."""
 import copy
+import hashlib
 import json
 from pathlib import Path
 
@@ -508,17 +509,75 @@ def workload_bindings(installation, v2, exchange):
     return bindings
 
 
+def reader_schema_hashes():
+    root = LUA.parents[1]
+    paths = [
+        'schemas/analysis-batch-file-unit-plan-v1.json',
+        'schemas/mcp-gateway-dispatch-v1.json',
+        'schemas/mcp-gateway-managed-file-dispatch-v1.json',
+        'schemas/mcp-gateway-semantic-search-dispatch-v1.json',
+        'schemas/mcp-gateway-semantic-get-dispatch-v1.json',
+        'schemas/mcp-gateway-onboarding-review-prepare-dispatch-v1.json',
+        'schemas/mcp-gateway-onboarding-review-read-dispatch-v1.json',
+        'contracts/semantic-search-batch-v1.json',
+        'contracts/mcp-capabilities.json',
+        'contracts/mcp-discovery-review-capabilities.json',
+        'contracts/mcp-onboarding_mcp-capabilities.json',
+        'contracts/ouf.csv-reader-proofs.v1/proofs.schema.json',
+        'contracts/ouf.csv-reader-proofs.v1/transport.schema.json',
+        *(p.relative_to(root).as_posix() for pattern in (
+            'schemas/semantic-table-*.json', 'schemas/mcp-gateway-semantic-discovery-*.json',
+            'contracts/ouf.row-model.v2/*.schema.json') for p in root.glob(pattern)),
+    ]
+    return {path: hashlib.sha256((root / path).read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+            for path in sorted(paths)}
+
+
+def reader_response_schema(action):
+    transport = json.loads((CONTRACTS.with_name('ouf.csv-reader-proofs.v1') / 'transport.schema.json').read_bytes())
+    del transport['$schema']
+    unit = transport['properties']['unitProfileRef']
+    text = {'type': 'string', 'minLength': 1, 'maxLength': 256}
+    source_id = {'type': 'string', 'pattern': '^csv-' + UUID['pattern'][1:], 'maxLength': 40}
+    contract = transport['properties']['contract']
+    if action == 'pin':
+        empty = {'type': 'array', 'maxItems': 0}
+        pin = closed(tenant=text, sourceId=source_id, practiceRef=UUID, assetId=UUID, profileHash=HASH,
+                     fileHash=HASH, version=POSITIVE, state={'const': 'ACTIVE'}, eligibleFrom=TIMESTAMP,
+                     unitProfileRef=unit, contracts={'type': 'array', 'minItems': 3, 'maxItems': 3},
+                     classifications=empty, sharedLists=empty, points=empty, generation=text,
+                     catalog=closed(version=text, publicationSetId=UUID, hash=HASH))
+        pin['properties'].update(accessPolicyRef={'const': 'urn:ouf:csv:access:v1'},
+                                 typedColumns=closed(contract=contract, proofHash=HASH), readerProofs=transport)
+        return pin
+
+    count = {'type': 'integer', 'minimum': 0, 'maximum': 10000}
+
+    def columns(**properties):
+        return {'type': 'object', 'minProperties': 1, 'maxProperties': 512,
+                'additionalProperties': closed(**properties)}
+
+    projection = closed(encoding={'const': 'UTF-8'}, delimiter={'enum': [',', ';']}, quote={'const': '"'},
+                        header={'type': 'array', 'items': text, 'minItems': 1, 'maxItems': 512},
+                        columns=columns(type={'const': 'string'}, description=text, nullable={'type': 'boolean'}))
+    observed = closed(fileHash=HASH, rowCount=transport['properties']['rowCount'],
+                      columns=columns(nullCount=count, distinctCount=count, frequenciesHash=HASH))
+    source = closed(mode={'const': 'CSV'}, sourceId=source_id, schemaVersion=text, schemaHash=HASH,
+                    unitProfileRef=unit, projection=projection, observed=observed)
+    return {'oneOf': [source, closed(contract=contract, source=source, readerProofs=transport)]}
+
+
 def reader_response_guard(route):
-    # The GETs have no body validator. Keep every rejection guard ahead of the
-    # access signer and reserve the pre hook for the owner response headers.
     plugins = route['plugins']
     route['labels']['ouf-owner-response-limit'] = str(2 * 1024 * 1024)
     if route['labels']['ouf-action'] == 'pin':
         route['labels']['ouf-mcp-response-limit'] = '65536'
-    pre = plugins['serverless-pre-function']
-    plugins['serverless-post-function']['functions'][:0] = pre['functions']
-    pre.update(phase='header_filter', functions=[lua_source('reader_response.lua')])
-    plugins['response-rewrite'] = {'vars': [['status', '==', 413]], 'body': '{"code":"ROW_SIZE"}'}
+    # This access chain now terminates the request. Run the route quota first.
+    plugins['limit-count']['_meta']['priority'] = -1999
+    schema = apisix_dialect(reader_response_schema(route['labels']['ouf-action']), csv_local_key=True)
+    guard = lua_guard('source_api_json.lua', 'reader_response.lua', csv_reader_proofs=True)
+    plugins['serverless-post-function']['functions'].append(
+        guard.replace('__READER_SCHEMA__', json.dumps(schema, separators=(',', ':'))))
 
 
 def row_model_resources(installation, resources, *, v2=False, exchange=False, csv_local_key=False,
@@ -722,6 +781,11 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                                       time_window=installation('gateway.rateLimits.rowModel.timeWindowSeconds'))
         pre = plugins.setdefault('serverless-pre-function', {'phase': 'rewrite', 'functions': []})
         pre['functions'].insert(0, source_guard('screen_row_model.lua', v2=v2))
+        if (csv_reader_proofs and action == 'discovery-assess') or (csv_reader_create and action == 'create'):
+            pre['functions'].insert(0, lua_guard('reader_request.lua'))
+        if csv_reader_proofs and action == 'discovery-assess':
+            for path, digest in reader_schema_hashes().items():
+                route['labels']['ouf-schema-' + Path(path).stem] = digest
         if action in schemas:
             pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua'))
         if csv_reader_proofs and action in ('pin', 'source'):

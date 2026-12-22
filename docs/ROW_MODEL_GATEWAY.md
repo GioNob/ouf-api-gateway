@@ -490,12 +490,22 @@ the current authorized pin, verify the proof, counts, column, identifier rules,
 range and receipt binding. A different well-formed hash with a fresh RequestHash
 cannot be authenticated from the assess message alone.
 
+Typed create and assess require a single Content-Length equal to the original
+UTF-8 byte count before validation can re-encode the request. The typed fields
+exclude C0, DEL and C1 controls. The 2048-character references count Unicode
+code points. The worker uses the v2 schema and the interactive guard also
+checks context strings outside the request hash.
+
 Onboarding must return uncompressed, length-delimited JSON on successful
 pin/source reads. MCP pin allows 65536 bytes. Semantic pin and MCP source allow
-2097152 bytes. The header filter rejects unknown, encoded or oversized success
-lengths with 413. The owner bounds serialized bytes, including nested proofs.
-Qualify Content-Length and the APISIX response-rewrite body on the real chain
-before activation. No live proxy or image build is covered by the Lua tests.
+2097152 bytes, including at most 262144 bytes for readerProofs. The final access
+hook reads once from the configured HTTPS node after quota and authorization.
+It buffers the response before sending headers, checks the closed envelope and
+the embedded Onboarding transport schema, and verifies ordinals and counts.
+An invalid document returns 502 with INVALID_OWNER_EVIDENCE. Invalid framing
+returns 413. Owner error bodies are suppressed. Only status and Retry-After
+survive an owner error. Qualify the outbound TLS trust chain, route quotas,
+framing and actual APISIX schema validator before activation.
 
 The Gateway makes one attempt under fresh authority and forwards Retry-After.
 No retry queue or wait is introduced. D-155/D-174 recovery belongs to the job
@@ -506,7 +516,9 @@ dependency can open another finite session. Restart alone cannot renew it.
 ### Local qualification
 
 `evidence/csv-reader-proofs-v1.json` records SHA-256 of authority inputs with LF,
-the shared bytes, canonical route bodies and generated manifests. Use the fixture
+the shared bytes, canonical route bodies and generated manifests. The enabled
+and drain assess routes carry the per-schema SHA-256 labels checked against
+schemasLF by the CI suite. The disabled bundle carries none of these labels. Use the fixture
 commit of forty ones, workflow `.github/workflows/ci.yml`, run 11, and
 `--include-analysis-batch-start --include-row-model --include-row-model-v2`
 with each mode above. The archive digest is produced separately by image CI.

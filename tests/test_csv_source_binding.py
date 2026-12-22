@@ -526,35 +526,100 @@ def test_route_inventory(routes):
 @pytest.mark.parametrize('action,caller,limit', [
     ('pin', 'mcp', 65536), ('pin', 'semantic', 2**21), ('source', 'mcp', 2**21)])
 def test_reader_response_limit(typed_routes, action, caller, limit):
-    route = typed_routes['row-model-' + action]
-    pre = route['plugins']['serverless-pre-function']
+    from jsonschema import Draft7Validator, FormatChecker
+    route = deepcopy(typed_routes['row-model-' + action])
     post = route['plugins']['serverless-post-function']
-    assert pre['phase'] == 'header_filter' and post['phase'] == 'access'
+    assert post['phase'] == 'access'
+    assert route['plugins']['limit-count']['_meta']['priority'] > -2000
+    response = post['functions'].pop()
     headers = {}
     if caller == 'mcp':
         headers['X-OUF-Delegation'] = proof(dict(human(), tenant_id=draft.TENANT, scope=draft.PIN_READ))
-    # Execute the generated access chain before the response phase.
     engine = draft.service(route, caller, draft.PIN_READ, source=None, headers=headers,
                            uri=route['uri'] + draft.SELECTORS)
     with pytest.raises(Denied):
         draft.service(route, caller, draft.PIN_READ, source=None, headers={**headers, HEADER: 'forged'},
                       uri=route['uri'] + draft.SELECTORS)
     lua = engine.lua
-    guard = lua.execute(pre['functions'][0].encode())
+    guard = lua.execute(response.encode())
     ngx = lua.globals()[b'ngx']
     ctx = engine.request_context
     assert bool(ctx[b'ouf_technical_pin']) == (caller == 'semantic')
-    for length, status in ((limit, 200), (limit+1, 413), (None, 413), ('invalid', 413)):
-        ngx[b'status'] = 200
-        ngx[b'header'] = lua.table_from({b'Content-Length': str(length).encode()} if length else {})
-        guard(None, ctx)
-        assert ngx[b'status'] == status
-    for header in (b'Content-Encoding', b'Transfer-Encoding'):
-        ngx[b'status'] = 200
-        ngx[b'header'] = lua.table_from({b'Content-Length': b'1', header: b'gzip'})
-        guard(None, ctx)
-        assert ngx[b'status'] == 413
-    ngx[b'status'] = 429
-    ngx[b'header'] = lua.table_from({b'Retry-After': b'3600'})
-    guard(None, ctx)
-    assert ngx[b'status'] == 429 and ngx[b'header'][b'Retry-After'] == b'3600'
+    encode = engine.modules[b'cjson.safe'][b'encode']
+    def check(schema, doc):
+        validator = Draft7Validator(json.loads(encode(schema)), format_checker=FormatChecker())
+        return validator.is_valid(json.loads(encode(doc)))
+
+    engine.modules[b'apisix.core'][b'schema'] = lua.table_from({b'check': check})
+    logs = []
+    ngx[b'log'] = lambda *args: logs.append(args)
+
+    def serve(raw, expected, *, status=200, **extra):
+        output = []
+        ngx[b'print'] = output.append
+        ngx[b'header'] = lua.table()
+        from io import BytesIO
+        data = BytesIO(raw)
+        def read(n):
+            assert 0 < n <= 16384
+            return data.read(min(n, 7) if data.tell() == 0 else n) or None
+        def request(_, req):
+            assert req[b'path'] == ngx[b'var'][b'request_uri']
+            assert req[b'headers'][b'Authorization'] == engine.headers[b'authorization']
+            assert bool(req[b'headers'][b'X-OUF-Source-Api-Receipt']) == (caller == 'mcp')
+            h = {'Content-Length': str(len(raw)), **extra}
+            return lua.table_from({b'status': status, b'body_reader': read,
+                                   b'headers': lua.table_from({k.encode(): v.encode() for k,v in h.items() if v})})
+        client = lua.table_from({b'connect': lambda _, opts: opts[b'ssl_verify'], b'request': request,
+                                 b'set_timeouts': lambda *_: None, b'close': lambda *_: None})
+        engine.modules[b'resty.http'] = lua.table_from({b'new': lambda: client})
+        with pytest.raises(Denied, match=str(expected)):
+            guard(None, ctx)
+        assert ngx[b'status'] == expected and not logs
+        assert len(output) == 1
+        if expected == 200:
+            assert output == [raw]
+        else:
+            assert set(json.loads(output[0])) == {'code'} and b'0012' not in output[0]
+
+    vector = draft.VECTOR
+    transport = vector['transport']
+    if action == 'pin':
+        legacy = dict(tenant=draft.TENANT, sourceId=vector['source']['sourceId'], practiceRef=gw.uid(),
+                      assetId=gw.uid(), profileHash=transport['profileHash'], fileHash=transport['fileHash'],
+                      version=1, state='ACTIVE', eligibleFrom='2026-01-01T00:00:00Z',
+                      unitProfileRef=transport['unitProfileRef'], classifications=[], sharedLists=[], points=[],
+                      contracts=['ouf.row-model.v2','ouf.mapping-bundle.v1','ouf.lot-outcome.v1'],
+                      generation='1', catalog=draft.CSV['catalog'])
+        doc = dict(legacy, typedColumns=dict(contract=transport['contract'], proofHash=vector['proofHash']))
+        if caller == 'semantic':
+            doc['readerProofs'] = transport
+        else:
+            serve(draft.wire(dict(doc, readerProofs=transport)), 502)
+        serve(draft.wire(dict(doc, typedColumns=dict(doc['typedColumns'], example='0012'))), 502)
+    else:
+        legacy = vector['source']
+        doc = dict(contract=transport['contract'], source=legacy, readerProofs=transport)
+        bad = deepcopy(doc)
+        bad['source']['observed']['columns']['c0']['value'] = '0012'
+        serve(draft.wire(bad), 502)
+    serve(draft.wire(legacy), 200)
+    raw = draft.wire(doc)
+    serve(raw, 200)
+    serve(raw.ljust(limit), 200)
+    serve(draft.wire(dict(doc, example='0012')), 502)
+    serve(b'{"example":"0012"}', 502)
+    serve(b'{"unitProfileRef":"0012",' + raw[1:], 502)
+    if 'readerProofs' in doc:
+        for field in ('min','max','example','cell'):
+            bad = deepcopy(doc)
+            bad['readerProofs']['columns'][0]['INTEGER_V1'][field] = '0012'
+            serve(draft.wire(bad), 502)
+        serve(raw.replace(b'"ordinal":0', b'"ordinal":0.0'), 502)
+        serve(raw.replace(b'"readerProofs":{', b'"readerProofs":{' + b' '*262144), 502)
+    for length in (limit+1, None, 'invalid', len(raw)-1, len(raw)+1):
+        serve(raw, 413, **{'Content-Length': str(length) if length else None})
+    for header in ('Content-Encoding', 'Transfer-Encoding'):
+        serve(raw, 413, **{header: 'gzip'})
+    serve(b'0012', 429, status=429, **{'Retry-After': '3600'})
+    assert ngx[b'header'][b'Retry-After'] == b'3600'

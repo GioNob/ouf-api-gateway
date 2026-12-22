@@ -86,7 +86,10 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 2048,
-              "pattern": "\\S"
+              "pattern": "\\S",
+              "not": {
+                "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"
+              }
             },
             "path": {
               "type": "array",
@@ -94,7 +97,10 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 2048,
-                "pattern": "\\S"
+                "pattern": "\\S",
+                "not": {
+                  "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"
+                }
               },
               "minItems": 1,
               "maxItems": 8
@@ -194,7 +200,10 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 2048,
-          "pattern": "\\S"
+          "pattern": "\\S",
+          "not": {
+            "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"
+          }
         },
         "targetContextDigest": {
           "type": "string",
@@ -233,7 +242,10 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 2048,
-              "pattern": "\\S"
+              "pattern": "\\S",
+              "not": {
+                "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"
+              }
             },
             "invalidCount": {
               "type": "integer",

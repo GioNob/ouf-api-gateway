@@ -473,6 +473,11 @@ def delegated(route, cap, args, *, context=None, source=SOURCE['sourceId'], scop
                'X-Correlation-ID': body['CorrelationID'], 'X-Tool-Attempt-ID': body['AttemptID'],
                'Idempotency-Key': body['IdempotencyKey']}
     kw.setdefault('raw', json.dumps(body, indent=1).encode().ljust(padding))
+    typed = 'readerProofsContract' in args or args.get('target', {}).get('transform', {}).get('id') in (
+        'INTEGER_V1', 'DATE_ISO_V1')
+    length = kw.pop('length', str(len(kw['raw'])) if typed else None)
+    if length is not None:
+        headers['Content-Length'] = length
     return service(route, 'mcp', required, body, source=source, headers=headers, **kw)
 
 
@@ -1172,6 +1177,8 @@ def test_reader_drain(tmp_path, typed_routes):
         gw.generate(tmp_path, *base, csv_reader_proofs=True)
     gw.generate(tmp_path, *base, include_analysis_batch_start=True, include_row_model=True,
                 include_row_model_v2=True, csv_reader_drain=True)
+    frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
+    assert digest((tmp_path / 'bundle.json').read_bytes()) == frozen['bundles']['drain']['bundleSha256']
     drain = gw.resolve_routes(tmp_path, base, v2=True, exchange=False)
     assert {key for key in drain if drain[key] != typed_routes[key]} == {'row-model-create'}
     _, cap, args, _ = PRIVATE_CSV_CASES[0]
@@ -1238,3 +1245,165 @@ def test_reader_postgres_frozen_pin():
         ctx.update(profile=profile, targetProfile=target, targetContextDigest=v2.H(target)[7:])
         binding = dict(analysisId=gw.BATCH, unitProfileRef=unit, schemaHash=profile['schemaHash'])
         assert table_arguments(ASSESS, args, ctx, binding, csv_reader_proofs=True) == v2.H(args)[7:]
+
+
+@pytest.mark.parametrize('length', [None, '1', '0001', '65535'])
+def test_reader_exact_length(typed_routes, length):
+    _, cap, old, _ = PRIVATE_CSV_CASES[0]
+    new = dict(old, readerProofsContract=VECTOR['transport']['contract'])
+    args, ctx = reader_case()
+    for key, capability, payload, options in [
+            ('create', cap, new, dict(source=None)),
+            ('discovery-assess', 'ouf.' + ASSESS, args, dict(context=ctx))]:
+        with pytest.raises(Denied, match='400'):
+            delegated(typed_routes['row-model-' + key], capability, payload, length=length, **options)
+
+
+@pytest.mark.parametrize('offset', [None, -1, 0, 1])
+def test_reader_worker_framing(offset):
+    from email.message import Message
+    from io import BytesIO
+    from types import SimpleNamespace
+    from tools.analysis_batch_service import BASE, Handler
+
+    args, ctx = reader_case()
+    raw = wire(dict(operation=ASSESS, arguments=args, tableContext=ctx))
+    handler = Handler.__new__(Handler)
+    handler.path = BASE + 'dispatch'
+    handler.headers = Message()
+    handler.headers['Content-Type'] = 'application/json'
+    if offset is not None:
+        handler.headers['Content-Length'] = str(len(raw) + offset)
+    handler.connection = SimpleNamespace(getpeercert=lambda **kw: b'peer')
+    handler.server = SimpleNamespace(data=None, pins={digest(b'peer'): 'mcp'},
+                                     api=SimpleNamespace(config=SimpleNamespace(csv_reader_proofs=True)))
+    handler.rfile = BytesIO(raw)
+    result = []
+    handler.reject = lambda _, error: result.append(error.status)
+    def admit(_, body, *rest):
+        try:
+            parse(body)
+        except BatchDenied as error:
+            result.append(error.status)
+        else:
+            result.append(200)
+    handler.run_action = admit
+    handler.do_POST()
+    assert result == [200 if offset == 0 else 400]
+
+
+def reader_strings(value, path=()):
+    if isinstance(value, str):
+        yield path, value
+    elif isinstance(value, (list, dict)):
+        for k, v in (enumerate(value) if isinstance(value, list) else value.items()):
+            yield from reader_strings(v, path + (k,))
+
+
+def test_reader_create_strings(typed_routes):
+    from tools.release_family_row_model import private_arguments
+    route = typed_routes['row-model-create']
+    _, cap, old, _ = PRIVATE_CSV_CASES[0]
+    original = dict(old, readerProofsContract=VECTOR['transport']['contract'])
+    validator = Draft7Validator(private_arguments('create', csv_reader_create=True)['Arguments'])
+    for path, value in reader_strings(original):
+        for new in (value + '\n', value + '\x00', value + '\x7f', value + '\x85',
+                    '', value[:-1], value, value + 'x', 'invalid-byte-marker'):
+            args = copy.deepcopy(original)
+            node = args
+            for key in path[:-1]:
+                node = node[key]
+            node[path[-1]] = new
+            if new == 'invalid-byte-marker':
+                raw = wire(dict(Arguments=args)).replace(b'invalid-byte-marker', b'\xff')
+                with pytest.raises(BatchDenied):
+                    parse(raw)
+                with pytest.raises(Denied, match='400'):
+                    delegated(route, cap, original, source=None, raw=raw)
+                continue
+            assert validator.is_valid(args) == (new == value)
+            if new == value:
+                delegated(route, cap, args, source=None)
+            else:
+                with pytest.raises(Denied, match='400'):
+                    delegated(route, cap, args, source=None)
+
+
+def test_reader_string_parity(typed_routes):
+    binding = dict(analysisId=gw.BATCH, unitProfileRef=UNIT, schemaHash=PROFILE['schemaHash'])
+    route = typed_routes['row-model-discovery-assess']
+    for candidate in (ARGS['candidate'], dict(requestId=gw.uid(), candidateId=gw.uid())):
+        args, ctx = reader_case()
+        args['candidate'] = candidate
+        original = [args, ctx]
+        for path, value in reader_strings(original):
+            if candidate != ARGS['candidate'] and 'candidate' not in path:
+                continue
+            broken = copy.deepcopy(original)
+            node = broken
+            for key in path[:-1]:
+                node = node[key]
+            node[path[-1]] = 'invalid-byte-marker'
+            invalid = wire(dict(Arguments=broken[0], TableContext=broken[1])).replace(b'invalid-byte-marker', b'\xff')
+            with pytest.raises(BatchDenied):
+                parse(invalid)
+            with pytest.raises(Denied, match='400'):
+                delegated(route, 'ouf.' + ASSESS, args, context=ctx, raw=invalid)
+            free = path[-1] in ('subjectRef', 'rowClassRef', 0)
+            limit = 2048 if free else len(value)
+            for new in (value + '\n', value + '\x00', value + '\x7f', value + '\x85',
+                        '', 'x', 'a' * (limit - 1), '\U0001f600' * limit, 'a' * (limit + 1), value):
+                pair = copy.deepcopy(original)
+                node = pair
+                for k in path[:-1]:
+                    node = node[k]
+                node[path[-1]] = new
+                a, c = pair
+                if path[-1] == 'subjectRef':
+                    a['target']['subjectRef'] = c['targetProfile']['subjectRef'] = new
+                if path[-1] != 'targetContextDigest':
+                    c['targetContextDigest'] = v2.H(c['targetProfile'])[7:]
+                expected = new == value or (free and new in ('x', 'a' * (limit - 1), '\U0001f600' * limit))
+                try:
+                    table_arguments(ASSESS, a, c, binding, csv_reader_proofs=True)
+                    worker = True
+                except BatchDenied:
+                    worker = False
+                try:
+                    delegated(route, 'ouf.' + ASSESS, a, context=c)
+                    interactive = True
+                except Denied:
+                    interactive = False
+                assert worker == interactive == expected, (path, repr(new)[:30])
+
+
+def test_reader_schema_drift(tmp_path, monkeypatch):
+    original = Path.read_bytes
+
+    def relaxed(path):
+        data = original(path)
+        if path.name == 'semantic-table-assess-v2.json':
+            schema = json.loads(data)
+            schema['properties']['TableContext']['properties']['targetProfile']['additionalProperties'] = True
+            return wire(schema)
+        return data
+
+    monkeypatch.setattr(Path, 'read_bytes', relaxed)
+    gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
+                include_row_model=True, include_row_model_v2=True, csv_reader_proofs=True)
+    frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
+    assert digest((tmp_path / 'bundle.json').read_bytes()) != frozen['bundles']['enabled']['bundleSha256']
+
+
+def test_reader_frozen_inputs(typed_routes):
+    from tools.release_family_row_model import reader_schema_hashes
+    root = PROOFS.parents[1]
+    frozen = json.loads((root / 'evidence/csv-reader-proofs-v1.json').read_bytes())
+    assert reader_schema_hashes() == frozen['schemasLF']
+    labels = typed_routes['row-model-discovery-assess']['labels']
+    for path, expected in frozen['schemasLF'].items():
+        assert labels['ouf-schema-' + Path(path).stem] == expected
+    for path, expected in frozen['vectors'].items():
+        assert digest((root / path).read_bytes()) == expected, path
+    for path, expected in frozen['authorityInputsLF'].items():
+        assert digest((root / path).read_bytes().replace(b'\r\n', b'\n')) == expected, path
