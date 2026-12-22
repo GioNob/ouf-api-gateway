@@ -39,8 +39,19 @@ Il modello Python di autorizzazione preliminare non sostituisce quel controllo.
 Nessuna decisione viene accettata da una capability MCP.
 
 Il client produttore usa `ouf.updates.publish` per `notices`. Il client di
-rilascio usa `ouf.updates.release` per `release/outbox`, `reserve`, `run`,
-`authorize`, `consume` e `receipt` sotto il prefisso di rilascio Onboarding.
+rilascio usa `ouf.updates.release` per tutte le operazioni `release/*`.
+Con `release/unobserved` Deploy dichiara che nessun run corrisponde al
+dispatch prenotato; Onboarding decide se attendere, riprovare o fermarsi. Le rotte tecniche sotto `/api/internal/v1/onboarding/updates/` sono
+
+* `POST notices`
+* `GET release/outbox`
+* `POST release/reserve`
+* `POST release/unobserved`
+* `POST release/run`
+* `POST release/authorize`
+* `POST release/consume`
+* `POST release/receipt`
+
 Il proxy non ritenta le mutazioni. Onboarding e Deploy riconciliano gli esiti
 ambigui e garantiscono il consumo monouso. Le approvazioni GitHub restano
 necessarie in fase 1. Contratto e verifica del mandato unico competono a

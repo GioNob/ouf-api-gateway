@@ -177,10 +177,19 @@ class SQLiteOperationalIncidentStore:
             self.db.commit()
         return self.get(row["incident_id"])
 
+    def _refresh_update(self, key):
+        # Limit transition snapshots while keeping observations in the 24-hour window.
+        now = self._now()
+        self.db.execute("""update gateway_operational_incident set last_seen_at=?
+            where dedup_key=? and lifecycle_state='OPEN'
+            and julianday(last_seen_at)<=julianday(?, '-6 hours')""", (now, key, now))
+
     def update_coverage_lost(self):
         with self.db:
             self.db.execute("begin immediate")
-            if not self.active_incident_keys("updates:coverage"):
+            if self.active_incident_keys("updates:coverage"):
+                self._refresh_update("updates:coverage")
+            else:
                 self.open_incident(dedup_key="updates:coverage", event_type="UPDATE_COVERAGE", severity="WARNING",
                                    error_code="COVERAGE_INCOMPLETE", impact_summary="Operational coverage incomplete",
                                    visibility_class="TENANT_OPERATIONAL", commit=False)
@@ -205,11 +214,10 @@ class SQLiteOperationalIncidentStore:
                 level = "CRITICAL" if severity == "CRITICAL" or overdue else "ERROR"
                 current = self.db.execute("""select severity,error_code from gateway_operational_incident
                     where dedup_key=? and lifecycle_state='OPEN'""", (key,)).fetchone()
-                if current:
-                    if current["error_code"] == "UPDATE_OVERDUE":
-                        continue  # A newer observation alone cannot undo escalation.
-                    if tuple(current) == (level, code):
-                        continue
+                # A newer observation alone cannot undo escalation.
+                if current and (current["error_code"] == "UPDATE_OVERDUE" or tuple(current) == (level, code)):
+                    self._refresh_update(key)
+                    continue
                 self.open_incident(dedup_key=key, event_type="UPDATE_REQUIRED", severity=level,
                                    error_code=code, impact_summary="Administrator action required",
                                    visibility_class="TENANT_OPERATIONAL", commit=False)

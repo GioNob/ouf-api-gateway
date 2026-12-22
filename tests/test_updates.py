@@ -1,6 +1,8 @@
 import base64
 import hashlib
 import json
+import re
+from datetime import datetime, timedelta, timezone
 from dataclasses import replace
 from types import SimpleNamespace
 from uuid import uuid4
@@ -93,12 +95,44 @@ def test_ambiguous_role_projection_or_shared_client_blocks_activation():
         routes(p)
 
 
+def test_technical_routes_match_document():
+    p = profile()
+    p["iam"]["workloadClients"].update(updateProducer="producer", updateRelease="release")
+    doc = (ROOT / "docs/D163_UPDATES.md").read_text(encoding="utf-8")
+    prefix = "/api/internal/v1/onboarding/updates/"
+    expected = [(method, prefix + path) for method, path in
+                re.findall(r"^[*] `([A-Z]+) ([^`]+)`$", doc, re.M)]
+    actual = [(method, route["uri"]) for key, route in routes(p).items()
+              if key.startswith("internal-updates-") for method in route["methods"]]
+    assert sorted(actual) == sorted(expected)
+
+
+@pytest.mark.parametrize("kind", ["required", "overdue", "coverage"])
+def test_unchanged_updates_stay_visible(tmp_path, kind):
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    db = SQLiteOperationalIncidentStore(tmp_path/"store", clock=lambda: now)
+    try:
+        for hour in (0, 23, 26, 50):
+            now = start + timedelta(hours=hour)
+            if kind == "coverage":
+                db.update_coverage_lost()
+            else:
+                db.reconcile_updates("site", hour+1, int(now.timestamp()), str(hour),
+                                     [("updates:item", "HIGH", False, kind == "overdue")])
+            summary = db.summary()
+            assert summary["openIncidents"] == len(summary["items"]) == 1
+            item, = db.incident_page({}, "reader")["items"]
+            assert item["occurrence_count"] == 1
+    finally:
+        db.close()
+
+
 def test_technical_channels_never_receive_session_or_delegation():
     p = profile()
     clients = p["iam"]["workloadClients"]
     clients.update(updateProducer="producer", updateRelease="release")
     rendered = routes(p)
-    for operation in ("notices", "outbox", "reserve", "run", "authorize", "consume", "receipt"):
+    for operation in ("notices", "outbox", "reserve", "unobserved", "run", "authorize", "consume", "receipt"):
         route = rendered["internal-updates-"+operation]
         assert route["upstream"]["retries"] == 0
         client = clients["updateProducer" if operation == "notices" else "updateRelease"]

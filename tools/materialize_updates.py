@@ -18,7 +18,7 @@ def technical_routes(template, installation, oidc_ref):
     """Fixed owner paths only. Neither technical client gets a THS session."""
     settings = installation["updates"]
     guard = (ROOT / "tools/lua/update_service.lua").read_text()
-    for operation in ("notices", "outbox", "reserve", "run", "authorize", "consume", "receipt"):
+    for operation in ("notices", "outbox", "reserve", "unobserved", "run", "authorize", "consume", "receipt"):
         publish = operation == "notices"
         client = settings.get("updateProducer" if publish else "updateRelease")
         if not client:
