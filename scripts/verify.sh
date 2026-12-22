@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-python3 -m pytest -q
+python3 -m pytest -q "$@"
 python3 -m compileall -q tools tests
 python3 tools/compile_config.py --output generated/apisix-routes.json
 python3 -m json.tool generated/apisix-routes.json >/dev/null
