@@ -222,6 +222,20 @@ local function verified(b)
         and d.definitionSha256 == digest(canonical(d.definition))
         and same_fields(c.rule,a.proposal,{'node','field','match','propertyIri','rangeIri','normalization','validity'})
 end
+local function reader_counts(proof,src)
+    if src and (proof.rowCount ~= src.observed.rowCount
+        or #proof.columns ~= #src.projection.header) then return false end
+    for i,c in ipairs(proof.columns) do
+        local n,int,date = c.nonNullCount,c.INTEGER_V1,c.DATE_ISO_V1
+        if c.ordinal ~= i-1 or c.nullCount + c.blankCount + n ~= proof.rowCount
+            or int.validCount + int.invalidCount ~= n or date.validCount + date.invalidCount ~= n
+            or int.validCount + date.validCount > n
+            or math.max(int.leadingZeroCount,int.outsideIntCount,int.overLimitCount) > int.validCount
+            or src and c.nullCount ~= src.observed.columns[src.projection.header[i]].nullCount
+            then return false end
+    end
+    return true
+end
 local function response_ok(b,status)
     if status == 422 then
         local args = a.Arguments
@@ -233,24 +247,26 @@ local function response_ok(b,status)
         end
         return false
     end
-    if not bound(b) then return false end
+    local src = rule.response == 'sourceWithReaders' and b.source or b
+    if not bound(src) then return false end
     if get then
-        if not same_fields(b.unitProfileRef,a,{'profileId','profileVersion'}) then return false end
+        if not same_fields(src.unitProfileRef,a,{'profileId','profileVersion'}) then return false end
+        if rule.response == 'sourceWithReaders' then
+            local proof = b.readerProofs
+            return proof.contract == b.contract and equal(proof.unitProfileRef,src.unitProfileRef)
+                and #canonical(proof) <= 262144 and reader_counts(proof,src)
+        end
         if rule.response == 'source' then return b.schemaHash == b.unitProfileRef.schemaHash end
+        -- MCP receives only the commitment here and compares it with the separate source read.
+        if rule.response == 'pinChatWithReaders' then return b.practiceRef == a.practiceRef end
         if (a.practiceRef ~= nil) ~= (b.readerProofs ~= nil)
             or (b.readerProofs ~= nil) ~= (b.typedColumns ~= nil) then return false end
         for i,h in ipairs(b.evidenceHashes or {}) do
             if i > 1 and h <= b.evidenceHashes[i-1] then return false end
         end
         if b.readerProofs then
-            local proof = b.readerProofs
-            for i,column in ipairs(proof.columns) do
-                local n = column.nonNullCount
-                if column.ordinal ~= i-1 or column.nullCount + column.blankCount + n ~= proof.rowCount
-                    or column.INTEGER_V1.validCount + column.INTEGER_V1.invalidCount ~= n
-                    or column.DATE_ISO_V1.validCount + column.DATE_ISO_V1.invalidCount ~= n then return false end
-            end
-            return b.practiceRef == a.practiceRef and b.typedColumns.proofHash == hash(b.readerProofs)
+            return reader_counts(b.readerProofs) and b.practiceRef == a.practiceRef
+                and b.typedColumns.proofHash == hash(b.readerProofs)
                 and same_fields(b.readerProofs,b,{'profileHash','fileHash','unitProfileRef'})
         end
     elseif kind == 'verify' or kind == 'finalize' then return verified(b)

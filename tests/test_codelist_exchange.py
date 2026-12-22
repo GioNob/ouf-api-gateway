@@ -74,7 +74,7 @@ def digest(value):
 # Tokens as the real clients obtain them. Onboarding admits source_id on its inverse reads and requires it
 # on API verification. Its pins, the CSV routes, MCP and the readers' per-scope files never carry one.
 SOURCE_BOUND = {'FIRST_LOT', 'VERIFY', 'VERIFY_ABSTAIN', 'MANDATE', 'PROBE_MANDATE', 'SNAPSHOT', 'PROBE_SNAPSHOT'}
-PINS = [n for n in CASES if n.startswith('PIN_') or n == 'SOURCE_CHAT']
+PINS = [n for n in CASES if n.startswith(('PIN_', 'SOURCE_CHAT'))]
 
 
 def source_of(name):
@@ -229,9 +229,10 @@ def test_exchange(routes, name):
         if ROUTES[name]['to'] == 'SOURCE':
             assert connection[b'host'] == b'native.invalid'
         if ROUTES[name]['from'] == 'M':
-            receipt = b'X-OUF-Managed-File-Receipt' if name == 'OPEN' else b'X-OUF-Source-Api-Receipt'
+            opening = ROUTES[name]['request'] == 'open'
+            receipt = b'X-OUF-Managed-File-Receipt' if opening else b'X-OUF-Source-Api-Receipt'
             assert sent[b'headers'][receipt] and not sent[b'headers'][b'X-OUF-Delegation']
-            domain = 'ouf-managed-file-owner-v1' if name == 'OPEN' else 'ouf-source-api-owner-v1'
+            domain = 'ouf-managed-file-owner-v1' if opening else 'ouf-source-api-owner-v1'
             signed = gw.verify_binding(sent[b'headers'][receipt].decode(), gw.OWNER_KEY.encode(), domain, 'bad')
             assert signed['path'] == q['path'] + ('?' + urlencode(q['query']) if 'query' in q else '') and signed['method'] == q['method']
             assert signed['bodyHash'] == gw.digest(sent[b'body'] or b'') and signed['capability'] == q['scope']
@@ -252,6 +253,7 @@ GROUP = ('practiceRef', 'batchId', 'analysisId', 'expectedRevision')
 RECIPIENT = {
     'PIN_CSV': {'/request/query/profileVersion'}, 'PIN_API': {'/request/query/profileVersion'},
     'PIN_CHAT': {'/request/query/profileVersion'},
+    'PIN_CHAT_MIXED': {'/request/query/'+k for k in ('batchId', 'analysisId', 'expectedRevision')},
     'PIN_CSV_MIXED': {'/request/query without group', *('/request/query/'+k for k in GROUP)},
     'RECHECK': {'/request/body/target/'+k for k in ('bundleRef', 'generation', 'approvalRef')},
     'VERIFY_MIXED': {'/request/body without group', '/request/body/batchId', '/request/body/expectedRevision'},
@@ -260,6 +262,9 @@ RECIPIENT = {
     **{'ARTIFACT_'+n: {'/request/body/generation'} for n in ('I_receipt', 'I_evidence', 'U_receipt', 'U_evidence')}}
 # Digests of data absent from this exchange. The caller compares them with what it already verified.
 CONSUMER = {
+    'OPEN_MIXED': {'/response/body/onboardingVersionId'},
+    'PIN_CHAT_MIXED': {'/response/body/typedColumns/proofHash'},
+    'SOURCE_CHAT_MIXED': {'/response/body/readerProofs/profileHash', '/response/body/readerProofs/fileHash'},
     'PIN_CSV': {'/response/body/profileHash'}, 'PIN_API': {'/response/body/profileHash'},
     'PAGE_I': {'/response/body/concepts/0/iri'}, 'PAGE_U': {'/response/body/concepts/0/iri'},
     'SNAPSHOT': {'/response/body/page/inputHash'}, 'SUMMARY': {'/response/body/basisHash', '/response/body/version'}}
@@ -289,15 +294,58 @@ def test_mutations(routes, name):
             status, body, _, calls, _ = invoke(routes, name, request=v['request'], response=refusal)
             assert (status, body, len(calls)) == (403, b'', 1), (name, path)
             continue
-        status, body, _, calls, _ = invoke(routes, name, request=v['request'], response=v['response'])
+        token = None
+        if name == 'SOURCE_CHAT_MIXED':
+            token = dict(source_id=CASES['PIN_CHAT_MIXED']['response']['body']['sourceId'])
+        status, body, _, calls, _ = invoke(routes, name, request=v['request'], response=v['response'], token=token)
         if path in consumer:
             consumer.remove(path)
             assert (status, body) == (200, wire(v['response']['body'])), (name, path)
+            if name.endswith('_MIXED'):
+                assert not reader_context_matches(routes, name, json.loads(body))
             continue
         assert status >= 400 and not body, (name, path, status)
+        if name == 'PIN_CHAT_MIXED' and path in (
+                '/request/query/profileVersion', '/request/query/practiceRef', '/request/query without group'):
+            # Valid selectors, but the returned pin cannot answer this query.
+            assert status == 409 and len(calls) == 1
+            continue
         if path.startswith('/request/'):
             assert not calls, (name, path)
     assert not recipient and not consumer
+
+
+def reader_context_matches(routes, changed=None, answer=None):
+    def read(name):
+        if name == changed:
+            return answer
+        status, body, *_ = invoke(routes, name)
+        assert status == 200
+        return json.loads(body)
+
+    opened, pin, envelope = (read(n) for n in ('OPEN_MIXED', 'PIN_CHAT_MIXED', 'SOURCE_CHAT_MIXED'))
+    proof = envelope['readerProofs']
+    return (opened['onboardingVersionId'] == pin['practiceRef']
+            and opened['sourceId'] == pin['sourceId'] == envelope['source']['sourceId']
+            and opened['profileHash'] == pin['profileHash'] == proof['profileHash']
+            and pin['unitProfileRef'] == proof['unitProfileRef']
+            and pin['typedColumns']['proofHash'] == digest(proof))
+
+
+def test_reader_context(routes):
+    assert reader_context_matches(routes)
+
+
+@pytest.mark.parametrize('path,value', [
+    ('readerProofs/rowCount', 3), ('readerProofs/columns/0/ordinal', 1),
+    ('source/observed/columns/numero/nullCount', 1),
+    ('readerProofs/columns/0/INTEGER_V1/leadingZeroCount', 1),
+    ('readerProofs/unitProfileRef/profileVersion', 2),
+])
+def test_nested_reader_context(routes, path, value):
+    name = 'SOURCE_CHAT_MIXED'
+    v = mutate(name, dict(path='/response/body/'+path, set=value))
+    assert invoke(routes, name, response=v['response'])[:2] == (409, b'')
 
 
 @pytest.mark.parametrize('name', CASES)
@@ -439,7 +487,8 @@ def test_query_boundaries_and_no_downgrade(routes):
 
 
 def test_framing_and_safe_diagnostics(routes):
-    for name in ('VERIFY', 'FIRST_LOT', 'PAGE_I', 'MANIFEST_U', 'PIN_CSV', 'SOURCE_CHAT', 'ARTIFACT_U_receipt'):
+    for name in ('VERIFY', 'FIRST_LOT', 'PAGE_I', 'MANIFEST_U', 'PIN_CSV', 'SOURCE_CHAT', 'ARTIFACT_U_receipt',
+                 'OPEN_MIXED', 'PIN_CHAT_MIXED', 'SOURCE_CHAT_MIXED'):
         s = deepcopy(CASES[name]['response'])
         s['headers']['Content-Length'] = str(ROUTES[name]['responseBytes']+1)
         assert invoke(routes, name, response=s)[:2] == (413, b'')
@@ -512,8 +561,8 @@ def test_exchange_crossed_paths_and_raw_keys(routes):
     for name in ('PIN_CHAT', 'PIN_API', 'SOURCE_CHAT'):
         q = dict(CASES[name]['request'], query=CASES['PIN_CSV_MIXED']['request']['query'])
         status, body, _, calls, _ = invoke(routes, name, request=q)
-        # Semantic shares one pin scope. Its extended form is sent, but only a CSV answer can satisfy it.
-        assert status >= 400 and not body and len(calls) == (name == 'PIN_API')
+        # Both pin callers support extended selectors. The source route only accepts short ones.
+        assert status >= 400 and not body and len(calls) == (name != 'SOURCE_CHAT')
 
 
 @pytest.mark.parametrize('name', [n for n in CASES if CASES[n]['request']['method'] != 'HEAD'])
@@ -521,7 +570,8 @@ def test_source_claim_follows_the_services(routes, name):
     source = source_of(name)
     if name in PINS:
         # The request names no source. Onboarding refuses the claim, the answer must still agree with it.
-        assert invoke(routes, name, token=dict(source_id=CASES[name]['response']['body']['sourceId']))[0] == 200
+        answer = CASES[name]['response']['body']
+        assert invoke(routes, name, token=dict(source_id=answer.get('source', answer)['sourceId']))[0] == 200
         assert invoke(routes, name, token=dict(source_id='other'))[:2] == (409, b'')
         return
     if not source:
