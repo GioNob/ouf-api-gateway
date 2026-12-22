@@ -369,7 +369,12 @@ end"""
 def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
              include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
              include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
-             include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False):
+             include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False,
+             csv_reader_proofs=False, csv_reader_drain=False):
+    if (csv_reader_proofs or csv_reader_drain) and not include_row_model_v2:
+        raise ValueError('CSV reader proofs require --include-row-model-v2')
+    if csv_reader_proofs and csv_reader_drain:
+        raise ValueError('choose admission or drain')
     if csv_local_key and not include_row_model_v2:
         raise ValueError('--csv-local-key requires --include-row-model-v2')
     if include_row_model_exchange and not include_row_model_v2:
@@ -393,7 +398,9 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         resources.extend(list(conversation_resources(installation, resources, schema_change=include_schema_change)))
     if include_row_model or include_row_model_v2:
         resources.extend(list(row_model_resources(installation, resources, v2=include_row_model_v2,
-                                                  exchange=include_row_model_exchange, csv_local_key=csv_local_key)))
+                                                  exchange=include_row_model_exchange, csv_local_key=csv_local_key,
+                                                  csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
+                                                  csv_reader_create=csv_reader_proofs)))
     if include_row_model_exchange:
         bind_row_model_raw(installation, resources)
         resources.append(bind_row_model_file(installation, resources))
@@ -404,7 +411,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     if include_row_model_v2:
         protect_source_binding(resources)
     resources = ordered_resources(resources)
-    verify_dispatch_arguments(resources)
+    verify_dispatch_arguments(resources, csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
+                              csv_reader_create=csv_reader_proofs)
     encoded = canonical(resources)
     if b'bundle-input-' in encoded or b'BUNDLE_INPUT_' in encoded or b'installation://' in encoded:
         raise ValueError('unconverted installation input')
@@ -457,7 +465,12 @@ def main():
                         help='requires --include-row-model-v2 (27 private routes, file and RAW bindings)')
     parser.add_argument('--csv-local-key', action='store_true',
                         help='allow technical keys on CSV v2 routes (requires --include-row-model-v2)')
+    readers = parser.add_mutually_exclusive_group()
+    readers.add_argument('--csv-reader-proofs', action='store_true', help='allow typed CSV create and assess')
+    readers.add_argument('--csv-reader-drain', action='store_true', help='retain typed assess without new typed creates')
     args = parser.parse_args()
+    if (args.csv_reader_proofs or args.csv_reader_drain) and not args.include_row_model_v2:
+        parser.error('CSV reader proofs require --include-row-model-v2')
     if args.csv_local_key and not args.include_row_model_v2:
         parser.error('--csv-local-key requires --include-row-model-v2')
     if args.include_row_model_exchange and not args.include_row_model_v2:
@@ -469,7 +482,8 @@ def main():
              include_schema_change=args.include_schema_change, include_analysis_batch_start=args.include_analysis_batch_start,
              analysis_batch_contract=args.analysis_batch_contract,
              include_row_model=args.include_row_model, include_row_model_v2=args.include_row_model_v2,
-             include_row_model_exchange=args.include_row_model_exchange, csv_local_key=args.csv_local_key)
+             include_row_model_exchange=args.include_row_model_exchange, csv_local_key=args.csv_local_key,
+             csv_reader_proofs=args.csv_reader_proofs, csv_reader_drain=args.csv_reader_drain)
 
 
 if __name__ == '__main__':

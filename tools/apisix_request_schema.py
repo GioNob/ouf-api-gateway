@@ -9,7 +9,7 @@ from tools.mcp_dispatch_contract import (
 )
 
 
-def verify_dispatch_arguments(resources):
+def verify_dispatch_arguments(resources, *, csv_reader_proofs=False, csv_reader_create=False):
     """Check every released execute route against its declaration, including nested constraints."""
     from tools.release_family_read_operations_mcp import ROUTES, arguments as read_arguments
     from tools.release_family_row_model import MANAGED_REVIEW, PRIVATE_EXECUTE, managed_arguments, private_arguments
@@ -60,7 +60,9 @@ def verify_dispatch_arguments(resources):
             template_id = PRIVATE_EXECUTE[action][0]
             template, = (r['body'] for r in resources if r['id'] == template_id)
             original = template['plugins']['request-validation']['body_schema']
-            fields = apisix_dialect({'properties': private_arguments(action)})['properties']
+            declaration = private_arguments(action, csv_reader_proofs=csv_reader_proofs,
+                                            csv_reader_create=csv_reader_create)
+            fields = apisix_dialect({'properties': declaration})['properties']
             expected_cap = fields.get('CapabilityID', original['properties']['CapabilityID'])['const']
             if (capability != expected_cap
                     or schema['properties'] != {**original['properties'], **fields}

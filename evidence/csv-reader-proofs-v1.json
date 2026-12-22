@@ -1,0 +1,66 @@
+{
+  "authorityInputsLF": {
+    "contracts/semantic-search-batch-v1.json": "1864f8c64f8c1aec166ad770be32caf7ae378ee056274f140ecedeba67ff35c9",
+    "deploy/authority/Dockerfile": "581e8c8fdc0058118110f910dae9402a82d8fb737243886a049ef91814176a98",
+    "deploy/authority/Dockerfile.dockerignore": "b26848fcc484f4309ba5bd5503fed9bb123c9dd62a9d023c94acbd3b8a1aaadf",
+    "deploy/authority/entrypoint.py": "bedd532e93d8859b02cba11318de442df88262d52d9c148b9b90e057d7ddd38a",
+    "deploy/authority/requirements-authority.txt": "4236c6f39cf892ac332d29776d13525e26513847fbaec4f858202e8aa6fff9f0",
+    "schemas/analysis-batch-file-unit-plan-v1.json": "6085aa251b23fa9d5223690172c8fb812a7844bdd9b87544a3f7584f11eeaaaa",
+    "schemas/mcp-gateway-semantic-discovery-candidates-dispatch-v1.json": "052be139a8d3f295f592d8e0598e71ed2bc8e0a47a9d41422212c3d0bfd359aa",
+    "schemas/mcp-gateway-semantic-discovery-request-dispatch-v1.json": "eec2ed3ffa489fb0bd43e6a589c695f07aedd151244f96ce609d4dcdb913dda2",
+    "schemas/mcp-gateway-semantic-discovery-status-dispatch-v1.json": "aea513a82c4607ee43c00b66b7d90fb8be86ef094fe458b646ecb99aedbb99f8",
+    "schemas/semantic-table-assess-v1.json": "c92e6765db8331a507a942913a0ad1422528e56a8c6ffa478a4c0213da7b8016",
+    "schemas/semantic-table-assess-v2.json": "7e32846f794d111e671b07c6be0a38ca4f918d6d13770032b7c177da3c70fac5",
+    "schemas/semantic-table-request-v1.json": "36ceac21ec56a48edd2669a107c0d4a4193ec0f416aa60ce4026d968a1b3348c",
+    "schemas/semantic-table-row-classes-v1.json": "77d76522734bfeea64ad4bbe7f33a7ca8fc8e1d7ceb22fdd6d24f771eefec653",
+    "tools/analysis_batch_clock.py": "0f06e89127487db12c125f702403a229f29a635a98361c418b38e200f8f831ff",
+    "tools/analysis_batch_mandate.py": "ea7f1aed4640af9b39fa62d3cbece3e6faeb94fb784ed569f114801764117935",
+    "tools/analysis_batch_protocol.py": "016f2d419f2caa53f9028150f6f4b05bfeab06e3d26021af0fa3e9574a55f388",
+    "tools/analysis_batch_service.py": "6163c520cfd2dd300569f19ea541e819319dde72187f4d34f46f51be183e9df5",
+    "tools/analysis_batch_store.py": "e1c6c977ee9af0c87d2ca4fcea0e74045ea4ec07f2998a5b0396063911abe24a",
+    "tools/authority_credentials.py": "3e26470add0ef03b9cf2b684b6332b86bb74338151e208065c5061be3a44aed3",
+    "tools/delegation_functions.py": "404b8efc9932486de0d454c47bdb8106d8340eb6e900eede3892eae21f907aa1",
+    "tools/mcp_dispatch_contract.py": "70ab89c2446a6394f7e9eb7bd03b93770a560131385e8f8d9346e5f093f8cb16",
+    "tools/release_family_semantic_mcp.py": "969c240e97465e3c43af211444fd59334c752b5b1d358333a6c43e39946a6484"
+  },
+  "bundles": {
+    "disabled": {
+      "bundleSha256": "2ce1718658510fe83d40818693d1baa6ea06eeaeba8a8a33342a4377c04134d4",
+      "resourcesSha256": "a6ccd36efed546066ce596220c434135a9093b90c3e8228a29ac6877041cbdf1",
+      "retiredSha256": "b437cc6112220ebf34a4f7c912935ac3193fed85fe0ff6063b8419a0aca198eb"
+    },
+    "drain": {
+      "bundleSha256": "c3310b12e4b1917b4ead5b31044cc5ca41b7e38db201bad208cf75d5704025e6",
+      "changedRoutes": {
+        "row-model-discovery-assess": "e406ed74fba832f24c05ad6fd1aec92fc4b0a0603902582a5d5737530adb59da",
+        "row-model-pin": "f173cdfa050ba84f65b776916d5ecf044577b4285606f6b6e6a65043987c5c8d",
+        "row-model-source": "1086b5e95a1a842848b9a14f952ef5dfbc1589b0f183a27b311e9b179549871a"
+      },
+      "resourcesSha256": "546cd314f0fc0e153fc7c0f2daa24c139f793903c6cb443104995956c97cb65f",
+      "retiredSha256": "b437cc6112220ebf34a4f7c912935ac3193fed85fe0ff6063b8419a0aca198eb"
+    },
+    "enabled": {
+      "bundleSha256": "693df050bb116f130eb37052bf566acb6cf38a195799503273c652070a7b12fc",
+      "changedRoutes": {
+        "row-model-create": "a0a1f8cf1b84d511fb8524afd0de38afbd0ee08e82f39d8484dfd32a41f6e6eb",
+        "row-model-discovery-assess": "e406ed74fba832f24c05ad6fd1aec92fc4b0a0603902582a5d5737530adb59da",
+        "row-model-pin": "f173cdfa050ba84f65b776916d5ecf044577b4285606f6b6e6a65043987c5c8d",
+        "row-model-source": "1086b5e95a1a842848b9a14f952ef5dfbc1589b0f183a27b311e9b179549871a"
+      },
+      "resourcesSha256": "c644d47d72f3a4cc061cdd7c74ad847a2e1aa34e5ae46a7124b624eda38383ca",
+      "retiredSha256": "b437cc6112220ebf34a4f7c912935ac3193fed85fe0ff6063b8419a0aca198eb"
+    }
+  },
+  "vectors": {
+    "contracts/ouf.csv-reader-proofs.v1/01.json": "eafa90c6a3246340dbf78dd7cf2b416c8816c97ef710c0481bcd984eb1e5f2cd",
+    "contracts/ouf.csv-reader-proofs.v1/CONTRATTO.md": "84ddc6f0a5b7c1f510dae6653704144048f52495a083c25c18d92c9754ae4713",
+    "contracts/ouf.csv-reader-proofs.v1/impronte.json": "013c102ca34c6876c17eb24ed03bff6736201f0e35e82fdf66b6dcb135facab9",
+    "contracts/ouf.csv-reader-proofs.v1/proofs.schema.json": "8001d586376f25a0b586dd6a2212fa4a7b8369dd2d05e85090a496d3e10e5367",
+    "contracts/ouf.csv-reader-proofs.v1/transport.schema.json": "fb7a2a5e6f7799589379eb9daa3290d7ba044cdb3756c253ebaadef7ae2d138c",
+    "contracts/ouf.csv-reader-proofs.v1/vectors/01-intero-data.csv": "8588edd35e1465102aeb1950f21819f0a631da7110a4bc7a422ac9e55c1d3ac9",
+    "contracts/ouf.csv-reader-proofs.v1/vectors/01-proofs.json": "b71e03b7437073e9036c11bcea18837152d6c759b721a1df0530d963b2d18064",
+    "contracts/ouf.csv-reader-proofs.v1/vectors/01-source.json": "4251b5f969afc492a0db03e5255a604d89da5855e5fc09ec7ac0ef0d3a178f16",
+    "contracts/ouf.csv-reader-proofs.v1/vectors/01-transport.json": "c8c9ed50c948e28576e6e9289801bc01a0f18920b6e8f44e6b2a18834ad7195f",
+    "contracts/ouf.csv-reader-proofs.v1/verify.mjs": "4a05646ace8a7210a39cf845e2865825cb73bc210032cf0231e3d9ab2fffa04a"
+  }
+}

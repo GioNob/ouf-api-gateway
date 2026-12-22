@@ -859,3 +859,27 @@ def test_source_grants_are_rechecked_by_the_owner(routes):
     grants.clear()
     with pytest.raises(PermissionError):
         owner('mapping-evidence', **request('mapping-evidence'))
+
+
+def test_reader_vectors():
+    root = ROOT.with_name('ouf.csv-reader-proofs.v1')
+    raw = (root / '01.json').read_bytes()
+    assert sha256(raw).hexdigest() == 'eafa90c6a3246340dbf78dd7cf2b416c8816c97ef710c0481bcd984eb1e5f2cd'
+    v = json.loads(raw)
+    hashes = json.loads((root / 'impronte.json').read_bytes())
+    assert (root / 'vectors/01-intero-data.csv').read_bytes() == v['csv'].encode()
+    for key in ('source', 'transport', 'proofs'):
+        assert json.loads((root / f'vectors/01-{key}.json').read_bytes()) == v[key]
+    p = v['proofs']
+    assert hashes == dict(fileHash='sha256:' + sha256(v['csv'].encode()).hexdigest(),
+                          schemaHash=H({k: v['source'][k] for k in ('schemaVersion', 'projection')}),
+                          profileHash=H(v['source']), fullHash=H(p), proofHash=H(v['transport']),
+                          columnHashes=[H([p['contract'], p['profileHash'], c]) for c in p['columns']])
+    assert hashes['proofHash'] == v['proofHash']
+
+
+def test_reader_disabled_bundle(tmp_path):
+    gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
+                include_row_model=True, include_row_model_v2=True)
+    assert sha256((tmp_path / 'bundle.json').read_bytes()).hexdigest() == (
+        '2ce1718658510fe83d40818693d1baa6ea06eeaeba8a8a33342a4377c04134d4')

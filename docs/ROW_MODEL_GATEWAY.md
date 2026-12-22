@@ -460,3 +460,59 @@ optional routes through approved Deploy. Keep the previous profile for v1.
 | Authenticated SCHEMA transport | Existing `source_api_adapter.py` | Two SCHEMA responses, exact bytes, fixed native READY pin, different projection hashes and denied altered request |
 
 The tests use synthetic peers and the shared [contract](../contracts/ouf.row-model.v1/CONTRATTO.md). They do not establish live APISIX, IAM, certificate, owner persistence or end-to-end outage behavior. No ITEMS call or run belongs to this flow.
+
+## D-175 typed CSV discovery
+
+The default generator and listener keep the historical wire contract. The private
+routes require `--include-row-model-v2`. Select one release mode for a qualified
+cohort. The CLI has no effect on a running installation.
+
+| Generator option | New typed create | Typed assess and bounded pin/source reads |
+| --- | --- | --- |
+| Neither | Closed | Closed to typed assess, historical GET rules |
+| `--csv-reader-proofs` | Explicit `readerProofsContract=ouf.csv-reader-proofs.v1` | Enabled |
+| `--csv-reader-drain` | Closed, including typed create replays | Enabled |
+
+Set the batch listener boolean `csvReaderProofsEnabled` only with
+`rowModelEnabled` and `rowModelV2Enabled`. Retain the listener during drain.
+Resolve ambiguous opens under the original command key before closing create.
+Stop issuing new typed intents at MCP first. Isolate remaining work durably
+before restoring a predecessor. The owner fences claims and retains history.
+The historical three-element tuple and SPARQL admission remain unchanged.
+
+MCP must reuse the frozen practice choice, include the proof contract in the new
+create intent and supply H(transport) as proofHash. Only version 1 INTEGER_V1
+and DATE_ISO_V1 with positive coverage and no invalid values enter typed assess.
+The Gateway checks structure, ordinal, subject, reader/type, target digest and
+request hash. The worker also binds analysis and native profile to the mandate.
+A well-formed proof hash identifies the entire transport. Semantic must reread
+the current authorized pin, verify the proof, counts, column, identifier rules,
+range and receipt binding. A different well-formed hash with a fresh RequestHash
+cannot be authenticated from the assess message alone.
+
+Onboarding must return uncompressed, length-delimited JSON on successful
+pin/source reads. MCP pin allows 65536 bytes. Semantic pin and MCP source allow
+2097152 bytes. The header filter rejects unknown, encoded or oversized success
+lengths with 413. The owner bounds serialized bytes, including nested proofs.
+Qualify Content-Length and the APISIX response-rewrite body on the real chain
+before activation. No live proxy or image build is covered by the Lua tests.
+
+The Gateway makes one attempt under fresh authority and forwards Retry-After.
+No retry queue or wait is introduced. D-155/D-174 recovery belongs to the job
+owner. Preserve the operation key, reconcile ambiguous effects and keep the
+incident open after exhaustion. Only a positive hourly probe of the failed
+dependency can open another finite session. Restart alone cannot renew it.
+
+### Local qualification
+
+`evidence/csv-reader-proofs-v1.json` records SHA-256 of authority inputs with LF,
+the shared bytes, canonical route bodies and generated manifests. Use the fixture
+commit of forty ones, workflow `.github/workflows/ci.yml`, run 11, and
+`--include-analysis-batch-start --include-row-model --include-row-model-v2`
+with each mode above. The archive digest is produced separately by image CI.
+The reader tests exercise the in-memory listener, Lua hooks, four hours of
+simulated unavailability, restart and revocation. They do not qualify owner
+budgets, end-to-end admission, actual Semantic-generated queries or deployment.
+For the optional read-only PostgreSQL test use `OUF_TEST_READER_DSN` and
+`OUF_TEST_READER_PRACTICE` for an isolated Onboarding V85 practice created
+from the shared CSV with a version 1 pin. No Gateway database migration is needed.

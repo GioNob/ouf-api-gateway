@@ -407,16 +407,23 @@ def private_get_signer(source):
         purpose, "purpose='semantic-row-model-read-owner'")
 
 
-def private_arguments(action):
+def private_arguments(action, *, csv_reader_proofs=False, csv_reader_create=False):
     if action == 'create':
         unit = copy.deepcopy(UNIT)
         unit['properties']['unitRef'] = {'const': 'table:0'}
-        return {'Arguments': closed(contract={'const': 'ouf.row-model.v2'}, commandKey=UUID,
-                                    assetId=UUID, unitProfileRef=unit)}
+        create = closed(contract={'const': 'ouf.row-model.v2'}, commandKey=UUID, assetId=UUID, unitProfileRef=unit)
+        if csv_reader_create:
+            create['properties']['readerProofsContract'] = {'const': 'ouf.csv-reader-proofs.v1'}
+        return {'Arguments': create}
     if action == 'discovery-assess':
         path = LUA.parents[1] / 'schemas/semantic-table-assess-v1.json'
         cap = 'ouf.semantic.discovery.assess'
-        return {**json.loads(path.read_bytes())['properties'],
+        fields = json.loads(path.read_bytes())['properties']
+        if csv_reader_proofs:
+            typed = json.loads(path.with_name('semantic-table-assess-v2.json').read_bytes())['properties']
+            fields['Arguments'] = {'oneOf': [fields['Arguments'], typed['Arguments']]}
+            # The legacy profile is a superset. Lua enforces the typed profile after branch selection.
+        return {**fields,
                 'CapabilityID': {'const': cap}, 'GatewayBindingRef': {'const': 'capability://' + cap},
                 'MaxResultBytes': {'type': 'integer', 'minimum': 1, 'maximum': 131072}}
     if action == 'adopt':
@@ -471,8 +478,9 @@ def managed_arguments(legacy):
                   unitProfileRef=unit, rowModelBinding=closed(contract={'const': 'ouf.row-model.v2'}, **BATCH))
 
 
-def lua_guard(*files, v2=True, csv_local_key=False):
-    source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key) for name in files)
+def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False):
+    source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key,
+                                   csv_reader_proofs=csv_reader_proofs) for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
@@ -500,7 +508,23 @@ def workload_bindings(installation, v2, exchange):
     return bindings
 
 
-def row_model_resources(installation, resources, *, v2=False, exchange=False, csv_local_key=False):
+def reader_response_guard(route):
+    # The GETs have no body validator. Keep every rejection guard ahead of the
+    # access signer and reserve the pre hook for the owner response headers.
+    plugins = route['plugins']
+    route['labels']['ouf-owner-response-limit'] = str(2 * 1024 * 1024)
+    if route['labels']['ouf-action'] == 'pin':
+        route['labels']['ouf-mcp-response-limit'] = '65536'
+    pre = plugins['serverless-pre-function']
+    plugins['serverless-post-function']['functions'][:0] = pre['functions']
+    pre.update(phase='header_filter', functions=[lua_source('reader_response.lua')])
+    plugins['response-rewrite'] = {'vars': [['status', '==', 413]], 'body': '{"code":"ROW_SIZE"}'}
+
+
+def row_model_resources(installation, resources, *, v2=False, exchange=False, csv_local_key=False,
+                        csv_reader_proofs=False, csv_reader_create=False):
+    if (csv_reader_create and not csv_reader_proofs) or (csv_reader_proofs and not v2):
+        raise ValueError('CSV reader admission requires reader support and v2')
     if csv_local_key and not v2:
         raise ValueError('--csv-local-key requires --include-row-model-v2')
     if exchange and not v2:
@@ -529,7 +553,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
         extra = V2_ROUTES.copy()
         schemas = {**v2_schemas(csv_local_key=csv_local_key), **semantic_schemas(csv_local_key=csv_local_key)}
         for action in PRIVATE_EXECUTE:
-            arguments[action] = private_arguments(action)
+            arguments[action] = private_arguments(action, csv_reader_proofs=csv_reader_proofs,
+                                                  csv_reader_create=csv_reader_create)
         if exchange:
             for action, spec, schema in csv_lot_resources():
                 lots.add(action)
@@ -578,7 +603,9 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             plugins['serverless-pre-function']['functions'].append(
                 lua_screen(schema['properties']['CapabilityID']['const']))
             plugins['serverless-post-function']['functions'].insert(
-                0, lua_guard('delegation.lua', 'restore_row_model_review.lua'))
+                0, lua_guard('delegation.lua', 'restore_row_model_review.lua',
+                             csv_reader_proofs=(csv_reader_proofs and action == 'discovery-assess')
+                             or (csv_reader_create and action == 'create')))
         elif action in arguments:
             # Keep the existing execute envelope, workload admission and byte-exact receipt.
             suffix = 'read' if action in ('read', 'reconcile') else 'prepare'
@@ -697,6 +724,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
         pre['functions'].insert(0, source_guard('screen_row_model.lua', v2=v2))
         if action in schemas:
             pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua'))
+        if csv_reader_proofs and action in ('pin', 'source'):
+            reader_response_guard(route)
         upstream = route['upstream']
         host = installation('services.bindings.' + backend)
         upstream.update(scheme='https', retries=0, pass_host='rewrite', upstream_host=host,

@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 import pytest
 
 from tests import test_csv_discovery_gateway as draft
+from tests.test_csv_discovery_gateway import typed_routes
 from tests import test_csv_execution_gateway as csv, test_row_model_gateway as gw
 from tests import test_row_model_qualification as q, test_row_model_v2_gateway as v2
 from tests.test_execute_delegation import Denied, Engine, human, proof, workload
@@ -519,3 +520,41 @@ def test_route_inventory(routes):
     table = doc.read_text(encoding='utf-8').split('<!-- source-branches -->')
     assert len(table) == 3
     assert table[1].strip().splitlines()[2:] == list(inventory(routes))
+
+
+
+@pytest.mark.parametrize('action,caller,limit', [
+    ('pin', 'mcp', 65536), ('pin', 'semantic', 2**21), ('source', 'mcp', 2**21)])
+def test_reader_response_limit(typed_routes, action, caller, limit):
+    route = typed_routes['row-model-' + action]
+    pre = route['plugins']['serverless-pre-function']
+    post = route['plugins']['serverless-post-function']
+    assert pre['phase'] == 'header_filter' and post['phase'] == 'access'
+    headers = {}
+    if caller == 'mcp':
+        headers['X-OUF-Delegation'] = proof(dict(human(), tenant_id=draft.TENANT, scope=draft.PIN_READ))
+    # Execute the generated access chain before the response phase.
+    engine = draft.service(route, caller, draft.PIN_READ, source=None, headers=headers,
+                           uri=route['uri'] + draft.SELECTORS)
+    with pytest.raises(Denied):
+        draft.service(route, caller, draft.PIN_READ, source=None, headers={**headers, HEADER: 'forged'},
+                      uri=route['uri'] + draft.SELECTORS)
+    lua = engine.lua
+    guard = lua.execute(pre['functions'][0].encode())
+    ngx = lua.globals()[b'ngx']
+    ctx = engine.request_context
+    assert bool(ctx[b'ouf_technical_pin']) == (caller == 'semantic')
+    for length, status in ((limit, 200), (limit+1, 413), (None, 413), ('invalid', 413)):
+        ngx[b'status'] = 200
+        ngx[b'header'] = lua.table_from({b'Content-Length': str(length).encode()} if length else {})
+        guard(None, ctx)
+        assert ngx[b'status'] == status
+    for header in (b'Content-Encoding', b'Transfer-Encoding'):
+        ngx[b'status'] = 200
+        ngx[b'header'] = lua.table_from({b'Content-Length': b'1', header: b'gzip'})
+        guard(None, ctx)
+        assert ngx[b'status'] == 413
+    ngx[b'status'] = 429
+    ngx[b'header'] = lua.table_from({b'Retry-After': b'3600'})
+    guard(None, ctx)
+    assert ngx[b'status'] == 429 and ngx[b'header'][b'Retry-After'] == b'3600'

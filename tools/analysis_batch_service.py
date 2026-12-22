@@ -289,6 +289,9 @@ class Handler(BaseHTTPRequestHandler):
             lengths = self.headers.get_all('Content-Length', [])
             authorizations = self.headers.get_all('Authorization', [])
             names = [name.lower() for name in self.headers]
+            if (action == 'dispatch' and getattr(self.server.api.config, 'csv_reader_proofs', False) is True
+                    and len(lengths) == 1 and token(lengths[0], r'[1-9][0-9]{0,18}')):
+                require(int(lengths[0]) <= MAX_REQUEST, 413, 'ROW_SIZE')
             require(len(names) == len(set(names)) and not any(k.startswith('x-ouf-') for k in names)
                     and len(lengths) == 1 and token(lengths[0], r'[1-9][0-9]{0,5}')
                     and int(lengths[0]) <= MAX_REQUEST and not self.headers.get_all('Transfer-Encoding')
@@ -334,11 +337,13 @@ def application(config):
         raise ValueError('closed installation profile required')
     local = config['contract'] == INSTALLATION_V3
     fields += ' localClock' if local else ' rights'
-    for flag in ('rowModelEnabled', 'rowModelV2Enabled'):
+    for flag in ('rowModelEnabled', 'rowModelV2Enabled', 'csvReaderProofsEnabled'):
         if flag in config:
             if type(config[flag]) is not bool:
                 raise ValueError(f'invalid {flag}')
             fields += ' ' + flag
+    if config.get('csvReaderProofsEnabled') and not (config.get('rowModelEnabled') and config.get('rowModelV2Enabled')):
+        raise ValueError('csvReaderProofsEnabled requires both row model flags')
     key_names = ('startKey', 'bindingKey', 'semanticReadKey', 'semanticDiscoveryKey')
     fields += ''.join(f' {name}{suffix}' for name in key_names
                       for suffix in ('File', 'Env') if name + suffix in config)
@@ -372,6 +377,7 @@ def application(config):
     settings = SimpleNamespace(contract=config['contract'], installation=config['installationId'],
                                row_model_enabled=config.get('rowModelEnabled', False),
                                row_model_v2_enabled=config.get('rowModelV2Enabled', False),
+                               csv_reader_proofs=config.get('csvReaderProofsEnabled', False),
                                issuer=config['issuer'], audience=config['audience'], workload=config['workload'],
                                start_key=keys[0], binding_key=keys[1],
                                owner_keys={'read': keys[2], 'discovery': keys[3]},
