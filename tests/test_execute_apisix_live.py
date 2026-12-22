@@ -86,6 +86,7 @@ def source_bundle_options(bundle, *, conversation, schema_change):
                 include_analysis_batch_start=any(p['name'] == BATCH_START_KEY for p in bundle['placeholders']),
                 analysis_batch_contract=contract, include_row_model=signed_rows, include_row_model_v2=v2,
                 include_row_model_exchange='row-model-udp-onboarding-withdrawals' in routes,
+                publishedData='ths-published-data-read' in routes,
                 csv_local_key='"LOCAL_KEY"' in json.dumps(assess))
 
 
