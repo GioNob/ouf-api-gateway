@@ -34,8 +34,10 @@ def discipline(max_error_ms):
     except (AttributeError, OSError):
         return False
     # TIME_ERROR=5, STA_UNSYNC=0x40. maxerror is always in microseconds.
-    if not 0 <= state <= 5 or not 0 <= sample.maxerror <= max_error_ms * 1000:
+    if not 0 <= state <= 5:
         return False
     if sample.status & 0x40:
+        # The kernel sets maxerror to NTP_PHASE_LIMIT (16 s) with STA_UNSYNC:
+        # it carries no measurement. The caller bounds the loss by time and skew.
         return False if sample.status & 0x80 else UNSYNC  # STA_CLOCKERR
-    return state < 5
+    return state < 5 and 0 <= sample.maxerror <= max_error_ms * 1000

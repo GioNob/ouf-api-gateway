@@ -638,7 +638,19 @@ def test_holdover_restart(discipline):
         s.start().checked()
 
 
-@pytest.mark.parametrize('status,result,error', [(0x40, 5, 500001), (0, 5, 0), (0x40, -1, 0)])
+def test_holdover_accepts_the_kernel_unsync_sample(discipline):
+    # Measured sample after a step: TIME_ERROR, STA_UNSYNC, maxerror = NTP_PHASE_LIMIT.
+    s = discipline
+    s.clock.checked()
+    s.status, s.result, s.error = 0x40, 5, 16_000_000
+    s.tick = 4000
+    assert s.clock.checked() == 104000 and s.clock.state == 'HOLDOVER'
+    s.tick = 8000
+    with pytest.raises(Denied):
+        s.clock.checked()
+
+
+@pytest.mark.parametrize('status,result,error', [(0, 0, 500001), (0xc0, 5, 0), (0, 5, 0), (0x40, -1, 0)])
 def test_holdover_hard_failure(discipline, status, result, error):
     s = discipline
     s.clock.checked()
