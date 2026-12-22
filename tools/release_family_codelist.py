@@ -10,7 +10,7 @@ from tools.release_family_source_api import ADAPTER, resources as fetch_resource
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'contracts/ouf.codelist-exchange.v1'
-MANIFEST = 'ba978896482a2c03d95e5d71e7b6dc369fa671e106499ae298479be450e9243a'
+MANIFEST = '6db18a977eb8902beac8079bf52df54b75a278c28b8614f67c179621b84e40bf'
 ROLES = dict(M='mcp', S='semantic', O='onboarding', I='ingestion', U='udp')
 SERVICES = dict(S='ouf-semantic-registry', O='ouf-onboarding', I='ouf-ingestion-runtime',
                 U='ouf-udp-object-resolution', SOURCE=ADAPTER)
