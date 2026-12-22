@@ -70,8 +70,11 @@ def compile_plan(config):
         raise RuntimePlanDenied('NUMERIC_LISTENER_REQUIRED') from None
     if listener.is_multicast or listener.is_loopback or listener.is_link_local:
         raise RuntimePlanDenied('ISOLATED_LISTENER_REQUIRED')
-    exact(adapter['provider'], ('endpoint', 'namespace_prefixes', 'allowed_cidrs',
-          'max_request_bytes', 'max_response_bytes', 'max_intent_chars', 'timeout_seconds', 'ca_file'))
+    provider_keys = ('endpoint', 'namespace_prefixes', 'allowed_cidrs', 'max_request_bytes',
+                     'max_response_bytes', 'max_intent_chars', 'timeout_seconds', 'ca_file')
+    if isinstance(adapter['provider'], dict) and 'max_retry_after_seconds' in adapter['provider']:
+        provider_keys += ('max_retry_after_seconds',)
+    exact(adapter['provider'], provider_keys)
     exact(adapter['admission'], ('installation', 'issuer', 'audience', 'workload', 'scope', 'tenants'))
     bounded(adapter['provider']['max_intent_chars'], 1, 2000)
     # Private installations are supported with exact explicit host exemptions,

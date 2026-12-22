@@ -27,6 +27,26 @@ controllati, con escape percentuali validi. I prefissi terminano con `/` o
 Le violazioni del template producono `SEARCH_GRAMMAR_REJECTED`. Il budget
 dell’intento continua a produrre `INTENT_INVALID`.
 
+## Quota e indisponibilità del catalogo (D-172)
+
+Su entrambe le rotte, un 429 con `error=PROVIDER_RATE_LIMITED` nel JSON
+identifica la quota del catalogo. Il 429 locale di APISIX precede l’adapter
+e non contiene questo codice. Entrambi possono avere `Retry-After`.
+L’adapter restituisce 503 con `error=PROVIDER_UNAVAILABLE` anche in assenza
+di indicazioni di attesa. I guasti di trasporto restano 502.
+
+Il relay accetta un solo `Retry-After` di massimo 29 caratteri, in secondi
+interi non negativi o come data HTTP IMF-fixdate GMT. Il parametro facoltativo
+`adapter.provider.max_retry_after_seconds` del piano R3 limita l’attesa
+(1–86400 secondi, predefinito 86400). Valori duplicati, malformati o oltre
+il limite vengono omessi senza cambiare lo stato. L’adapter genera il corpo
+di errore e lascia a Semantic la gestione dell’attesa e dei tentativi.
+
+La prova `tests/test_semantic_provider_http.py` usa due server HTTP locali
+e ricevute firmate per search e fetch. Verifica una chiamata per richiesta,
+la rimozione dei dati d’errore del provider e la chiusura senza risposta.
+TLS, fork Linux e quota APISIX dal vivo richiedono qualifica separata.
+
 ## Note per il reviewer
 
 - **Installazione R3.** Costruire e qualificare una nuova immagine dell’adapter
