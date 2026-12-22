@@ -494,7 +494,10 @@ routes with the same workload certificate checks, limits and HTTPS upstreams.
 | Semantic | `/assess` | `SOURCE_UNAVAILABLE` | `ouf.semantic.row-model.read` |
 
 Each probe carries one cause and one `OUF-Ready-Scope` (`sha256:` followed by
-64 lowercase hex digits), without query, body or idempotency key. The proxy
+64 lowercase hex digits), without body or idempotency key. HEAD /pin
+requires the same six ordered query parameters as GET /pin in both modes.
+MCP supplies a valid HUMAN delegation for either method. Semantic uses its
+service identity. The other four probes reject all queries. The proxy
 preserves HEAD and returns headers only with `Cache-Control: no-store`.
 The caller accepts only 204 with matching scope and cause, `OUF-Ready-Profile`
 equal to `ouf.csv-reader-proofs.v1` and a positive int64 `OUF-Ready-Epoch`.

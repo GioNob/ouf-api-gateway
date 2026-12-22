@@ -79,7 +79,7 @@ if method == 'HEAD' then
     local scope, cause = headers['ouf-ready-scope'], headers['ouf-ready-cause']
     local causes = {pin='PIN', ['csv-evidence']='EVIDENCE', attest='ATTEST',
                     catalog='CATALOG_UNAVAILABLE', assess='SOURCE_UNAVAILABLE'}
-    if ngx.var.request_uri ~= route.uri or headers['idempotency-key']
+    if headers['idempotency-key']
         or not text(scope) or #scope ~= 71 or not scope:match('^sha256:[0-9a-f]+$')
         or not text(cause) or (cause ~= causes[action]
             and not (action == 'catalog' and cause == 'SOURCE_UNAVAILABLE')) then return fail(400) end
@@ -96,7 +96,12 @@ if action == 'publication-active' or action == 'handoff-read' then
 --]]
 -- END CSV
         and claims.source_id ~= ngx.var.request_uri:match('/([^/]+)/active$') then return fail(403) end
+-- BEGIN READER_PROOFS
+elseif action == 'pin' then
+--[[ LEGACY
 elseif method == 'GET' and action ~= 'catalog' then
+--]]
+-- END READER_PROOFS
     if ngx.var.request_uri:match('^([^?]+)%?') ~= route.uri then return fail(400) end
 -- BEGIN READER_PROOFS
     local args, truncated = ngx.req.get_uri_args(6)

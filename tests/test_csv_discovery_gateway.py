@@ -1107,7 +1107,12 @@ def test_reader_pin_query(typed_routes, caller):
             assert sent.headers.keys() == {b'authorization'}
 
 
-def test_reader_heads(typed_routes):
+@pytest.mark.parametrize('drain', [False, True])
+def test_reader_heads(tmp_path, drain):
+    args = ('1'*40, '.github/workflows/ci.yml', '11')
+    gw.generate(tmp_path, *args, include_analysis_batch_start=True, include_row_model=True,
+                include_row_model_v2=True, csv_reader_proofs=not drain, csv_reader_drain=drain)
+    typed_routes = gw.resolve_routes(tmp_path, args, v2=True, exchange=False)
     probes = {r['uri']: r for r in typed_routes.values() if 'HEAD' in r.get('methods', [])
               and r['id'].startswith('row-model-')}
     cases = {'pin': ('semantic', 'PIN'), 'csv-evidence': ('semantic', 'EVIDENCE'),
@@ -1129,7 +1134,24 @@ def test_reader_heads(typed_routes):
         ready = {'OUF-Ready-Scope': 'sha256:' + 'a'*64, 'OUF-Ready-Cause': cause}
 
         def head(who=caller, permission=scope, headers=ready, **kw):
+            if action == 'pin':
+                kw.setdefault('uri', route['uri'] + PIN_QUERY)
             return service(route, who, permission, headers=headers, source=None, **kw)
+
+        if action == 'pin':
+            for query, status in [('', '400'), (PIN_QUERY, '403')]:
+                with pytest.raises(Denied, match=status):
+                    head('mcp', uri=route['uri'] + query)
+            with pytest.raises(Denied, match='403'):
+                head('mcp', headers={**ready, 'X-OUF-Delegation': 'invalid'})
+            delegated_headers = {**ready, 'X-OUF-Delegation': proof(dict(human(), tenant_id=TENANT, scope=scope))}
+            sent = head('mcp', headers=delegated_headers)
+            receipt = verify_binding(sent.headers[b'x-ouf-source-api-receipt'].decode(), gw.OWNER_KEY.encode(),
+                                     'ouf-source-api-owner-v1', 'invalid')
+            assert receipt['path'] == route['uri'] + PIN_QUERY
+            assert b'x-ouf-delegation' not in sent.headers
+            assert route['plugins']['serverless-post-function']['functions'] == (
+                base['plugins']['serverless-post-function']['functions'][:-1])
 
         sent = head(headers={**ready, 'X-OUF-Source-Api-Receipt': 'forged'})
         assert not sent.body and sent.headers.keys() == {b'authorization', b'ouf-ready-scope', b'ouf-ready-cause'}

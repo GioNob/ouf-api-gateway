@@ -581,7 +581,9 @@ def reader_probe(route, guard):
     if labels['ouf-action'] == 'assess':
         labels['ouf-capability'] = SERVICES['catalog'][2]
         plugins['openid-connect']['required_scopes'] = [labels['ouf-capability']]
-    plugins['serverless-post-function']['functions'] = [guard]
+    # GET probes inherit the complete admission chain, including the delegation signer.
+    if route['methods'] != ['GET']:
+        plugins['serverless-post-function']['functions'] = [guard]
     return {'kind': 'routes', 'id': probe['name'], 'body': probe}
 
 
