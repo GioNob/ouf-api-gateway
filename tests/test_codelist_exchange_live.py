@@ -62,6 +62,9 @@ class Authority:
                                           x509.random_serial_number(), now + timedelta(days=days[0]),
                                           now + timedelta(days=days[1]))
         builder = builder.add_extension(x509.BasicConstraints(ca, None), True)
+        builder = builder.add_extension(x509.KeyUsage(
+            digital_signature=not ca, key_cert_sign=ca, crl_sign=ca, content_commitment=False, key_encipherment=False,
+            data_encipherment=False, key_agreement=False, encipher_only=False, decipher_only=False), True)
         builder = builder.add_extension(x509.SubjectKeyIdentifier.from_public_key(public), False)
         builder = builder.add_extension(
             x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer.key.public_key()), False)
@@ -289,6 +292,7 @@ class Bench:
         payload = s['body'] if answer is None else answer
         self.service.answer = s['status'], s['headers'], wire(payload) if payload is not None else b''
         context = ssl.create_default_context(cafile=self.ca.path)
+        context.verify_flags |= ssl.VERIFY_X509_STRICT  # The default since Python 3.13.
         if certificate:
             context.load_cert_chain(*self.roles[role])
         before = len(self.service.calls)
