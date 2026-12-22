@@ -5,6 +5,8 @@ prerequisites. This module has no listening socket and must not be exposed direc
 """
 import contextlib
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import format_datetime, parsedate_to_datetime
 import http.client
 import ipaddress
 import json
@@ -20,9 +22,40 @@ from tools.semantic_provider_boundary import (
 )
 from tools.southbound_security import RegisteredEndpoint, SouthboundDenied, validate_destination
 
+MAX_RETRY_AFTER_SECONDS = 86400
+
 
 class RelayDenied(RuntimeError):
     pass
+
+
+class ProviderBackpressure(RelayDenied):
+    def __init__(self, status, retry_after):
+        super().__init__('PROVIDER_HTTP_REJECTED')
+        self.status = status
+        self.retry_after = retry_after
+
+
+def validated_retry_after(headers, maximum):
+    values = headers.get_all('Retry-After', [])
+    if len(values) != 1:
+        return None
+    value = values[0].strip(' \t')
+    if len(value) > 29:  # Bound either wire form to the size of an HTTP date.
+        return None
+    if value.isascii() and value.isdigit():
+        return value if int(value) <= maximum else None
+    # The mail parser also accepts arbitrary suffixes and non-HTTP time zones.
+    # Require an exact IMF-fixdate round trip, including the weekday.
+    if len(value) != 29 or not value.endswith(' GMT'):
+        return None
+    try:
+        instant = parsedate_to_datetime(value)
+        if format_datetime(instant, usegmt=True) != value:
+            return None
+    except (ValueError, OverflowError):
+        return None
+    return value if (instant - datetime.now(timezone.utc)).total_seconds() <= maximum else None
 
 
 @dataclass(frozen=True)
@@ -35,13 +68,15 @@ class ProviderBinding:
     max_intent_chars: int = 2000
     timeout_seconds: int = 10
     ca_file: str | None = None
+    max_retry_after_seconds: int = MAX_RETRY_AFTER_SECONDS
 
     def validate(self):
         validate_provider_endpoint(self.endpoint)
         if (not self.namespace_prefixes or type(self.max_request_bytes) is not int
                 or not 1 <= self.max_request_bytes <= 65536 or type(self.max_response_bytes) is not int
                 or not 1 <= self.max_response_bytes <= 8388608 or type(self.timeout_seconds) is not int
-                or not 1 <= self.timeout_seconds <= 30):
+                or not 1 <= self.timeout_seconds <= 30 or type(self.max_retry_after_seconds) is not int
+                or not 1 <= self.max_retry_after_seconds <= MAX_RETRY_AFTER_SECONDS):
             raise RelayDenied('PROVIDER_BINDING_INVALID')
         # Validate installed namespace boundaries without initiating a network call.
         sample = urlencode({'uri': self.namespace_prefixes[0] + 'binding-check'}).encode()
@@ -121,6 +156,9 @@ def exchange(binding, form, *, accepted, resolver=socket.getaddrinfo, connection
                     'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
                 })
                 with connection.getresponse() as response:
+                    if response.status in (429, 503):
+                        raise ProviderBackpressure(response.status, validated_retry_after(
+                            response.headers, binding.max_retry_after_seconds))
                     if response.status // 100 == 3:
                         raise RelayDenied('PROVIDER_REDIRECT_FORBIDDEN')
                     if response.status != 200:

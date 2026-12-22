@@ -50,7 +50,7 @@ def redis_binding():
     return dict(cfg, rateLimitRedis={'policy': 'redis', 'redis_host': 'redis.example', 'redis_port': 6379})
 
 
-def runtime_plan(cfg, **installation):
+def runtime_plan(cfg, *, provider_options=None, **installation):
     if not hasattr(socketserver, 'ForkingMixIn'):
         pytest.skip('adapter binding is packaged with the POSIX transport server')
     admission = {key: cfg[key] for key in ('installation', 'issuer', 'audience', 'workload', 'scope', 'tenants')}
@@ -64,6 +64,7 @@ def runtime_plan(cfg, **installation):
         'receiptKeyFile': '/runtime/receipt.key', 'tlsCertificateFile': '/runtime/server.crt',
         'tlsPrivateKeyFile': '/runtime/server.key',
     }
+    adapter['provider'].update(provider_options or {})
     return compile_plan({'routes': cfg, 'adapter': adapter,
                          'tlsIdentities': {'adapterHostname': 'adapter.example',
                                            'southboundHostname': 'southbound.example'},
@@ -102,11 +103,19 @@ def test_external_quota_is_sealed_after_admission_on_both_routes():
     without_quota = copy.deepcopy(candidate)
     for name, route, legacy in zip(('search', 'fetch'), without_quota, predecessor, strict=True):
         quota = route['plugins']['serverless-post-function']['functions'].pop()
+        assert 'return 429,' in quota and 'PROVIDER_RATE_LIMITED' not in quota
+        assert route['upstream']['retries'] == 0
         assert quota.startswith('local RATE_FILE="/quota-data/provider.json"\n'
                                 f'local STATE_PATH="/quota-state/{name}"\n')
         assert 'limit-count' not in route['plugins']
         route['plugins']['limit-count'] = legacy['plugins']['limit-count']
     assert without_quota == predecessor
+
+
+def test_provider_retry_after_limit_is_independent_of_local_quota():
+    plan = runtime_plan(external_binding(), provider_options={'max_retry_after_seconds': 120})
+    assert plan['adapterConfiguration']['provider']['max_retry_after_seconds'] == 120
+    assert plan['southboundRoutes'] == runtime_plan(external_binding())['southboundRoutes']
 
 
 def test_external_quota_runtime_plan_requires_installation_gates():
@@ -352,7 +361,9 @@ def test_one_apisix_replica_shares_quotas_across_workers_per_route(tmp_path):
         try:
             conn.request(*endpoints[route])
             response = conn.getresponse()
-            response.read()
+            payload = response.read()
+            if response.status == 429:
+                assert b'PROVIDER_RATE_LIMITED' not in payload
             return (response.status, response.getheader('X-Test-Worker'), response.getheader('X-Test-IP'),
                     response.getheader('Retry-After'))
         finally:

@@ -106,6 +106,7 @@ def handler_for(binding):
             self.close_connection = True
             status = 400; payload = b'{"error":"PROVIDER_REQUEST_REJECTED"}'; media = 'application/json'
             scope = None
+            retry_after = None
             try:
                 if len(self.path) > 6144 or self.headers.get_all('Transfer-Encoding', []) \
                         or self.headers.get_all('Content-Encoding', []) or self.headers.get_all('Expect', []):
@@ -125,6 +126,10 @@ def handler_for(binding):
                 status = 403; payload = b'{"error":"PROVIDER_ADMISSION_DENIED"}'
             except (AdapterDenied, ProviderRequestDenied):
                 pass
+            except relay.ProviderBackpressure as error:
+                status, retry_after = error.status, error.retry_after
+                payload = (b'{"error":"PROVIDER_RATE_LIMITED"}' if status == 429
+                           else b'{"error":"PROVIDER_UNAVAILABLE"}')
             except (relay.RelayDenied, SouthboundDenied):
                 status = 502; payload = b'{"error":"PROVIDER_UNAVAILABLE"}'
             except Exception:
@@ -132,6 +137,8 @@ def handler_for(binding):
             self.send_response(status); self.send_header('Content-Type', media)
             self.send_header('Content-Length', str(len(payload))); self.send_header('Cache-Control', 'no-store')
             self.send_header('Connection', 'close')
+            if retry_after is not None:
+                self.send_header('Retry-After', retry_after)
             if scope:
                 self.send_header('X-OUF-RDF-Scope', scope)
             self.end_headers(); self.wfile.write(payload)
