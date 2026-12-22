@@ -1,5 +1,6 @@
 """F5a browser/session routes and HUMAN bearer APIs owned by Onboarding."""
 import copy
+from tools.published_data import protect
 
 from tools.apply_installation_projection import THS_CLIENT_FIELD, ProjectionError, require_ths_client_id
 from tools.materialize_managed_file_ths import materialize as picker
@@ -18,7 +19,22 @@ ADMIN_IDS = ('trusted-human-authorization-get', 'trusted-human-authorization-pos
 ADMIN_IDS += ('trusted-human-authorization-put', 'trusted-human-authorization-delete')
 
 
-def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_template=False):
+def published_page(template):
+    page = copy.deepcopy(template)
+    if (page.pop('uri') != '/trusted-human/onboarding/*' or 'proxy-rewrite' in page['plugins']
+            or 'openid-connect' in page['plugins'] or page['upstream']['retries'] != 0):
+        raise ValueError('unexpected Onboarding session boundary')
+    prefix = '/trusted-human/published-data/'
+    page.update(id='trusted-human-published-data', methods=['GET'], priority=0, status=1,
+                uris=[prefix + suffix for suffix in ('', 'review.js', 'review.css', 'api/rows')])
+    page['upstream']['timeout'] = {'connect': 3, 'send': 3, 'read': 30}
+    page['plugins']['serverless-pre-function']['functions'].append(
+        "return function() if ngx.var.http_transfer_encoding or (ngx.var.content_length "
+        "and ngx.var.content_length ~= '0') then return ngx.exit(413) end end")
+    return protect(page, 'serverless-post-function', 1024)
+
+
+def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_template=False, publishedData=False):
     if csv:
         # Keep the identifier in JSON data, never splice a site value into Lua.
         if release_template:
@@ -31,6 +47,8 @@ def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_t
     # The permission materializer supplies the login variant actually installed.
     for route_id in PAGE_IDS:
         route, = (row for row in reviewed['routes'] if row['id'] == route_id)
+        if publishedData is True and route_id == 'trusted-human-onboarding-review':
+            yield published_page(route)
         if csv and route_id == 'trusted-human-onboarding-review':
             route = copy.deepcopy(route)
             functions = route['plugins']['serverless-pre-function']['functions']

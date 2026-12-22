@@ -190,6 +190,7 @@ jobs:
           OUF_GATEWAY_INCLUDE_ROW_MODEL: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_V2: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_V2 }}
           OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY: ${{ vars.OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY }}
+          OUF_GATEWAY_INCLUDE_PUBLISHED_DATA: ${{ vars.OUF_GATEWAY_INCLUDE_PUBLISHED_DATA }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE }}
           OUF_GATEWAY_INCLUDE_SOURCE_API: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API }}
           OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION }}
@@ -202,6 +203,7 @@ jobs:
           fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL" == 'true' ]]; then options+=(--include-row-model); fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_V2" == 'true' ]]; then options+=(--include-row-model-v2); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_PUBLISHED_DATA" == 'true' ]]; then options+=(--publishedData); fi
           if [[ "$OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY" == 'true' ]]; then
             if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_V2" != 'true' ]]; then
               echo '--csv-local-key requires --include-row-model-v2' >&2

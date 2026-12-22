@@ -14,6 +14,7 @@ from tools.materialize_managed_file_ths import materialize as picker
 from tools.materialize_onboarding_review import materialize as review
 from tools.materialize_permission_proposals import materialize as permissions
 from tools.materialize_resolution_ths import materialize as resolution
+from tools.release_family_ths_pages import published_page
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = json.loads((ROOT / "config/ths-page-route-contract-v1.json").read_text(encoding="utf-8"))
@@ -40,7 +41,9 @@ def routes():
     existing = permissions(runtime, "$ENV://OIDC_SECRET", "DELEGATION_KEY", "AUTHORIZATION_OWNER_KEY")
     workflows = review(existing, runtime, "DELEGATION_KEY", "ONBOARDING_OWNER_KEY")
     managed = picker(runtime)
-    return [*workflows["routes"], select(managed), select_login(managed), *resolution(runtime, "$ENV://OIDC_SECRET")]
+    template, = (r for r in workflows["routes"] if r["id"] == "trusted-human-onboarding-review")
+    return [*workflows["routes"], select(managed), select_login(managed), *resolution(runtime, "$ENV://OIDC_SECRET"),
+            published_page(template)]
 
 
 def covers(route, method, path):
@@ -63,7 +66,7 @@ def test_contract_scope():
     assert CONTRACT["version"] == 1
     assert set(CONTRACT["surfaces"]) == {
         "authorization", "managed-files", "onboarding", "semantic", "resolution", "profile-recovery",
-        "ingestion-run-recovery",
+        "ingestion-run-recovery", "published-data",
     }
     assert CONTRACT["oidc"]["GET"]
     assert [(name, method) for name, method, path in browser_requests() if path.endswith("/access")] == [

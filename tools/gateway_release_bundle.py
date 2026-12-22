@@ -92,7 +92,9 @@ def placeholder_type(name):
 
 
 def release_resources(*, include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
-                      include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2):
+                      include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, publishedData=False):
+    if type(publishedData) is not bool:
+        raise ValueError('publishedData must be boolean')
     if analysis_batch_contract not in INSTALLATIONS:
         raise ValueError('unknown analysis batch contract')
     if analysis_batch_contract != INSTALLATION_V2 and not (include_analysis_batch_start or include_row_model):
@@ -131,11 +133,12 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     onboarding = 'BUNDLE_INPUT_ONBOARDING'
     managed = managed_file(runtime, secret_ref, delegation, onboarding, use_route_labels=True)
     reviewed = onboarding_review(managed, runtime, delegation, onboarding, use_route_labels=True)
-    for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2, release_template=True):
+    for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2,
+                           release_template=True, publishedData=publishedData):
         resources.append(route_resource(route, 'ouf-onboarding', optional_labels='uris' in route))
     for route in onboarding_rest(bindings, runtime['x-ouf-installation'], secret_ref):
         resources.append(route_resource(route, 'ouf-onboarding'))
-    for route, service in owner_routes(runtime, secret_ref, routes, reviewed['routes']):
+    for route, service in owner_routes(runtime, secret_ref, routes, reviewed['routes'], publishedData=publishedData):
         resources.append(route_resource(route, service))
     resources.extend(recovery_resources(installation))
     for route, service in module_api_routes(runtime, bindings, routes, reviewed['routes'], clients, secret_ref, installation):
@@ -369,7 +372,8 @@ end"""
 def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
              include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
              include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
-             include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False):
+             include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False,
+             publishedData=False):
     if csv_local_key and not include_row_model_v2:
         raise ValueError('--csv-local-key requires --include-row-model-v2')
     if include_row_model_exchange and not include_row_model_v2:
@@ -383,7 +387,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     resources = release_resources(include_analysis_batch_start=include_analysis_batch_start,
                                   analysis_batch_contract=analysis_batch_contract,
                                   include_row_model=include_row_model, include_row_model_v2=include_row_model_v2,
-                                  include_row_model_exchange=include_row_model_exchange)
+                                  include_row_model_exchange=include_row_model_exchange, publishedData=publishedData)
     if include_source_api or include_source_api_conversation or include_schema_change:
         fetch, = source_api_resources(installation)
         if include_row_model_exchange:
@@ -459,6 +463,7 @@ def main():
                         help='requires --include-row-model-v2 (27 private routes, file and RAW bindings)')
     parser.add_argument('--csv-local-key', action='store_true',
                         help='allow technical keys on CSV v2 routes (requires --include-row-model-v2)')
+    parser.add_argument('--publishedData', action='store_true', help='include THS published data and HUMAN UDP read')
     args = parser.parse_args()
     if args.csv_local_key and not args.include_row_model_v2:
         parser.error('--csv-local-key requires --include-row-model-v2')
@@ -482,7 +487,8 @@ def main():
              include_schema_change=args.include_schema_change, include_analysis_batch_start=args.include_analysis_batch_start,
              analysis_batch_contract=args.analysis_batch_contract,
              include_row_model=args.include_row_model, include_row_model_v2=args.include_row_model_v2,
-             include_row_model_exchange=args.include_row_model_exchange, csv_local_key=args.csv_local_key)
+             include_row_model_exchange=args.include_row_model_exchange, csv_local_key=args.csv_local_key,
+             publishedData=args.publishedData)
 
 
 if __name__ == '__main__':

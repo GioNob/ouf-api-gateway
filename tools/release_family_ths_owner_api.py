@@ -1,5 +1,8 @@
 """Release the owner-facing HUMAN APIs from RouteBindings and installed recovery contracts."""
+from copy import deepcopy
+
 from tools.materialize_r4a_identity_preflight import materialize as preflight
+from tools.published_data import CAPABILITY, REQUEST_BYTES, protect
 
 
 SEMANTIC_IDS = {'semantic-human-card', 'semantic-human-decision', 'semantic-human-publish'}
@@ -67,7 +70,32 @@ def recovery_resources(installation):
         yield {'kind': 'routes', 'id': route_id, 'body': body}
 
 
-def owner_routes(runtime, secret_ref, semantic_routes, review_routes):
+def published_read(template):
+    route = deepcopy(template)
+    path = '/api/udp/v1/objects/published'
+    route.update(id='ths-published-data-read', uri=path)
+    route['labels'].pop('ouf-r4a')
+    route['upstream']['timeout']['read'] = 20
+    plugins = route['plugins']
+    plugins['proxy-rewrite']['uri'] = path
+    plugins['openid-connect']['required_scopes'] = [CAPABILITY]
+    # Keep the preflight HUMAN guard after OIDC. Strip spoofed headers in
+    # the same access hook so the other serverless hook can bound responses.
+    strip = plugins.pop('serverless-pre-function')
+    plugins['serverless-post-function']['functions'][:0] = strip['functions']
+    fields = {key: {'type': 'string', 'minLength': 1}
+              for key in ('sourceId', 'canonicalType', 'publicationRef', 'cursor')}
+    fields['practiceRef'] = {'type': 'string', 'pattern': '^' + UUID + '$'}
+    fields['pageSize'] = {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 50}
+    plugins['request-validation'] = {
+        'max_req_body_size': REQUEST_BYTES, 'rejected_msg': 'UDP_INVALID_SEARCH_REQUEST',
+        'body_schema': {'type': 'object', 'additionalProperties': False, 'properties': fields,
+                        'required': ['sourceId', 'canonicalType', 'publicationRef', 'practiceRef']},
+    }
+    return protect(route, 'serverless-pre-function', REQUEST_BYTES)
+
+
+def owner_routes(runtime, secret_ref, semantic_routes, review_routes, *, publishedData=False):
     """Keep each installed plugin shape, including the implicit limit-count key."""
     udp_service = 'ouf-udp-object-resolution'
     udp = preflight(runtime, secret_ref, udp_service)['routes']
@@ -86,3 +114,5 @@ def owner_routes(runtime, secret_ref, semantic_routes, review_routes):
             if route_id not in PREFLIGHT_IDS:
                 body.update(priority=0, status=1)
             yield body, service
+            if publishedData is True and route_id == 'ths-identity-preflight-create':
+                yield published_read(body), service
