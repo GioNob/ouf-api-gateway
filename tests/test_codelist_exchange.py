@@ -248,6 +248,18 @@ def mutate(name, change):
     return vector
 
 
+@pytest.mark.parametrize('state,step,status', [
+    ('VERIFYING', 1, 200), ('PASS', 2, 200), ('BLOCKED', 2, 200),
+    ('VERIFYING', 2, 409), ('PASS', 1, 409), ('PASS', 3, 409),
+])
+def test_proposal_can_return_the_verdict(routes, state, step, status):
+    """Semantic may attest before Onboarding answers: the verdict is one version later."""
+    case = CASES['PROPOSE_MIXED']
+    answer = deepcopy(case['response'])
+    answer['body'].update(state=state, version=case['request']['body']['Arguments']['expectedVersion'] + step)
+    assert invoke(routes, 'PROPOSE_MIXED', response=answer)[0] == status
+
+
 def test_source_projection_has_its_own_hash(routes):
     """A real file has one hash for the projection and another for the unit structure."""
     response = deepcopy(CASES['SOURCE_CHAT']['response'])
