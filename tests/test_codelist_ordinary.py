@@ -268,3 +268,10 @@ def test_historical_station(routes):
     assert forward(routes, 'assess', original) == original
     with pytest.raises(Denied):
         forward(routes, 'assess', dict(original, extensions=PROFILE))
+
+
+def test_live_catalog_manifest(routes):
+    """A live catalog publishes no turtle of its own: its terms are resolved by Semantic."""
+    doc = commands()['attest']
+    doc['manifest']['turtle'] = ''
+    forward(routes, 'attest', doc)
