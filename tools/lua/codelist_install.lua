@@ -1,0 +1,38 @@
+-- CHECK and INSTALL share the same candidate before the two attestations are attached.
+local request = ctx.ouf_row_document
+local candidate = request.candidate or request
+local e = candidate.evidence
+local proofs = e.attestations
+local function indexed(leaves)
+    if type(leaves) ~= 'table' then return false end
+    for _,leaf in pairs(leaves) do
+        if type(leaf) == 'table' and type(leaf.codelist) == 'table'
+            and (leaf.codelist.contract == 'ouf.codelist.rule.v1' or leaf.codelist.rule ~= nil) then return true end
+    end
+    return false
+end
+local plan = e.model.plan
+local mapped = indexed(candidate.mapping.include)
+local modeled = type(plan) == 'table' and indexed(plan.leaves)
+if candidate.publication.extensions == nil and e.extensions == nil
+    and (not proofs or proofs[1].extensions == nil and proofs[2].extensions == nil) then
+    if mapped or modeled then return ngx.exit(400) end
+    return
+end
+local doc = document(ctx.ouf_row_body)
+if not doc or not mapped or not modeled then return ngx.exit(400) end
+local bare = doc.candidate or doc
+local attestations = bare.evidence.attestations
+bare.evidence.attestations = nil
+if not matches(defs.check,bare) then return ngx.exit(400) end
+if doc.candidate then
+    if not matches(defs.checkINGESTION_RUNTIME,attestations[1])
+        or not matches(defs.checkUDP,attestations[2]) then return ngx.exit(400) end
+    if attestations[1].attestationRef ~= 'ingestion:'..digest(canonical(bare))
+        or doc.bundleRef ~= bare.mapping.scope.bundleRef then return ngx.exit(409) end
+end
+local m,p = bare.mapping,bare.publication
+if p.checksum ~= hash(p,'checksum') or m.bundleHash ~= hash(m,'bundleHash')
+    or m.generation ~= bare.evidence.generation or not equal(m.scope,bare.evidence.scope)
+    or m.scope.bundleRef ~= p.bundleId..':'..p.bundleVersion..':'..p.checksum then return ngx.exit(409) end
+ctx.ouf_codes = true

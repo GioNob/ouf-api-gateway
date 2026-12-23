@@ -18,6 +18,7 @@ VECTORS = {f'V{i}': json.loads((ROOT / name).read_bytes()) for i, name in enumer
 MUTATIONS = json.loads((ROOT / 'mutazioni.json').read_bytes())
 CHECKS = ('ingestion-mapping-compatibility', 'udp-mapping-compatibility')
 INSTALL = 'udp-onboarding-install'
+EXCHANGE_LOCAL = {'codelist-propose', 'codelist-check-i', 'codelist-check-u'}
 ARGS = ('1' * 40, '.github/workflows/ci.yml', '33')
 
 
@@ -49,7 +50,7 @@ def test_cli_release(tmp_path):
         bundle = json.loads((path / 'bundle.json').read_bytes())
         changed = {r['id'] for r in bundle['resources'] if 'LOCAL_KEY' in json.dumps(r)}
         expected = {'row-model-' + name for name in ('propose', 'assess', 'attest', *CHECKS, INSTALL)}
-        assert changed == (expected if enabled else set())
+        assert changed == (expected | EXCHANGE_LOCAL if enabled else set())
     explicit = tmp_path / 'explicit'
     gw.generate(explicit, commit, *ARGS[1:], include_row_model_v2=True, include_row_model_exchange=True,
                 csv_local_key=False)
@@ -182,7 +183,7 @@ def test_legacy_and_api(routes):
     old, new = routes
     changed = {key for key in old if old[key] != new[key]}
     assert old.keys() == new.keys()
-    assert changed == {'row-model-' + name for name in ('propose', 'assess', 'attest', *CHECKS, INSTALL)}
+    assert changed == EXCHANGE_LOCAL | {'row-model-' + name for name in ('propose', 'assess', 'attest', *CHECKS, INSTALL)}
     assert schema(old, 'propose')['oneOf'][0] == schema(new, 'propose')['oneOf'][0]
     for action in ('assess', 'attest'):
         assert schema(old, action)['$defs']['v1'] == schema(new, action)['$defs']['v1']

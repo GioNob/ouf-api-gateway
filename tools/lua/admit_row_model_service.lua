@@ -189,6 +189,12 @@ if method == 'POST' and action ~= 'catalog' then
         ['catalog-changed'] = {eventId=true, catalog=true, generation=true},
     }
     local expected = fields[action]
+-- BEGIN CODELIST
+    if expected and ctx.ouf_codes then
+        expected.extensions = true
+        if doc.batchId ~= nil then expected.batchId, expected.expectedRevision = true, true end
+    end
+-- END CODELIST
     if expected then
         for key in pairs(expected) do
             if doc[key] == nil or doc[key] == cjson.null then return fail(400) end
@@ -481,6 +487,20 @@ if method == 'POST' and action ~= 'catalog' then
                         local entry = {}
                         for key, value in pairs(leaf) do entry[key] = value end
                         entry.alternatives = {}
+-- BEGIN CODELIST
+                        -- MappingBundleCompiler publishes the THS approval instead of evidenceRef.
+                        if ctx.ouf_codes and child(entry.codelist, 'rule') then
+                            local approval = evidence.model.result.approval
+                            if not approval then return fail(400) end
+                            local code, published = {}, {}
+                            for k,v in pairs(entry.codelist) do code[k] = v end
+                            for k,v in pairs(approval) do published[k] = v end
+                            published.decisionId = approval.receiptRef:match('^ths:row%-model:(.+)$')
+                            published.decision, published.delegateAdditiveUpdates = 'APPROVE', false
+                            code.evidenceRef, code.approval = nil, published
+                            entry.codelist = code
+                        end
+-- END CODELIST
                         expected.include[#expected.include + 1] = entry
                     end
                 end

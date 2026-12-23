@@ -68,7 +68,7 @@ def test_operational_delegation_denies_changed_identity_authority_or_scope(mode)
     elif mode == 'missing-key': kwargs['key'] = None
     elif mode == 'correlation': body['CorrelationID'] = 'different' # override emitted wire header below
     delegated = proof(context)
-    if mode == 'forged': delegated = delegated[:-2] + 'zz'
+    if mode == 'forged': delegated = delegated[:-9] + ('B' if delegated[-9] == 'A' else 'A') + delegated[-8:]
     if mode == 'correlation':
         engine = Engine(claims, {'X-OUF-Delegation': delegated, 'X-Correlation-ID': 'original', 'Idempotency-Key': body['IdempotencyKey'], 'X-Tool-Attempt-ID': body['AttemptID']}, body)
         with pytest.raises(Denied):

@@ -53,7 +53,16 @@ if labels['ouf-exchange'] == 'lot-write' then
         return 'sha256:' .. require('resty.string').to_hex(result)
     end
     local schema = route.plugins['request-validation'].body_schema
+    if action == 'lot-grant' then
+        if doc.snapshotGeneration and branch ~= 'API' then return fail(403) end
+        schema = schema.oneOf[doc.snapshotGeneration and 2 or 1]
+    end
+-- BEGIN CODELIST
+    if not same(key, ctx.ouf_preflight_hash or hash(canonical(doc, schema))) then return fail(400) end
+--[[ LEGACY
     if not same(key, hash(canonical(doc, schema))) then return fail(400) end
+--]]
+-- END CODELIST
     if action == 'lot-preflight' then
         local version, checksum = doc.scope.bundleRef:match('^.+:([^:]+):(sha256:[a-f0-9]+)$')
         if doc.expiresAt ~= doc.attestationExpiresAt or version ~= doc.scope.bundleVersion or #checksum ~= 71

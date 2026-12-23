@@ -392,6 +392,13 @@ def development_upload_media_types():
     return yaml.safe_load(path.read_bytes())['values']['gateway.managedUploadMediaTypes']
 
 
+CODELIST_IDS = {'codelist-' + suffix for suffix in (
+    'open', 'project', 'catalog', 'pin-csv', 'source-chat', 'verify', 'propose', 'summary',
+    'check-i', 'check-u', 'preflight', 'artifact-i-receipt', 'manifest-i', 'first-lot',
+    'recheck', 'read', 'snapshot', 'mandate', 'ready-first-lot', 'ready-verify',
+    'probe-recheck', 'probe-read', 'probe-mandate', 'probe-snapshot')}
+
+
 def row_model_profile(*, v2, exchange):
     profile = {'gateway.rateLimits.rowModel.count': 12, 'gateway.rateLimits.rowModel.timeWindowSeconds': 60}
     if not v2:

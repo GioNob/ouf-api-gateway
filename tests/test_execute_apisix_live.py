@@ -934,6 +934,8 @@ def test_real_apisix_oidc_delegation_and_execute():
                     from tools.release_family_row_model import csv_lot_resources, exchange_resources
                     row_ids.extend('row-model-' + name for name, _, _ in csv_lot_resources())
                     row_ids.extend('row-model-' + name for name, _, _ in exchange_resources())
+                    from tests.release_bundle_fixture import CODELIST_IDS
+                    row_ids.extend(sorted(CODELIST_IDS))
                     row_ids.extend(('onboarding-managed-file-read-own', 'mcp-generic-recovery'))
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
         includes_handoff_outcome = any(row['id'] == HANDOFF_OUTCOME_ID for row in bundle['resources'])
@@ -1342,7 +1344,10 @@ def test_real_apisix_oidc_delegation_and_execute():
             assert h['x-ouf-external-role-refs']=='ouf:viewer'
             assert 'authorization' not in h and 'x-ouf-delegation' not in h
             bad=envelope();bad['Identity']['TenantID']='other'
-            cases=[(envelope(),None,proof),(envelope(),token('SERVICE')+'broken',proof),(envelope(),token('SERVICE',aud='wrong'),proof),(envelope(),token('SERVICE',azp='other'),proof),(envelope(),token('SERVICE'),proof[:-2]+'zz'),(bad,token('SERVICE'),proof)]
+            # Changing the last characters may leave the decoded signature unchanged.
+            head,signature=proof.rsplit('.',1)
+            forged=head+'.'+('B' if signature[0]=='A' else 'A')+signature[1:]
+            cases=[(envelope(),None,proof),(envelope(),token('SERVICE')+'broken',proof),(envelope(),token('SERVICE',aud='wrong'),proof),(envelope(),token('SERVICE',azp='other'),proof),(envelope(),token('SERVICE'),forged),(bad,token('SERVICE'),proof)]
             for body,bearer,p in cases:
                 code,raw=post(path,body,bearer,p);assert code in (400,401,403),(code,raw)
             assert len(calls)==1

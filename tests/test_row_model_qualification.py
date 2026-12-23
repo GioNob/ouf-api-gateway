@@ -162,10 +162,11 @@ def vectors(name='row-model-exchange'):
 
 
 def test_channels(profiles):
+    from tests.release_bundle_fixture import CODELIST_IDS
     added = profiles[-1].keys() - profiles[3].keys()
     assert len([key for key in added if key.startswith('row-model-')]) == 27
     assert {key for key in added if not key.startswith('row-model-')} == {
-        'onboarding-managed-file-read-own', 'mcp-generic-recovery'}
+        'onboarding-managed-file-read-own', 'mcp-generic-recovery'} | CODELIST_IDS
     assert_channels(profiles[-1])
 
 

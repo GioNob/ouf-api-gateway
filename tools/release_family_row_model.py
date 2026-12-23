@@ -125,6 +125,9 @@ def csv_asset():
                   rowGroups={'type': 'array', 'items': {'type': 'string', 'pattern': r'\S'}, 'maxItems': 10000})
 
 
+EXTENSIONS = {'type': 'array', 'minItems': 1, 'maxItems': 1, 'items': {'enum': ['ouf.codelist.v1']}}
+
+
 def candidate_schema(install=False, *, csv_local_key=False):
     document = {'type': 'object', 'minProperties': 1}
     # Keep native documents open. Only constrain the identity-bearing paths.
@@ -155,7 +158,11 @@ def candidate_schema(install=False, *, csv_local_key=False):
                        configurationHash=HASH, configRevision=COUNTER, bundleHash=HASH,
                        compatible={'const': True}, expiresAt=TIMESTAMP)
         evidence['attestations'] = {'type': 'array', 'minItems': 2, 'maxItems': 2, 'items': proof}
+        for part in (proof, publication):
+            part['properties']['extensions'] = EXTENSIONS
     candidate = closed(publication=publication, mapping=document, evidence=closed(**evidence))
+    if install:
+        candidate['properties']['evidence']['properties']['extensions'] = EXTENSIONS
     # Required only for CSV. The Lua guard binds this to the actual mapping mode.
     candidate['properties']['asset'] = csv_asset()
     if csv_local_key:
@@ -268,6 +275,7 @@ def csv_lot_resources():
         'udp', 'ouf.onboarding.lot-run.read'), closed(ingestionRunId=identifier, sourceId=REF,
                                                       operation={'enum': ['RAW', 'HANDOFF', 'OUTCOME', 'PROMOTE']})
     query = closed(**identity, candidateHash=HASH, attestationRef=identifier)
+    query['properties']['extensions'] = EXTENSIONS
     head = closed(scope=scope, partitionKey=ref)
     for role in ('onboarding', 'authorization', 'ingestion'):
         if role != 'ingestion':
@@ -292,6 +300,9 @@ def csv_lot_resources():
     base = closed(scope=scope, partitionKey=ref, sequenceNo=index, lotId=nullable(identifier),
                   ingestionRunId=nullable(identifier), outcomeHash=nullable(HASH), visibleHash=nullable(HASH))
     grant_request = closed(publicationId=identifier, lot=lot, base=base, commandHash=HASH)
+    periodic = closed(**grant_request['properties'], receiptId=identifier, scopeId=identifier,
+                      dueAt=instant, snapshotGeneration=COUNTER)
+    grant_request = {'oneOf': [grant_request, periodic]}
     yield 'lot-grant', ('POST', INTERNAL + 'onboarding/lot-grants', 'ouf-onboarding',
                         'ingestion', 'ouf.onboarding.lot-grant.request'), grant_request
 
@@ -479,19 +490,20 @@ def managed_arguments(legacy):
                   unitProfileRef=unit, rowModelBinding=closed(contract={'const': 'ouf.row-model.v2'}, **BATCH))
 
 
-def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False):
+def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False):
     source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key,
-                                   csv_reader_proofs=csv_reader_proofs) for name in files)
+                                   csv_reader_proofs=csv_reader_proofs, codelist=codelist) for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
-def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False):
+def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False):
     files = ['delegation.lua']
     if v2:
         files.append('source_branch.lua')
     if name != 'admit_csv_lot.lua':
         files.append('source_api_json.lua')
-    return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key, csv_reader_proofs=csv_reader_proofs)
+    return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key, csv_reader_proofs=csv_reader_proofs,
+                     codelist=codelist)
 
 
 def workload_bindings(installation, v2, exchange):
@@ -763,9 +775,11 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             if action in schemas:
                 plugins['request-validation'] = dispatch_validation(schemas[action], limit)
             functions = [lot_scope_guard()] if lot_route else []
-            if csv_local_key and action in ('ingestion-mapping-compatibility', 'udp-mapping-compatibility',
-                                            'udp-onboarding-install'):
-                functions.append(source_guard('admit_row_model_service.lua', csv_local_key=True))
+            if exchange and action in ('assess', 'attest'):
+                functions.append(source_guard('admit_row_model_service.lua', codelist=True))
+            elif csv_local_key and action in ('ingestion-mapping-compatibility', 'udp-mapping-compatibility',
+                                              'udp-onboarding-install'):
+                functions.append(source_guard('admit_row_model_service.lua', csv_local_key=True, codelist=exchange))
             else:
                 functions.append(reader_guard if csv_reader_proofs and action == 'pin' else guard)
             if action in ('pin', 'source'):
@@ -781,7 +795,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                     signer = signer.replace(check, "scope_has(p.scope, 'ouf.managed-source.preview')")
                 functions.append(signer)
             if action in lots:
-                functions.append(source_guard('admit_csv_lot.lua'))
+                functions.append(source_guard('admit_csv_lot.lua', codelist=action == 'lot-preflight'))
             plugins['serverless-post-function']['functions'] = functions
         route.update(name=route_id, uri=path)
         route['labels'].update(workloads)
