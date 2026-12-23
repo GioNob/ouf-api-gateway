@@ -194,6 +194,19 @@ if method == 'POST' and action ~= 'catalog' then
         expected.extensions = true
         if doc.batchId ~= nil then expected.batchId, expected.expectedRevision = true, true end
     end
+    -- Typed columns bind the batch and its revision even when no column uses a vocabulary.
+    if (action == 'assess' or action == 'attest') and not ctx.ouf_codes then
+        local value = doc.basis or doc.model
+        for _, item in ipairs(type(value) == 'table' and type(value.evidence) == 'table' and value.evidence or {}) do
+            if type(item) == 'table' and item.id == 'csv-typed-v1' then
+                expected.batchId, expected.expectedRevision = true, true
+                if type(value.source) ~= 'table' or value.source.mode ~= 'CSV'
+                    or not text(doc.batchId) or #doc.batchId ~= 64 or not doc.batchId:match('^[0-9a-f]+$')
+                    or type(doc.expectedRevision) ~= 'number' or doc.expectedRevision < 0
+                    or doc.expectedRevision > 2147483647 or doc.expectedRevision % 1 ~= 0 then return fail(400) end
+            end
+        end
+    end
 -- END CODELIST
     if expected then
         for key in pairs(expected) do

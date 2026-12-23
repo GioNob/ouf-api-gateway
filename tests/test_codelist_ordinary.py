@@ -200,9 +200,41 @@ def test_reader_selectors(mixed, routes, action):
     assert forward(mixed, action, doc) == doc
     with pytest.raises(Denied):
         forward(routes, action, doc)
-    for key in ('batchId', 'expectedRevision', 'extensions'):
+    # Without the profile the evidence selectors are those of a typed file without vocabularies.
+    for key in ('batchId', 'expectedRevision', *(['extensions'] if action != 'csv-evidence' else [])):
         with pytest.raises(Denied):
             forward(mixed, action, {k: v for k, v in doc.items() if k != key})
+
+
+@pytest.mark.parametrize('action', ['assess', 'attest', 'csv-evidence'])
+def test_typed_columns_without_vocabulary(mixed, routes, action):
+    # RowCsvPractice sends the reader selectors whenever a column is typed, with or without vocabularies.
+    doc = commands('MIXED')[action]
+    del doc['extensions']
+    model = doc.get('basis', doc.get('model'))
+    if model:
+        for leaf in model['plan']['leaves']:
+            leaf.pop('codelist', None)
+            leaf.pop('valueMapRef', None)
+            if leaf.get('reader') == 'VALUE_MAP_V2':
+                leaf['reader'] = 'IDENTITY'
+        model['plan']['valueMaps'] = []
+        assert any(e['id'] == 'csv-typed-v1' for e in model['evidence'])
+    if 'manifest' in doc:
+        doc['manifest']['valueMaps'] = [m for m in doc['manifest']['valueMaps'] if 'entries' in m['definition']]
+    assert forward(mixed, action, doc) == doc
+    with pytest.raises(Denied):
+        forward(routes, action, doc)
+    for change in ({'batchId': 'x'}, {'batchId': None}, {'expectedRevision': -1}, {'expectedRevision': 1.5}):
+        with pytest.raises(Denied):
+            forward(mixed, action, doc | change)
+    for key in ('batchId', 'expectedRevision'):
+        with pytest.raises(Denied):
+            forward(mixed, action, {k: v for k, v in doc.items() if k != key})
+    if model:
+        model['evidence'] = [e for e in model['evidence'] if e['id'] != 'csv-typed-v1']
+        with pytest.raises(Denied):
+            forward(mixed, action, doc)
 
 
 def use_local_key(plan):

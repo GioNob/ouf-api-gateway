@@ -130,6 +130,12 @@ def semantic_body(body, schema, action, local_key, readers, additional=()):
         other = semantic_variants(legacy, owner, action, local_key, readers, version)
         extended['oneOf'].extend(other['oneOf'])
         extended['$defs'].update(other['$defs'])
+    if readers:
+        # A typed column binds the batch and its revision even when no column uses a vocabulary.
+        extended['oneOf'].insert(0, dict(
+            legacy, required=[*legacy['required'], 'batchId', 'expectedRevision'],
+            properties=dict(legacy['properties'], batchId=schema['readerBatch'],
+                            expectedRevision=schema['readerRevision'])))
     return {'oneOf': [legacy, *extended['oneOf']], '$defs': historical | extended['$defs']}
 
 
