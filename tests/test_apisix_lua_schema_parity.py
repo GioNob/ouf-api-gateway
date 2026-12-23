@@ -38,6 +38,7 @@ def test_apisix_lua_validator_keeps_the_mcp_verdict(tmp_path):
 
 @pytest.mark.skipif(os.environ.get('OUF_APISIX_LIVE_TEST') != '1', reason='requires Docker APISIX image')
 def test_apisix_csv_local_key(tmp_path):
+    from tests.test_codelist_ordinary import commands
     from tests.test_csv_local_key import VECTORS, documents, invalid_documents, release, schema
 
     routes = release(tmp_path / 'release', True)
@@ -46,6 +47,16 @@ def test_apisix_csv_local_key(tmp_path):
               for action, body in documents(vector[revision]).items()]
     corpus.extend((action, body, False, case) for case, bodies in invalid_documents()
                   for action, body in bodies.items())
+    for mode in ('CSV', 'API'):
+        for action, body in commands(mode).items():
+            if mode == 'API' and action == 'csv-evidence':
+                continue
+            corpus.append((action, body, True, mode))
+            corpus.append((action, dict(body, extensions=['unknown']), False, mode))
+            corpus.append((action, dict(body, extra=True), False, mode))
+            if action != 'csv-evidence':
+                plain = {k: v for k, v in body.items() if k != 'extensions'}
+                corpus.append((action, plain, False, mode))
     schemas = {action: schema(routes, action) for action, *_ in corpus}
     lines = evaluate(tmp_path, schemas, corpus)
     for (action, _, expected, case), (_, verdict, error) in zip(corpus, lines):

@@ -490,19 +490,20 @@ def managed_arguments(legacy):
                   unitProfileRef=unit, rowModelBinding=closed(contract={'const': 'ouf.row-model.v2'}, **BATCH))
 
 
-def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False):
+def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False):
     source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key,
-                                   csv_reader_proofs=csv_reader_proofs) for name in files)
+                                   csv_reader_proofs=csv_reader_proofs, codelist=codelist) for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
-def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False):
+def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False):
     files = ['delegation.lua']
     if v2:
         files.append('source_branch.lua')
     if name != 'admit_csv_lot.lua':
         files.append('source_api_json.lua')
-    return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key, csv_reader_proofs=csv_reader_proofs)
+    return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key, csv_reader_proofs=csv_reader_proofs,
+                     codelist=codelist)
 
 
 def workload_bindings(installation, v2, exchange):
@@ -774,9 +775,11 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             if action in schemas:
                 plugins['request-validation'] = dispatch_validation(schemas[action], limit)
             functions = [lot_scope_guard()] if lot_route else []
-            if csv_local_key and action in ('ingestion-mapping-compatibility', 'udp-mapping-compatibility',
-                                            'udp-onboarding-install'):
-                functions.append(source_guard('admit_row_model_service.lua', csv_local_key=True))
+            if exchange and action in ('assess', 'attest'):
+                functions.append(source_guard('admit_row_model_service.lua', codelist=True))
+            elif csv_local_key and action in ('ingestion-mapping-compatibility', 'udp-mapping-compatibility',
+                                              'udp-onboarding-install'):
+                functions.append(source_guard('admit_row_model_service.lua', csv_local_key=True, codelist=exchange))
             else:
                 functions.append(reader_guard if csv_reader_proofs and action == 'pin' else guard)
             if action in ('pin', 'source'):
@@ -792,7 +795,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                     signer = signer.replace(check, "scope_has(p.scope, 'ouf.managed-source.preview')")
                 functions.append(signer)
             if action in lots:
-                functions.append(source_guard('admit_csv_lot.lua'))
+                functions.append(source_guard('admit_csv_lot.lua', codelist=action == 'lot-preflight'))
             plugins['serverless-post-function']['functions'] = functions
         route.update(name=route_id, uri=path)
         route['labels'].update(workloads)

@@ -1,0 +1,59 @@
+{
+  "contract": "ouf.lot-outcome.v1",
+  "lot": {
+    "scope": {
+      "tenant": "t1",
+      "sourceId": "src1",
+      "typeCode": "test",
+      "bundleRef": "urn:ouf:test:bundle4",
+      "bundleVersion": "4"
+    },
+    "bundleHash": "sha256:3a84fd159db84d40c891d29cb13f0765da8704580d849430dbfbd392049127ba",
+    "revision": 1,
+    "partitionKey": "test",
+    "lotId": "00000000-0000-4000-8000-000000000013",
+    "ingestionRunId": "00000000-0000-4000-8000-000000000014",
+    "sequenceNo": 1,
+    "baseVisibleHash": null
+  },
+  "status": "COMPLETE",
+  "handoffCount": 1,
+  "handoffsHash": "sha256:f3dd9f97756335f10d24fb68ed6df93869c88927731897b1327050e00586ed97",
+  "rows": 1,
+  "represented": 1,
+  "excluded": [],
+  "duplicateRows": 0,
+  "measures": [
+    {
+      "field": "f1",
+      "observations": 1,
+      "missing": 0,
+      "distinct": 1,
+      "distribution": [],
+      "coverage": {
+        "matched": 0,
+        "unmatched": 1,
+        "ambiguous": 0,
+        "matchedRows": 0,
+        "unmatchedRows": 1,
+        "ambiguousRows": 0
+      }
+    }
+  ],
+  "anomalies": [
+    {
+      "field": "f1",
+      "code": "UNRESOLVED_CODE",
+      "count": 1,
+      "evidenceRef": "urn:ouf:test:protected"
+    }
+  ],
+  "blocks": [],
+  "reviews": [],
+  "results": [],
+  "pendingSummary": {
+    "codes": 1,
+    "occurrences": 1
+  },
+  "outcomeHash": "sha256:3931a6eb259ba152c85a1b8c89d09e7a2a2259701edb17f604f958b3af6b946f"
+}
