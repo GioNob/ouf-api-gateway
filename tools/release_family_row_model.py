@@ -521,7 +521,7 @@ def workload_bindings(installation, v2, exchange):
     return bindings
 
 
-def reader_schema_hashes():
+def reader_schema_hashes(*, column_meaning=False):
     root = LUA.parents[1]
     paths = [
         'schemas/analysis-batch-file-unit-plan-v1.json',
@@ -541,6 +541,8 @@ def reader_schema_hashes():
             'schemas/semantic-table-*.json', 'schemas/mcp-gateway-semantic-discovery-*.json',
             'contracts/ouf.row-model.v2/*.schema.json') for p in root.glob(pattern)),
     ]
+    if column_meaning:
+        paths.append('contracts/semantic-search-batch-v2.json')
     return {path: hashlib.sha256((root / path).read_bytes().replace(b'\r\n', b'\n')).hexdigest()
             for path in sorted(paths)}
 

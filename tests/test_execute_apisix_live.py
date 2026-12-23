@@ -86,6 +86,7 @@ def source_bundle_options(bundle, *, conversation, schema_change):
                 include_analysis_batch_start=any(p['name'] == BATCH_START_KEY for p in bundle['placeholders']),
                 analysis_batch_contract=contract, include_row_model=signed_rows, include_row_model_v2=v2,
                 include_row_model_exchange='row-model-udp-onboarding-withdrawals' in routes,
+                column_meaning='ouf-schema-semantic-search-batch-v2' in routes['mcp-semantic-search-batch']['labels'],
                 publishedData='ths-published-data-read' in routes,
                 csv_local_key='"LOCAL_KEY"' in json.dumps(assess))
 
@@ -641,6 +642,8 @@ def test_real_apisix_oidc_delegation_and_execute():
     assert 64 * 1024 < len(page_bytes) <= 100 * 1024
     page_bytes = page_bytes.ljust(100 * 1024)
     search_receipts = {}
+    from tests.test_search_batch_v2 import REQUEST as column_request, RESPONSE as column_response
+    column_answers = iter([column_response, dict(column_response, results=[])])
     proposal_receipts = {}
     recovery_page = '/trusted-human/ingestion-run-recovery/'
     recovery_run = '/api/trusted-human/v1/ingestion/runs/11111111-1111-4111-8111-111111111111'
@@ -739,6 +742,9 @@ def test_real_apisix_oidc_delegation_and_execute():
                 dispatch_bodies[self.path] = body
                 if self.path.startswith('/api/internal/v1/semantic/consultation/'):
                     search_receipts[self.path] = self.headers.get('X-OUF-Semantic-Read-Receipt')
+                    if self.path.endswith('/search-batch') and json.loads(body)['Arguments'] == column_request:
+                        assert not self.headers.get('Authorization') and not self.headers.get('X-OUF-Delegation')
+                        return self.reply(next(column_answers))
                 if self.path.startswith('/api/semantic/v1/proposal-commands/'):
                     proposal_receipts[self.path] = self.headers.get('X-OUF-Semantic-Proposal-Receipt')
                 if self.path == dispatch_paths['semantic.propose'][1] and len(body) > 65536:
@@ -907,7 +913,9 @@ def test_real_apisix_oidc_delegation_and_execute():
         else:
             bundle_path = Path(folder, 'release')
             commit, run_id = '1' * 40, '50'
-            generate(bundle_path, commit, workflow, run_id)
+            columns = os.environ.get('OUF_GATEWAY_COLUMN_MEANING_TEST') == '1'
+            generate(bundle_path, commit, workflow, run_id, include_analysis_batch_start=columns,
+                     include_row_model=columns, include_row_model_v2=columns, column_meaning=columns)
         base_profile = ci_profile(installation, server.server_port)
         profile = {**base_profile, **source_api_profile(server.server_port), **RATE_PROFILE}
         bundle = json.loads((bundle_path / 'bundle.json').read_bytes())
@@ -991,7 +999,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         legacy_metadata, = (r for r in doc['routes'] if r.get('uri') == '/.well-known/oauth-protected-resource')
         doc['routes'] = [r for r in doc['routes'] if r['id'] not in ONBOARDING_IDS and r['id'] not in PUBLIC_IDS]
         doc['routes'].append(dict(legacy_metadata, id='fixture-legacy-metadata', uri=LEGACY_METADATA_PROBE))
-        if bundle_dir:
+        if bundle_dir or options['column_meaning']:
             doc['routes'].extend(release)
         else:
             doc['routes'].extend(route for route in release if route['id'] in READ_OPERATIONS_IDS or route.get('uri') in wave2_dispatch
@@ -1162,6 +1170,20 @@ def test_real_apisix_oidc_delegation_and_execute():
                     status, result = post(uri, body, token('SERVICE'), delegation)
                     assert status == 400 and INVALID_TOOL_ARGUMENTS.encode() in result, (uri, status, result)
                 assert dispatch_calls[before:] == [owner] * len(accepted)
+                if route_id == 'mcp-semantic-search-batch' and options['column_meaning']:
+                    body = dispatch_body(schema, column_request)
+                    status, result = post(uri, body, token('SERVICE'), delegation)
+                    assert status == 200 and json.loads(result) == column_response
+                    assert dispatch_bodies[owner] == json.dumps(body).encode()
+                    encoded, signed = search_receipts[owner].encode().split(b'.')
+                    expected = hmac.digest(b'56' * 32, b'ouf-semantic-read-owner-v1.' + encoded, 'sha256')
+                    assert hmac.compare_digest(expected, base64.urlsafe_b64decode(signed + b'=='))
+                    receipt = json.loads(base64.urlsafe_b64decode(encoded + b'=='))
+                    assert receipt['bodyHash'] == hashlib.sha256(dispatch_bodies[owner]).hexdigest()
+                    assert post(uri, body, token('SERVICE'), delegation)[0] == 502
+                    invalid = dict(body, Arguments=dict(column_request, rowCount=101))
+                    assert post(uri, invalid, token('SERVICE'), delegation)[0] == 400
+                    assert dispatch_calls[before:] == [owner] * (len(accepted) + 2)
 
             for uri, (method, scope) in human_runs.items():
                 body = None if method == 'GET' else {'expectedVersion': 7}

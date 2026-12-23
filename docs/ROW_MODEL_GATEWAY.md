@@ -591,3 +591,50 @@ budgets, end-to-end admission, actual Semantic-generated queries or deployment.
 For the optional read-only PostgreSQL test use `OUF_TEST_READER_DSN` and
 `OUF_TEST_READER_PRACTICE` for an isolated Onboarding V85 practice created
 from the shared CSV with a version 1 pin. No Gateway database migration is needed.
+
+## D-187 column search
+
+The CSV release can accept `ouf.semantic.published-batch.v2` alongside v1 on
+`POST /internal/capabilities/v1/execute/semantic/consultation/search-batch`.
+Both use `ouf.semantic.search.batch`, delegated HUMAN identity and the
+`ouf.semantic.search` scope. The existing quota, 65,536-byte request ceiling,
+three-second upstream timeouts and zero upstream retries remain in force.
+
+Enable the ordinary route with `--column-meaning` and `--include-row-model-v2`.
+CI selects it only when `OUF_GATEWAY_COLUMN_MEANING` is exactly `true`.
+For private dispatch enable `columnMeaningEnabled` in the analysis authority
+installation together with `rowModelEnabled` and `rowModelV2Enabled`.
+Only a current CSV table mandate can use v2. Both switches default to off.
+Coordinate activation with the live publication catalog and Semantic's
+`ouf.semantic.column-meaning-enabled`, then enable MCP last. Disable MCP first
+when rolling back. Reader proof admission and vocabulary versions remain
+independent.
+
+[The contract](../contracts/semantic-search-batch-v2.json) defines the closed
+`inputSchema` for Arguments and `outputSchema` for the successful owner body.
+[Shared examples](../tests/fixtures/semantic-search-batch-v2.json) cover one
+proposal and one complete empty result. Send at most eight intents with
+mandatory summaries and optional counts from both readers. Never include
+samples, values, extrema or frequency tables. Reader counts apply to at most
+10,000 rows. Integer and ISO date matches are disjoint.
+
+The Gateway signs the original validated envelope on the ordinary route and
+the canonical envelope for a mandate. It checks publication identity, one
+result per intent in order, and up to five hits within the requested depth
+and limit. A hit is unique by path and revision within its intent. Hits sort
+by decreasing score, increasing path length and then IRI sequence.
+The Gateway checks the entire v2 success body before returning 200 and
+rejects malformed or oversized results with 502. The byte ceiling is the
+lower of 262,144 and the negotiated limit. Callers split oversized batches
+explicitly. Semantic retains authority over publication membership, visibility
+and revisions. Owner errors and Retry-After pass through to the caller.
+A proposal still requires assessment and HUMAN confirmation.
+
+The offline tests in `tests/test_search_batch_v2.py` compare the three
+release files in filename order against SHA-256 baselines from `93f9f1e`
+for the base and three vocabulary profiles. For the optional PostgreSQL
+test use the isolated reader practice described above. With
+`OUF_APISIX_LIVE_TEST=1`, run `test_apisix_batch_schemas` in the same file.
+For HTTP qualification also set `OUF_GATEWAY_COLUMN_MEANING_TEST=1` and run
+`tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute`
+with a freshly generated test release.

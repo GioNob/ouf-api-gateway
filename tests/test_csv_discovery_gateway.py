@@ -152,7 +152,7 @@ class Peers(gw.Peers):
             assert action == 'read' and exact(q, 'mandateRef generation')
         return 200, wire(view), {}
 
-    def send(self, path, raw, headers, limit):
+    def send(self, path, raw, headers, limit, *, columns=False):
         doc = parse(raw)
         assess = path.endswith('/assess')
         assert exact(doc, 'GatewayBindingRef CapabilityID Owner OperationClass Arguments Identity '
@@ -189,6 +189,9 @@ class Peers(gw.Peers):
         elif path.endswith('/row-classes'):
             assert args == CLASSES
             result = dict(catalogHash=CATALOG, candidates=[], recommendedRef=None)
+        elif path.endswith('/search-batch') and hasattr(self, 'column_response'):
+            assert columns and args == self.expected_args
+            return 200, self.column_response, {}
         elif path.endswith('/search-batch'):
             assert args in (BATCH, dict(BATCH, publicationSetId=CSV['catalog']['publicationSetId']))
             result = dict(contract=BATCH['contract'], results=[
@@ -963,6 +966,12 @@ def test_listener_context_without_sockets(monkeypatch):
         api, interval = service.application(dict(config, **flags))
         assert interval == 10 and api.config.row_model_v2_enabled is enabled
     assert api.config.csv_reader_proofs is False
+    assert api.config.column_meaning is False
+    columns, _ = service.application(dict(config, rowModelV2Enabled=True, columnMeaningEnabled=True))
+    assert columns.config.column_meaning is True
+    for invalid in (1, 'true', True):
+        with pytest.raises(ValueError, match='columnMeaningEnabled'):
+            service.application(dict(config, columnMeaningEnabled=invalid))
     enabled, _ = service.application(dict(config, rowModelV2Enabled=True, csvReaderProofsEnabled=True))
     assert enabled.config.csv_reader_proofs is True
     for invalid in (1, 'true', True):
@@ -1069,8 +1078,8 @@ def test_reader_disabled_bytes(tmp_path):
     gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
                 include_row_model=True, include_row_model_v2=True, csv_reader_proofs=False)
     raw = (tmp_path / 'bundle.json').read_bytes()
-    # Frozen before adding readiness routes and the R1 query.
-    assert digest(raw) == '2ce1718658510fe83d40818693d1baa6ea06eeaeba8a8a33342a4377c04134d4'
+    # CSV baseline from 93f9f1e, before the D-187 opt-in.
+    assert digest(raw) == '80768379edc13f6bfe38dab0e3c09724f30805b75735655d6075e9d181d31052'
 
 
 @pytest.mark.parametrize('caller', ['mcp', 'semantic'])

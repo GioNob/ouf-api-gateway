@@ -78,10 +78,21 @@ def manifest_execute_uri(binding_ref):
     return f'{EXECUTE_PATH}/{name}'
 
 
-def search_batch_contract(*, csv):
+BATCH_V2 = 'ouf.semantic.published-batch.v2'
+
+
+def column_contract():
+    return json.loads(SEARCH_BATCH_CONTRACT.with_name('semantic-search-batch-v2.json').read_bytes())
+
+
+def search_batch_contract(*, csv, column_meaning=False):
     batch = json.loads(SEARCH_BATCH_CONTRACT.read_bytes())
     if not csv:
         del batch['inputSchema']['properties']['publicationSetId']
+    if column_meaning:
+        if not csv:
+            raise ValueError('column meaning requires CSV')
+        batch['inputSchema'] = {'oneOf': [batch['inputSchema'], column_contract()['inputSchema']]}
     return batch
 
 

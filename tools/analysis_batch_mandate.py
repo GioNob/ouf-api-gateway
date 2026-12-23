@@ -7,7 +7,7 @@ import uuid
 
 from tools.analysis_batch_clock import UNSYNC
 from tools.analysis_batch_protocol import (
-    ASSESS, ROW_CLASSES, TABLE_OPERATIONS, canonical, table_arguments, table_plan,
+    BATCH_V2, INVALID_BATCH, batch_response, ASSESS, ROW_CLASSES, TABLE_OPERATIONS, canonical, table_arguments, table_plan,
     Denied, MAX_REQUEST, OPERATIONS, api_discovery, arguments, b64, digest, exact, hash_ref, identity_value,
     local_profile, mac, parse, require, sign_binding, token, uuid_ref, verify_binding, verify_start, wire,
 )
@@ -457,6 +457,7 @@ class BatchMandates:
         if table:
             require(op.scope in binding['scope'], 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
             fingerprint = table_arguments(name, args, context, binding,
+                                          column_meaning=getattr(self.config, 'column_meaning', False),
                                           csv_reader_proofs=getattr(self.config, 'csv_reader_proofs', False))
         else:
             fingerprint = arguments(name, args)
@@ -498,7 +499,14 @@ class BatchMandates:
         # The receipt is signed in whole seconds, possibly earlier than the
         # mandate, admission context and MCP proof that bound its lifetime.
         guard = self.clock.send_guard(state, **limits, valid_until=expires // 1000 * 1000)
-        status, data, headers = self.semantic.send(op.path, body, headers, self.config.max_result_bytes, **guard)
+        columns = op.family == 'read' and args.get('contract') == BATCH_V2
+        limit = self.result_limit(args)
+        if columns:
+            guard['columns'] = True
+        status, data, headers = self.semantic.send(op.path, body, headers, limit, **guard)
+        if columns and status < 400:
+            require(status == 200, 502, INVALID_BATCH)
+            batch_response(args, data, limit)
         if name == DISCOVERY_REQUEST and 200 <= status < 300:
             try:
                 result = parse(data)
@@ -510,6 +518,10 @@ class BatchMandates:
                                                                      dict(work, requestId=result['requestId']))}
         return status, data, headers
 
+    def result_limit(self, args):
+        limit = self.config.max_result_bytes
+        return min(limit, 262144) if args.get('contract') == BATCH_V2 else limit
+
     def owner_call(self, op, args, idem, admission, claims, context, *, table):
         correlation, attempt = admission['correlationId'], admission['attemptId']
         encode = canonical if table else wire
@@ -520,7 +532,7 @@ class BatchMandates:
             Identity=dict(ServicePrincipalID=claims['client'], PrincipalID=claims['subject'], TenantID=claims['tenant'],
                           ActorType=claims['actorType'], AuthenticationContextRef=claims['acr']),
             CorrelationID=correlation, IdempotencyKey=idem, AttemptID=attempt,
-            RequestHash=admission['argumentsHash'], MaxResultBytes=self.config.max_result_bytes,
+            RequestHash=admission['argumentsHash'], MaxResultBytes=self.result_limit(args),
         ))
         require(len(body) <= MAX_REQUEST, 413, 'ANALYSIS_OWNER_REQUEST_TOO_LARGE')
         headers = {'Content-Type': 'application/json', 'X-Correlation-ID': correlation,

@@ -9,7 +9,7 @@ from tools.mcp_dispatch_contract import (
 )
 
 
-def verify_dispatch_arguments(resources, *, csv_reader_proofs=False, csv_reader_create=False):
+def verify_dispatch_arguments(resources, *, column_meaning=False, csv_reader_proofs=False, csv_reader_create=False):
     """Check every released execute route against its declaration, including nested constraints."""
     from tools.release_family_read_operations_mcp import ROUTES, arguments as read_arguments
     from tools.release_family_row_model import MANAGED_REVIEW, PRIVATE_EXECUTE, managed_arguments, private_arguments
@@ -75,7 +75,9 @@ def verify_dispatch_arguments(resources, *, csv_reader_proofs=False, csv_reader_
                 raise ValueError(f'{route_id}: unexpected picker capability')
             arguments = picker_contract(route_id)[field]
         elif capability == SEARCH_BATCH and csv:
-            arguments = search_batch_contract(csv=True)['inputSchema']
+            arguments = search_batch_contract(csv=True, column_meaning=column_meaning)['inputSchema']
+            if column_meaning:
+                arguments = apisix_dialect(arguments, csv_local_key=True)
         else:
             arguments = dispatch_input_schema(capability, capability_contracts()[capability]['inputSchema'])
         expected = inline_dispatch_schema({'properties': {'Arguments': envelope_refs(arguments)}})
@@ -171,7 +173,11 @@ LUA_PATTERNS = {
 
 
 def lua_pattern(pattern):
-    pattern = LUA_PATTERNS.get(pattern, pattern)
+    if pattern.endswith(r'$(?!\n)'):
+        base = pattern.removesuffix(r'(?!\n)')
+        pattern = LUA_PATTERNS.get(base, base) + r'(?!\n)'
+    else:
+        pattern = LUA_PATTERNS.get(pattern, pattern)
     if '\\u' in pattern:
         raise ValueError('pattern without an exact APISIX Lua form')
     return pattern

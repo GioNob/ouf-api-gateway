@@ -62,7 +62,7 @@ def test_search_uses_installation_bindings(tmp_path):
         assert route['labels']['ouf-owner-key-env'] == profile['gateway.semanticReadOwnerKeyEnv']
 
 
-def send(route, body, *, scope=SEARCH_SCOPE, actor='HUMAN', client=None):
+def send(route, body, *, scope=SEARCH_SCOPE, actor='HUMAN', client=None, setup=None):
     headers = {'X-OUF-Delegation': proof(dict(human(), scope=scope, ouf_actor_type=actor)),
                'X-Correlation-ID': body['CorrelationID'], 'Idempotency-Key': body['IdempotencyKey'],
                'X-Tool-Attempt-ID': body['AttemptID'], 'Cookie': 'fixture',
@@ -72,6 +72,8 @@ def send(route, body, *, scope=SEARCH_SCOPE, actor='HUMAN', client=None):
         claims['azp'] = client
     engine = Engine(claims, headers, body, uri=route['uri'])
     engine.lua.globals()[b'os'][b'getenv'] = {b'DELEGATION_KEY': KEY.encode(), b'READ_KEY': b'56' * 32}.get
+    if setup:
+        setup(engine)
     ctx = matched_route_context(engine, route)
     engine.body = json.dumps(body, indent=2, ensure_ascii=False).encode()
     run_dispatch_rewrite(engine, route, ctx)

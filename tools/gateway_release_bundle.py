@@ -92,7 +92,8 @@ def placeholder_type(name):
 
 
 def release_resources(*, include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
-                      include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, publishedData=False):
+                      include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, publishedData=False,
+                      column_meaning=False):
     if type(publishedData) is not bool:
         raise ValueError('publishedData must be boolean')
     if analysis_batch_contract not in INSTALLATIONS:
@@ -152,7 +153,8 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     mediated = semantic_proposals(revisions, runtime, delegation, 'BUNDLE_INPUT_SEMANTIC', use_route_labels=True)
     discovery = discovery_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_DISCOVERY', 'BUNDLE_INPUT_SEMANTIC')
     mediated['routes'].extend(discovery)
-    mediated['routes'].extend(search_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_READ', csv=include_row_model_v2))
+    mediated['routes'].extend(search_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_READ',
+                                             csv=include_row_model_v2, column_meaning=column_meaning))
     semantic_mcp.materialize(mediated, runtime, delegation, 'BUNDLE_INPUT_READ')
     dispatch_bindings = {
         **semantic_mcp.DISPATCH_BINDINGS,
@@ -374,7 +376,11 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
              include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
              include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False,
              csv_reader_proofs=False, csv_reader_drain=False, publishedData=False, codelist_v2=False,
-             codelist_v3=False):
+             codelist_v3=False, column_meaning=False):
+    if type(column_meaning) is not bool:
+        raise ValueError('column_meaning must be boolean')
+    if column_meaning and not include_row_model_v2:
+        raise ValueError('--column-meaning requires --include-row-model-v2')
     if type(codelist_v3) is not bool:
         raise ValueError('codelist_v3 must be boolean')
     if codelist_v3 and not include_row_model_exchange:
@@ -400,7 +406,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     resources = release_resources(include_analysis_batch_start=include_analysis_batch_start,
                                   analysis_batch_contract=analysis_batch_contract,
                                   include_row_model=include_row_model, include_row_model_v2=include_row_model_v2,
-                                  include_row_model_exchange=include_row_model_exchange, publishedData=publishedData)
+                                  include_row_model_exchange=include_row_model_exchange, publishedData=publishedData,
+                                  column_meaning=column_meaning)
     if include_source_api or include_source_api_conversation or include_schema_change:
         fetch, = source_api_resources(installation)
         if include_row_model_exchange:
@@ -425,7 +432,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     if include_row_model_v2:
         protect_source_binding(resources)
     resources = ordered_resources(resources)
-    verify_dispatch_arguments(resources, csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
+    verify_dispatch_arguments(resources, column_meaning=column_meaning,
+                              csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
                               csv_reader_create=csv_reader_proofs)
     encoded = canonical(resources)
     if b'bundle-input-' in encoded or b'BUNDLE_INPUT_' in encoded or b'installation://' in encoded:
@@ -477,6 +485,8 @@ def main():
                         help='publish the private v1/v2 routes and CSV column access (requires iam.thsClientId at the site)')
     parser.add_argument('--check-site-profile', type=Path,
                         help='validate the CSV THS client in the private executor profile before writing the portable bundle')
+    parser.add_argument('--column-meaning', action='store_true',
+                        help='accept D-187 search batches in the CSV profile')
     parser.add_argument('--codelist-v3', action='store_true',
                         help='accept v1, v2 and v3 on the existing private exchange')
     parser.add_argument('--codelist-v2', action='store_true',
@@ -494,6 +504,8 @@ def main():
         parser.error('CSV reader proofs require --include-row-model-v2')
     if args.csv_local_key and not args.include_row_model_v2:
         parser.error('--csv-local-key requires --include-row-model-v2')
+    if args.column_meaning and not args.include_row_model_v2:
+        parser.error('--column-meaning requires --include-row-model-v2')
     if args.codelist_v3 and not args.include_row_model_exchange:
         parser.error('--codelist-v3 requires --include-row-model-exchange')
     if args.codelist_v2 and not args.include_row_model_exchange:
@@ -519,6 +531,7 @@ def main():
              analysis_batch_contract=args.analysis_batch_contract,
              include_row_model=args.include_row_model, include_row_model_v2=args.include_row_model_v2,
              include_row_model_exchange=args.include_row_model_exchange, csv_local_key=args.csv_local_key,
+             column_meaning=args.column_meaning,
              codelist_v2=args.codelist_v2, codelist_v3=args.codelist_v3,
              csv_reader_proofs=args.csv_reader_proofs, csv_reader_drain=args.csv_reader_drain,
              publishedData=args.publishedData)

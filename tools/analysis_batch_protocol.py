@@ -11,7 +11,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
 
-from tools.mcp_dispatch_contract import search_batch_contract
+from tools.mcp_dispatch_contract import BATCH_V2, column_contract, search_batch_contract
 
 TTL_MS = 24 * 60 * 60 * 1000
 MAX_REQUEST = 65536
@@ -277,7 +277,7 @@ def typed_assess(envelope, transform, binding):
     return digest(canonical(args))
 
 
-def table_arguments(name, args, context, binding, *, csv_reader_proofs=False):
+def table_arguments(name, args, context, binding, *, csv_reader_proofs=False, column_meaning=False):
     code = 'ANALYSIS_ARGUMENTS_INVALID'
     op = TABLE_OPERATIONS[name]
     envelope = {'Arguments': args}
@@ -293,7 +293,7 @@ def table_arguments(name, args, context, binding, *, csv_reader_proofs=False):
     if op.action in ('request', 'row-classes', 'assess'):
         require(table_validator(op.action).is_valid(envelope), 400, code)
     else:
-        arguments(name, args, csv=True)
+        arguments(name, args, csv=True, column_meaning=column_meaning)
     if op.action == 'request':
         require(args['intent'].strip() and len(args['rowClass'].encode('utf-16-le')) <= 1024, 400, code)
     if name in (ROW_CLASSES, ASSESS):
@@ -314,23 +314,25 @@ def table_arguments(name, args, context, binding, *, csv_reader_proofs=False):
 
 
 @cache
-def argument_validator(name, csv=False):
+def argument_validator(name, csv=False, column_meaning=False):
     op = OPERATIONS[name]
     if op.family == 'read':
-        schema = search_batch_contract(csv=csv)['inputSchema']
+        schema = search_batch_contract(csv=csv, column_meaning=column_meaning)['inputSchema']
     else:
         path = ROOT / 'schemas' / f'mcp-gateway-semantic-discovery-{op.action}-dispatch-v1.json'
         schema = json.loads(path.read_bytes())['properties']['Arguments']
     return Draft202012Validator(schema, format_checker=FormatChecker())
 
 
-def arguments(name, args, *, csv=False):
+def arguments(name, args, *, csv=False, column_meaning=False):
     code = 'ANALYSIS_ARGUMENTS_INVALID'
-    require(argument_validator(name, csv).is_valid(args), 400, code)
+    require(argument_validator(name, csv, column_meaning).is_valid(args), 400, code)
     if name == 'semantic.search.batch':
         intents = args['intents']
         require(len({row['intentId'] for row in intents}) == len(intents), 400, code)
         for row in intents:
+            if args['contract'] == BATCH_V2:
+                require(valid_counts(row['summary'], args['rowCount']), 400, code)
             languages = row['preferredLanguages']
             require(len({lang.lower() for lang in languages}) == len(languages) and row['intent'].strip(), 400, code)
     elif name == 'semantic.discovery.request':
@@ -340,3 +342,58 @@ def arguments(name, args, *, csv=False):
     # JSON strings with unpaired UTF-16 surrogates are not Unicode scalar input.
     require(not re.search(r'[\ud800-\udfff]', json.dumps(args, ensure_ascii=False)), 400, code)
     return digest(wire(args))
+
+
+def valid_counts(summary, rows):
+    available = rows - summary['nullCount']
+    if summary['distinctCount'] > available:
+        return False
+    readers = summary.get('readers')
+    if readers is None:
+        return True
+    n = readers['nonNullCount']
+    integer = readers['INTEGER_V1']
+    return (rows <= 10000 and readers['blankCount'] + n == available
+            and all(reader['validCount'] + reader['invalidCount'] == n
+                    for reader in (integer, readers['DATE_ISO_V1']))
+            and integer['validCount'] + readers['DATE_ISO_V1']['validCount'] <= n
+            and max(integer['leadingZeroCount'], integer['outsideIntCount'],
+                    integer['overLimitCount']) <= integer['validCount'])
+
+
+INVALID_BATCH = 'SEM_BATCH_RESPONSE_INVALID'
+
+
+@cache
+def response_validator():
+    return Draft202012Validator(column_contract()['outputSchema'], format_checker=FormatChecker())
+
+
+def batch_response(args, raw, limit):
+    def check(ok):
+        require(ok, 502, INVALID_BATCH)
+
+    check(len(raw) <= min(limit, 262144))
+    try:
+        doc = parse(raw, integers_only=True)
+    except Denied as exc:
+        raise Denied(502, INVALID_BATCH) from exc
+    check(response_validator().is_valid(doc))
+    check(not re.search(r'[\ud800-\udfff]', json.dumps(doc, ensure_ascii=False)))
+    check(doc['publicationSetId'] == args['publicationSetId'])
+    check(len(doc['results']) == len(args['intents']))
+    for intent, result in zip(args['intents'], doc['results']):
+        check(result['intentId'] == intent['intentId'])
+        hits = result['hits']
+        check(len(hits) <= args['limitPerIntent'])
+        check(not result['hasMore'] or len(hits) == args['limitPerIntent'])
+        seen, previous = set(), None
+        for hit in hits:
+            path = hit['path']
+            check(path[-1] == hit['semanticId'] and len(path) <= args['maxDepth'] + 1)
+            key = tuple(path), hit['revisionId']
+            check(key not in seen)
+            seen.add(key)
+            order = -hit['score'], len(path), path
+            check(previous is None or previous <= order)
+            previous = order

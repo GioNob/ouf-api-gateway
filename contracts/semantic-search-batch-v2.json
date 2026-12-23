@@ -1,0 +1,445 @@
+{
+  "provenance": {
+    "kind": "contract-derived",
+    "source": "D-187 / D187-v1"
+  },
+  "capabilityId": "ouf.semantic.search.batch",
+  "gatewayBindingRef": "capability://ouf.semantic.search.batch",
+  "owner": "semantic",
+  "operationClass": "READ",
+  "requiredAuthorizationCapability": "ouf.semantic.search",
+  "allowedActors": [
+    "HUMAN"
+  ],
+  "toolEligible": false,
+  "baseCostEnvelope": {
+    "hardMaxResultBytes": 262144
+  },
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "contract",
+      "publicationSetId",
+      "rowClassRef",
+      "rowCount",
+      "maxDepth",
+      "limitPerIntent",
+      "intents"
+    ],
+    "properties": {
+      "contract": {
+        "type": "string",
+        "const": "ouf.semantic.published-batch.v2"
+      },
+      "publicationSetId": {
+        "type": "string",
+        "format": "uuid",
+        "maxLength": 36,
+        "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$(?!\\n)"
+      },
+      "rowClassRef": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 512,
+        "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s<>\"{}|\\\\^`\\u0000-\\u001f]+$(?!\\n)"
+      },
+      "rowCount": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "maxDepth": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3
+      },
+      "limitPerIntent": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+      },
+      "intents": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "intentId",
+            "intent",
+            "preferredLanguages",
+            "requestedArtifactType",
+            "summary"
+          ],
+          "properties": {
+            "intentId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$(?!\\n)"
+            },
+            "intent": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "\\S"
+            },
+            "preferredLanguages": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,3}$(?!\\n)"
+              }
+            },
+            "requestedArtifactType": {
+              "type": "string",
+              "const": "PROPERTY"
+            },
+            "summary": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "dataType",
+                "nullCount",
+                "distinctCount"
+              ],
+              "properties": {
+                "dataType": {
+                  "type": "string",
+                  "enum": [
+                    "STRING",
+                    "INTEGER",
+                    "DECIMAL",
+                    "BOOLEAN",
+                    "DATE",
+                    "DATETIME",
+                    "TIME",
+                    "URI",
+                    "IRI",
+                    "UNKNOWN"
+                  ]
+                },
+                "nullCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "distinctCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "readers": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "blankCount",
+                    "nonNullCount",
+                    "INTEGER_V1",
+                    "DATE_ISO_V1"
+                  ],
+                  "properties": {
+                    "blankCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 10000
+                    },
+                    "nonNullCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 10000
+                    },
+                    "INTEGER_V1": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "validCount",
+                        "invalidCount",
+                        "leadingZeroCount",
+                        "outsideIntCount",
+                        "overLimitCount"
+                      ],
+                      "properties": {
+                        "validCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "invalidCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "leadingZeroCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "outsideIntCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "overLimitCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        }
+                      }
+                    },
+                    "DATE_ISO_V1": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "validCount",
+                        "invalidCount"
+                      ],
+                      "properties": {
+                        "validCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "invalidCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "anyOf": [
+      {
+        "properties": {
+          "rowCount": {
+            "maximum": 10000
+          }
+        }
+      },
+      {
+        "properties": {
+          "intents": {
+            "items": {
+              "properties": {
+                "summary": {
+                  "not": {
+                    "required": [
+                      "readers"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "contract",
+      "ruleVersion",
+      "publicationSetId",
+      "results"
+    ],
+    "properties": {
+      "contract": {
+        "type": "string",
+        "const": "ouf.semantic.published-batch.v2"
+      },
+      "ruleVersion": {
+        "type": "string",
+        "const": "D187-v1"
+      },
+      "publicationSetId": {
+        "type": "string",
+        "format": "uuid",
+        "maxLength": 36,
+        "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$(?!\\n)"
+      },
+      "results": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "intentId",
+            "state",
+            "hasMore",
+            "complete",
+            "hits"
+          ],
+          "properties": {
+            "intentId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$(?!\\n)"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "PROPOSALS",
+                "NONE",
+                "INCOMPLETE"
+              ]
+            },
+            "hasMore": {
+              "type": "boolean"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "hits": {
+              "type": "array",
+              "minItems": 0,
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "semanticId",
+                  "semanticVersion",
+                  "revisionId",
+                  "path",
+                  "label",
+                  "score",
+                  "reasons",
+                  "reader"
+                ],
+                "properties": {
+                  "semanticId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s<>\"{}|\\\\^`\\u0000-\\u001f]+$(?!\\n)"
+                  },
+                  "semanticVersion": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "revisionId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "maxLength": 36,
+                    "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$(?!\\n)"
+                  },
+                  "path": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2048,
+                      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s<>\"{}|\\\\^`\\u0000-\\u001f]+$(?!\\n)"
+                    },
+                    "uniqueItems": true
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 90
+                  },
+                  "score": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 13000
+                  },
+                  "reasons": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 6,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "PROPERTY_LABEL",
+                        "LINK_LABEL",
+                        "CLASS_LABEL",
+                        "IDENTIFYING_SUBPROPERTY",
+                        "SOLE_PROPERTY",
+                        "CLASS_NAMED_PROPERTY",
+                        "GENERIC_NAME",
+                        "GENERIC_IDENTIFIER",
+                        "TYPE_COMPATIBLE",
+                        "CODE_SHAPE",
+                        "TEXT_SHAPE",
+                        "ABBREVIATION"
+                      ]
+                    },
+                    "uniqueItems": true
+                  },
+                  "reader": {
+                    "type": "string",
+                    "enum": [
+                      "IDENTITY",
+                      "INTEGER_V1",
+                      "DATE_ISO_V1"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "oneOf": [
+            {
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "PROPOSALS"
+                },
+                "complete": {
+                  "const": true
+                },
+                "hits": {
+                  "minItems": 1
+                }
+              }
+            },
+            {
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "NONE"
+                },
+                "complete": {
+                  "const": true
+                },
+                "hits": {
+                  "maxItems": 0
+                },
+                "hasMore": {
+                  "const": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "INCOMPLETE"
+                },
+                "complete": {
+                  "const": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

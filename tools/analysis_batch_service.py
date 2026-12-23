@@ -20,7 +20,7 @@ from tools.analysis_batch_mandate import (
 )
 from tools.analysis_batch_protocol import (
     Denied, INSTALLATIONS, INSTALLATION_V3, MAX_REQUEST, digest, exact, hash_ref, identity_value, local_profile, parse, require,
-    signing_key, token, uuid_ref, wire,
+    signing_key, token, uuid_ref, wire, INVALID_BATCH,
 )
 from tools.analysis_batch_store import BatchMandateAudit
 from tools.authority_credentials import credential
@@ -124,8 +124,9 @@ class HTTPS:
         except Denied as exc:
             raise Denied(503, UNAVAILABLE) from exc
 
-    def send(self, path, body, headers, limit, *, before_send=None):
-        return self.post(path, body, headers, limit, 'ANALYSIS_OWNER_OUTCOME_UNCERTAIN', before_send=before_send)
+    def send(self, path, body, headers, limit, *, before_send=None, columns=False):
+        return self.post(path, body, headers, limit, 'ANALYSIS_OWNER_OUTCOME_UNCERTAIN',
+                         invalid=INVALID_BATCH if columns else None, before_send=before_send)
 
 
 # Authorization owns the atomic transitions. A replay may return a terminal
@@ -337,11 +338,13 @@ def application(config):
         raise ValueError('closed installation profile required')
     local = config['contract'] == INSTALLATION_V3
     fields += ' localClock' if local else ' rights'
-    for flag in ('rowModelEnabled', 'rowModelV2Enabled', 'csvReaderProofsEnabled'):
+    for flag in ('rowModelEnabled', 'rowModelV2Enabled', 'csvReaderProofsEnabled', 'columnMeaningEnabled'):
         if flag in config:
             if type(config[flag]) is not bool:
                 raise ValueError(f'invalid {flag}')
             fields += ' ' + flag
+    if config.get('columnMeaningEnabled') and not (config.get('rowModelEnabled') and config.get('rowModelV2Enabled')):
+        raise ValueError('columnMeaningEnabled requires both row model flags')
     if config.get('csvReaderProofsEnabled') and not (config.get('rowModelEnabled') and config.get('rowModelV2Enabled')):
         raise ValueError('csvReaderProofsEnabled requires both row model flags')
     key_names = ('startKey', 'bindingKey', 'semanticReadKey', 'semanticDiscoveryKey')
@@ -382,6 +385,7 @@ def application(config):
     settings = SimpleNamespace(contract=config['contract'], installation=config['installationId'],
                                row_model_enabled=config.get('rowModelEnabled', False),
                                row_model_v2_enabled=config.get('rowModelV2Enabled', False),
+                               column_meaning=config.get('columnMeaningEnabled', False),
                                csv_reader_proofs=config.get('csvReaderProofsEnabled', False),
                                issuer=config['issuer'], audience=config['audience'], workload=config['workload'],
                                start_key=keys[0], binding_key=keys[1],

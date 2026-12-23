@@ -1,8 +1,9 @@
 {
   "authorityInputsLF": {
     "contracts/semantic-search-batch-v1.json": "1864f8c64f8c1aec166ad770be32caf7ae378ee056274f140ecedeba67ff35c9",
-    "deploy/authority/Dockerfile": "581e8c8fdc0058118110f910dae9402a82d8fb737243886a049ef91814176a98",
-    "deploy/authority/Dockerfile.dockerignore": "b26848fcc484f4309ba5bd5503fed9bb123c9dd62a9d023c94acbd3b8a1aaadf",
+    "contracts/semantic-search-batch-v2.json": "808448f3505029e51ba5a0bdf430e5cad96787fc6c0654028460278c12b76e22",
+    "deploy/authority/Dockerfile": "36ee0c2fd204268b36df699482624de64259869ad630797946323855ee6c84df",
+    "deploy/authority/Dockerfile.dockerignore": "4000cde383c228efc31ffb8fffeb75763758708d58ef62c216f0536f404fc3ac",
     "deploy/authority/entrypoint.py": "bedd532e93d8859b02cba11318de442df88262d52d9c148b9b90e057d7ddd38a",
     "deploy/authority/requirements-authority.txt": "4236c6f39cf892ac332d29776d13525e26513847fbaec4f858202e8aa6fff9f0",
     "schemas/analysis-batch-file-unit-plan-v1.json": "6085aa251b23fa9d5223690172c8fb812a7844bdd9b87544a3f7584f11eeaaaa",
@@ -13,24 +14,24 @@
     "schemas/semantic-table-assess-v2.json": "540782a1faef0433db6549107da6221a809349a067d6e99132b0eaf02aeaf757",
     "schemas/semantic-table-request-v1.json": "36ceac21ec56a48edd2669a107c0d4a4193ec0f416aa60ce4026d968a1b3348c",
     "schemas/semantic-table-row-classes-v1.json": "77d76522734bfeea64ad4bbe7f33a7ca8fc8e1d7ceb22fdd6d24f771eefec653",
-    "tools/analysis_batch_clock.py": "0f06e89127487db12c125f702403a229f29a635a98361c418b38e200f8f831ff",
-    "tools/analysis_batch_mandate.py": "ea7f1aed4640af9b39fa62d3cbece3e6faeb94fb784ed569f114801764117935",
-    "tools/analysis_batch_protocol.py": "016f2d419f2caa53f9028150f6f4b05bfeab06e3d26021af0fa3e9574a55f388",
-    "tools/analysis_batch_service.py": "6163c520cfd2dd300569f19ea541e819319dde72187f4d34f46f51be183e9df5",
+    "tools/analysis_batch_clock.py": "5dbab4267ea061becbc270d7e93aba7606d8cd31fbda816430425db0bb558a52",
+    "tools/analysis_batch_mandate.py": "eef4366015ed7068815c12b2ea988b21fd88a7737325257d157a1dfea1e82b38",
+    "tools/analysis_batch_protocol.py": "6176f1fbdb7102d6403d4c0b9f1d9be88411bd4218b4adc88ee1c19f011f25ae",
+    "tools/analysis_batch_service.py": "e83e3691fd7b95c34477127f2e62683b3c9e6bf39dd14ee75697e607e823fb4d",
     "tools/analysis_batch_store.py": "e1c6c977ee9af0c87d2ca4fcea0e74045ea4ec07f2998a5b0396063911abe24a",
     "tools/authority_credentials.py": "3e26470add0ef03b9cf2b684b6332b86bb74338151e208065c5061be3a44aed3",
-    "tools/delegation_functions.py": "404b8efc9932486de0d454c47bdb8106d8340eb6e900eede3892eae21f907aa1",
-    "tools/mcp_dispatch_contract.py": "70ab89c2446a6394f7e9eb7bd03b93770a560131385e8f8d9346e5f093f8cb16",
+    "tools/delegation_functions.py": "bf079e72f5f78bcd8ea1025917de8a7fb8712f393e75adde87ab30392fa3321c",
+    "tools/mcp_dispatch_contract.py": "aa0e3583c6cc8e68906d189c2748eb2ebb40b76b24bf41692326b87a4cb16f0c",
     "tools/release_family_semantic_mcp.py": "969c240e97465e3c43af211444fd59334c752b5b1d358333a6c43e39946a6484"
   },
   "bundles": {
     "disabled": {
-      "bundleSha256": "2ce1718658510fe83d40818693d1baa6ea06eeaeba8a8a33342a4377c04134d4",
-      "resourcesSha256": "a6ccd36efed546066ce596220c434135a9093b90c3e8228a29ac6877041cbdf1",
+      "bundleSha256": "80768379edc13f6bfe38dab0e3c09724f30805b75735655d6075e9d181d31052",
+      "resourcesSha256": "93258c4793ce14f652d4bf59ef1e638cee5a0bd349c396e0fb4bfe3a1dae13ae",
       "retiredSha256": "b437cc6112220ebf34a4f7c912935ac3193fed85fe0ff6063b8419a0aca198eb"
     },
     "drain": {
-      "bundleSha256": "326f6dbcfef527ebe75e63ee208496d5f2493c5c432497518ca41feac603e70d",
+      "bundleSha256": "b4c76a17dbe3ea065f1fc161beaf2067fc6ea4ccc986f397ad95fa7ffde7d7c1",
       "changedRoutes": {
         "row-model-assess-ready": "a6f324dbe38441e7c1dc91751d60f7619acacb0c5d752b7510031a66fcd3b558",
         "row-model-attest-ready": "d81828b92e2f84ad788bbb9007012bff34c9bb14e0c1cfadfd71d67232ef7a09",
@@ -41,11 +42,11 @@
         "row-model-pin-ready": "4144b525ff71af2e22e3c766b23ba573f22fe34c92f029bc194c836a1cc6d786",
         "row-model-source": "d15d8cc55f52c82a9b0305ea6cb7b2cb163fcc24a4432c75ee90b7a92257950b"
       },
-      "resourcesSha256": "10cc6f1a8efbde5eaebcc3bb87b10dc81dec58e9b8fa08d88879c66c85577ffb",
+      "resourcesSha256": "b3a00288d825187a0127bf3b6d0ffe2f4bf8c322b31bf1bb6dfbdb8235b53e51",
       "retiredSha256": "b437cc6112220ebf34a4f7c912935ac3193fed85fe0ff6063b8419a0aca198eb"
     },
     "enabled": {
-      "bundleSha256": "cf272a1ccd30762a8b0dfee74f34ca83ffc451c7c587d8fd2205b6577c4034ba",
+      "bundleSha256": "d0ca663a31b4b22d8891d8ebbf38921af5fca75f756b1b104ada04ce8e178cb3",
       "changedRoutes": {
         "row-model-assess-ready": "a6f324dbe38441e7c1dc91751d60f7619acacb0c5d752b7510031a66fcd3b558",
         "row-model-attest-ready": "d81828b92e2f84ad788bbb9007012bff34c9bb14e0c1cfadfd71d67232ef7a09",
@@ -57,7 +58,7 @@
         "row-model-pin-ready": "4144b525ff71af2e22e3c766b23ba573f22fe34c92f029bc194c836a1cc6d786",
         "row-model-source": "d15d8cc55f52c82a9b0305ea6cb7b2cb163fcc24a4432c75ee90b7a92257950b"
       },
-      "resourcesSha256": "29327349024e48182b94637fd4c46a51a597d610c82563a47cac279cf154f6cc",
+      "resourcesSha256": "6825ad912ffae9fae150c8340deb8c3c29cfca3e7b8337cdac298c06f3c53838",
       "retiredSha256": "b437cc6112220ebf34a4f7c912935ac3193fed85fe0ff6063b8419a0aca198eb"
     }
   },

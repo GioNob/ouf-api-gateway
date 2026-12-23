@@ -1,0 +1,254 @@
+"""D-187 shared examples and release compatibility."""
+import base64
+import hashlib
+import json
+import os
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from tests import test_csv_discovery_gateway as csv
+from tests.test_semantic_search_release import send, Denied, dispatch_body
+from tools import analysis_batch_protocol as protocol
+from tools.apisix_request_schema import apisix_dialect
+from tools.mcp_dispatch_contract import column_contract
+from tools.gateway_release_bundle import generate
+
+ARGS = ('1' * 40, '.github/workflows/ci.yml', '11')
+CSV = dict(include_analysis_batch_start=True, include_row_model=True, include_row_model_v2=True)
+VECTORS = json.loads(Path(__file__).with_name('fixtures').joinpath('semantic-search-batch-v2.json').read_bytes())
+REQUEST, RESPONSE = VECTORS['request'], VECTORS['response']
+SEARCH = 'semantic.search.batch'
+
+
+def test_examples():
+    protocol.table_arguments(SEARCH, REQUEST, None, {}, column_meaning=True)
+    protocol.batch_response(REQUEST, json.dumps(RESPONSE).encode(), 262144)
+
+
+@pytest.mark.parametrize('profile,expected', enumerate([
+    '7c846b9e1eb3f68e01600c5a97b0a9dcbe9989eaf364bfd5c0dbf36ac7034969',
+    'b65a86284e7944f54288d9033b4a1b1767c5311675470cba839f82f55b4a8147',
+    'c9763d3b2b5a433f094582fb535af85ba44fb03291f7488ce100d83b99e20261',
+    'acfde17f6351b14d7a6b4364567442a69eedc9286cece6aee04a5217ee917136',
+]))
+def test_disabled_bytes(tmp_path, profile, expected):
+    options = dict(CSV, include_row_model_exchange=True, codelist_v2=profile == 2,
+                   codelist_v3=profile == 3) if profile else {}
+    generate(tmp_path, *ARGS, **options)
+    assert hashlib.sha256(b''.join(p.read_bytes() for p in sorted(tmp_path.iterdir()))).hexdigest() == expected
+
+
+@pytest.fixture(scope='module')
+def enabled(tmp_path_factory):
+    path = tmp_path_factory.mktemp('columns')
+    generate(path, *ARGS, **CSV, column_meaning=True, csv_reader_proofs=True)
+    return csv.gw.resolve_routes(path, ARGS, v2=True, exchange=False)
+
+
+@pytest.fixture(scope='module')
+def route(enabled):
+    return enabled['mcp-semantic-search-batch']
+
+
+def changed(source, key, value):
+    doc = deepcopy(source)
+    parts = key.split('.')
+    target = doc
+    for part in parts[:-1]:
+        target = target[int(part) if part.isdigit() else part]
+    target[parts[-1]] = value
+    return doc
+
+
+def schema(route):
+    return route['plugins']['request-validation']['body_schema']
+
+
+def invoke(route, args, raw, expected, limit=262144, status=200):
+    body = dict(dispatch_body(schema(route), args), MaxResultBytes=limit)
+    calls = []
+
+    def setup(engine):
+        lua = engine.lua
+        def table(**values):
+            return lua.table_from({k.encode(): v for k, v in values.items()})
+
+        codec = engine.modules[b'cjson.safe']
+        encode = codec[b'encode']
+        ngx = lua.globals()[b'ngx']
+        ngx[b'print'] = lambda data: setattr(engine, 'response_body', data)
+
+        def check(source, doc):
+            return Draft202012Validator(json.loads(encode(source))).is_valid(json.loads(encode(doc)))
+
+        def request(_, req):
+            calls.append(req[b'body'])
+            assert req[b'body'] == engine.body
+            signed = req[b'headers'][b'X-OUF-Semantic-Read-Receipt']
+            payload = signed.split(b'.')[0]
+            assert json.loads(base64.urlsafe_b64decode(payload + b'==='))['bodyHash'] == hashlib.sha256(engine.body).hexdigest()
+            chunks = iter([raw[:100], raw[100:], None])
+            return table(status=status, headers=lua.table(), body_reader=lambda n: next(chunks))
+
+        engine.modules[b'apisix.core'][b'schema'] = table(check=check)
+        client = table(connect=lambda *_: True, set_timeouts=lambda *_: None,
+                           close=lambda *_: None, request=request)
+        engine.modules[b'resty.http'] = table(new=lambda: client)
+
+    with pytest.raises(Denied, match=str(expected)) as error:
+        send(route, body, setup=setup)
+    assert len(calls) == (expected != 400)
+    if expected == 200:
+        assert error.value.response_body == raw
+    if expected == 502:
+        assert json.loads(error.value.response_body)['code'] == protocol.INVALID_BATCH
+
+
+PREFIX = 'intents.0.summary.'
+READERS = PREFIX + 'readers.'
+HIT = 'results.0.hits.0.'
+BAD_SCHEMA = [
+    ('contract', 'unknown'), ('rowCount', 10001), ('extra', 1), ('values', []), ('intents.0.sampleValues', []), (PREFIX + 'values', []),
+    (PREFIX + 'frequencies', {}), (READERS + 'min', 1), ('intents.0.summary', None),
+    ('intents.0.intentId', 'c2\n'), ('intents.0.intent', 'a'*257), ('intents.0.requestedArtifactType', 'CLASS'),
+    ('limitPerIntent', 6), ('limitPerIntent', 0), ('maxDepth', 4), ('rowCount', 2**53),
+    ('rowClassRef', 'relative'), ('rowClassRef', 'urn:'+'a'*509), ('publicationSetId', 'bad'),
+    ('intents', REQUEST['intents']*5), ('intents.0.preferredLanguages', ['it', 'it']),
+    (READERS + 'blankCount', 10001), (PREFIX + 'dataType', 'FLOAT'),
+]
+BAD_COUNTS = [
+    ('intents.1.intentId', 'c2'), ('intents.0.preferredLanguages', ['it', 'IT']),
+    (PREFIX + 'nullCount', 1), ('intents.1.summary.distinctCount', 101),
+    (READERS + 'INTEGER_V1.validCount', 1), (READERS + 'DATE_ISO_V1.invalidCount', 99),
+    (READERS + 'INTEGER_V1.leadingZeroCount', 1),
+]
+BAD_RESULT = [
+    ('contract', 'unknown'), ('ruleVersion', 'other'), ('extra', 1), ('results.0.state', 'NONE'),
+    ('results.0.state', 'INCOMPLETE'), ('results.0.hits', []), ('results.1.hits', {}),
+    ('results.0.hits', RESPONSE['results'][0]['hits']*2), ('results.0.intentId', 'c3'),
+    ('results', RESPONSE['results'][::-1]), ('results', RESPONSE['results'][:1]),
+    ('publicationSetId', 'abcdef12-1234-4234-8234-123456789abc'),
+    (HIT+'path', ['urn:different']), (HIT+'score', 13001), (HIT+'label', 'x'*91),
+    (HIT+'reader', 'OTHER'), (HIT+'sampleValues', []), (HIT+'reasons', ['OTHER']),
+    (HIT+'reasons', ['CLASS_LABEL']*2), (HIT+'path', ['urn:a', 'urn:a', RESPONSE['results'][0]['hits'][0]['semanticId']]),
+]
+
+
+def test_gate_and_dispatch(tmp_path, route):
+    with pytest.raises(ValueError, match='row-model-v2'):
+        generate(tmp_path, *ARGS, column_meaning=True)
+    with pytest.raises(protocol.Denied):
+        protocol.table_arguments(SEARCH, REQUEST, None, {})
+    validator = Draft202012Validator(schema(route))
+    for args in (REQUEST, csv.BATCH):
+        validator.validate(dispatch_body(schema(route), args))
+        protocol.table_arguments(SEARCH, args, None, {}, column_meaning=True)
+    send(route, dispatch_body(schema(route), csv.BATCH))
+    for change in (dict(actor='AI_AGENT'), dict(scope='ouf.semantic.search.batch')):
+        with pytest.raises(Denied, match='403'):
+            send(route, dispatch_body(schema(route), REQUEST), **change)
+    for key, value in BAD_SCHEMA + BAD_COUNTS:
+        args = changed(REQUEST, key, value)
+        with pytest.raises(protocol.Denied):
+            protocol.table_arguments(SEARCH, args, None, {}, column_meaning=True)
+        if (key, value) in BAD_SCHEMA:
+            assert not validator.is_valid(dispatch_body(schema(route), args)), key
+        else:
+            invoke(route, args, b'', 400)
+
+
+def test_results(route):
+    raw = json.dumps(RESPONSE).encode()
+    invoke(route, REQUEST, raw, 200)
+    invoke(route, REQUEST, b'{}', 503, status=503)
+    second = deepcopy(RESPONSE)
+    hits = second['results'][0]['hits']
+    hits.append(dict(hits[0], path=hits[0]['path'][1:], score=8999))
+    second['results'][0].update(state='INCOMPLETE', complete=False)
+    two = json.dumps(second).encode()
+    protocol.batch_response(REQUEST, two, 262144)
+    invoke(route, REQUEST, two, 200)
+    invalid = [(REQUEST, json.dumps(changed(RESPONSE, k, v)).encode(), 262144) for k, v in BAD_RESULT]
+    invalid.extend([(REQUEST, b'{', 262144), (REQUEST, raw, len(raw)-1),
+                    (REQUEST, raw + b' '*262144, 262144),
+                    (dict(REQUEST, limitPerIntent=1), two, 262144),
+                    (dict(REQUEST, maxDepth=1), raw, 262144),
+                    (REQUEST, json.dumps(changed(second, HIT+'score', 8998)).encode(), 262144)])
+    for args, data, limit in invalid:
+        with pytest.raises(protocol.Denied) as error:
+            protocol.batch_response(args, data, limit)
+        assert error.value.status == 502
+        invoke(route, args, data, 502, limit)
+
+
+def test_mandate(enabled):
+    peers = csv.Peers()
+    peers.start((None, enabled))
+    peers.dispatch(SEARCH, REQUEST, 400)
+    peers.settings.column_meaning = True
+    peers.expected_args = REQUEST
+    peers.column_response = json.dumps(RESPONSE).encode()
+    peers.outage = True
+    peers.dispatch(SEARCH, REQUEST, 503)
+    peers.now += 4 * 3600_000
+    peers.restart()
+    assert not peers.sent
+    peers.outage = False
+    assert peers.dispatch(SEARCH, REQUEST) == RESPONSE
+    peers.column_response = b'{}'
+    peers.dispatch(SEARCH, REQUEST, 502)
+    peers.view['state'] = 'REVOKED'
+    peers.restart()
+    peers.dispatch(SEARCH, REQUEST, 403)
+    assert len(peers.sent) == 2
+
+
+def test_postgres_reader_counts():
+    """Project only reader counts from the isolated V85 fixture."""
+    dsn = os.getenv('OUF_TEST_READER_DSN')
+    if not dsn:
+        pytest.skip('requires isolated reader practice')
+    import psycopg
+    with psycopg.connect(dsn, connect_timeout=5) as db:
+        db.read_only = True
+        row = db.execute("""
+            select r.transport, r.proof_hash, k.reader_pin_hash, k.document
+            from ouf_onboarding.csv_reader_proofs r join ouf_onboarding.csv_pin k using (practice_id)
+            where k.practice_id=%s and k.version=1
+        """, (os.environ['OUF_TEST_READER_PRACTICE'],)).fetchone()
+    assert row is not None
+    transport, proof_hash, pin_hash, document = row
+    proof, pin = json.loads(transport), json.loads(document)
+    assert csv.v2.H(proof) == proof_hash == pin['typedColumns']['proofHash']
+    assert csv.v2.H(pin) == pin_hash
+    args = deepcopy(REQUEST)
+    args['rowCount'] = proof['rowCount']
+    for intent, column in zip(args['intents'], proof['columns'][:2], strict=True):
+        readers = {key: column[key] for key in ('nonNullCount', 'blankCount', 'INTEGER_V1', 'DATE_ISO_V1')}
+        # The first two columns of the shared CSV have distinct non-null entries.
+        intent['summary'].update(readers=readers, nullCount=column['nullCount'],
+                                 distinctCount=args['rowCount'] - column['nullCount'])
+    protocol.table_arguments(SEARCH, args, None, {}, column_meaning=True)
+    args['intents'][0]['summary']['readers']['blankCount'] += 1
+    with pytest.raises(protocol.Denied):
+        protocol.table_arguments(SEARCH, args, None, {}, column_meaning=True)
+
+
+@pytest.mark.skipif(os.getenv('OUF_APISIX_LIVE_TEST') != '1', reason='requires APISIX image')
+def test_apisix_batch_schemas(tmp_path, route):
+    from tests.test_apisix_lua_schema_parity import evaluate
+
+    output = apisix_dialect(column_contract()['outputSchema'], csv_local_key=True)
+    schemas = {'request': schema(route), 'response': output}
+    cases = [('request', dispatch_body(schema(route), args), True, 'ok') for args in (REQUEST, csv.BATCH)]
+    cases.extend(('request', dispatch_body(schema(route), changed(REQUEST, k, v)), False, k)
+                 for k, v in BAD_SCHEMA)
+    cases.append(('response', RESPONSE, True, 'ok'))
+    cases.extend(('response', changed(RESPONSE, k, v), False, k) for k, v in BAD_RESULT
+                 if not Draft202012Validator(output).is_valid(changed(RESPONSE, k, v))
+                 and not isinstance(v, dict))
+    for (_, _, expected, key), (_, verdict, error) in zip(cases, evaluate(tmp_path, schemas, cases), strict=True):
+        assert (verdict == '1') == expected, (key, error)
