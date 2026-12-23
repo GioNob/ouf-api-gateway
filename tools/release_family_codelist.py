@@ -12,9 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'contracts/ouf.codelist-exchange.v1'
 MANIFEST = 'da4d8704c46e654e672a374adfec8951e4d3a9564f8d7960ab66325b33681a03'
 PACKAGE_V2 = PACKAGE.with_name('ouf.codelist-exchange.v2')
-MANIFEST_V2 = '6b6ab1de473565b5a944e0f82db2bc4837c6bf4d6a887b6dfeb6df89d9a4359f'
+MANIFEST_V2 = '8747645d8d3826927cb0b4d9d4c16bdc95e9ed72268ba4aa51d09bb8e351cea2'
 PACKAGE_V3 = PACKAGE.with_name('ouf.codelist-exchange.v3')
-MANIFEST_V3 = '8db8548ee2153ec91cd0c587a4a86ab81def69179b96fbfe8a07f791e6d5a744'
+MANIFEST_V3 = '122e04b69df7d9a391b6f62bda585563655d6c963fcc798cc7549c3431f3d818'
 ROLES = dict(M='mcp', S='semantic', O='onboarding', I='ingestion', U='udp')
 SERVICES = dict(S='ouf-semantic-registry', O='ouf-onboarding', I='ouf-ingestion-runtime',
                 U='ouf-udp-object-resolution', SOURCE=ADAPTER)

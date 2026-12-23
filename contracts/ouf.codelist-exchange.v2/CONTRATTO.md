@@ -72,3 +72,7 @@ inutilizzabile, con incidente aperto e rilettura all'intervallo massimo.
 ripartono automaticamente. Nessun blocco manuale della riga. Riconciliare effetti
 incerti e ricontrollare le autorizzazioni prima di agire. La prova offline copre
 il contratto, non qualifica i cicli di ripresa dei servizi.
+
+## Indirizzo dei dati pubblicati
+
+Dopo la pubblicazione visibile, la lettura riassunta della pratica (`chat`, seconda forma) può contenere `publishedDataUrl`: è l'indirizzo HTTPS della pagina riservata alla persona, con la sola `practice`. È assente prima della pubblicazione.

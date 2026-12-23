@@ -118,5 +118,6 @@ class PublishedDataTest(unittest.TestCase):
         body = dict(sourceId='s', canonicalType='t', publicationRef='p', practiceRef='1' * 8 + '-1111-1111-1111-' + '1' * 12)
         self.assertTrue(schema.is_valid(body))
         self.assertTrue(schema.is_valid(dict(body, pageSize=100, cursor='opaque')))
-        for invalid in [dict(extra=True), dict(pageSize=0), dict(pageSize=101), dict(cursor=[])]:
+        self.assertTrue(schema.is_valid(dict(body, contract='ouf.published-data.v2', pageSize=50)))
+        for invalid in [dict(contract='ouf.published-data.v3'), dict(contract=None), dict(extra=True), dict(pageSize=0), dict(pageSize=101), dict(cursor=[])]:
             self.assertFalse(schema.is_valid({**body, **invalid}))

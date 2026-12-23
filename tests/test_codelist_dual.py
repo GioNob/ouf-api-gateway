@@ -334,6 +334,17 @@ def check_search_pin_without_scope(dual, cases):
     assert call_profile(dual, name, response=answer)[:2] == (409, b'')
 
 
+def test_summary_can_carry_the_published_page(dual):
+    page = 'https://ouf.example.test/trusted-human/published-data/?practice='
+    for link, ok in [(page + '1' * 8 + '-1111-4111-8111-' + '1' * 12, True), (page, False),
+                     ('https://ouf.example.test/other?practice=' + '1' * 8 + '-1111-4111-8111-' + '1' * 12, False),
+                     (page + '1' * 8 + '-1111-4111-8111-' + '1' * 12 + '&next=x', False)]:
+        response = deepcopy(CASES['SUMMARY']['response'])
+        response['body']['publishedDataUrl'] = link
+        status, body, *_ = invoke(dual, 'SUMMARY', response=response)
+        assert (status, bool(body)) == ((200, True) if ok else (502, False)), link
+
+
 @pytest.mark.parametrize('rows,distinct', [(1, 2), (3, 0), (0, 1)])
 def test_summary_counts(dual, rows, distinct):
     answer = deepcopy(CASES['SUMMARY']['response'])

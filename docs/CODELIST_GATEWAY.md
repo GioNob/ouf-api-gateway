@@ -7,7 +7,7 @@ aggiungere `--codelist-v3` oppure impostare `OUF_GATEWAY_INCLUDE_CODELIST_V3=tru
 in CI. Il valore esatto `true` abilita tutti e tre i profili sulle stesse 24
 coppie metodo/percorso. Il flag v2 può restare impostato. Il generatore
 verifica i tre pacchetti e fissa il manifesto v3 a
-`8db8548ee2153ec91cd0c587a4a86ab81def69179b96fbfe8a07f791e6d5a744`.
+`122e04b69df7d9a391b6f62bda585563655d6c963fcc798cc7549c3431f3d818`.
 
 Ogni scambio deve essere valido per intero in un solo profilo. La scelta avviene
 sui corpi, incluse le attestazioni INSTALL. Il chiamante conserva il profilo

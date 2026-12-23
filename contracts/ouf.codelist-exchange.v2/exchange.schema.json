@@ -8206,6 +8206,11 @@
               },
               "minItems": 1,
               "maxItems": 1024
+            },
+            "publishedDataUrl": {
+              "type": "string",
+              "maxLength": 400,
+              "pattern": "^https://[^/?#@\\s]+/trusted-human/published-data/\\?practice=[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
             }
           }
         }

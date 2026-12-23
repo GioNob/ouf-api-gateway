@@ -86,6 +86,8 @@ def published_read(template):
     fields = {key: {'type': 'string', 'minLength': 1}
               for key in ('sourceId', 'canonicalType', 'publicationRef', 'cursor')}
     fields['practiceRef'] = {'type': 'string', 'pattern': '^' + UUID + '$'}
+    # UDP owns the choice between the two page contracts. The first one has no marker.
+    fields['contract'] = {'type': 'string', 'enum': ['ouf.published-data.v2']}
     fields['pageSize'] = {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 50}
     plugins['request-validation'] = {
         'max_req_body_size': REQUEST_BYTES, 'rejected_msg': 'UDP_INVALID_SEARCH_REQUEST',
