@@ -309,6 +309,14 @@ if rule.version == 2 and a then
         for _,leaf in ipairs(a.Arguments.basis.plan.leaves) do
             if leaf.codelist and not proposed(leaf.codelist) then return reply(400) end
         end
+-- BEGIN MEANING_REVIEW
+        for _,column in ipairs((a.Arguments.meaningOffers or {columns={}}).columns) do
+            for _,option in ipairs(column.options) do
+                local proposal = option.leaf.codelist
+                if proposal and not proposed(proposal) then return reply(400) end
+            end
+        end
+-- END MEANING_REVIEW
     end
     if kind == 'verify' or kind == 'chunk' then
         local tuples = {}
@@ -333,6 +341,13 @@ if rule.version == 2 and a then
     end
 end
 -- END CODELIST_V2
+-- BEGIN MEANING_REVIEW
+__MEANING_OFFERS__
+if kind == 'propose' and a.Arguments.meaningOffers then
+    if #canonical(a.Arguments.meaningOffers) > 1048576 then return reply(413) end
+    if not coherent_offers(a.Arguments.meaningOffers) then return reply(400) end
+end
+-- END MEANING_REVIEW
 local function verified(b)
 -- BEGIN CODELIST_V2
 -- BEGIN CODELIST_V3
@@ -516,6 +531,12 @@ local function response_ok(b,status)
         end
         return b.analysisId == a.Arguments.batchId
             and (not b.practiceRef or b.practiceRef == a.Arguments.practiceRef)
+-- BEGIN PLAIN_MODEL
+    elseif kind == 'readSummary' then
+        local model = b.model
+        return b.analysisId == a.Arguments.batchId and b.practiceRef == a.Arguments.practiceRef
+            and (not model or model.analysisId == a.Arguments.analysisId and model.result.status == b.state)
+-- END PLAIN_MODEL
     end
     return true
 end

@@ -191,14 +191,48 @@ def bind_ordinary(templates, schema, local_key, additional=()):
         document_guard(schema, ['preflight'], local_key, 'codelist_preflight.lua', additional))
 
 
-def exchange_routes(installation, resources, *, local_key, dual=False, triple=False):
+def meaning_proposal(schema):
+    """Admit the meaning card beside the proposal, with the leaves of the same profile."""
+    from tools.release_family_row_model import meaning_offers
+
+    propose = copy.deepcopy(schema['propose'])
+    propose['properties']['Arguments']['properties']['meaningOffers'] = meaning_offers(
+        '#/$defs/model/$defs/', '#/$defs/proposedBasis/properties/plan/properties/leaves/items')
+    return {**schema, 'propose': propose}
+
+
+def plain_answer(schema):
+    """A checked table without vocabularies has no summaries. Onboarding answers with its reduced model."""
+    from tools.release_family_row_model import UUID, closed
+
+    waiting, checked = schema['chat']['oneOf']
+    plain = copy.deepcopy(checked)
+    fields = plain['properties']
+    revision = fields['revision']
+    for name in ('basisHash', 'revision', 'codelistSummaries'):
+        del fields[name]
+        plain['required'].remove(name)
+    fields['model'] = closed(contract={'const': 'ouf.row-model.v2'}, analysisId=UUID, revision=revision,
+                             result=closed(status=fields['state'], binding={'$ref': '#/$defs/model/$defs/binding'}))
+    plain['required'].append('model')
+    return {**schema, 'chat': {'oneOf': [waiting, checked, plain]}}
+
+
+def exchange_routes(installation, resources, *, local_key, dual=False, triple=False, meaning_review=False):
     from tools.release_family_row_model import workload_bindings
     contract, schema = load_exchange()
     dual = dual or triple
+    plain_model = triple or meaning_review
     packages = [load_exchange(PACKAGE_V2, MANIFEST_V2)] if dual else []
     if triple:
         packages.append(load_exchange(PACKAGE_V3, MANIFEST_V3))
     additional = [defs for _, defs in packages]
+    # Release options never change the pinned packages, only the graphs compiled for these routes.
+    exchanged = [schema, *additional]
+    if plain_model:
+        exchanged = [plain_answer(defs) for defs in exchanged]
+    if meaning_review:
+        exchanged = [meaning_proposal(defs) for defs in exchanged]
     if dual:
         newer = packages[-1][0]
         def transport(matrix):
@@ -213,8 +247,11 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
     templates = {row['id']: row['body'] for row in resources}
     bind_ordinary(templates, schema, local_key, additional)
     workload = workload_bindings(installation, True, True)
-    source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=dual, triple=triple) for name in (
+    source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=dual, triple=triple,
+                                  meaning_review=meaning_review, plain_model=plain_model) for name in (
         'delegation.lua', 'source_api_json.lua', 'codelist_schema.lua', 'codelist_exchange.lua'))
+    if meaning_review:
+        source = source.replace('__MEANING_OFFERS__', lua_source('meaning_offers.lua'))
     if dual:
         source = source.replace('__SELECT_PROFILE__', 'local graphs = defs')
         source = source.replace('__VERIFY_V2__', lua_source('codelist_verify_v2.lua', triple=triple))
@@ -271,10 +308,10 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
         if dual:
             policy.update(transient=newer['transient'], permanent=newer['permanent'])
             graphs = [graph(defs, [r for r in rules if r['version'] == i])
-                      for i, defs in enumerate((schema, *additional), 1)]
+                      for i, defs in enumerate(exchanged, 1)]
             labels['ouf-owner-response-limit'] = str(max(r['limit'] for r in rules))
         else:
-            graphs = graph(schema, rules)
+            graphs = graph(exchanged[0], rules)
         body = source.replace('__POLICY__', literal(policy)).replace('__DEFS__', literal(graphs))
         plugins['serverless-post-function']['functions'] = ['return function(conf, ctx)\n'
             "local route = ctx.matched_route.value\n"
