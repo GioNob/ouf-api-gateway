@@ -26,7 +26,7 @@ def load_exchange():
     return json.loads(files['routes.json']), json.loads(files['exchange.schema.json'])['$defs']
 
 
-def definitions(schema, names, local_key):
+def definitions(schema, names, local_key, *, apisix=False):
     """Compile the transitive closure of local pointers, including array indexes."""
     result = {}
     pending = [name for name in names if name]
@@ -37,7 +37,7 @@ def definitions(schema, names, local_key):
         if not isinstance(value, dict):
             return value
         if not local_key and value.get('const') == 'LOCAL_KEY':
-            return False
+            return {'not': {}} if apisix else False
         if '$ref' in value:
             pending.append(value['$ref'])
         return {k: project(v) for k, v in value.items() if k != '$defs'}
@@ -63,13 +63,94 @@ def literal(value):
     return '[==[' + data + ']==]'
 
 
-def install_guard(schema, local_key):
-    names = ('check', 'checkINGESTION_RUNTIME', 'checkUDP')
+def document_guard(schema, names, local_key, script):
     source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True) for name in (
-        'source_api_json.lua', 'codelist_schema.lua', 'codelist_install.lua'))
+        'source_api_json.lua', 'codelist_schema.lua', script))
     return ("return function(conf, ctx)\nlocal cjson = require('cjson.safe')\n"
             + source.replace('__DEFS__', literal(definitions(schema, names, local_key)))
             + '\nend')
+
+
+def semantic_body(body, schema, action, local_key, readers):
+    """Keep the original reference root and a disjoint, explicitly negotiated v2 branch."""
+    from tools.apisix_request_schema import apisix_dialect
+    from tools.release_family_row_model import EXTENSIONS, NO_LOCAL_KEY, closed, props, technical_plan
+
+    legacy = dict(body)
+    historical = legacy.pop('$defs', {})
+    defs = {}
+    fields = dict(legacy['properties'], extensions=EXTENSIONS)
+    if action != 'csv-evidence':
+        key = 'basis' if action == 'assess' else 'model'
+        # Use the v2 branch only. Its local references are rooted in the exchange package.
+        root = '#/$defs/model/oneOf/1'
+        manifest = '#/$defs/proof/properties/manifest'
+        graph = definitions(schema, [root, manifest if action == 'attest' else None], local_key, apisix=True)
+        model = fields[key] = graph.pop(root)
+        if key == 'basis':
+            model['required'].remove('result')
+            del model['properties']['result']
+        else:
+            fields['manifest'] = graph.pop(manifest)
+            fields['generation'] = schema['generation']
+        if local_key:
+            model['allOf'].append(props(plan={'anyOf': [props(leaves=NO_LOCAL_KEY), technical_plan('leaves')]}))
+        for ref, value in graph.items():
+            target = defs
+            *parents, leaf = ref[8:].split('/')
+            for part in parents:
+                target = target.setdefault(part, {})
+            target[leaf] = value
+    variants = [closed(**fields)]
+    if readers:
+        variants.append(closed(**fields, batchId=schema['readerBatch'], expectedRevision=schema['readerRevision']))
+    extended = apisix_dialect({'oneOf': variants, '$defs': defs}, csv_local_key=True)
+    return {'oneOf': [legacy, *extended['oneOf']], '$defs': historical | extended['$defs']}
+
+
+def bind_ordinary(templates, schema, local_key):
+    from tools.release_family_row_model import COUNTER, EXTENSIONS, closed, props, technical_plan
+
+    readers = 'row-model-assess-ready' in templates
+    for action in ('assess', 'attest', 'csv-evidence'):
+        plugins = templates['row-model-' + action]['plugins']
+        validation = plugins['request-validation']
+        validation['body_schema'] = semantic_body(validation['body_schema'], schema, action, local_key, readers)
+        if action != 'csv-evidence':
+            names = ['#/$defs/model/oneOf/1', '#/$defs/proof/properties/extensions']
+            if action == 'attest':
+                names.append('#/$defs/proof/properties/manifest')
+            guard = document_guard(schema, names, local_key, 'codelist_model.lua')
+            plugins['serverless-pre-function']['functions'].append(guard)
+
+    for action in ('ingestion-mapping-compatibility', 'udp-mapping-compatibility', 'udp-onboarding-install'):
+        plugins = templates['row-model-' + action]['plugins']
+        body = plugins['request-validation']['body_schema']
+        install = action == 'udp-onboarding-install'
+        candidate = body['properties']['candidate'] if install else body
+        fields = candidate['properties']
+        fields['evidence']['properties']['extensions'] = EXTENSIONS
+        fields['publication']['properties']['extensions'] = EXTENSIONS
+        if local_key:
+            # The historical local-key schemas predate the negotiated leaf.
+            candidate['anyOf'].append({'required': ['asset'], **props(
+                mapping=technical_plan('include'),
+                evidence={'required': ['extensions'], **props(model=props(plan=technical_plan('leaves')))})})
+        names = ['check', 'checkINGESTION_RUNTIME', 'checkUDP'] if install else ['check']
+        plugins['serverless-pre-function']['functions'].append(
+            document_guard(schema, names, local_key, 'codelist_install.lua'))
+
+    # The owner schema adds only these counters. Recipients require them exactly when the bundle has codelists.
+    count = {**COUNTER, 'minimum': 0}
+    for owner in ('udp', 'onboarding'):
+        plugins = templates[f'row-model-{owner}-lot-outcomes']['plugins']
+        body = plugins['request-validation']['body_schema']
+        body['properties']['pendingSummary'] = closed(codes=count, occurrences=count)
+
+    plugins = templates['row-model-lot-preflight']['plugins']
+    plugins['request-validation']['body_schema']['properties']['extensions'] = EXTENSIONS
+    plugins['serverless-pre-function']['functions'].append(
+        document_guard(schema, ['preflight'], local_key, 'codelist_preflight.lua'))
 
 
 def exchange_routes(installation, resources, *, local_key):
@@ -80,8 +161,7 @@ def exchange_routes(installation, resources, *, local_key):
         grouped.setdefault((spec['method'], spec['path']), {})[case] = spec
     fetch, = fetch_resources(installation)
     templates = {row['id']: row['body'] for row in resources}
-    install = templates['row-model-udp-onboarding-install']
-    install['plugins']['serverless-pre-function']['functions'].append(install_guard(schema, local_key))
+    bind_ordinary(templates, schema, local_key)
     workload = workload_bindings(installation, True, True)
     source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True) for name in (
         'delegation.lua', 'source_api_json.lua', 'codelist_schema.lua', 'codelist_exchange.lua'))
