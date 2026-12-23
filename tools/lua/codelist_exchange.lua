@@ -309,7 +309,9 @@ local function response_ok(b,status)
             return same_fields(b,subject,{'origin','target','originalRef'}) and hash(b.published.rule) == b.target.ruleHash
         end
     elseif kind == 'propose' then
-        return b.practiceRef == a.Arguments.practiceRef and b.version == a.Arguments.expectedVersion+1
+        -- The verdict adds one version. It can arrive before this reply.
+        return b.practiceRef == a.Arguments.practiceRef
+            and b.version == a.Arguments.expectedVersion + (b.state == 'VERIFYING' and 1 or 2)
     elseif b.codelistSummaries then
         local seen = {}
         for _,s in ipairs(b.codelistSummaries) do
