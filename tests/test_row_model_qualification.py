@@ -232,7 +232,8 @@ def assert_channels(profile):
     assert not routes
 
 
-def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', local_key='', codelist_v2='', codelist_v3=''):
+def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', local_key='', codelist_v2='', codelist_v3='',
+               meaning_review='', reader_proofs=''):
     """Run the actual packaging step with synthetic Actions variables and no inherited opt-ins."""
     workflow = Path('.github/workflows/ci.yml')
     steps = yaml.safe_load(workflow.read_bytes())['jobs']['config-contract']['steps']
@@ -245,6 +246,7 @@ def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', loca
                 'OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE': exchange,
                 'OUF_GATEWAY_INCLUDE_CODELIST_V2': codelist_v2,
                 'OUF_GATEWAY_INCLUDE_CODELIST_V3': codelist_v3,
+                'OUF_GATEWAY_CSV_MEANING_REVIEW': meaning_review, 'OUF_GATEWAY_CSV_READER_PROOFS': reader_proofs,
                 'OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3': batch_v3, 'OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY': local_key}
     assert settings.keys() <= step['env'].keys()
     env.update(settings)
@@ -289,6 +291,22 @@ def test_ci_batch_v3_and_csv_local_key(tmp_path, batch_v3, local_key, v2):
     candidate = json.loads((auxiliary / 'bundle.json').read_bytes())['resources']
     ids = {row['id'] for row in original['resources']}
     assert [row for row in candidate if row['id'] in ids] == original['resources']
+
+
+@pytest.mark.parametrize('literal', ['true', 'TRUE', '1'])
+def test_ci_csv_meaning_review_and_reader_proofs(tmp_path, literal):
+    enabled = literal == 'true'
+    options = dict(meaning_review=literal, reader_proofs=literal)
+    result = ci_package(tmp_path, '384', v2='true', exchange='true', codelist_v3='true', **options)
+    assert result.returncode == 0, result.stderr
+    chosen = json.loads((tmp_path / 'gateway-release-options.json').read_bytes())['options']
+    assert [o for o in ('--csv-meaning-review', '--csv-reader-proofs') if o in chosen] == (
+        ['--csv-meaning-review', '--csv-reader-proofs'] if enabled else [])
+    raw = (tmp_path / 'gateway-release-bundle/bundle.json').read_bytes()
+    assert (b'ouf.csv-meaning-offers.v1' in raw) == enabled
+    if enabled:
+        failed = ci_package(tmp_path / 'missing', '384', **options)
+        assert failed.returncode == 2 and '--include-row-model-v2' in failed.stderr
 
 
 @pytest.mark.parametrize('contract', [live.INSTALLATION_V2, live.INSTALLATION_V3])

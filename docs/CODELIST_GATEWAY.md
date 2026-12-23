@@ -33,11 +33,13 @@ Con i vocabolari attivi la proposta e la lettura riassunta di un CSV passano da
 questo host anche quando la tabella non ha vocabolari. Con
 `--csv-meaning-review` la rotta della proposta ammette quindi `meaningOffers`,
 con le foglie dello stesso profilo, gli stessi controlli della rotta ordinaria,
-al massimo 1 MiB di offerte e 2 MiB per l'intera richiesta. Con v3 o con la
-scheda la lettura riassunta ammette anche il modello ridotto di Onboarding, che
+al massimo 1 MiB di offerte e 2 MiB per l'intera richiesta. La lettura
+riassunta ammette anche il modello ridotto di Onboarding, che
 porta solo identità, revisione, stato e impronte: la tabella verificata non ha
-riepiloghi da mostrare. I pacchetti fissati non cambiano e a opzioni spente il
-bundle resta identico.
+riepiloghi da mostrare. I pacchetti fissati non cambiano e a opzione spenta il
+bundle resta identico. In CI la scheda si accende con
+`OUF_GATEWAY_CSV_MEANING_REVIEW=true`, le prove dei lettori con
+`OUF_GATEWAY_CSV_READER_PROOFS=true`: vale solo il valore esatto `true`.
 
 ### Verifica e ritorno al rilascio precedente
 

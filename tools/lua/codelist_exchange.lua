@@ -531,12 +531,12 @@ local function response_ok(b,status)
         end
         return b.analysisId == a.Arguments.batchId
             and (not b.practiceRef or b.practiceRef == a.Arguments.practiceRef)
--- BEGIN PLAIN_MODEL
+-- BEGIN MEANING_REVIEW
     elseif kind == 'readSummary' then
         local model = b.model
         return b.analysisId == a.Arguments.batchId and b.practiceRef == a.Arguments.practiceRef
             and (not model or model.analysisId == a.Arguments.analysisId and model.result.status == b.state)
--- END PLAIN_MODEL
+-- END MEANING_REVIEW
     end
     return true
 end

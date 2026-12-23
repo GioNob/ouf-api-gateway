@@ -116,6 +116,7 @@ def test_offer_bytes(review):
 def test_disabled(triple):
     status, _, _, calls, _ = old.invoke(triple, 'PROPOSE', request=proposal('PROPOSE', CASES), cases=CASES)
     assert (status, calls) == (400, [])
+    assert old.invoke(triple, 'SUMMARY', response=plain(), cases=CASES)[:2] == (502, b'')
 
 
 def plain(status='PASS', **changes):
@@ -132,12 +133,9 @@ def plain(status='PASS', **changes):
     return answer
 
 
-@pytest.mark.parametrize('name', ['triple', 'review'])
-def test_model_without_vocabularies(request, name):
-    routes = request.getfixturevalue(name)
-
+def test_model_without_vocabularies(review):
     def read(answer):
-        return old.invoke(routes, 'SUMMARY', response=answer, cases=CASES)[:2]
+        return old.invoke(review, 'SUMMARY', response=answer, cases=CASES)[:2]
 
     url = 'https://ths.invalid/trusted-human/published-data/?practice=' + plain()['body']['practiceRef']
     for answer in (plain(), plain('BLOCKED'), plain(publishedDataUrl=url)):

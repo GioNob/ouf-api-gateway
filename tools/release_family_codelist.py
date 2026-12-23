@@ -202,7 +202,7 @@ def meaning_proposal(schema):
 
 
 def plain_answer(schema):
-    """A checked table without vocabularies has no summaries. Onboarding answers with its reduced model."""
+    """With the card a checked table may hold no vocabulary, hence no summaries. Onboarding answers with its reduced model."""
     from tools.release_family_row_model import UUID, closed
 
     waiting, checked = schema['chat']['oneOf']
@@ -222,17 +222,14 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
     from tools.release_family_row_model import workload_bindings
     contract, schema = load_exchange()
     dual = dual or triple
-    plain_model = triple or meaning_review
     packages = [load_exchange(PACKAGE_V2, MANIFEST_V2)] if dual else []
     if triple:
         packages.append(load_exchange(PACKAGE_V3, MANIFEST_V3))
     additional = [defs for _, defs in packages]
     # Release options never change the pinned packages, only the graphs compiled for these routes.
     exchanged = [schema, *additional]
-    if plain_model:
-        exchanged = [plain_answer(defs) for defs in exchanged]
     if meaning_review:
-        exchanged = [meaning_proposal(defs) for defs in exchanged]
+        exchanged = [meaning_proposal(plain_answer(defs)) for defs in exchanged]
     if dual:
         newer = packages[-1][0]
         def transport(matrix):
@@ -248,7 +245,7 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
     bind_ordinary(templates, schema, local_key, additional)
     workload = workload_bindings(installation, True, True)
     source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=dual, triple=triple,
-                                  meaning_review=meaning_review, plain_model=plain_model) for name in (
+                                  meaning_review=meaning_review) for name in (
         'delegation.lua', 'source_api_json.lua', 'codelist_schema.lua', 'codelist_exchange.lua'))
     if meaning_review:
         source = source.replace('__MEANING_OFFERS__', lua_source('meaning_offers.lua'))

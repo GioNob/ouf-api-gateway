@@ -55,7 +55,7 @@ def test_original_release_fingerprints(tmp_path):
                                        'vendor', 'deploy', 'helm'], cwd=ROOT)
     with zipfile.ZipFile(io.BytesIO(archive)) as files:
         files.extractall(tmp_path)
-    for name in ('release_family_codelist.py', 'csv_lua.py', 'apisix_request_schema.py'):
+    for name in ('release_family_codelist.py', 'csv_lua.py', 'apisix_request_schema.py', 'mcp_dispatch_contract.py'):
         (tmp_path / 'tools' / name).write_bytes((ROOT / 'tools' / name).read_bytes())
     for path in (ROOT / 'tools/lua').glob('codelist*.lua'):
         (tmp_path / 'tools/lua' / path.name).write_bytes(path.read_bytes())

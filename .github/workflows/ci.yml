@@ -201,6 +201,8 @@ jobs:
           OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE }}
           OUF_GATEWAY_INCLUDE_CODELIST_V2: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_V2 }}
           OUF_GATEWAY_COLUMN_MEANING: ${{ vars.OUF_GATEWAY_COLUMN_MEANING }}
+          OUF_GATEWAY_CSV_MEANING_REVIEW: ${{ vars.OUF_GATEWAY_CSV_MEANING_REVIEW }}
+          OUF_GATEWAY_CSV_READER_PROOFS: ${{ vars.OUF_GATEWAY_CSV_READER_PROOFS }}
           OUF_GATEWAY_INCLUDE_CODELIST_V3: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_V3 }}
           OUF_GATEWAY_INCLUDE_SOURCE_API: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API }}
           OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION }}
@@ -224,6 +226,8 @@ jobs:
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE" == 'true' ]]; then options+=(--include-row-model-exchange); fi
           if [[ "$OUF_GATEWAY_INCLUDE_CODELIST_V2" == 'true' ]]; then options+=(--codelist-v2); fi
           if [[ "$OUF_GATEWAY_COLUMN_MEANING" == 'true' ]]; then options+=(--column-meaning); fi
+          if [[ "$OUF_GATEWAY_CSV_MEANING_REVIEW" == 'true' ]]; then options+=(--csv-meaning-review); fi
+          if [[ "$OUF_GATEWAY_CSV_READER_PROOFS" == 'true' ]]; then options+=(--csv-reader-proofs); fi
           if [[ "$OUF_GATEWAY_INCLUDE_CODELIST_V3" == 'true' ]]; then options+=(--codelist-v3); fi
           if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API" == 'true' ]]; then options+=(--include-source-api); fi
           if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION" == 'true' ]]; then options+=(--include-source-api-conversation); fi
