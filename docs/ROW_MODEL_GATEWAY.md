@@ -8,8 +8,9 @@ The [codelist exchange](CODELIST_GATEWAY.md) uses the private exchange host and 
 
 | Setting | Default and use |
 |---|---|
+| `publishedData` | Boolean, default false. Only literal `true` in CI variable `OUF_GATEWAY_INCLUDE_PUBLISHED_DATA` passes `--publishedData`. Regenerate and publish the bundle to change the routes. Independent of CSV start flags. |
 | `OUF_GATEWAY_INCLUDE_ROW_MODEL` | Unset. Only the literal `true` passes `--include-row-model` to the release generator. |
-| `OUF_GATEWAY_INCLUDE_ROW_MODEL_V2` | Unset. Literal `true` adds `--include-row-model-v2` for dual private mediation. It grants no start authority. |
+| `OUF_GATEWAY_INCLUDE_ROW_MODEL_V2` | Unset. Literal `true` adds `--include-row-model-v2` for dual private mediation and CSV column access. Requires the site's `iam.thsClientId`. It grants no start authority. |
 | `--include-row-model` | Off. The bundle adds seven private routes and enables the signed start on authenticated MCP ingress. The standalone execute materializer supports the ingress portion with `--analysis-start-key-env`. Fetch and D-109 conversation have independent release flags. |
 | `rowModelEnabled` | Optional boolean, false in the absence of a setting in `ouf.analysis.batch.installation.v2`. Controls new starts and fresh issue proofs. |
 | `rowModelV2Enabled` | Optional listener boolean, false by default. Both listener flags and both row-model bundle flags are needed for a new six-operation table mandate. |
@@ -20,6 +21,31 @@ The [codelist exchange](CODELIST_GATEWAY.md) uses the private exchange host and 
 Use the existing installation's internal source host, issuer, audience, OIDC discovery, workload clients, independent signing key references and owner service bindings and ports. Require three distinct client identities from `iam.workloadClients.onboarding`, `iam.workloadClients.semantic` and `iam.workloadClients.mcpServer`. Restrict access to the private data plane. Use the verified HTTPS upstream profile from [source API mediation](SOURCE_API_ADAPTER.md) with trust covering both owners and matching service names. The guard requires the NGINX TLS verification marker. Never derive it from a client header.
 
 Keep the flags off until the owner contracts, service scopes, TLS, per-source eligibility and IAM grants are qualified. To withdraw, disable new starts and remove the private routes through the installed release process. Retain the listener and valid verification keys for reconciliation, revocation and expiry of existing mandates. No database migration or new job store is involved.
+
+## Published data (ouf.published-data.v1)
+
+The optional GET route preserves the Onboarding THS session and strips
+Authorization and X-OUF headers. It matches only `/trusted-human/published-data/`
+and its `review.js`, `review.css` and `api/rows` children. Onboarding checks
+the session, resolves the practice version and supplies the person's bearer
+token to POST `/api/udp/v1/objects/published`. The Gateway checks OIDC,
+audience, HUMAN and `urban.object.search`. UDP rechecks visibility on every
+page. Only enable after both owner flags and installation log redaction are
+qualified. Disable both owners and withdraw the two routes to roll back.
+
+GET rejects declared bodies and transfer encoding with a 1 KiB transport
+ceiling. POST accepts a closed JSON selector up to 64 KiB, page size 1–100
+(default 50). Both routes use no-store, zero upstream retries and a 4 MiB
+in-memory response limit per request. Above the limit the filter emits no
+body, including for chunked responses. Headers have already been sent so
+callers must reject empty responses even with status 200. Preserve upstream
+Retry-After. No route logger or cache is installed. Exclude query strings,
+credentials and bodies from installation access logs and tracing.
+
+Offline evidence in `tests/test_published_data.py` covers the original bundle
+digests, CSV profile, selectors, request schema and Lua guards. Live APISIX,
+global logging, OIDC and owner integration require separate qualification.
+There is no Gateway database operation or migration for this read.
 
 ## Private calls
 
@@ -109,6 +135,11 @@ and the twenty-four below. It leaves the signed
 start and listener switches independent. Keep the owner flags off until the complete
 profile has been qualified. There is no public MCP manifest change, automatic run,
 ITEMS request, database migration or Gateway retry queue.
+
+Set `gateway.values["iam.thsClientId"]` in the executor's private
+`/opt/ouf-a2/profile.json` to the THS IAM client ID. The shared CI artifact
+contains the installation placeholder. See the [site validation command](GATEWAY_RELEASE_BUNDLE.md#client-ths-per-laccesso-alle-colonne-csv)
+for the identifier syntax and `--check-site-profile`.
 
 | Method and path | Admitted caller | Required scope |
 |---|---|---|

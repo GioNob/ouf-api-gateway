@@ -53,6 +53,13 @@
         "POST": ["api/{challengeId}/decision", "api/{challengeId}/publish"]
       }
     },
+    "published-data": {
+      "html": "published-data.html",
+      "page": "/trusted-human/published-data/",
+      "scripts": ["review.js"],
+      "stylesheets": ["review.css"],
+      "api": {"GET": ["api/rows"]}
+    },
     "resolution": {
       "html": "resolution.html",
       "page": "/trusted-human/resolution/",

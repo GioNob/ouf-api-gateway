@@ -80,7 +80,10 @@ ACCESS_PAGE_RESTORE = """return function(conf, ctx)
 end"""
 ACCESS_OWNER_GUARD = """
     if ngx.var.uri:match('/review/access$') then
-        if claims.azp ~= 'ouf-ths' or (claims.client_id ~= nil and claims.client_id ~= 'ouf-ths') then
+        local route = ctx and ctx.matched_route and ctx.matched_route.value
+        local client = route and route.labels and route.labels['ouf-ths-client-id']
+        if type(client) ~= 'string' or not client:match('^[A-Za-z0-9._%-]+$')
+            or claims.azp ~= client or (claims.client_id ~= nil and claims.client_id ~= client) then
             return ngx.exit(403)
         end
 """ + ACCESS_LIMITS + "    end\n"

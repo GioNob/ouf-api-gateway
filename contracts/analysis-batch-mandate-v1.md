@@ -79,6 +79,17 @@ mandate issued under the other profile. The signed prepared binding includes a h
   the kernel state, STA_UNSYNC and the kernel maximum error in microseconds. Configure integer
   `maxErrorMs` from 1 through `clockSkewMs` (100–10000 ms). Qualify the UTC source and actual node offsets
   separately. A common clock error on both nodes can escape these comparisons.
+- Optional `localClock.holdoverMs` is an integer from 0 to 30000 ms. Omission or zero requires
+  synchronization on every check. Enable it only for measured brief STA_UNSYNC intervals on a
+  qualified clock. Choose the shortest window that covers the interval and the time since the
+  preceding successful check. During holdover the actual UTC offset may drift undetected within
+  the configured bounds, affecting decisions near deadlines.
+  The window ends at the configured monotonic age of the last successful synchronized check in
+  this process. Holdover checks preserve that reference for both age and wall-versus-monotonic
+  skew (`clockSkewMs`). Expiry, regression, excessive skew, invalid kernel readings or an excessive
+  maximum error on a synchronized clock require fresh synchronization. With STA_UNSYNC the kernel sets the
+  maximum error to a fixed limit that measures nothing, so only the window and the skew bound the loss. Restart clears the proof. The gateway logs changes
+  between `SYNCED`, `HOLDOVER` and `UNVERIFIED` without request data.
 - The monitor checks Authorization and MCP mTLS reachability and local time. At idle there is no MCP work
   proof. MCP supports only real issue, dispatch and expiry evidence. Each exchange checks nonce-bound bytes,
   synchronization, monotonic round-trip bounds, both ends of the estimated MCP time interval and proof lifetime.

@@ -86,6 +86,7 @@ def source_bundle_options(bundle, *, conversation, schema_change):
                 include_analysis_batch_start=any(p['name'] == BATCH_START_KEY for p in bundle['placeholders']),
                 analysis_batch_contract=contract, include_row_model=signed_rows, include_row_model_v2=v2,
                 include_row_model_exchange='row-model-udp-onboarding-withdrawals' in routes,
+                publishedData='ths-published-data-read' in routes,
                 csv_local_key='"LOCAL_KEY"' in json.dumps(assess))
 
 
@@ -1083,14 +1084,17 @@ def test_real_apisix_oidc_delegation_and_execute():
             if includes_v2:
                 # Same wildcard IDs, two distinct boundaries. Only the THS client may reach the owner.
                 access = json.dumps(ACCESS_COMMAND).encode().ljust(16384)
-                ths = token(azp='ouf-ths', scope=ACCESS_SCOPE)
+                ths_client = profile['iam.thsClientId']
+                ths = token(azp=ths_client, scope=ACCESS_SCOPE)
                 checked = {'X-OUF-CSV-Personal-Checked': '1'}
                 session = {'Cookie': 'session=demo', 'X-CSRF-TOKEN': 'demo', **checked}
                 assert request('POST', ACCESS_PAGE, access, token(), extra_headers=session)[0] == 202
                 assert request('POST', ACCESS_PAGE, access + b' ', extra_headers=session)[0] == 413
                 assert post(ACCESS_OWNER, access)[0] == 401
                 for other in (token(scope=ACCESS_SCOPE), token('SERVICE', scope=ACCESS_SCOPE),
-                              token(azp='ouf-ths', scope='other')):
+                              token(azp='ouf-ths', scope=ACCESS_SCOPE),
+                              token(azp=ths_client, client_id='other', scope=ACCESS_SCOPE),
+                              token(azp=ths_client, scope='other')):
                     assert post(ACCESS_OWNER, access, other)[0] == 403
                 assert post(ACCESS_OWNER, access + b' ', ths)[0] == 413
                 assert request('POST', ACCESS_OWNER, access, ths, extra_headers=checked)[0] == 202

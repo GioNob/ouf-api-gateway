@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ops.apisix.deploy_semantic_human import validate
 from tools.analysis_batch_protocol import INSTALLATIONS, INSTALLATION_V2
-from tools.apply_installation_projection import apply_projection
+from tools.apply_installation_projection import THS_CLIENT_FIELD, ProjectionError, apply_projection, require_ths_client_id
 from tools.compile_config import compile_config
 from tools.delegation_functions import INSTALLATION_LABELS
 from tools.materialize_apisix_internal_m2m_routes import materialize_route as internal_m2m
@@ -92,7 +92,9 @@ def placeholder_type(name):
 
 
 def release_resources(*, include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
-                      include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2):
+                      include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, publishedData=False):
+    if type(publishedData) is not bool:
+        raise ValueError('publishedData must be boolean')
     if analysis_batch_contract not in INSTALLATIONS:
         raise ValueError('unknown analysis batch contract')
     if analysis_batch_contract != INSTALLATION_V2 and not (include_analysis_batch_start or include_row_model):
@@ -131,11 +133,12 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     onboarding = 'BUNDLE_INPUT_ONBOARDING'
     managed = managed_file(runtime, secret_ref, delegation, onboarding, use_route_labels=True)
     reviewed = onboarding_review(managed, runtime, delegation, onboarding, use_route_labels=True)
-    for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2):
+    for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2,
+                           release_template=True, publishedData=publishedData):
         resources.append(route_resource(route, 'ouf-onboarding', optional_labels='uris' in route))
     for route in onboarding_rest(bindings, runtime['x-ouf-installation'], secret_ref):
         resources.append(route_resource(route, 'ouf-onboarding'))
-    for route, service in owner_routes(runtime, secret_ref, routes, reviewed['routes']):
+    for route, service in owner_routes(runtime, secret_ref, routes, reviewed['routes'], publishedData=publishedData):
         resources.append(route_resource(route, service))
     resources.extend(recovery_resources(installation))
     for route, service in module_api_routes(runtime, bindings, routes, reviewed['routes'], clients, secret_ref, installation):
@@ -370,7 +373,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
              include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
              include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
              include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False,
-             csv_reader_proofs=False, csv_reader_drain=False):
+             csv_reader_proofs=False, csv_reader_drain=False, publishedData=False):
     if (csv_reader_proofs or csv_reader_drain) and not include_row_model_v2:
         raise ValueError('CSV reader proofs require --include-row-model-v2')
     if csv_reader_proofs and csv_reader_drain:
@@ -388,7 +391,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     resources = release_resources(include_analysis_batch_start=include_analysis_batch_start,
                                   analysis_batch_contract=analysis_batch_contract,
                                   include_row_model=include_row_model, include_row_model_v2=include_row_model_v2,
-                                  include_row_model_exchange=include_row_model_exchange)
+                                  include_row_model_exchange=include_row_model_exchange, publishedData=publishedData)
     if include_source_api or include_source_api_conversation or include_schema_change:
         fetch, = source_api_resources(installation)
         if include_row_model_exchange:
@@ -462,7 +465,9 @@ def main():
     parser.add_argument('--include-row-model', action='store_true',
                         help='include private row-model mediation and signed starts')
     parser.add_argument('--include-row-model-v2', action='store_true',
-                        help='publish the private v1/v2 routes without enabling new signed starts')
+                        help='publish the private v1/v2 routes and CSV column access (requires iam.thsClientId at the site)')
+    parser.add_argument('--check-site-profile', type=Path,
+                        help='validate the CSV THS client in the private executor profile before writing the portable bundle')
     parser.add_argument('--include-row-model-exchange', action='store_true',
                         help='requires --include-row-model-v2 (private controls, codelists, file and RAW bindings)')
     parser.add_argument('--csv-local-key', action='store_true',
@@ -470,6 +475,7 @@ def main():
     readers = parser.add_mutually_exclusive_group()
     readers.add_argument('--csv-reader-proofs', action='store_true', help='allow typed CSV create and assess')
     readers.add_argument('--csv-reader-drain', action='store_true', help='retain typed assess without new typed creates')
+    parser.add_argument('--publishedData', action='store_true', help='include THS published data and HUMAN UDP read')
     args = parser.parse_args()
     if (args.csv_reader_proofs or args.csv_reader_drain) and not args.include_row_model_v2:
         parser.error('CSV reader proofs require --include-row-model-v2')
@@ -477,6 +483,17 @@ def main():
         parser.error('--csv-local-key requires --include-row-model-v2')
     if args.include_row_model_exchange and not args.include_row_model_v2:
         parser.error('--include-row-model-exchange requires --include-row-model-v2')
+    if args.include_row_model_v2 and args.check_site_profile:
+        try:
+            profile = json.loads(args.check_site_profile.read_bytes())
+        except (OSError, ValueError):
+            parser.error('cannot read the site profile as JSON')
+        try:
+            require_ths_client_id(profile['gateway']['values'][THS_CLIENT_FIELD])
+        except (KeyError, TypeError):
+            parser.error(f'CSV column access requires gateway.values["{THS_CLIENT_FIELD}"] in the site profile')
+        except ProjectionError as exc:
+            parser.error(str(exc))
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     generate(args.output, commit, args.workflow_path, args.run_id, include_source_api=args.include_source_api,
              include_source_api_conversation=args.include_source_api_conversation,
@@ -485,7 +502,8 @@ def main():
              analysis_batch_contract=args.analysis_batch_contract,
              include_row_model=args.include_row_model, include_row_model_v2=args.include_row_model_v2,
              include_row_model_exchange=args.include_row_model_exchange, csv_local_key=args.csv_local_key,
-             csv_reader_proofs=args.csv_reader_proofs, csv_reader_drain=args.csv_reader_drain)
+             csv_reader_proofs=args.csv_reader_proofs, csv_reader_drain=args.csv_reader_drain,
+             publishedData=args.publishedData)
 
 
 if __name__ == '__main__':

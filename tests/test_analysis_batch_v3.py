@@ -3,6 +3,8 @@ import ctypes
 import json
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
@@ -46,6 +48,18 @@ def test_branch_106_bundle_bytes(tmp_path):
         assert info['bundleSha256'] == digest(payload)
         assert info['resourcesSha256'] == current['resourcesSha256'] == digest(canonical_json(current['resources']))
         current['resources'] = before_request_alignment(current['resources'])
+        if opts.get('include_row_model_v2'):
+            # Reconstruct only the client binding from the historical CSV release.
+            field = 'iam.thsClientId'
+            current['placeholders'].remove({'name': field, 'type': 'string'})
+            info['placeholders'].remove(field)
+            route, = (r['body'] for r in current['resources'] if r['id'] == 'trusted-human-onboarding-approvals-post')
+            assert route['labels'].pop('ouf-ths-client-id') == {'$installation': field}
+            hooks = route['plugins']['serverless-post-function']['functions']
+            start = hooks[0].index('        local route = ctx and ctx.matched_route')
+            end = hooks[0].index('            return ngx.exit(403)', start)
+            original = "        if claims.azp ~= 'ouf-ths' or (claims.client_id ~= nil and claims.client_id ~= 'ouf-ths') then\n"
+            hooks[0] = hooks[0][:start] + original + hooks[0][end:]
         info['resourcesSha256'] = current['resourcesSha256'] = digest(canonical_json(current['resources']))
         info['bundleSha256'] = digest(canonical_json(current))
         assert info['bundleSha256'] == bundle
@@ -443,7 +457,8 @@ def test_revocation_remains_available_over_https_without_time():
     api.mcp_state.evidence.assert_not_called()
 
 
-def test_closed_context_and_readiness(monkeypatch):
+@pytest.fixture
+def local_config(monkeypatch):
     cfg = dict(contract=V3, installationId='fixture', issuer=gw.ISSUER, audience=gw.AUDIENCE, workload=gw.MCP,
                authorization={}, semantic={}, mcpState={}, localClock=LOCAL, clockSkewMs=500, timeoutSeconds=3,
                readinessSeconds=10, maxResultBytes=65536, dispatchCapacity=2,
@@ -453,6 +468,11 @@ def test_closed_context_and_readiness(monkeypatch):
         monkeypatch.setattr(service, name, Mock())
     monkeypatch.setattr(service, 'credential', lambda _, key, env: digest(key.encode()))
     monkeypatch.setattr(service, 'Listener', lambda address, api, *args: SimpleNamespace(api=api))
+    return cfg
+
+
+def test_closed_context_and_readiness(local_config):
+    cfg = local_config
     for changes in (dict(rights={}), dict(contract=V2), dict(contract=V2, rights={}), dict(localClock={}),
                     dict(localClock=dict(LOCAL, mode='off')), dict(localClock=dict(LOCAL, maxErrorMs=True)),
                     dict(localClock=dict(LOCAL, extra=True)), dict(localClock=dict(LOCAL, maxErrorMs=0))):
@@ -499,6 +519,193 @@ def test_closed_context_and_readiness(monkeypatch):
     assert monitor() > 0
     api.authorization.reachable.side_effect = OSError
     assert monitor() == 0
+
+
+def test_holdover_config(local_config):
+    for value in (True, False, None, '1', 1.0, -1, 30001):
+        with pytest.raises(ValueError):
+            service.application(dict(local_config, localClock=dict(LOCAL, holdoverMs=value)))
+    for value in (0, 1, 30000):
+        server, _ = service.application(dict(local_config, localClock=dict(LOCAL, holdoverMs=value)))
+        assert server.api.clock.holdover_ms == value
+    assert service.application(local_config)[0].api.clock.holdover_ms == 0
+
+
+@pytest.fixture
+def discipline(local_config, monkeypatch):
+    sample = SimpleNamespace(tick=0, offset=0, status=0, error=500000, result=0)
+
+    def query(pointer):
+        pointer._obj.status = sample.status
+        pointer._obj.maxerror = sample.error
+        return sample.result
+
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setattr(ctypes, 'CDLL', Mock(return_value=SimpleNamespace(adjtimex=Mock(side_effect=query))))
+
+    def start(source=None):
+        config = dict(local_config, localClock=source or dict(LOCAL, holdoverMs=8000))
+        server = service.application(config)[0]
+        sample.server = server
+        clock = server.api.clock
+        clock.wall = lambda: 100000 + sample.tick + sample.offset
+        clock.monotonic = lambda: sample.tick
+        return clock
+
+    sample.start = start
+    sample.clock = start()
+    return sample
+
+
+@pytest.mark.parametrize('source', [LOCAL, dict(LOCAL, holdoverMs=0)])
+def test_holdover_disabled(discipline, source):
+    clock = discipline.start(source)
+    clock.checked()
+    discipline.status = 0x40
+    with pytest.raises(Denied):
+        clock.checked()
+
+
+def test_holdover_readiness(discipline):
+    s = discipline
+    probe(s.server)
+    s.status, s.result = 0x40, 5
+    s.tick = 7000
+    assert ready(s.server) == 204
+    s.tick = 8000
+    assert ready(s.server) == 503
+    s.status, s.result = 0, 0
+    probe(s.server)
+    assert ready(s.server) == 204
+
+
+def test_holdover_transitions(discipline, caplog):
+    caplog.set_level('INFO')
+    s = discipline
+    check = s.clock.checked
+    s.status, s.result = 0x40, 5
+    with pytest.raises(Denied):
+        check()
+    s.status, s.result = 0, 0
+    check()
+    s.tick = 1000
+    check()
+    s.status, s.result = 0x40, 5
+    s.tick = 7999
+    assert check() == 107999
+    s.tick = 8999
+    check()
+    s.tick = 9000
+    with pytest.raises(Denied, match='ANALYSIS_CLOCK_UNVERIFIED'):
+        check()
+    s.tick += 7200000
+    with pytest.raises(Denied):
+        check()
+    s.status, s.result = 0, 0
+    check()
+    s.status = 0x40
+    check()
+    s.status = 0
+    check()
+    s.error += 1
+    with pytest.raises(Denied):
+        check()
+    assert caplog.messages == [
+        'clock UNVERIFIED -> SYNCED', 'clock SYNCED -> HOLDOVER',
+        'clock HOLDOVER -> UNVERIFIED', 'clock UNVERIFIED -> SYNCED',
+        'clock SYNCED -> HOLDOVER', 'clock HOLDOVER -> SYNCED',
+        'clock SYNCED -> UNVERIFIED']
+
+
+@pytest.mark.parametrize('direction', [-1, 1])
+def test_holdover_skew_from_proof(discipline, direction):
+    s = discipline
+    s.clock.checked()
+    s.status = 0x40
+    s.tick, s.offset = 2000, direction * 500
+    s.clock.checked()
+    s.tick, s.offset = 3000, direction * 501
+    with pytest.raises(Denied):
+        s.clock.checked()
+
+
+def test_holdover_restart(discipline):
+    s = discipline
+    s.clock.checked()
+    s.status = 0x40
+    s.clock.checked()
+    with pytest.raises(Denied):
+        s.start().checked()
+
+
+def test_holdover_age_starts_before_the_kernel_query(discipline):
+    s = discipline
+    probe = s.clock.synchronized
+
+    def paused():
+        result = probe()
+        s.tick += 9000
+        return result
+
+    s.clock.synchronized = paused
+    s.clock.checked()
+    s.clock.synchronized = probe
+    s.status, s.result, s.error = 0x40, 5, 16_000_000
+    with pytest.raises(Denied):
+        s.clock.checked()
+
+
+def test_holdover_disabled_adds_no_log(discipline, caplog):
+    s = discipline
+    clock = s.start(LOCAL)
+    caplog.set_level('INFO')
+    clock.checked()
+    s.status = 0x40
+    with pytest.raises(Denied):
+        clock.checked()
+    assert not caplog.messages
+
+
+def test_holdover_accepts_the_kernel_unsync_sample(discipline):
+    # Measured sample after a step: TIME_ERROR, STA_UNSYNC, maxerror = NTP_PHASE_LIMIT.
+    s = discipline
+    s.clock.checked()
+    s.status, s.result, s.error = 0x40, 5, 16_000_000
+    s.tick = 4000
+    assert s.clock.checked() == 104000 and s.clock.state == 'HOLDOVER'
+    s.tick = 8000
+    with pytest.raises(Denied):
+        s.clock.checked()
+
+
+@pytest.mark.parametrize('status,result,error', [(0, 0, 500001), (0xc0, 5, 0), (0, 5, 0), (0x40, -1, 0)])
+def test_holdover_hard_failure(discipline, status, result, error):
+    s = discipline
+    s.clock.checked()
+    s.status = 0x40
+    s.clock.checked()
+    s.status, s.result, s.error = status, result, error
+    with pytest.raises(Denied):
+        s.clock.checked()
+    s.status, s.result, s.error = 0x40, 5, 0
+    with pytest.raises(Denied):
+        s.clock.checked()
+
+
+def test_holdover_concurrent(discipline, caplog):
+    s = discipline
+    s.clock.checked()
+    caplog.set_level('INFO')
+    s.status = 0x40
+    barrier = Barrier(8, timeout=5)
+
+    def check(_):
+        barrier.wait()
+        return s.clock.checked()
+
+    with ThreadPoolExecutor(8) as pool:
+        assert list(pool.map(check, range(8))) == [100000] * 8
+    assert caplog.messages == ['clock SYNCED -> HOLDOVER']
 
 
 def test_kernel_status_and_error_bound(monkeypatch):

@@ -146,11 +146,15 @@ La suite offline verifica anche la materializzazione di tutti e quattro i backen
 3. Il client usa il profilo sintetico temporaneo del banco e non effettua login, riavvio o provisioning. Il secondo comando di fase si usa dopo il riavvio. Confrontare dai log del banco le due istanze, una sola chiamata upstream sul 429, nessun accesso dopo revoca e zero mutazioni ripetute. In assenza di tali evidenze la qualifica resta aperta.
 
 ```text
-python -B -m tools.gateway_release_bundle --output <bundle> --workflow-path .github/workflows/ci.yml --run-id <id> --include-row-model --include-row-model-v2 --include-row-model-exchange
+python -B -m tools.gateway_release_bundle --output <bundle> --workflow-path .github/workflows/ci.yml --run-id <id> --include-row-model --include-row-model-v2 --include-row-model-exchange --check-site-profile <profilo-esecutore-sintetico.json>
 python -B -m pytest -p no:cacheprovider tests/test_execute_apisix_live.py -k real_apisix
 python -B -m tests.row_model_native --isolated-profile <profilo.json> --phase before
 python -B -m tests.row_model_native --isolated-profile <profilo.json> --phase after
 ```
+
+Il profilo sintetico dell'esecutore nel primo comando contiene
+`gateway.values["iam.thsClientId"]` come nell'[esempio di configurazione](GATEWAY_RELEASE_BUNDLE.md#client-ths-per-laccesso-alle-colonne-csv).
+La CI risolve il segnaposto con il proprio profilo sintetico per v2.
 
 Il JSON del banco richiede `isolatedSynthetic=true`, `timeoutSeconds` positivo fino a 60, `ca` percorso PEM, `clients` mappa da nome a oggetto con percorsi `cert,key`, `phases.before` e `phases.after` mappe per nome del caso. Percorsi relativi alla cartella di profilo. Ogni caso contiene `url` HTTPS completa con porta esplicita, eventuale `client`, `headers` percorso JSON degli header sintetici e `body` percorso dei byte esatti. Un POST per caso, preceduto solo per CSRF dal GET trusted. Nessun redirect o retry. Disaccoppiare host pubblico, trusted e privato. I riferimenti di installazione a issuer, realm, discovery URL, audience, chiavi, servizi, reti, CIDR, porte e client provengono dal profilo di 37, anche con IAM esterno. Non salvare i valori nel repository.
 

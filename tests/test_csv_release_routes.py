@@ -146,7 +146,7 @@ def test_csv_access_only_through_ths(routes, path, route_id):
     assert 'proxy-rewrite' not in plugins
     headers = {'Cookie': 'session=demo', 'X-CSRF-TOKEN': 'demo', 'X-OUF-Principal-ID': 'forged',
                'X-OUF-CSV-Personal-Checked': '1'}
-    ths = dict(human(), azp='ouf-ths', scope=ACCESS_SCOPE)
+    ths = dict(human(), azp='cometa-ths_2.demo', scope=ACCESS_SCOPE)
 
     def invoke(claims, size, target=path, command=ACCESS_COMMAND, method='POST'):
         engine = Engine(claims, headers, command, uri=target)
@@ -159,7 +159,10 @@ def test_csv_access_only_through_ths(routes, path, route_id):
 
     if path == ACCESS_OWNER:
         assert plugins['openid-connect']['required_scopes'] == [ACCESS_SCOPE]
-        for bad in (human(), dict(ths, azp=None), dict(ths, client_id='other'), dict(ths, ouf_actor_type='SERVICE')):
+        invoke(dict(ths, client_id=ths['azp']), 0)
+        for bad in (human(), dict(ths, azp=None, client_id=ths['azp']), dict(ths, client_id='other'),
+                    dict(ths, azp='ouf-ths'), dict(ths, azp=ths['azp'] + '-other'),
+                    dict(ths, azp=ths['azp'].upper()), dict(ths, ouf_actor_type='SERVICE')):
             with pytest.raises(Denied, match='403'):
                 invoke(dict(bad, scope=ACCESS_SCOPE), 0)
     for ordinals in ([], list(range(1024))):
@@ -183,6 +186,64 @@ def test_csv_access_only_through_ths(routes, path, route_id):
                 invoke(ths, 0)
     del headers['X-OUF-CSV-Personal-Checked']
     assert b'x-ouf-csv-personal-checked' not in invoke(ths, 0)
+
+
+def test_csv_client_is_bound_at_installation(tmp_path):
+    args = ('1' * 40, '.github/workflows/ci.yml', '152')
+    gw.generate(tmp_path, *args, include_row_model_v2=True)
+    bundle = json.loads((tmp_path / 'bundle.json').read_bytes())
+    assert {'name': 'iam.thsClientId', 'type': 'string'} in bundle['placeholders']
+    for client in ('cometa-ths_2.demo', 'luna-THS'):
+        resolved = gw.resolve_routes(tmp_path, args, v2=True, exchange=False, overrides={'iam.thsClientId': client})
+        route = resolved['trusted-human-onboarding-approvals-post']
+        assert route['labels']['ouf-ths-client-id'] == client
+        engine = Engine(dict(human(), azp=client, scope=ACCESS_SCOPE), body=ACCESS_COMMAND, uri=ACCESS_OWNER)
+        gw.execute(engine, route, ['serverless-post-function'])
+        denied = Engine(dict(human(), azp='ouf-ths', scope=ACCESS_SCOPE), body=ACCESS_COMMAND, uri=ACCESS_OWNER)
+        with pytest.raises(Denied, match='403'):
+            gw.execute(denied, route, ['serverless-post-function'])
+
+
+@pytest.mark.parametrize('bad', ['', "a'b", 'a"b', 'a\\b', 'a\n', 'a\r', '*', None])
+def test_invalid_installed_client_denied_even_if_azp_matches(routes, bad):
+    route = routes['trusted-human-onboarding-approvals-post']
+    labels = {**route['labels'], 'ouf-ths-client-id': bad}
+    denied = Engine(dict(human(), azp=bad, scope=ACCESS_SCOPE), body=ACCESS_COMMAND, uri=ACCESS_OWNER)
+    with pytest.raises(Denied, match='403'):
+        gw.execute(denied, dict(route, labels=labels), ['serverless-post-function'])
+
+
+def test_csv_site_profile_checked_before_writing_portable_bundle(tmp_path, monkeypatch, capsys):
+    from tools import gateway_release_bundle
+
+    profile, output = tmp_path / 'profile.json', tmp_path / 'release'
+    monkeypatch.setattr('sys.argv', ['gateway_release_bundle', '--output', str(output),
+                                    '--workflow-path', '.github/workflows/ci.yml', '--run-id', '152',
+                                    '--include-row-model-v2', '--check-site-profile', str(profile)])
+    for values in ({}, {'iam.thsClientId': ''}, {'iam.thsClientId': "secret'\n"}, {'iam.thsClientId': 'x'*257}):
+        profile.write_text(json.dumps({'gateway': {'values': values}}))
+        with pytest.raises(SystemExit) as exc:
+            gateway_release_bundle.main()
+        err = capsys.readouterr().err
+        assert exc.value.code == 2 and 'iam.thsClientId' in err and 'secret' not in err
+        assert not output.exists()
+    gateway_release_bundle.require_ths_client_id('x'*256)
+    profile.write_text(json.dumps({'gateway': {'values': {'iam.thsClientId': 'luna-THS'}}}))
+    gateway_release_bundle.main()
+    assert 'iam.thsClientId' in json.loads((output / 'manifest.json').read_bytes())['placeholders']
+    assert all(b'luna-THS' not in p.read_bytes() for p in output.iterdir())
+
+
+def test_without_csv_access_unchanged(tmp_path):
+    from hashlib import sha256
+
+    gw.generate(tmp_path, '1' * 40, '.github/workflows/ci.yml', '152')
+    # Unmodified 19fa9bf, identical source and workflow metadata.
+    assert {p.name: sha256(p.read_bytes()).hexdigest() for p in tmp_path.iterdir()} == {
+        'bundle.json': '9a4bd518ec23ed4bea322b087ba838cd13465cc6dcca22203a6378620d37e61c',
+        'manifest.json': '1a9099130be06e1f0883e80fff8704254ee9035b173966281a4692e326d2ca8e',
+        'SHA256SUMS': 'c37be63747a50644a851517b98cbaef1497b6b44bfb1598f818568522e4c843f',
+    }
 
 
 @pytest.mark.parametrize('name', [FILE + '-own', RECOVERY])
