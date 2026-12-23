@@ -261,6 +261,53 @@ def test_temporary_failures_do_not_replay(dual, name):
     assert invoke(dual, name)[0] == 200
 
 
+def test_neutral_response(dual):
+    name = 'PIN_CSV_MIXED'
+    assert invoke(dual, name, owner_raw=b'{}')[:2] == (502, b'')
+    answer = deepcopy(CASES[name]['response'])
+    answer['body']['typedColumns']['proofHash'] = old.digest('drift')
+    assert invoke(dual, name, response=answer)[:2] == (409, b'')
+    assert invoke(dual, name)[0] == 200
+
+
+@pytest.mark.parametrize('rows,distinct', [(1, 2), (3, 0), (0, 1)])
+def test_summary_counts(dual, rows, distinct):
+    answer = deepcopy(CASES['SUMMARY']['response'])
+    s = answer['body']['codelistSummaries'][0]
+    s['rows'].update(total=4, matched=rows, unmatched=4 - rows)
+    s['distinct'].update(total=2, matched=distinct, unmatched=2 - distinct)
+    assert invoke(dual, 'SUMMARY', response=answer)[:2] == (502, b'')
+
+
+@pytest.mark.parametrize('category', ['ambiguous', 'conflicting', 'outOfPeriod'])
+def test_unit_frequencies(dual, category):
+    name = 'VERIFY_ABSTAIN'
+    case = deepcopy(CASES[name])
+    observations = case['request']['body']['evidence']['observations']
+    observations.append(deepcopy(observations[0]))
+    observations[1]['input'][0]['original'] = 'X-B'
+    s = case['response']['body']['summary']
+    for counts in (s['rows'], s['distinct']):
+        counts.update(total=2, unmatched=2)
+        counts[category] = 1
+    args = dict(request=case['request'], response=case['response'])
+    assert invoke(dual, name, **args)[0] == 200
+    s['rows'][category] = 2
+    assert invoke(dual, name, **args)[:2] == (502, b'')
+
+
+@pytest.mark.parametrize('field,limit', [('route', 256), ('meaning', 256), ('explanation', 512)])
+def test_summary_free_text(dual, field, limit):
+    answer = deepcopy(CASES['SUMMARY']['response'])
+    s = answer['body']['codelistSummaries'][0]
+    for text in ('Z', 'Una frase libera!', 'è' * limit):
+        s[field] = text
+        assert invoke(dual, 'SUMMARY', response=answer)[:2] == (200, old.wire(answer['body']))
+    for text in ('', 'x' * (limit + 1), 'a\nb', 'a\x00b', 'a\x7fb', 'a\x85b'):
+        s[field] = text
+        assert invoke(dual, 'SUMMARY', response=answer)[:2] == (502, b''), repr(text)
+
+
 def test_segments_and_tuples(dual):
     v = CASES['VERIFY_PAGE_MIXED']
 
@@ -310,6 +357,7 @@ def test_postgres_reader_pin_profiles(dual):
             q['query'][key] = pin['unitProfileRef'][key]
         s['body'].update(readerProofs=proofs, typedColumns=pin['typedColumns'],
                          **{k: pin[k] for k in ('profileHash', 'fileHash', 'unitProfileRef')})
+        assert old.invoke(dual, name, request=q, owner_raw=b'{}', cases=cases)[:2] == (502, b'')
         status, *_ = old.invoke(dual, name, request=q, response=s, cases=cases)
         assert status == 200
         s['body']['typedColumns'] = dict(pin['typedColumns'], proofHash=old.digest('drift'))

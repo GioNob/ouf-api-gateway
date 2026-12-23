@@ -232,13 +232,34 @@ local function same_fields(left,right,keys)
     for _,k in ipairs(keys) do if not equal(left[k],right[k]) then return false end end
     return true
 end
+-- BEGIN CODELIST_V2
+local invalid_summary = false
+-- END CODELIST_V2
 local function counts(s)
+-- BEGIN CODELIST_V2
+    if rule.version == 2 then
+        invalid_summary = true
+        for _,key in ipairs({'route','meaning','explanation'}) do
+            local text = s[key]
+            if text and (text:find('%c') or text:find('\194[\128-\159]')) then return false end
+        end
+        -- Positive frequencies imply unit weights exactly when totals coincide.
+        local unit = s.rows.total == s.distinct.total
+        for key,d in pairs(s.distinct) do
+            local n = s.rows[key]
+            if n < d or (unit or d == 0) and n ~= d then return false end
+        end
+    end
+-- END CODELIST_V2
     for _,c in ipairs({s.rows,s.distinct}) do
 -- BEGIN CODELIST_V2
         if c.ambiguous+(c.conflicting or 0)+(c.outOfPeriod or 0) > c.unmatched then return false end
 -- END CODELIST_V2
         if c.total ~= c.matched+c.unmatched+(c.missing or 0) or c.ambiguous > c.unmatched then return false end
     end
+-- BEGIN CODELIST_V2
+    invalid_summary = false
+-- END CODELIST_V2
     return true
 end
 -- BEGIN CODELIST_V2
@@ -479,6 +500,10 @@ local length = h['Content-Length']
 local maximum = math.min(ceiling,a and a.MaxResultBytes or ceiling)
 -- A malformed 200 from a v2 service is a wait at the caller, not a drift verdict.
 local invalid_status = abstain and 422 or rule.version == 2 and 502 or 409
+local malformed_status = invalid_status
+for _,r in ipairs(rules) do
+    if not abstain and r.version == 2 then malformed_status = 502 end
+end
 --[[ LEGACY
 local maximum = math.min(rule.limit,a and a.MaxResultBytes or rule.limit)
 --]]
@@ -486,7 +511,7 @@ local maximum = math.min(rule.limit,a and a.MaxResultBytes or rule.limit)
 if length and positive(length) and tonumber(length) > maximum then return reply(413) end
 if h['Content-Encoding'] or h['Content-Type'] ~= 'application/json' or not response.body_reader
 -- BEGIN CODELIST_V2
-    or length and (not positive(length) or h['Transfer-Encoding']) then return reply(invalid_status) end
+    or length and (not positive(length) or h['Transfer-Encoding']) then return reply(malformed_status) end
 --[[ LEGACY
     or length and (not positive(length) or h['Transfer-Encoding']) then return reply(abstain and 422 or 409) end
 --]]
@@ -502,7 +527,7 @@ while true do
 end
 -- BEGIN CODELIST_V2
 if length and size ~= tonumber(length) then return reply(504) end
-local malformed, oversized = false, false
+local matched, oversized = false, false
 --[[ LEGACY
 if length and size ~= tonumber(length) then return reply(409) end
 --]]
@@ -511,7 +536,10 @@ local body = table.concat(chunks)
 local ok, valid = pcall(function()
     local b = document(body)
 -- BEGIN CODELIST_V2
-    if not b then malformed = true; return false end
+    if not b then
+        if not abstain then malformed_status = 502 end
+        return false
+    end
 --[[ LEGACY
     if not b then return false end
 --]]
@@ -522,9 +550,19 @@ local ok, valid = pcall(function()
     for _,r in ipairs(rules) do
         defs = graphs[r.version]
         if matches(defs[abstain and policy.abstention or r.response],b) then
+            matched = true
             rule = r
             if size > r.limit then oversized = true
             elseif response_ok(b,status) then return true end
+        end
+    end
+    -- A valid pin for another selector on this route proves drift.
+    if get and not matched and not abstain then
+        for _,r in ipairs(policy.rules) do
+            if role == r.caller and scope == r.scope and r.request ~= kind then
+                defs = graphs[r.version]
+                if matches(defs[r.response],b) then matched = true; break end
+            end
         end
     end
 --[[ LEGACY
@@ -539,7 +577,7 @@ end)
 -- BEGIN CODELIST_V2
 if not ok or not valid then
     if oversized then return reply(413) end
-    return reply(malformed and not abstain and 502 or invalid_status)
+    return reply(matched and not invalid_summary and invalid_status or malformed_status)
 end
 --[[ LEGACY
 if not ok or not valid then return reply(abstain and 422 or 409) end
