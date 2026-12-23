@@ -61,8 +61,8 @@ prima e dopo l'estensione sono le seguenti.
 
 | Rilascio | SHA-256 |
 |---|---|
-| v1 | `133796934250d115984992c0d035ef5c77416e719a2fc0cc061922c6c9f03680` |
-| v1 e v2 | `37ea417a5d073a100403dd92a3dd486bf6a8773b0635c40975013e0dfd7e5302` |
+| v1 | `a58931ee9c0a9224a91af0ca4d8e1bff8397a1a66fcdd84dfcf0b5c2a292415e` |
+| v1 e v2 | `dd4ed6adb5ae71a305a2bbd5c5a9f6ac70c92f237b02887f4e236cbfef751df9` |
 
 ## Rilascio a due profili (D-181)
 

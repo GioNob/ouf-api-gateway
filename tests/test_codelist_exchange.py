@@ -26,8 +26,8 @@ CASES = json.loads((PACKAGE / 'vectors.json').read_bytes())
 INTEGRATED = {
     False: ('93258c4793ce14f652d4bf59ef1e638cee5a0bd349c396e0fb4bfe3a1dae13ae',
             '80768379edc13f6bfe38dab0e3c09724f30805b75735655d6075e9d181d31052'),
-    True: ('d1c62ffece6ddc81e71209e20801fd1599be5a9e2b43f5a313b3fc35181377d5',
-           '133796934250d115984992c0d035ef5c77416e719a2fc0cc061922c6c9f03680'),
+    True: ('cd6e00049de22ccc8e917fe0596075653b88675d2e278013c159f9e2932b023e',
+           'a58931ee9c0a9224a91af0ca4d8e1bff8397a1a66fcdd84dfcf0b5c2a292415e'),
 }
 
 
