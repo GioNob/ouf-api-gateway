@@ -72,7 +72,7 @@ Il prefisso E vale `/internal/capabilities/v1/execute/`. I prefissi R, S e V val
 | S→O attest-uri | R/attest | RowModelRemote.callback:429–442 | semantic_schemas o model v2 con proof.manifest e generation → ricevuta | 400 → passa con profilo |
 | S→O invalidate-uri | R/catalog-changed | RowModelGatewayClient.catalogChanged | eventId, catalog, generation → 204 | passa |
 | S,M→O N | GET R/pin, R/source (solo M per source) | pinQuery, csvPin, csvAttempt | query profilo → pin o fonte, reader_response_schema se attivo | storici su N, negoziati su X |
-| O→S, S→O | HEAD S/catalog, S/assess, R/pin, R/csv-evidence, R/attest | RowSemantic.readerReady, RowModelGatewayClient.readerProbe | vuoto, scope e causa → 204 | vedi limiti |
+| O→S, S→O | HEAD S/catalog, S/assess, R/pin, R/csv-evidence, R/attest | RowSemantic.readerReady, RowModelGatewayClient.readerProbe | vuoto, scope e causa → 204 | sonde ordinarie, invariate |
 | O→I RC | V/ingestion/lot-preflights | RowCsvGrant.preflight, RowPeriodicPreflight | csv_lot_resources e, con profilo, preflight → preflightHash | 400 → passa su N, passa su X |
 | O→I,U RC | V/{ingestion,udp}/mapping-compatibility | RowCsvExecution:687, RowGateway.attest | candidate_schema e, con profilo, check → attestazione | 400 → passa su N, passa su X |
 | O→U RC | V/udp/lot-control/ONBOARDING/install | RowLotCommands.install | candidate e attestazioni, check e checkINGESTION_RUNTIME/UDP → ricevuta | passa |
