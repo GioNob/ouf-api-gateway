@@ -32,6 +32,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from tests import test_execute_delegation as lua
 from tests import test_row_model_gateway as gw
 from tests.test_codelist_exchange import CASES, ROLES, ROUTES, digest, select, service_claims, wire
+from tests.test_codelist_dual import CASES as V2, dual
 from tools.release_family_source_api import upstream_tls_configuration
 
 IMAGE = 'apache/apisix:3.18.0-debian'
@@ -174,7 +175,8 @@ class Bench:
         jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self.signer.public_key()))
         base = f'http://issuer.exchange.invalid:{self.issuer.server_port}'
         self.routes = deepcopy({k: r for k, r in routes.items() if r.get('host') == 'exchange.invalid'
-                                and r['labels'].get('ouf-mediation') == 'ouf.codelist-exchange.v1'})
+                                and r['labels'].get('ouf-mediation') in
+                                ('ouf.codelist-exchange.v1', 'ouf.codelist-exchange.v2')})
         self.keys = {}
         for route in self.routes.values():
             if 'ouf-owner-key-env' in route['labels']:
@@ -225,17 +227,20 @@ class Bench:
         (folder / 'apisix.yaml').write_text(yaml.safe_dump(resources) + '\n#END\n')
         name = 'ouf-codelist-live-' + uuid4().hex[:12]
         # Key material reaches Docker through the environment, never on the command line.
-        native = CASES['SNAPSHOT']['request']['body']['request']
-        binding = digest({k: native[k] for k in ('tenant', 'sourceId', 'collection', 'generation')})
-        env = dict(os.environ, OIDC_SECRET='fixture-only', **self.keys, OUF_CODELIST_NATIVE_BINDINGS=json.dumps(
-            {binding: dict(host=SERVICE, port=self.service.server_port)}))
+        bindings = {}
+        for matrix in (CASES, V2):
+            native = matrix['SNAPSHOT']['request']['body']['request']
+            binding = digest({k: native[k] for k in ('tenant', 'sourceId', 'collection', 'generation')})
+            bindings[binding] = dict(host=SERVICE, port=self.service.server_port)
+        env = dict(os.environ, OIDC_SECRET='fixture-only', **self.keys,
+                   OUF_CODELIST_NATIVE_BINDINGS=json.dumps(bindings))
         passed = [part for key in ('OIDC_SECRET', 'OUF_CODELIST_NATIVE_BINDINGS', *self.keys) for part in ('-e', key)]
         if client:
             env.update(OUF_CODELIST_CLIENT_CERT=self.gateway[0].read_text(),
                        OUF_CODELIST_CLIENT_KEY=self.gateway[1].read_text())
             passed += ['-e', 'OUF_CODELIST_CLIENT_CERT', '-e', 'OUF_CODELIST_CLIENT_KEY']
         subprocess.run([
-            'docker', 'run', '-d', '--name', name, '--memory', '768m',
+            'docker', 'run', '--pull=never', '-d', '--name', name, '--memory', '768m',
             '-p', socket.gethostbyname('localhost') + '::9443', *passed,
             '--add-host', SERVICE + ':host-gateway', '--add-host', 'issuer.exchange.invalid:host-gateway',
             '-v', f'{folder / "config.yaml"}:{CONF}config.yaml:ro',
@@ -260,8 +265,7 @@ class Bench:
             except OSError as failure:
                 last = repr(failure)
             time.sleep(0.5)
-        logs = subprocess.run(['docker', 'logs', '--tail', '40', name], capture_output=True, text=True)
-        pytest.fail(f'APISIX not ready ({last}): ' + logs.stdout[-2000:] + logs.stderr[-2000:])
+        pytest.fail('APISIX not ready')
 
     def delegation(self, q, claims, now):
         scope = 'ouf.managed-source.preview' if q['method'] == 'GET' else q['scope']
@@ -272,9 +276,9 @@ class Bench:
         mac = hmac.new(lua.KEY.encode(), ('ouf-mcp-delegation-v1.' + proof).encode(), hashlib.sha256)
         return proof + '.' + encode(mac.digest())
 
-    def exchange(self, name, *, body=None, answer=None, bearer=True, certificate=True):
+    def exchange(self, name, *, body=None, answer=None, bearer=True, certificate=True, cases=CASES):
         """Send the vector's request like its real client. Return the reply and what the service received."""
-        q, s = CASES[name]['request'], CASES[name]['response']
+        q, s = cases[name]['request'], cases[name]['response']
         role = ROLES[ROUTES[name]['from']]
         body = q['body'] if body is None else body
         raw = wire(body) if body is not None else b''
@@ -308,10 +312,8 @@ class Bench:
 
 
 @pytest.fixture(scope='module')
-def bench(tmp_path_factory):
-    routes = gw.release_routes(tmp_path_factory, True, False, v2=True, exchange=True,
-                               overrides={'iam.workloadClients.onboarding': 'client-o'})
-    bench = Bench(tmp_path_factory.mktemp('tls'), routes)
+def bench(tmp_path_factory, dual):
+    bench = Bench(tmp_path_factory.mktemp('tls'), dual)
     yield bench
     bench.close()
 
@@ -329,11 +331,11 @@ def test_exchange_through_apisix(bench):
                         raise ConnectionError('closed')
         assert not service.calls
 
-        for name, v in CASES.items():
+        for cases, name, v in ((m, k, v) for m in (CASES, V2) for k, v in m.items()):
             if name == 'PREFLIGHT':
                 continue  # below, with the fingerprint of this bench
-            status, body, calls = bench.exchange(name)
-            assert status == v['response']['status'], (name, status, logs()[-2000:])
+            status, body, calls = bench.exchange(name, cases=cases)
+            assert status == v['response']['status'], (name, status)
             assert body == (wire(v['response']['body']) if v['response']['body'] is not None else b''), name
             call, = calls
             assert call['peer'] == leaf and call['method'] == v['request']['method']
@@ -351,6 +353,13 @@ def test_exchange_through_apisix(bench):
         assert (status, body, len(calls)) == (200, wire(answer), 1)
         assert calls[0]['headers']['X-OUF-Source-Binding'] == 'OWNER'
         assert bench.exchange('PREFLIGHT')[::2] == (409, [])
+        pre = dict(V2['PREFLIGHT']['request']['body'], gatewayCertificateSha256=pre['gatewayCertificateSha256'])
+        answer = dict(preflightHash=digest(pre))
+        status, body, calls = bench.exchange('PREFLIGHT', cases=V2, body=pre, answer=answer)
+        assert (status, body, len(calls)) == (200, wire(answer), 1)
+        assert bench.exchange('VERIFY', cases=V2, answer=CASES['VERIFY']['response']['body'])[:2] == (502, b'')
+        assert bench.exchange('PAGE_I', cases=V2, body=dict(V2['PAGE_I']['request']['body'], ordinal=65536)) == (
+            400, b'', [])
 
         # Repairable certificates wait. Only another identity is refused. None receives the request.
         refused = {
@@ -361,7 +370,7 @@ def test_exchange_through_apisix(bench):
             'unknown authority': (server_context(bench.other.issue(SERVICE), bench.ca), 503)}
         for case, (context, expected) in refused.items():
             service.context, before = context, service.accepted
-            assert bench.exchange('VERIFY') == (expected, b'', []), (case, logs()[-2000:])
+            assert bench.exchange('VERIFY') == (expected, b'', []), case
             assert service.accepted == before + 1, case
 
         # The service does not accept our certificate. With TLS 1.3 this is known only after the request leaves.

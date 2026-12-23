@@ -11,22 +11,24 @@ from tools.release_family_source_api import ADAPTER, resources as fetch_resource
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'contracts/ouf.codelist-exchange.v1'
 MANIFEST = 'da4d8704c46e654e672a374adfec8951e4d3a9564f8d7960ab66325b33681a03'
+PACKAGE_V2 = PACKAGE.with_name('ouf.codelist-exchange.v2')
+MANIFEST_V2 = '6b6ab1de473565b5a944e0f82db2bc4837c6bf4d6a887b6dfeb6df89d9a4359f'
 ROLES = dict(M='mcp', S='semantic', O='onboarding', I='ingestion', U='udp')
 SERVICES = dict(S='ouf-semantic-registry', O='ouf-onboarding', I='ouf-ingestion-runtime',
                 U='ouf-udp-object-resolution', SOURCE=ADAPTER)
 
 
-def load_exchange():
-    raw = (PACKAGE / 'manifest.json').read_bytes()
-    if hashlib.sha256(raw).hexdigest() != MANIFEST:
+def load_exchange(package=PACKAGE, manifest=MANIFEST):
+    raw = (package / 'manifest.json').read_bytes()
+    if hashlib.sha256(raw).hexdigest() != manifest:
         raise ValueError('unrecognized exchange manifest')
-    files = {path.name: path.read_bytes() for path in PACKAGE.iterdir() if path.name != 'manifest.json'}
+    files = {path.name: path.read_bytes() for path in package.iterdir() if path.name != 'manifest.json'}
     if {k: 'sha256:' + hashlib.sha256(v).hexdigest() for k, v in files.items()} != json.loads(raw)['files']:
         raise ValueError('exchange package drift')
     return json.loads(files['routes.json']), json.loads(files['exchange.schema.json'])['$defs']
 
 
-def definitions(schema, names, local_key, *, apisix=False):
+def definitions(schema, names, local_key, *, apisix=False, namespace=''):
     """Compile the transitive closure of local pointers, including array indexes."""
     result = {}
     pending = [name for name in names if name]
@@ -40,7 +42,10 @@ def definitions(schema, names, local_key, *, apisix=False):
             return {'not': {}} if apisix else False
         if '$ref' in value:
             pending.append(value['$ref'])
-        return {k: project(v) for k, v in value.items() if k != '$defs'}
+        result = {k: project(v) for k, v in value.items() if k != '$defs'}
+        if namespace and '$ref' in result:
+            result['$ref'] = '#/$defs/' + namespace + '/$defs/' + result['$ref'][8:]
+        return result
 
     while pending:
         name = pending.pop()
@@ -63,29 +68,32 @@ def literal(value):
     return '[==[' + data + ']==]'
 
 
-def document_guard(schema, names, local_key, script):
-    source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True) for name in (
+def document_guard(schema, names, local_key, script, second=None):
+    source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=bool(second)) for name in (
         'source_api_json.lua', 'codelist_schema.lua', script))
+    graph = definitions(schema, names, local_key)
+    if second:
+        graph = [graph, definitions(second, names, local_key)]
+        source = source.replace('__SELECT_PROFILE__', lua_source('codelist_profile.lua'))
     return ("return function(conf, ctx)\nlocal cjson = require('cjson.safe')\n"
-            + source.replace('__DEFS__', literal(definitions(schema, names, local_key)))
+            + source.replace('__DEFS__', literal(graph))
             + '\nend')
 
 
-def semantic_body(body, schema, action, local_key, readers):
-    """Keep the original reference root and a disjoint, explicitly negotiated v2 branch."""
+def semantic_variants(legacy, schema, action, local_key, readers, namespace=''):
     from tools.apisix_request_schema import apisix_dialect
     from tools.release_family_row_model import EXTENSIONS, NO_LOCAL_KEY, closed, props, technical_plan
 
-    legacy = dict(body)
-    historical = legacy.pop('$defs', {})
     defs = {}
-    fields = dict(legacy['properties'], extensions=EXTENSIONS)
+    profile = extension_schema('ouf.codelist.v2') if namespace else EXTENSIONS
+    fields = dict(legacy['properties'], extensions=profile)
     if action != 'csv-evidence':
         key = 'basis' if action == 'assess' else 'model'
         # Use the v2 branch only. Its local references are rooted in the exchange package.
         root = '#/$defs/model/oneOf/1'
         manifest = '#/$defs/proof/properties/manifest'
-        graph = definitions(schema, [root, manifest if action == 'attest' else None], local_key, apisix=True)
+        graph = definitions(schema, [root, manifest if action == 'attest' else None],
+                            local_key, apisix=True, namespace=namespace)
         model = fields[key] = graph.pop(root)
         if key == 'basis':
             model['required'].remove('result')
@@ -104,23 +112,44 @@ def semantic_body(body, schema, action, local_key, readers):
     variants = [closed(**fields)]
     if readers:
         variants.append(closed(**fields, batchId=schema['readerBatch'], expectedRevision=schema['readerRevision']))
-    extended = apisix_dialect({'oneOf': variants, '$defs': defs}, csv_local_key=True)
+    return apisix_dialect({'oneOf': variants, '$defs': {namespace: {'$defs': defs}} if namespace else defs},
+                          csv_local_key=True)
+
+
+def semantic_body(body, schema, action, local_key, readers, second=None):
+    # Identical local pointer names in each owner package can describe different leaves.
+    legacy = dict(body)
+    historical = legacy.pop('$defs', {})
+    extended = semantic_variants(legacy, schema, action, local_key, readers)
+    if second:
+        other = semantic_variants(legacy, second, action, local_key, readers, 'exchange2')
+        extended['oneOf'].extend(other['oneOf'])
+        extended['$defs'].update(other['$defs'])
     return {'oneOf': [legacy, *extended['oneOf']], '$defs': historical | extended['$defs']}
 
 
-def bind_ordinary(templates, schema, local_key):
+def extension_schema(*profiles):
+    return {'type': 'array', 'minItems': 1, 'maxItems': 1, 'items': {'enum': list(profiles)}}
+
+
+def bind_ordinary(templates, schema, local_key, second=None):
     from tools.release_family_row_model import COUNTER, EXTENSIONS, closed, props, technical_plan
 
     readers = 'row-model-assess-ready' in templates
+    extensions = extension_schema('ouf.codelist.v1', 'ouf.codelist.v2') if second else EXTENSIONS
+    if second:
+        for owner in ('onboarding', 'authorization'):
+            plugins = templates['row-model-udp-installed-' + owner]['plugins']
+            plugins['request-validation']['body_schema']['properties']['extensions'] = extensions
     for action in ('assess', 'attest', 'csv-evidence'):
         plugins = templates['row-model-' + action]['plugins']
         validation = plugins['request-validation']
-        validation['body_schema'] = semantic_body(validation['body_schema'], schema, action, local_key, readers)
+        validation['body_schema'] = semantic_body(validation['body_schema'], schema, action, local_key, readers, second)
         if action != 'csv-evidence':
             names = ['#/$defs/model/oneOf/1', '#/$defs/proof/properties/extensions']
             if action == 'attest':
                 names.append('#/$defs/proof/properties/manifest')
-            guard = document_guard(schema, names, local_key, 'codelist_model.lua')
+            guard = document_guard(schema, names, local_key, 'codelist_model.lua', second)
             plugins['serverless-pre-function']['functions'].append(guard)
 
     for action in ('ingestion-mapping-compatibility', 'udp-mapping-compatibility', 'udp-onboarding-install'):
@@ -129,8 +158,11 @@ def bind_ordinary(templates, schema, local_key):
         install = action == 'udp-onboarding-install'
         candidate = body['properties']['candidate'] if install else body
         fields = candidate['properties']
-        fields['evidence']['properties']['extensions'] = EXTENSIONS
-        fields['publication']['properties']['extensions'] = EXTENSIONS
+        fields['evidence']['properties']['extensions'] = extensions
+        fields['publication']['properties']['extensions'] = extensions
+        if install and second:
+            proofs = fields['evidence']['properties']['attestations']
+            proofs['items']['properties']['extensions'] = extensions
         if local_key:
             # The historical local-key schemas predate the negotiated leaf.
             candidate['anyOf'].append({'required': ['asset'], **props(
@@ -138,7 +170,7 @@ def bind_ordinary(templates, schema, local_key):
                 evidence={'required': ['extensions'], **props(model=props(plan=technical_plan('leaves')))})})
         names = ['check', 'checkINGESTION_RUNTIME', 'checkUDP'] if install else ['check']
         plugins['serverless-pre-function']['functions'].append(
-            document_guard(schema, names, local_key, 'codelist_install.lua'))
+            document_guard(schema, names, local_key, 'codelist_install.lua', second))
 
     # The owner schema adds only these counters. Recipients require them exactly when the bundle has codelists.
     count = {**COUNTER, 'minimum': 0}
@@ -148,23 +180,33 @@ def bind_ordinary(templates, schema, local_key):
         body['properties']['pendingSummary'] = closed(codes=count, occurrences=count)
 
     plugins = templates['row-model-lot-preflight']['plugins']
-    plugins['request-validation']['body_schema']['properties']['extensions'] = EXTENSIONS
+    plugins['request-validation']['body_schema']['properties']['extensions'] = extensions
     plugins['serverless-pre-function']['functions'].append(
-        document_guard(schema, ['preflight'], local_key, 'codelist_preflight.lua'))
+        document_guard(schema, ['preflight'], local_key, 'codelist_preflight.lua', second))
 
 
-def exchange_routes(installation, resources, *, local_key):
+def exchange_routes(installation, resources, *, local_key, dual=False):
     from tools.release_family_row_model import workload_bindings
     contract, schema = load_exchange()
+    newer, second = load_exchange(PACKAGE_V2, MANIFEST_V2) if dual else (None, None)
+    if dual:
+        def transport(matrix):
+            return {key: {k: v for k, v in spec.items() if k not in ('requestBytes', 'responseBytes', 'request')}
+                    for key, spec in matrix['routes'].items()}
+        if transport(contract) != transport(newer):
+            raise ValueError('incompatible exchange transport')
     grouped = {}
     for case, spec in contract['routes'].items():
         grouped.setdefault((spec['method'], spec['path']), {})[case] = spec
     fetch, = fetch_resources(installation)
     templates = {row['id']: row['body'] for row in resources}
-    bind_ordinary(templates, schema, local_key)
+    bind_ordinary(templates, schema, local_key, second)
     workload = workload_bindings(installation, True, True)
-    source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True) for name in (
+    source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=dual) for name in (
         'delegation.lua', 'source_api_json.lua', 'codelist_schema.lua', 'codelist_exchange.lua'))
+    if dual:
+        source = source.replace('__SELECT_PROFILE__', 'local graphs = defs')
+        source = source.replace('__VERIFY_V2__', lua_source('codelist_verify_v2.lua'))
     for (method, path), variants in grouped.items():
         name, first = next(iter(variants.items()))
         route_id = 'codelist-' + name.lower().replace('_', '-')
@@ -189,24 +231,42 @@ def exchange_routes(installation, resources, *, local_key):
             # OIDC requires ALL listed scopes. Lua checks the single scope of the selected variant.
             del oidc['required_scopes']
         rules = []
-        for v in variants.values():
-            if any(v[k] != first[k] for k in ('to', 'requestBytes', 'success', 'pending', 'idempotencyKey')):
-                raise ValueError('ambiguous exchange route')
-            row = dict(caller=ROLES[v['from']], scope=v['scope'], request=v['request'] or '',
-                       response=v['response'] or '', limit=v['responseBytes'])
-            if row not in rules:
-                rules.append(row)
-        names = [r[k] for r in rules for k in ('request', 'response')]
+        versions = [variants]
+        if dual:
+            labels.update({'ouf-contract-sha256': MANIFEST_V2, 'ouf-contract-v1-sha256': MANIFEST,
+                           'ouf-mediation': newer['contract']})
+            versions.append({key: newer['routes'][key] for key in variants})
+        for version, group in enumerate(versions, 1):
+            for v in group.values():
+                if any(v[k] != first[k] for k in ('to', 'path', 'method', 'success', 'pending', 'idempotencyKey')):
+                    raise ValueError('ambiguous exchange route')
+                row = dict(caller=ROLES[v['from']], scope=v['scope'], request=v['request'] or '',
+                           response=v['response'] or '', limit=v['responseBytes'])
+                if dual:
+                    row.update(version=version, requestLimit=v['requestBytes'])
+                if row not in rules:
+                    rules.append(row)
         policy = dict(rules=rules, pending=first['pending'], keyed=first['idempotencyKey'] == 'H(body)',
                       native=first['to'] == 'SOURCE', abstention=first.get('abstention'),
                       transient=contract['transient'], permanent=contract['permanent'])
-        body = source.replace('__POLICY__', literal(policy)).replace(
-            '__DEFS__', literal(definitions(schema, names + [first.get('abstention')], local_key)))
+
+        def graph(defs, rows):
+            names = [r[k] for r in rows for k in ('request', 'response')]
+            return definitions(defs, names + [first.get('abstention')], local_key)
+
+        if dual:
+            policy.update(transient=newer['transient'], permanent=newer['permanent'])
+            graphs = [graph(defs, [r for r in rules if r['version'] == i])
+                      for i, defs in enumerate((schema, second), 1)]
+            labels['ouf-owner-response-limit'] = str(max(r['limit'] for r in rules))
+        else:
+            graphs = graph(schema, rules)
+        body = source.replace('__POLICY__', literal(policy)).replace('__DEFS__', literal(graphs))
         plugins['serverless-post-function']['functions'] = ['return function(conf, ctx)\n'
             "local route = ctx.matched_route.value\n"
             "local labels = route.labels\n"
             "local DELEGATION_KEY_ENV = labels['ouf-delegation-key-env']\n" + body + '\nend']
-        plugins['client-control']['max_body_size'] = first['requestBytes']
+        plugins['client-control']['max_body_size'] = max(v['requestBytes'] for g in versions for v in g.values())
         quota = plugins['limit-count']
         quota['_meta']['priority'] = -1999
         quota.pop('rejected_msg', None)

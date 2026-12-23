@@ -69,6 +69,13 @@ local function selectors()
 end
 local raw, a, capture = '', nil, {}
 local limit = route.plugins['client-control'].max_body_size
+-- BEGIN CODELIST_V2
+-- The v1 catalogue POST has no entity. Never treat a failed body read as legacy.
+if limit > 0 and policy.rules[1].request == '' then
+    ngx.req.read_body()
+    if not ngx.req.get_body_file() and #(ngx.req.get_body_data() or '') == 0 then limit = 0 end
+end
+-- END CODELIST_V2
 if not get and target ~= route.uri then return reply(400) end
 if limit == 0 then
     ngx.req.read_body()
@@ -83,14 +90,33 @@ else
     a = document(raw,capture)
 end
 local rules, allowed = {}, nil
+-- BEGIN CODELIST_V2
+local too_large, ceiling = false, 0
+-- END CODELIST_V2
 for _,r in ipairs(policy.rules) do
     if role == r.caller and scope == r.scope then allowed = true end
+-- BEGIN CODELIST_V2
+    defs = graphs[r.version]
+    if role == r.caller and scope == r.scope and ((r.request == '' and limit == 0)
+        or r.request ~= '' and a and matches(defs[r.request],a)) then
+        if #raw > r.requestLimit then too_large = true
+        else
+            rules[#rules+1] = r
+            ceiling = math.max(ceiling,r.limit)
+        end
+    end
+--[[ LEGACY
     if role == r.caller and scope == r.scope and (r.request == '' or a and matches(defs[r.request],a)) then
         rules[#rules+1] = r
     end
+--]]
+-- END CODELIST_V2
 end
 -- The technical pins of a table and of an API share the short selector. The answer tells them apart.
 local rule = rules[1]
+-- BEGIN CODELIST_V2
+if not rule and too_large then return reply(413) end
+-- END CODELIST_V2
 if not rule then return reply(allowed and 400 or 403) end
 local kind = rule.request
 local send = {Accept='application/json'}
@@ -147,6 +173,9 @@ end
 if role == 'mcp' and not delegate() then return reply(403) end
 
 local subject = a and (a.request or a.context or a.evidence or a.scope or a)
+-- BEGIN CODELIST_V2
+if kind == 'verify' and rule.version == 2 then subject = a.evidence.context end
+-- END CODELIST_V2
 -- One tenant, source and generation across request and answer. Current grants belong to the recipient.
 local source, generation = claims and claims.source_id, nil
 local function bound(x)
@@ -173,7 +202,12 @@ if claims and claims.source_id == nil then
     if owner then send['X-OUF-Source-Binding'] = 'OWNER' end
 end
 if kind == 'verify' or kind == 'chunk' or kind == 'finalize' then
+-- BEGIN CODELIST_V2
+    if a.sourceId ~= subject.sourceId or rule.version == 1 and a.proposal.field ~= subject.field
+--[[ LEGACY
     if a.sourceId ~= subject.sourceId or a.proposal.field ~= subject.field
+--]]
+-- END CODELIST_V2
         or a.practiceRef and (a.practiceRef ~= subject.practiceRef or a.analysisId ~= subject.analysisId
             or subject.basis ~= 'CSV_FILE')
         or a.pageHash and (a.pageHash ~= hash(a,'pageHash') or a.offset+#a.observations > a.observationCount)
@@ -200,11 +234,46 @@ local function same_fields(left,right,keys)
 end
 local function counts(s)
     for _,c in ipairs({s.rows,s.distinct}) do
+-- BEGIN CODELIST_V2
+        if c.ambiguous+(c.conflicting or 0)+(c.outOfPeriod or 0) > c.unmatched then return false end
+-- END CODELIST_V2
         if c.total ~= c.matched+c.unmatched+(c.missing or 0) or c.ambiguous > c.unmatched then return false end
     end
     return true
 end
+-- BEGIN CODELIST_V2
+__VERIFY_V2__
+if rule.version == 2 and a then
+    local intent = a.request or a
+    if intent.proposal and not proposed(intent.proposal) then return reply(400) end
+    if kind == 'project' then
+        for _,proposal in ipairs(a.Arguments.codelistProposals or {}) do
+            if not proposed(proposal) then return reply(400) end
+        end
+    elseif kind == 'propose' then
+        for _,leaf in ipairs(a.Arguments.basis.plan.leaves) do
+            if leaf.codelist and not proposed(leaf.codelist) then return reply(400) end
+        end
+    end
+    if kind == 'verify' or kind == 'chunk' then
+        local tuples = {}
+        for _,obs in ipairs((a.evidence or a).observations) do
+            local fields = {}
+            for _,item in ipairs(obs.input) do
+                if fields[item.field] ~= nil then return reply(400) end
+                fields[item.field] = item.original
+            end
+            local key = canonical(fields)
+            if tuples[key] then return reply(400) end
+            tuples[key] = true
+        end
+    end
+end
+-- END CODELIST_V2
 local function verified(b)
+-- BEGIN CODELIST_V2
+    if rule.version == 2 then return verified_v2(b) end
+-- END CODELIST_V2
     local s,c,r,d = b.summary,b.candidate,b.receipt,b.descriptor
     if not counts(s) or s.field ~= subject.field or (c ~= nil) ~= (s.status == 'VERIFIED'
         or s.status == 'VERIFIED_PARTIAL') then return false end
@@ -274,11 +343,28 @@ local function response_ok(b,status)
     elseif kind == 'chunk' then return b.pageHash == a.pageHash and b.nextOffset == a.offset+#a.observations
     elseif kind == 'manifestRequest' then
         local n = 0
+-- BEGIN CODELIST_V2
+        if rule.version == 2 then
+            for i,page in ipairs(b.pages) do
+                if page.number ~= i-1 then return false end
+                n = n+page.conceptCount
+            end
+            return n == b.conceptCount and same_fields(b,a,{'indexRef','indexHash'})
+                and hash(b,'indexHash') == a.indexHash
+        end
+-- END CODELIST_V2
         for i,page in ipairs(b.pages) do
             if page.ordinal ~= i-1 then return false end
             n = n+page.count
         end
         return n == b.conceptCount and same_fields(b,a,{'indexRef','indexHash'})
+-- BEGIN CODELIST_V2
+    elseif kind == 'pageRequest' and rule.version == 2 then
+        return b.number == a.ordinal and b.indexRef == a.indexRef
+    elseif kind == 'artifact' and rule.version == 2 then
+        return same_fields(a,b,{'kind','digest'}) and hash(b.content) == a.digest
+            and (a.kind == 'localMap' or same_fields(b.content.context or b.content,a,{'tenant','sourceId','generation'}))
+-- END CODELIST_V2
     elseif kind == 'artifact' then
         return same_fields(a,b,{'kind','digest'}) and hash(b.content) == a.digest
             and (a.kind == 'localMap' or same_fields(b.content,a,{'tenant','sourceId','generation'}))
@@ -287,6 +373,14 @@ local function response_ok(b,status)
             and (b.consumer ~= 'INGESTION_RUNTIME' or b.attestationRef == 'ingestion:'..digest(canonical(a)))
     elseif kind == 'preflight' then return b.preflightHash == hash(a)
     elseif kind == 'firstLot' then
+-- BEGIN CODELIST_V2
+        if rule.version == 2 then
+            for k,v in pairs(b.evidence.context) do
+                if k ~= 'sourceCurrent' and k ~= 'observedDate' and not equal(v,a[k]) then return false end
+            end
+            return b.requestHash == hash(a)
+        end
+-- END CODELIST_V2
         for k,v in pairs(b.evidence) do
             if k ~= 'inputHash' and k ~= 'observations' and not equal(v,a[k]) then return false end
         end
@@ -381,10 +475,22 @@ if head then
 end
 if status ~= 200 and not abstain then return reply(409) end
 local length = h['Content-Length']
+-- BEGIN CODELIST_V2
+local maximum = math.min(ceiling,a and a.MaxResultBytes or ceiling)
+-- A malformed 200 from a v2 service is a wait at the caller, not a drift verdict.
+local invalid_status = abstain and 422 or rule.version == 2 and 502 or 409
+--[[ LEGACY
 local maximum = math.min(rule.limit,a and a.MaxResultBytes or rule.limit)
+--]]
+-- END CODELIST_V2
 if length and positive(length) and tonumber(length) > maximum then return reply(413) end
 if h['Content-Encoding'] or h['Content-Type'] ~= 'application/json' or not response.body_reader
+-- BEGIN CODELIST_V2
+    or length and (not positive(length) or h['Transfer-Encoding']) then return reply(invalid_status) end
+--[[ LEGACY
     or length and (not positive(length) or h['Transfer-Encoding']) then return reply(abstain and 422 or 409) end
+--]]
+-- END CODELIST_V2
 local size, chunks = 0, {}
 while true do
     local chunk, failure = response.body_reader(math.min(16384,maximum+1-size))
@@ -394,16 +500,49 @@ while true do
     if size > maximum then return reply(413) end
     chunks[#chunks+1] = chunk
 end
+-- BEGIN CODELIST_V2
+if length and size ~= tonumber(length) then return reply(504) end
+local malformed, oversized = false, false
+--[[ LEGACY
 if length and size ~= tonumber(length) then return reply(409) end
+--]]
+-- END CODELIST_V2
 local body = table.concat(chunks)
 local ok, valid = pcall(function()
     local b = document(body)
+-- BEGIN CODELIST_V2
+    if not b then malformed = true; return false end
+--[[ LEGACY
     if not b then return false end
+--]]
+-- END CODELIST_V2
+-- BEGIN CODELIST_V2
+    -- Neutral requests (selectors, recovery) may leave both profiles possible.
+    -- Only a complete request/response pair in one graph can be returned.
+    for _,r in ipairs(rules) do
+        defs = graphs[r.version]
+        if matches(defs[abstain and policy.abstention or r.response],b) then
+            rule = r
+            if size > r.limit then oversized = true
+            elseif response_ok(b,status) then return true end
+        end
+    end
+--[[ LEGACY
     if abstain then return matches(defs[policy.abstention],b) and response_ok(b,status) end
     for _,r in ipairs(rules) do
         if matches(defs[r.response],b) then rule = r; return response_ok(b,status) end
     end
+--]]
+-- END CODELIST_V2
     return false
 end)
+-- BEGIN CODELIST_V2
+if not ok or not valid then
+    if oversized then return reply(413) end
+    return reply(malformed and not abstain and 502 or invalid_status)
+end
+--[[ LEGACY
 if not ok or not valid then return reply(abstain and 422 or 409) end
+--]]
+-- END CODELIST_V2
 return reply(status,body)

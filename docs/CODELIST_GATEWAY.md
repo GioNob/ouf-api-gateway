@@ -1,6 +1,87 @@
 # Vocabolari sul Gateway
 
-## Pubblicazione
+## Rilascio a due profili (D-181)
+
+La configurazione predefinita resta invariata. Per ammettere anche v2 impostare
+`OUF_GATEWAY_INCLUDE_CODELIST_V2=true` insieme a `OUF_GATEWAY_INCLUDE_ROW_MODEL_V2=true`
+e `OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE=true`. Solo il testo esatto `true` abilita
+l'opzione in CI. Da CLI aggiungere `--codelist-v2` a
+`--include-row-model-v2 --include-row-model-exchange`. Conservare gli altri flag
+del sito. La firma degli avvii, le prove lettori e le chiavi locali sono scelte indipendenti.
+
+Il generatore controlla i due manifesti e le impronte di tutti i file. Le stesse
+24 coppie metodo/percorso su `gateway.rowModel.exchangeHost` mantengono le
+identità, mTLS, deleghe, scope, corsie e quote. Per ogni scambio il Gateway
+valida richiesta e risposta nello stesso schema. La selezione usa il corpo
+originale, anche quando il contratto compare dentro la proposta, il modello
+o la richiesta nativa. Nessuna intestazione seleziona il profilo.
+
+- Catalogo POST vuoto in v1, solo `extensions` in v2. HEAD mantiene
+  `OUF-Ready-Profile: ouf.codelist.v1`. I selettori GET e alcune buste di
+  recupero sono comuni. In assenza di un discriminante nella richiesta conta
+  la risposta. Il chiamante confronta il profilo con il pin conservato.
+  Cambiare il solo profilo di un PIN su GET o della richiesta di una
+  `localMap` comune può produrre uno scambio v1 interamente valido.
+- In v2 ogni corpo della matrice occupa al massimo 2 MiB UTF-8. Vale anche
+  `MaxResultBytes` se più restrittivo. La rotta condivisa ammette fisicamente
+  il massimo necessario ai due profili. Lua applica i limiti specifici anche
+  durante la lettura della risposta. In v1 restano, fra gli altri, 4 MiB per
+  pagina e 64 MiB per artefatto. Un eccesso dà 413 senza contenuto.
+  Il produttore isola il vocabolario oltre limite con motivo `LIMIT`.
+- Manifesto a −1, pagine v2 da 0 a 65535, v1 fino a 4095. Il Gateway confronta
+  numero e riferimento, somma i conteggi e verifica l'impronta del manifesto.
+  Il lettore verifica ogni pagina rispetto al manifesto e ricostruisce lo snapshot.
+  VERIFY v2 ammette fino a 100.000 osservazioni, 512 per segmento. Il Gateway
+  controlla offset, tupla e impronta del segmento. Semantic riconcilia la sequenza,
+  il contesto, l'impronta complessiva e la proposta. Onboarding controlla lo
+  schema scelto rispetto al pin. La risposta di astensione non pubblica regole.
+- ASSESS, callback, CHECK, INSTALL e rilettura INSTALLED conservano le rotte
+  ordinarie. La guardia controlla lo stesso profilo fino alle due attestazioni
+  INSTALL. Le risposte fuori dalla matrice restano di competenza dei titolari.
+  La decisione del grant non aggiunge `extensions`.
+
+### Quote e recupero
+
+`test_largest_index` costruisce 35.700 concetti sintetici, 139 pagine da 256 e
+una da 116. Con il manifesto sono 141 chiamate per lettore, 282 per Ingestion
+e UDP insieme. Il conteggio osserva le richieste HTTPS simulate in uscita dal
+Lua generato, senza cache e senza ritentativi. I due lettori condividono la chiave
+`codelist-manifest-i`. Le conferme usano `row-model-lot-candidate` e
+`row-model-lot-run`. Con la configurazione di prova di 12 richieste ogni
+60 secondi servono almeno 24 finestre dell'indice per entrambi i lettori.
+Il conteggio non misura la latenza del worker o la concorrenza in produzione.
+
+Il Gateway non conserva un cursore e non ripete le chiamate. Trasmette i codici
+temporanei D-155 e il `Retry-After` valido senza diagnostica del servizio.
+Una risposta v2 malformata dà 502, una lettura troncata con lunghezza discordante
+504. Solo il titolare gestisce attesa, incidente, eventuale riconciliazione e
+nuova autorizzazione. Non ritentare su un'altra rotta o con l'altro profilo.
+
+### Verifica e ritorno alla v1
+
+1. Prima dell'attivazione conservare il bundle v1 approvato con manifesto,
+   `SHA256SUMS`, opzioni, profilo di installazione e identificativo di rilascio.
+   Verificare entrambi i pacchetti con `node verify.mjs` nelle rispettive
+   directory. Eseguire `python -m pytest -q tests/test_codelist_exchange.py tests/test_codelist_dual.py tests/test_codelist_ordinary.py`.
+   Per il banco TLS usare `OUF_APISIX_LIVE_TEST=1` e
+   `tests/test_codelist_exchange_live.py` con l'immagine APISIX già presente.
+2. Per il ritorno fermare la creazione di nuovi pin v2. Completare o sospendere
+   presso i titolari le operazioni v2, preservando prove, cursori e chiavi.
+   Riconciliare gli effetti incerti prima di riprendere. Non convertire pin o
+   ripubblicare richieste v2 come v1.
+3. Disattivare solo `OUF_GATEWAY_INCLUDE_CODELIST_V2` oppure togliere
+   `--codelist-v2`. Ridistribuire il bundle v1 conservato dopo il controllo
+   delle impronte, del client THS e dei certificati attuali. Verificare catalogo
+   vuoto, PIN, VERIFY e indice v1 e il rifiuto della richiesta VERIFY v2.
+   Riabilitare il traffico solo con autorità e generazioni correnti.
+
+Le impronte storiche di `evidence/codelist-exchange-v1.json` si riproducono
+con gli input di `10cd2ca`. La base integrata `501b3c9` differisce sulla sola
+rotta `trusted-human-onboarding-approvals-post` per il client THS configurabile.
+I test verificano separatamente entrambe le basi con le rispettive impronte.
+La ricostruzione storica richiede la cronologia Git e serve solo per il confronto.
+
+## Pubblicazione del solo profilo v1
 
 Il profilo `--include-row-model-v2 --include-row-model-exchange` aggiunge 24 coppie metodo/percorso su `gateway.rowModel.exchangeHost`. I chiamanti usano su questo host i percorsi logici di `contracts/ouf.codelist-exchange.v1/routes.json`. Tenere distinto `gateway.sourceApi.internalHost`, che conserva i protocolli precedenti, INSTALL, conferme di installazione e grant. Non ripiegare sulle rotte precedenti in caso di diniego. Il profilo con exchange disattivato non carica il pacchetto. Le chiavi locali restano subordinate a `--csv-local-key`.
 

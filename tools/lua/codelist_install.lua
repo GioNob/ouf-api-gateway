@@ -7,7 +7,13 @@ local function indexed(leaves)
     if type(leaves) ~= 'table' then return false end
     for _,leaf in pairs(leaves) do
         if type(leaf) == 'table' and type(leaf.codelist) == 'table'
+-- BEGIN CODELIST_V2
+            and (leaf.codelist.contract == 'ouf.codelist.rule.v1' or leaf.codelist.contract == 'ouf.codelist.rule.v2'
+                or leaf.codelist.rule ~= nil) then return true end
+--[[ LEGACY
             and (leaf.codelist.contract == 'ouf.codelist.rule.v1' or leaf.codelist.rule ~= nil) then return true end
+--]]
+-- END CODELIST_V2
     end
     return false
 end

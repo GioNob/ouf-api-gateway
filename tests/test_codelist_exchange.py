@@ -2,6 +2,9 @@
 import hashlib
 import io
 import json
+import subprocess
+import sys
+import zipfile
 from copy import deepcopy
 from pathlib import Path
 from urllib.parse import urlencode
@@ -17,6 +20,17 @@ ROUTES = json.loads((PACKAGE / 'routes.json').read_bytes())['routes']
 CASES = json.loads((PACKAGE / 'vectors.json').read_bytes())
 
 
+# Integration changed only the THS approval guard after the v1 evidence was sealed.
+# Compare the live build against the unmodified integration branch, and separately
+# reproduce both original fingerprints on the exact historical base.
+INTEGRATED = {
+    False: ('93258c4793ce14f652d4bf59ef1e638cee5a0bd349c396e0fb4bfe3a1dae13ae',
+            '80768379edc13f6bfe38dab0e3c09724f30805b75735655d6075e9d181d31052'),
+    True: ('d1c62ffece6ddc81e71209e20801fd1599be5a9e2b43f5a313b3fc35181377d5',
+           '133796934250d115984992c0d035ef5c77416e719a2fc0cc061922c6c9f03680'),
+}
+
+
 def test_release_fingerprints(tmp_path):
     pins = json.loads((ROOT / 'evidence/codelist-exchange-v1.json').read_bytes())
     for enabled in (False, True):
@@ -24,11 +38,39 @@ def test_release_fingerprints(tmp_path):
                     include_row_model=True, include_row_model_v2=True, include_row_model_exchange=enabled)
         raw = (tmp_path / 'bundle.json').read_bytes()
         manifest = json.loads((tmp_path / 'manifest.json').read_bytes())
-        assert {k: manifest[k] for k in ('resourcesSha256', 'bundleSha256', 'retiredSha256')} == (
-            pins['exchange' if enabled else 'disabled'])
+        assert (manifest['resourcesSha256'], manifest['bundleSha256']) == INTEGRATED[enabled]
+        assert manifest['retiredSha256'] == pins['exchange' if enabled else 'disabled']['retiredSha256']
         assert (b'ouf.codelist-exchange.v1' in raw) == enabled
         assert (b'OUF_CODELIST_' in raw) == enabled
         assert (pins['ownerManifest'].encode() in raw) == enabled
+
+
+def test_original_release_fingerprints(tmp_path):
+    """Run today's codelist compiler on the original release inputs, never deploy this fixture."""
+    revision = '10cd2ca145c4741620fbf154a28da0ff32fbcb5a'
+    if subprocess.run(['git', 'cat-file', '-e', revision], cwd=ROOT, capture_output=True).returncode:
+        pytest.skip('original release requires full Git history')
+    archive = subprocess.check_output(['git', 'archive', '--format=zip', revision,
+                                       'tools', 'ops', 'schemas', 'config', 'contracts', 'ouf-config',
+                                       'vendor', 'deploy', 'helm'], cwd=ROOT)
+    with zipfile.ZipFile(io.BytesIO(archive)) as files:
+        files.extractall(tmp_path)
+    for name in ('release_family_codelist.py', 'csv_lua.py', 'apisix_request_schema.py'):
+        (tmp_path / 'tools' / name).write_bytes((ROOT / 'tools' / name).read_bytes())
+    for path in (ROOT / 'tools/lua').glob('codelist*.lua'):
+        (tmp_path / 'tools/lua' / path.name).write_bytes(path.read_bytes())
+    subprocess.run([sys.executable, '-c', """
+from pathlib import Path
+from tools.gateway_release_bundle import generate
+for enabled in (False, True):
+    generate(Path(str(enabled)), '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
+             include_row_model=True, include_row_model_v2=True, include_row_model_exchange=enabled)
+"""], cwd=tmp_path, check=True)
+    pins = json.loads((ROOT / 'evidence/codelist-exchange-v1.json').read_bytes())
+    for enabled in (False, True):
+        manifest = json.loads((tmp_path / str(enabled) / 'manifest.json').read_bytes())
+        assert {k: manifest[k] for k in ('resourcesSha256', 'bundleSha256', 'retiredSha256')} == (
+            pins['exchange' if enabled else 'disabled'])
 
 
 def test_owner_bytes():
@@ -98,11 +140,37 @@ def service_claims(name):
 ABSENT = object()
 
 
+def preserve_nulls(engine):
+    env = engine.lua.globals()
+    # The generic harness drops null object members. Use a distinct cjson.null here.
+    cj = engine.modules[b'cjson.safe']
+    null = cj[b'null'] = engine.lua.table()
+    setmeta = env[b'setmetatable']
+
+    def convert(x):
+        if x is None:
+            return null
+        if isinstance(x, list):
+            return setmeta(engine.lua.table_from([convert(v) for v in x]), cj[b'array_mt'])
+        if isinstance(x, dict):
+            return engine.lua.table_from({k.encode(): convert(v) for k, v in x.items()})
+        return x.encode() if isinstance(x, str) else x
+
+    def decode(data):
+        try:
+            return convert(json.loads(data))
+        except ValueError:
+            return None
+
+    cj[b'decode'] = decode
+    return convert
+
+
 def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, certificate=None, token=None,
            delegated=True, owner_raw=None, registry=None, mtls=True, outage=False, refused=None,
-           pem=(b'gateway', b'private')):
-    q = request or CASES[name]['request']
-    s = response or CASES[name]['response']
+           pem=(b'gateway', b'private'), cases=CASES):
+    q = request or cases[name]['request']
+    s = response or cases[name]['response']
     route = select(routes, q)
     labels = route['labels']
     role = ROLES[ROUTES[name]['from']]
@@ -134,28 +202,8 @@ def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, cer
     ngx[b'print'] = lambda v: setattr(engine, 'response_body', v)
     engine.modules[b'ngx.ssl'] = engine.lua.table_from({
         b'cert_pem_to_der': lambda pem: None if pem == b'malformed' else pem})
-    # The generic harness drops null object members. Use a distinct cjson.null here.
-    cj = engine.modules[b'cjson.safe']
-    null = cj[b'null'] = engine.lua.table()
-    setmeta = env[b'setmetatable']
-
-    def convert(x):
-        if x is None:
-            return null
-        if isinstance(x, list):
-            return setmeta(engine.lua.table_from([convert(v) for v in x]), cj[b'array_mt'])
-        if isinstance(x, dict):
-            return engine.lua.table_from({k.encode(): convert(v) for k, v in x.items()})
-        return x.encode() if isinstance(x, str) else x
-
-    def decode(data):
-        try:
-            return convert(json.loads(data))
-        except ValueError:
-            return None
-
-    cj[b'decode'] = decode
-    native = CASES['FIRST_LOT']['request']['body']
+    convert = preserve_nulls(engine)
+    native = cases['FIRST_LOT']['request']['body']
     ref = digest({k: native[k] for k in ('tenant', 'sourceId', 'collection', 'generation')})
     bindings = {ref: dict(host='native.invalid', port=7443)} if registry is None else registry
     env[b'owner_key'] = gw.OWNER_KEY.encode()
@@ -169,7 +217,7 @@ def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, cer
         return TEST_KEY end""")
     # Synthetic preflight certificate digest is supplied by the TLS fixture.
     openssl = engine.modules[b'resty.openssl.digest']
-    fingerprint = CASES['PREFLIGHT']['request']['body']['gatewayCertificateSha256']
+    fingerprint = cases['PREFLIGHT']['request']['body']['gatewayCertificateSha256']
     openssl[b'new'] = lambda _: engine.lua.table_from({
         b'final': lambda _, data: bytes.fromhex(fingerprint[7:]) if data == b'gateway' else hashlib.sha256(data).digest()})
     calls, connections = [], []
@@ -238,8 +286,8 @@ def test_exchange(routes, name):
             assert signed['bodyHash'] == gw.digest(sent[b'body'] or b'') and signed['capability'] == q['scope']
 
 
-def mutate(name, change):
-    vector = deepcopy(CASES[name])
+def mutate(name, change, *, cases=CASES):
+    vector = deepcopy(cases[name])
     *path, key = change['path'].split('/')[1:]
     node = vector
     for part in path:

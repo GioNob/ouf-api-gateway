@@ -4,6 +4,9 @@ local json = cjson.new()
 json.decode_array_with_array_mt(true)
 json.decode_invalid_numbers(false)
 local defs = json.decode(__DEFS__)
+-- BEGIN CODELIST_V2
+__SELECT_PROFILE__
+-- END CODELIST_V2
 local function array(x) return getmetatable(x) == json.array_mt end
 local function equal(x, y)
     if x == y then return true end
