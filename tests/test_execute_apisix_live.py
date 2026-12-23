@@ -1344,7 +1344,10 @@ def test_real_apisix_oidc_delegation_and_execute():
             assert h['x-ouf-external-role-refs']=='ouf:viewer'
             assert 'authorization' not in h and 'x-ouf-delegation' not in h
             bad=envelope();bad['Identity']['TenantID']='other'
-            cases=[(envelope(),None,proof),(envelope(),token('SERVICE')+'broken',proof),(envelope(),token('SERVICE',aud='wrong'),proof),(envelope(),token('SERVICE',azp='other'),proof),(envelope(),token('SERVICE'),proof[:-2]+'zz'),(bad,token('SERVICE'),proof)]
+            # Changing the last characters may leave the decoded signature unchanged.
+            head,signature=proof.rsplit('.',1)
+            forged=head+'.'+('B' if signature[0]=='A' else 'A')+signature[1:]
+            cases=[(envelope(),None,proof),(envelope(),token('SERVICE')+'broken',proof),(envelope(),token('SERVICE',aud='wrong'),proof),(envelope(),token('SERVICE',azp='other'),proof),(envelope(),token('SERVICE'),forged),(bad,token('SERVICE'),proof)]
             for body,bearer,p in cases:
                 code,raw=post(path,body,bearer,p);assert code in (400,401,403),(code,raw)
             assert len(calls)==1
