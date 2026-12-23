@@ -33,6 +33,7 @@ from tools.materialize_semantic_proposals import add_to_existing as semantic_pro
 from tools.materialize_source_revision import materialize as revision_prepare
 from tools.materialize_resolution_ths import UDP, materialize as resolution
 from tools.materialize_semantic_human_runtime import materialize
+from tools.release_family_codelist_doubts import resources as codelist_doubt_resources
 from tools.release_family_ths_owner_api import owner_routes, recovery_resources
 from tools.release_family_source_api import conversation_resources, extend_revision_prepare, resources as source_api_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
@@ -380,7 +381,9 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
              include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
              include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False,
              csv_reader_proofs=False, csv_reader_drain=False, publishedData=False, codelist_v2=False,
-             codelist_v3=False, column_meaning=False, csv_meaning_review=False):
+             codelist_v3=False, column_meaning=False, csv_meaning_review=False, codelist_doubts=False):
+    if type(codelist_doubts) is not bool:
+        raise ValueError('codelist_doubts must be boolean')
     if type(column_meaning) is not bool:
         raise ValueError('column_meaning must be boolean')
     if column_meaning and not include_row_model_v2:
@@ -435,6 +438,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         extend_revision_prepare(resources)
     if include_handoff_outcome_read:
         resources.append(outcome_resource(installation, resources))
+    if codelist_doubts:
+        resources.extend(list(codelist_doubt_resources(resources)))
     if include_row_model_v2:
         protect_source_binding(resources)
     resources = ordered_resources(resources)
@@ -503,6 +508,8 @@ def main():
                         help='requires --include-row-model-v2 (private controls, codelists, file and RAW bindings)')
     parser.add_argument('--csv-local-key', action='store_true',
                         help='allow technical keys on CSV v2 routes (requires --include-row-model-v2)')
+    parser.add_argument('--codelist-doubts', action='store_true',
+                        help='include the THS page of the codelist doubts and the counts for MCP')
     readers = parser.add_mutually_exclusive_group()
     readers.add_argument('--csv-reader-proofs', action='store_true', help='allow typed CSV create and assess')
     readers.add_argument('--csv-reader-drain', action='store_true', help='retain typed assess without new typed creates')
@@ -544,7 +551,7 @@ def main():
              column_meaning=args.column_meaning, csv_meaning_review=args.csv_meaning_review,
              codelist_v2=args.codelist_v2, codelist_v3=args.codelist_v3,
              csv_reader_proofs=args.csv_reader_proofs, csv_reader_drain=args.csv_reader_drain,
-             publishedData=args.publishedData)
+             publishedData=args.publishedData, codelist_doubts=args.codelist_doubts)
 
 
 if __name__ == '__main__':

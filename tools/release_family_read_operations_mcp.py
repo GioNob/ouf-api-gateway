@@ -128,6 +128,12 @@ def mediation(cap, owner, path, scope, *, csv=False):
     else:
         profile = 'status-execute-v1'
         source = (LUA / 'execute_status.lua').read_text()
+    key = owner_key and ('RECEIPT_KEY_ENV' if cap in PRODUCERS else 'OWNER_KEY_ENV')
+    return profile, owner_key, bind(constants, key, source)
+
+
+def bind(constants, key, source):
+    """One access function with the installation labels and the constants of its route."""
     lines = ['return function(conf, ctx)', 'local route = ctx.matched_route.value',
              'local labels = route.labels',
              "local issuers = route.plugins['openid-connect'].claim_validator.issuer.valid_issuers",
@@ -135,13 +141,12 @@ def mediation(cap, owner, path, scope, *, csv=False):
              "local DELEGATION_KEY_ENV = labels['ouf-delegation-key-env']",
              "local AUDIENCE = labels['ouf-audience']", "local MCP_WORKLOAD = labels['ouf-mcp-workload']",
              'if not ISSUER or not AUDIENCE or not MCP_WORKLOAD or not DELEGATION_KEY_ENV then return ngx.exit(503) end']
-    if owner_key:
-        key = 'RECEIPT_KEY_ENV' if cap in PRODUCERS else 'OWNER_KEY_ENV'
+    if key:
         lines += [f"local {key} = labels['ouf-owner-key-env']",
                   f'if not {key} or {key} == DELEGATION_KEY_ENV then return ngx.exit(503) end']
-    lines.extend(f'local {key} = {json.dumps(value)}' for key, value in constants.items())
+    lines.extend(f'local {name} = {json.dumps(value)}' for name, value in constants.items())
     lines.extend([(LUA / 'delegation.lua').read_text(), source, 'end'])
-    return profile, owner_key, '\n'.join(lines)
+    return '\n'.join(lines)
 
 
 def materialize(runtime, generic, route_resource, installation, *, csv=False):

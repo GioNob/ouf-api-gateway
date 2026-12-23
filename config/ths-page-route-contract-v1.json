@@ -60,6 +60,13 @@
       "stylesheets": ["review.css"],
       "api": {"GET": ["api/rows"]}
     },
+    "codelist-doubts": {
+      "html": "codelist-doubts.html",
+      "page": "/trusted-human/codelist-doubts/",
+      "scripts": ["review.js"],
+      "stylesheets": ["review.css"],
+      "api": {"GET": ["api/page"], "POST": ["api/approve"]}
+    },
     "resolution": {
       "html": "resolution.html",
       "page": "/trusted-human/resolution/",

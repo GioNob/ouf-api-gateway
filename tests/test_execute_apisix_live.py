@@ -54,12 +54,16 @@ from tools.release_family_source_api import (
     NOTICE_READ_CAPABILITY, NOTICE_READ_ID, NOTICE_READ_OWNER_PATH, NOTICE_READ_PATH, REVISION_ID, dispatch_declarations,
     upstream_tls_configuration,
 )
-from tools.gateway_release_bundle import generate
+from tools.gateway_release_bundle import generate, release_resources
 from tools.materialize_onboarding_review import RECOVERY_PAGE_ID, RUN_ROUTES
 from tools.mcp_dispatch_contract import INVALID_TOOL_ARGUMENTS, PICKER_ROUTES, bound_capability, capability_contracts, picker_contract
 from tools import source_api_adapter as source_api
+from tools.release_family_codelist_doubts import (
+    COUNT_ID as DOUBTS_COUNT_ID, OWNER as DOUBTS_OWNER, PAGE as DOUBTS_PAGE, resources as codelist_doubt_resources,
+)
 
 
+DOUBT_IDS = {item['id'] for item in codelist_doubt_resources(release_resources())}
 R2B_GET = '/api/semantic/v1/references:resolve'
 R2B_CASES = {
     '/api/internal/v1/lake/objects': ('POST', 'datalake.write'),
@@ -88,8 +92,32 @@ def source_bundle_options(bundle, *, conversation, schema_change):
                 include_row_model_exchange='row-model-udp-onboarding-withdrawals' in routes,
                 csv_meaning_review=v2 and 'meaningOffers' in json.dumps(routes['row-model-propose']),
                 column_meaning='ouf-schema-semantic-search-batch-v2' in routes['mcp-semantic-search-batch']['labels'],
-                publishedData='ths-published-data-read' in routes,
+                publishedData='ths-published-data-read' in routes, codelist_doubts=DOUBTS_COUNT_ID in routes,
                 csv_local_key='"LOCAL_KEY"' in json.dumps(assess))
+
+
+def check_doubts_http(request, token):
+    """The values need the person's own bearer and both scopes to decide. The page receives neither identity header."""
+    contract, list_id = 'ouf.codelist-doubts.v1', str(uuid4())
+    read = dict(contract=contract, listId=list_id, page=1)
+    approve = dict(read, commandKey=str(uuid4()), choices=[dict(doubtId=str(uuid4()), iri=None)] * 50)
+    scopes = 'codelist.doubt.read codelist.doubt.decide'
+    forged = {'X-OUF-Principal-ID': 'forged'}
+    for operation, body in (('read', read), ('approve', approve)):
+        path = DOUBTS_OWNER + operation
+        status, raw = request('POST', path, body, token(scope=scopes), extra_headers=forged)
+        assert status == 200, (operation, status)
+        reply = json.loads(raw)
+        assert json.loads(reply['wire']) == body and 'authorization' in reply['headers']
+        assert 'x-ouf-principal-id' not in reply['headers']
+        assert request('POST', path, body)[0] == 401
+        assert request('POST', path, body, token('SERVICE', scope=scopes))[0] == 403
+        assert request('POST', path, body, token(scope='mcp.connect codelist.doubt.count'))[0] == 403
+        assert request('POST', path, dict(body, all=True), token(scope=scopes))[0] == 400
+    assert request('POST', DOUBTS_OWNER + 'approve', approve, token(scope='codelist.doubt.read'))[0] == 403
+    status, raw = request('POST', DOUBTS_PAGE + 'api/approve', approve, token(scope=scopes), extra_headers=forged)
+    assert status == 200 and not {'authorization', 'x-ouf-principal-id'} & json.loads(raw)['headers'].keys()
+    assert request('POST', DOUBTS_PAGE + 'api/page', {}, token(scope=scopes))[0] == 404
 
 
 def check_batch_start_http(request, token, installation, key, *, contract=INSTALLATION_V2,
@@ -799,7 +827,10 @@ def test_real_apisix_oidc_delegation_and_execute():
                 self.reply({'headers': {k.lower():v for k,v in self.headers.items()}, 'body': json.loads(body)})
             elif self.path in ('/api/internal/v1/ingestion/operations/status', '/api/internal/v1/ingestion/operations/history',
                                '/api/internal/v1/ingestion/operations/incidents/explain', '/api/udp/v1/objects/related-search',
-                               '/api/internal/v1/ingestion/operations/acquisition', '/api/udp/v1/operations/acquisition'):
+                               '/api/internal/v1/ingestion/operations/acquisition', '/api/udp/v1/operations/acquisition',
+                               '/api/udp/v1/operations/codelist-doubts'):
+                self.reply({'headers': {k.lower(): v for k, v in self.headers.items()}, 'wire': body.decode()})
+            elif self.path.startswith((DOUBTS_OWNER, DOUBTS_PAGE)):
                 self.reply({'headers': {k.lower(): v for k, v in self.headers.items()}, 'wire': body.decode()})
             elif self.path.startswith('/api/internal/v1/authorization/permissions/'):
                 self.reply({'receipt':self.headers.get('X-OUF-Authorization-Receipt'),'body':body.decode(),'authorization':self.headers.get('Authorization')})
@@ -942,7 +973,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             columns = columns or review
             generate(bundle_path, commit, workflow, run_id, include_analysis_batch_start=columns,
                      csv_meaning_review=review,
-                     include_row_model=columns, include_row_model_v2=columns, column_meaning=columns)
+                     include_row_model=columns, include_row_model_v2=columns, column_meaning=columns,
+                     codelist_doubts=os.environ.get('OUF_GATEWAY_CODELIST_DOUBTS_TEST') == '1')
         base_profile = ci_profile(installation, server.server_port)
         profile = {**base_profile, **source_api_profile(server.server_port), **RATE_PROFILE}
         bundle = json.loads((bundle_path / 'bundle.json').read_bytes())
@@ -1011,7 +1043,8 @@ def test_real_apisix_oidc_delegation_and_execute():
                 previous = [r for r in previous if r['id'] not in v4_updated]
                 original = [r for r in original if r['id'] not in v4_updated]
             assert previous == original
-        reads = [r for r in release if r['id'] in READ_OPERATIONS_IDS]
+        doubts = [r for r in release if r['id'] in DOUBT_IDS]
+        reads = [r for r in release if r['id'] in READ_OPERATIONS_IDS or r['id'] == DOUBTS_COUNT_ID]
         if udp_port:
             next(r for r in reads if r['id'] == 'execute-urban-object-search')['upstream']['nodes'][0]['port'] = udp_port
         if owner_port:
@@ -1021,7 +1054,8 @@ def test_real_apisix_oidc_delegation_and_execute():
         doc['routes'] = [r for r in doc['routes'] if r.get('uri') not in read_uris]
         optional_ids = [r['id'] for r in release if r['id'] in THS_LINK_DISPATCH_CASES]
         assert [route['id'] for route in release] == sorted(RELEASE_ROUTE_IDS + row_ids + optional_ids
-                                                          + [r['id'] for r in conversation] + [HANDOFF_OUTCOME_ID])
+                                                          + [r['id'] for r in conversation] + [HANDOFF_OUTCOME_ID]
+                                                          + [r['id'] for r in doubts])
         wave2_dispatch = wave2_dispatch_cases(release)
         legacy_metadata, = (r for r in doc['routes'] if r.get('uri') == '/.well-known/oauth-protected-resource')
         doc['routes'] = [r for r in doc['routes'] if r['id'] not in ONBOARDING_IDS and r['id'] not in PUBLIC_IDS]
@@ -1034,6 +1068,7 @@ def test_real_apisix_oidc_delegation_and_execute():
                                  or route['id'] in access_routes
                                  or route['id'] in R2B_ROUTE_IDS or route['id'] in ONBOARDING_IDS
                                  or route['id'] == HANDOFF_OUTCOME_ID or route['id'] in conversation_ids
+                                 or route['id'] in DOUBT_IDS
                                  or route['id'] in PUBLIC_IDS or route['id'] in THS_OWNER_IDS + THS_RECOVERY_IDS)
         wrong_name = copy.deepcopy(fetch)
         wrong_name.update(id='source-api-fetch-tls-negative', host='wrong-adapter-name.invalid')
@@ -1406,6 +1441,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             assert json.loads(raw)['roles']=='ouf:viewer'
             from tests.test_release_family_read_operations_mcp import check_read_owner_http
             check_read_owner_http(reads, post, token, dispatch_body)
+            if doubts:
+                check_doubts_http(request, token)
             path='/internal/capabilities/v1/execute'
             code,raw=post(path,envelope(),token('SERVICE'),proof)
             assert code==200,(code,raw)

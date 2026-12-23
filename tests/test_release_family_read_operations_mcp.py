@@ -378,7 +378,11 @@ def check_read_owner_http(reads, post, token, dispatch_body):
         ('execute-urban-acquisition-read', 'lineage.object.read lineage.property.read urban.object.read',
          {'sourceId': 'source-a', 'runId': UUID, 'afterHandoffId': 'next'}, 'x-ouf-udp-acquisition-receipt',
          'ouf-udp-acquisition-owner-v1.', '34'),
+        ('mcp-codelist-doubts-count', 'codelist.doubt.count', {'view': 'NOTICE'}, 'x-ouf-udp-codelist-doubts-receipt',
+         'ouf-udp-codelist-doubts-owner-v1.', '34'),
     ]:
+        if key not in by_id and key == 'mcp-codelist-doubts-count':
+            continue  # Absent while its switch is off.
         route = by_id[key]
         code, raw = post('/mcp', {}, token(scope='mcp.connect ' + scopes))
         assert code == 200
@@ -399,6 +403,11 @@ def check_read_owner_http(reads, post, token, dispatch_body):
         assert receipt['bodyHash'] == hashlib.sha256(response['wire'].encode()).hexdigest()
         assert receipt['path'] == route['plugins']['proxy-rewrite']['uri']
         assert receipt['capability'] == body['CapabilityID']
+        if key == 'mcp-codelist-doubts-count':
+            assert receipt['purpose'] == 'udp-codelist-doubts-owner' and receipt['scope'].split() == ['mcp.connect', scopes]
+            code, raw = post('/mcp', {}, token(scope='mcp.connect'))
+            assert code == 200
+            assert post(route['uri'], body, token('SERVICE'), json.loads(raw)['proof'])[0] == 403
         if key in ('mcp-related-search', 'mcp-operations-explain'):
             # GW-60m-b-03. The owner contract is independent of the generated proxy rewrite.
             assert receipt['method'] == 'POST' and receipt['v'] == 1

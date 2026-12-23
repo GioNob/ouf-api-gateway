@@ -48,6 +48,11 @@ def verify_dispatch_arguments(resources, *, column_meaning=False, csv_reader_pro
             if schema['properties']['Arguments'] != expected:
                 raise ValueError(f'{route_id}: Arguments differ from its source API contract')
             continue
+        if route_id == 'mcp-codelist-doubts-count':
+            from tools import release_family_codelist_doubts as doubts
+            if capability != doubts.COUNT or schema['properties']['Arguments'] != doubts.count_arguments():
+                raise ValueError(f'{route_id}: Arguments differ from the codelist doubts contract')
+            continue
         if route_id in ONBOARDING_DISPATCH and capability != ONBOARDING_DISPATCH[route_id]:
             raise ValueError(f'{route_id}: unexpected Onboarding dispatch capability')
         if route_id in ROUTES:
