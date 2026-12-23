@@ -45,7 +45,13 @@ local function verified_v2(b)
         for _,obs in ipairs(a.evidence.observations) do rows = rows+obs.frequency end
         if rows ~= s.rows.total or #a.evidence.observations ~= s.distinct.total then return false end
     elseif a.observationCount ~= s.distinct.total then return false end
+-- BEGIN CODELIST_V3
+    local positive = rule.version == 3 and 'positive' or 'matched'
+    if not c and (s.rows[positive] ~= 0 or s.distinct[positive] ~= 0) then return false end
+--[[ LEGACY
     if not c and (s.rows.matched ~= 0 or s.distinct.matched ~= 0) then return false end
+--]]
+-- END CODELIST_V3
     if not r then return not c end
     if r.evidenceHash ~= (a.evidenceHash or hash(a.evidence))
         or not same_fields(s,r,{'field','rows','distinct'}) then return false end

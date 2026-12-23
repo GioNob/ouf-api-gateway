@@ -32,7 +32,8 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from tests import test_execute_delegation as lua
 from tests import test_row_model_gateway as gw
 from tests.test_codelist_exchange import CASES, ROLES, ROUTES, digest, select, service_claims, wire
-from tests.test_codelist_dual import CASES as V2, dual
+from tests.test_codelist_dual import CASES as V2
+from tests.test_codelist_triple import CASES as V3, triple
 from tools.release_family_source_api import upstream_tls_configuration
 
 IMAGE = 'apache/apisix:3.18.0-debian'
@@ -176,7 +177,7 @@ class Bench:
         base = f'http://issuer.exchange.invalid:{self.issuer.server_port}'
         self.routes = deepcopy({k: r for k, r in routes.items() if r.get('host') == 'exchange.invalid'
                                 and r['labels'].get('ouf-mediation') in
-                                ('ouf.codelist-exchange.v1', 'ouf.codelist-exchange.v2')})
+                                ('ouf.codelist-exchange.v1', 'ouf.codelist-exchange.v2', 'ouf.codelist-exchange.v3')})
         self.keys = {}
         for route in self.routes.values():
             if 'ouf-owner-key-env' in route['labels']:
@@ -228,7 +229,7 @@ class Bench:
         name = 'ouf-codelist-live-' + uuid4().hex[:12]
         # Key material reaches Docker through the environment, never on the command line.
         bindings = {}
-        for matrix in (CASES, V2):
+        for matrix in (CASES, V2, V3):
             native = matrix['SNAPSHOT']['request']['body']['request']
             binding = digest({k: native[k] for k in ('tenant', 'sourceId', 'collection', 'generation')})
             bindings[binding] = dict(host=SERVICE, port=self.service.server_port)
@@ -312,8 +313,8 @@ class Bench:
 
 
 @pytest.fixture(scope='module')
-def bench(tmp_path_factory, dual):
-    bench = Bench(tmp_path_factory.mktemp('tls'), dual)
+def bench(tmp_path_factory, triple):
+    bench = Bench(tmp_path_factory.mktemp('tls'), triple)
     yield bench
     bench.close()
 
@@ -331,7 +332,7 @@ def test_exchange_through_apisix(bench):
                         raise ConnectionError('closed')
         assert not service.calls
 
-        for cases, name, v in ((m, k, v) for m in (CASES, V2) for k, v in m.items()):
+        for cases, name, v in ((m, k, v) for m in (CASES, V2, V3) for k, v in m.items()):
             if name == 'PREFLIGHT':
                 continue  # below, with the fingerprint of this bench
             status, body, calls = bench.exchange(name, cases=cases)
@@ -353,13 +354,19 @@ def test_exchange_through_apisix(bench):
         assert (status, body, len(calls)) == (200, wire(answer), 1)
         assert calls[0]['headers']['X-OUF-Source-Binding'] == 'OWNER'
         assert bench.exchange('PREFLIGHT')[::2] == (409, [])
-        pre = dict(V2['PREFLIGHT']['request']['body'], gatewayCertificateSha256=pre['gatewayCertificateSha256'])
-        answer = dict(preflightHash=digest(pre))
-        status, body, calls = bench.exchange('PREFLIGHT', cases=V2, body=pre, answer=answer)
-        assert (status, body, len(calls)) == (200, wire(answer), 1)
-        assert bench.exchange('VERIFY', cases=V2, answer=CASES['VERIFY']['response']['body'])[:2] == (502, b'')
-        assert bench.exchange('PAGE_I', cases=V2, body=dict(V2['PAGE_I']['request']['body'], ordinal=65536)) == (
-            400, b'', [])
+        for cases in (V2, V3):
+            pre = dict(cases['PREFLIGHT']['request']['body'], gatewayCertificateSha256=pre['gatewayCertificateSha256'])
+            answer = dict(preflightHash=digest(pre))
+            status, body, calls = bench.exchange('PREFLIGHT', cases=cases, body=pre, answer=answer)
+            assert (status, body, len(calls)) == (200, wire(answer), 1)
+            assert bench.exchange('VERIFY', cases=cases, answer=CASES['VERIFY']['response']['body'])[:2] == (502, b'')
+            assert bench.exchange('PAGE_I', cases=cases, body=dict(cases['PAGE_I']['request']['body'], ordinal=65536)) == (
+                400, b'', [])
+
+        summary = deepcopy(V3['SUMMARY']['response']['body'])
+        summary['codelistSummaries'][0]['rows']['doubt'] += 1
+        assert bench.exchange('SUMMARY', cases=V3, answer=summary)[:2] == (502, b'')
+        assert bench.exchange('VERIFY', cases=V3, answer=V2['VERIFY']['response']['body'])[:2] == (502, b'')
 
         # Repairable certificates wait. Only another identity is refused. None receives the request.
         refused = {

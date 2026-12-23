@@ -1,5 +1,55 @@
 # Vocabolari sul Gateway
 
+## Rilascio a tre profili (D-185)
+
+V3 è spento per impostazione predefinita. Con row-model v2 ed exchange attivi,
+aggiungere `--codelist-v3` oppure impostare `OUF_GATEWAY_INCLUDE_CODELIST_V3=true`
+in CI. Il valore esatto `true` abilita tutti e tre i profili sulle stesse 24
+coppie metodo/percorso. Il flag v2 può restare impostato. Il generatore
+verifica i tre pacchetti e fissa il manifesto v3 a
+`8db8548ee2153ec91cd0c587a4a86ab81def69179b96fbfe8a07f791e6d5a744`.
+
+Ogni scambio deve essere valido per intero in un solo profilo. La scelta avviene
+sui corpi, incluse le attestazioni INSTALL. Il chiamante conserva il profilo
+della pratica. I selettori GET, le mappe locali e la forma dell'evidenza v2/v3
+non identificano da soli il profilo. Per questi vettori il test conferma sia il
+rifiuto nello schema v3 isolato sia la validità della coppia completa nel rilascio
+precedente. Nella ricerca di classi e proprietà, il pin CSV senza ambito può
+restituire le prove lettori con le colonne tipizzate e i relativi vincoli.
+Con ambito le prove restano obbligatorie.
+
+V3 conserva limiti, quote, credenziali, corsie e gestione degli errori v2.
+Per `rows` e `distinct` il Lua verifica
+`total = positive + negative + doubt + missing`. In ogni classe i distinti
+sono al massimo le righe e i due conteggi si annullano insieme. Solo
+`FIELD_MISSING` alimenta `missing` presso il produttore. Una risposta 200
+malformata produce 502 senza corpo. Il Gateway esegue un solo invio.
+Il titolare applica la ripresa D-155 senza scadenza, conserva la chiave e
+riconcilia gli effetti incerti prima di ritentare.
+
+### Verifica e ritorno al rilascio precedente
+
+1. Salvare bundle, manifesto, `SHA256SUMS`, opzioni e profilo del sito approvati.
+   Eseguire `node contracts/ouf.codelist-exchange.v3/verify.mjs` insieme ai
+   verificatori v1 e v2 e `python -m pytest -q tests/test_codelist_triple.py tests/test_codelist_dual.py`.
+   Il banco PostgreSQL usa una pratica sintetica isolata con `OUF_TEST_READER_DSN`
+   e `OUF_TEST_READER_PRACTICE`. Per APISIX usare il banco TLS descritto sotto.
+2. Sospendere la creazione di pin v3. Completare o sospendere le pratiche v3
+   presso i titolari preservando pin, prove, cursori e chiavi. Riconciliare gli
+   effetti incerti senza convertire le pratiche.
+3. Rimuovere il flag v3 e ripristinare le opzioni precedenti, incluso v2 se attivo.
+   Verificare le impronte del bundle salvato e ridistribuirlo. Provare catalogo,
+   pin, VERIFY e indice nei profili precedenti e il rifiuto di VERIFY v3.
+   Riaprire il traffico con certificati, autorizzazioni e generazioni correnti.
+
+Con gli input di `test_previous_bundles`, le impronte SHA-256 di `bundle.json`
+prima e dopo l'estensione sono le seguenti.
+
+| Rilascio | SHA-256 |
+|---|---|
+| v1 | `133796934250d115984992c0d035ef5c77416e719a2fc0cc061922c6c9f03680` |
+| v1 e v2 | `37ea417a5d073a100403dd92a3dd486bf6a8773b0635c40975013e0dfd7e5302` |
+
 ## Rilascio a due profili (D-181)
 
 La configurazione predefinita resta invariata. Per ammettere anche v2 impostare

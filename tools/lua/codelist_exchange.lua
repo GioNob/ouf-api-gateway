@@ -174,7 +174,12 @@ if role == 'mcp' and not delegate() then return reply(403) end
 
 local subject = a and (a.request or a.context or a.evidence or a.scope or a)
 -- BEGIN CODELIST_V2
+-- BEGIN CODELIST_V3
+if kind == 'verify' and rule.version >= 2 then subject = a.evidence.context end
+--[[ LEGACY
 if kind == 'verify' and rule.version == 2 then subject = a.evidence.context end
+--]]
+-- END CODELIST_V3
 -- END CODELIST_V2
 -- One tenant, source and generation across request and answer. Current grants belong to the recipient.
 local source, generation = claims and claims.source_id, nil
@@ -237,6 +242,30 @@ local invalid_summary = false
 -- END CODELIST_V2
 local function counts(s)
 -- BEGIN CODELIST_V2
+-- BEGIN CODELIST_V3
+    if rule.version == 3 then
+        invalid_summary = true
+        for _,c in ipairs({s.rows,s.distinct}) do
+            if c.total ~= c.positive+c.negative+c.doubt+c.missing then return false end
+        end
+        for key,d in pairs(s.distinct) do
+            local n = s.rows[key]
+            if n < d or (n == 0) ~= (d == 0) then return false end
+        end
+        local c = s.rows
+        local status = c.positive == 0 and 'ABSTAINED'
+            or c.negative+c.doubt > 0 and 'VERIFIED_PARTIAL' or 'VERIFIED'
+        if s.status == 'INCOMPATIBLE' then
+            if c.positive ~= 0 then return false end
+        elseif s.status ~= 'UNVERIFIED' and s.status ~= status then return false end
+        for _,key in ipairs({'route','meaning','explanation'}) do
+            local text = s[key]
+            if text and (text:find('%c') or text:find('\194[\128-\159]')) then return false end
+        end
+        invalid_summary = false
+        return true
+    end
+-- END CODELIST_V3
     if rule.version == 2 then
         invalid_summary = true
         for _,key in ipairs({'route','meaning','explanation'}) do
@@ -264,7 +293,12 @@ local function counts(s)
 end
 -- BEGIN CODELIST_V2
 __VERIFY_V2__
+-- BEGIN CODELIST_V3
+if rule.version >= 2 and a then
+--[[ LEGACY
 if rule.version == 2 and a then
+--]]
+-- END CODELIST_V3
     local intent = a.request or a
     if intent.proposal and not proposed(intent.proposal) then return reply(400) end
     if kind == 'project' then
@@ -284,6 +318,14 @@ if rule.version == 2 and a then
                 if fields[item.field] ~= nil then return reply(400) end
                 fields[item.field] = item.original
             end
+-- BEGIN CODELIST_V3
+            if rule.version == 3 then
+                -- An omitted dependency and an explicit null identify the same tuple.
+                for field,value in pairs(fields) do
+                    if value == json.null then fields[field] = nil end
+                end
+            end
+-- END CODELIST_V3
             local key = canonical(fields)
             if tuples[key] then return reply(400) end
             tuples[key] = true
@@ -293,7 +335,12 @@ end
 -- END CODELIST_V2
 local function verified(b)
 -- BEGIN CODELIST_V2
+-- BEGIN CODELIST_V3
+    if rule.version >= 2 then return verified_v2(b) end
+--[[ LEGACY
     if rule.version == 2 then return verified_v2(b) end
+--]]
+-- END CODELIST_V3
 -- END CODELIST_V2
     local s,c,r,d = b.summary,b.candidate,b.receipt,b.descriptor
     if not counts(s) or s.field ~= subject.field or (c ~= nil) ~= (s.status == 'VERIFIED'
@@ -352,7 +399,12 @@ local function response_ok(b,status)
         if rule.response == 'pinChatWithReaders' then return b.practiceRef == a.practiceRef end
 -- BEGIN CODELIST_V2
         -- A search has no scope yet but may receive the proofs. A scoped request must always receive them.
+-- BEGIN CODELIST_V3
+        if rule.version >= 2 and a.practiceRef == nil and b.readerProofs ~= nil and text(b.practiceRef) then
+--[[ LEGACY
         if rule.version == 2 and a.practiceRef == nil and b.readerProofs ~= nil and text(b.practiceRef) then
+--]]
+-- END CODELIST_V3
             a = setmetatable({practiceRef=b.practiceRef},{__index=a})
         end
 -- END CODELIST_V2
@@ -371,7 +423,12 @@ local function response_ok(b,status)
     elseif kind == 'manifestRequest' then
         local n = 0
 -- BEGIN CODELIST_V2
+-- BEGIN CODELIST_V3
+        if rule.version >= 2 then
+--[[ LEGACY
         if rule.version == 2 then
+--]]
+-- END CODELIST_V3
             for i,page in ipairs(b.pages) do
                 if page.number ~= i-1 then return false end
                 n = n+page.conceptCount
@@ -386,9 +443,22 @@ local function response_ok(b,status)
         end
         return n == b.conceptCount and same_fields(b,a,{'indexRef','indexHash'})
 -- BEGIN CODELIST_V2
+-- BEGIN CODELIST_V3
+    elseif kind == 'pageRequest' and rule.version >= 2 then
+--[[ LEGACY
     elseif kind == 'pageRequest' and rule.version == 2 then
+--]]
+-- END CODELIST_V3
         return b.number == a.ordinal and b.indexRef == a.indexRef
+-- BEGIN CODELIST_V3
+    elseif kind == 'artifact' and rule.version >= 2 then
+--[[ LEGACY
     elseif kind == 'artifact' and rule.version == 2 then
+--]]
+-- END CODELIST_V3
+-- BEGIN CODELIST_V3
+        if rule.version == 3 and a.kind == 'receipt' and not counts(b.content) then return false end
+-- END CODELIST_V3
         return same_fields(a,b,{'kind','digest'}) and hash(b.content) == a.digest
             and (a.kind == 'localMap' or same_fields(b.content.context or b.content,a,{'tenant','sourceId','generation'}))
 -- END CODELIST_V2
@@ -401,7 +471,12 @@ local function response_ok(b,status)
     elseif kind == 'preflight' then return b.preflightHash == hash(a)
     elseif kind == 'firstLot' then
 -- BEGIN CODELIST_V2
+-- BEGIN CODELIST_V3
+        if rule.version >= 2 then
+--[[ LEGACY
         if rule.version == 2 then
+--]]
+-- END CODELIST_V3
             for k,v in pairs(b.evidence.context) do
                 if k ~= 'sourceCurrent' and k ~= 'observedDate' and not equal(v,a[k]) then return false end
             end
@@ -505,10 +580,20 @@ local length = h['Content-Length']
 -- BEGIN CODELIST_V2
 local maximum = math.min(ceiling,a and a.MaxResultBytes or ceiling)
 -- A malformed 200 from a v2 service is a wait at the caller, not a drift verdict.
+-- BEGIN CODELIST_V3
+local invalid_status = abstain and 422 or rule.version >= 2 and 502 or 409
+--[[ LEGACY
 local invalid_status = abstain and 422 or rule.version == 2 and 502 or 409
+--]]
+-- END CODELIST_V3
 local malformed_status = invalid_status
 for _,r in ipairs(rules) do
+-- BEGIN CODELIST_V3
+    if not abstain and r.version >= 2 then malformed_status = 502 end
+--[[ LEGACY
     if not abstain and r.version == 2 then malformed_status = 502 end
+--]]
+-- END CODELIST_V3
 end
 --[[ LEGACY
 local maximum = math.min(rule.limit,a and a.MaxResultBytes or rule.limit)

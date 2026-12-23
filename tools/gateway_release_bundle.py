@@ -373,7 +373,12 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
              include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
              include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
              include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False,
-             csv_reader_proofs=False, csv_reader_drain=False, publishedData=False, codelist_v2=False):
+             csv_reader_proofs=False, csv_reader_drain=False, publishedData=False, codelist_v2=False,
+             codelist_v3=False):
+    if type(codelist_v3) is not bool:
+        raise ValueError('codelist_v3 must be boolean')
+    if codelist_v3 and not include_row_model_exchange:
+        raise ValueError('--codelist-v3 requires --include-row-model-exchange')
     if type(codelist_v2) is not bool:
         raise ValueError('codelist_v2 must be boolean')
     if codelist_v2 and not include_row_model_exchange:
@@ -410,7 +415,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                                                   csv_reader_create=csv_reader_proofs)))
     if include_row_model_exchange:
         from tools.release_family_codelist import exchange_routes
-        resources.extend(list(exchange_routes(installation, resources, local_key=csv_local_key, dual=codelist_v2)))
+        resources.extend(list(exchange_routes(installation, resources, local_key=csv_local_key, dual=codelist_v2, triple=codelist_v3)))
         bind_row_model_raw(installation, resources)
         resources.append(bind_row_model_file(installation, resources))
     if include_schema_change:
@@ -472,6 +477,8 @@ def main():
                         help='publish the private v1/v2 routes and CSV column access (requires iam.thsClientId at the site)')
     parser.add_argument('--check-site-profile', type=Path,
                         help='validate the CSV THS client in the private executor profile before writing the portable bundle')
+    parser.add_argument('--codelist-v3', action='store_true',
+                        help='accept v1, v2 and v3 on the existing private exchange')
     parser.add_argument('--codelist-v2', action='store_true',
                         help='accept either codelist profile on the existing private exchange')
     parser.add_argument('--include-row-model-exchange', action='store_true',
@@ -487,6 +494,8 @@ def main():
         parser.error('CSV reader proofs require --include-row-model-v2')
     if args.csv_local_key and not args.include_row_model_v2:
         parser.error('--csv-local-key requires --include-row-model-v2')
+    if args.codelist_v3 and not args.include_row_model_exchange:
+        parser.error('--codelist-v3 requires --include-row-model-exchange')
     if args.codelist_v2 and not args.include_row_model_exchange:
         parser.error('--codelist-v2 requires --include-row-model-exchange')
     if args.include_row_model_exchange and not args.include_row_model_v2:
@@ -510,7 +519,7 @@ def main():
              analysis_batch_contract=args.analysis_batch_contract,
              include_row_model=args.include_row_model, include_row_model_v2=args.include_row_model_v2,
              include_row_model_exchange=args.include_row_model_exchange, csv_local_key=args.csv_local_key,
-             codelist_v2=args.codelist_v2,
+             codelist_v2=args.codelist_v2, codelist_v3=args.codelist_v3,
              csv_reader_proofs=args.csv_reader_proofs, csv_reader_drain=args.csv_reader_drain,
              publishedData=args.publishedData)
 

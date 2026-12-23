@@ -16,8 +16,9 @@ def _select(name, source, marker, enabled):
 
 
 def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_reader_proofs=False,
-               codelist=False, dual=False):
+               codelist=False, dual=False, triple=False):
     source = (Path(__file__).with_name('lua') / name).read_text(encoding='utf-8')
+    source = _select(name, source, 'CODELIST_V3', triple)
     source = _select(name, source, 'CODELIST_V2', dual)
     source = _select(name, source, 'CODELIST', codelist)
     source = _select(name, source, 'READER_PROOFS', csv_reader_proofs)

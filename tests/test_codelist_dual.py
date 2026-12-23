@@ -1,6 +1,7 @@
 """Run both owner packages on one resolved release."""
 import json
 from copy import deepcopy
+from functools import partial
 
 import pytest
 
@@ -38,11 +39,17 @@ def invoke(routes, name, **kwargs):
 def test_matrix(dual, name):
     old.test_exchange(dual, name)
     old.test_mutations(dual, name)
-    v = CASES[name]
+    check_matrix(dual, name, CASES)
+
+
+def check_matrix(dual, name, cases):
+    call_profile = partial(old.invoke, cases=cases)
+
+    v = cases[name]
     for key in ('response', 'abstention', 'waiting'):
         if key in v:
             answer = v[key]
-            status, body, _, sent, _ = invoke(dual, name, response=answer)
+            status, body, _, sent, _ = call_profile(dual, name, response=answer)
             assert (status, len(sent)) == (answer['status'], 1), (name, key)
             assert body == (old.wire(answer['body']) if answer['body'] is not None else b'')
             q = v['request']
@@ -51,18 +58,25 @@ def test_matrix(dual, name):
 
 @pytest.mark.parametrize('name', CASES)
 def test_rejections(dual, legacy, name):
-    for change in CASES[name]['reject']:
-        v = old.mutate(name, change, cases=CASES)
-        status, body, _, calls, _ = invoke(dual, name, request=v['request'], response=v['response'])
-        if change['set'] == ordinary.PROFILE and (name.startswith('PIN_') or name.endswith('_localMap')):
-            # No request profile for a GET, no response profile for a localMap.
-            # These seven mutations are complete v1 exchanges. Prove that with
-            # the unmodified v1-only release, then check v2 rejection in isolation.
+    check_rejections(dual, legacy, name, CASES)
+
+
+def check_rejections(dual, legacy, name, cases):
+    call_profile = partial(old.invoke, cases=cases)
+
+    for change in cases[name]['reject']:
+        v = old.mutate(name, change, cases=cases)
+        status, body, _, calls, _ = call_profile(dual, name, request=v['request'], response=v['response'])
+        older = change['set'] in (ordinary.PROFILE, ['ouf.codelist.v2'])
+        neutral = name.startswith('PIN_') or name.endswith('_localMap')
+        if older and (neutral or name.endswith('_evidence') and change['set'] == ['ouf.codelist.v2']):
+            # GET selectors, local maps and v2/v3 evidence have no profile of their own.
+            # Require the entire exchange to pass on the preceding release.
             assert old.invoke(legacy, name, request=v['request'], response=v['response'])[:2] == (status, body)
             assert status == 200
             continue
         assert status >= 400 and not body, (name, change['path'], status)
-        if change['path'].startswith('/request/') and change['set'] != ['ouf.codelist.v1']:
+        if change['path'].startswith('/request/') and not older:
             assert not calls, (name, change['path'])
 
 
@@ -73,6 +87,10 @@ def legacy(tmp_path_factory):
 
 
 def test_ordinary(dual, monkeypatch):
+    check_ordinary(dual, monkeypatch, CASES)
+
+
+def check_ordinary(dual, monkeypatch, cases):
     # The v2 target and interval have required, nullable members.
     original = Engine.__init__
 
@@ -81,12 +99,12 @@ def test_ordinary(dual, monkeypatch):
         old.preserve_nulls(engine)
 
     monkeypatch.setattr(Engine, '__init__', initialize)
-    chain = CASES['CHECK_I']['history']
+    chain = cases['CHECK_I']['history']
     for action, doc in ordinary.commands().items():
         assert ordinary.forward(dual, action, doc) == doc
     for action, doc in [('assess', chain['assess']), ('attest', chain['callback']),
-                        ('lot-preflight', CASES['PREFLIGHT']['request']['body']),
-                        *((action, CASES['CHECK_I']['request']['body']) for action in ordinary.CHECKS)]:
+                        ('lot-preflight', cases['PREFLIGHT']['request']['body']),
+                        *((action, cases['CHECK_I']['request']['body']) for action in ordinary.CHECKS)]:
         assert ordinary.forward(dual, action, doc) == doc
         if 'extensions' in doc and action in ('assess', 'attest'):
             with pytest.raises(Denied):
@@ -110,7 +128,8 @@ def test_ordinary(dual, monkeypatch):
 def shape_validator(version, names):
     # Exercise the same Lua compiler without route authority or stale checksums.
     package, pin = ((old.PACKAGE, generator.MANIFEST) if version == 1
-                    else (PACKAGE, generator.MANIFEST_V2))
+                    else (PACKAGE, generator.MANIFEST_V2) if version == 2
+                    else (generator.PACKAGE_V3, generator.MANIFEST_V3))
     _, schema = generator.load_exchange(package, pin)
     graph = generator.definitions(schema, names, False)
     engine = Engine({})
@@ -122,9 +141,9 @@ def shape_validator(version, names):
     return lambda name, value: run(name.encode(), old.wire(value))
 
 
-@pytest.mark.parametrize('version', [1, 2])
+@pytest.mark.parametrize('version', [1, 2, 3])
 def test_native_shapes(version):
-    package = old.PACKAGE if version == 1 else PACKAGE
+    package = (old.PACKAGE, PACKAGE, generator.PACKAGE_V3)[version - 1]
     native = json.loads((package / 'native-vectors.json').read_bytes())
     valid = shape_validator(version, native)
 
@@ -151,23 +170,35 @@ def test_native_shapes(version):
 
 
 def test_v2_only_shapes():
+    check_owner_shapes(2, CASES)
+
+
+def check_owner_shapes(version, cases):
     names = ['artifact', 'pinCsv', 'pinChat', 'pinApi', 'pinChatWithReaders',
              'assessReceipt', 'callbackReceipt', 'installed', 'decision', 'renewal']
-    valid = shape_validator(2, names)
-    chain = CASES['CHECK_I']['history']
+    valid = shape_validator(version, names)
+    chain = cases['CHECK_I']['history']
     for name in names[5:]:
         assert valid(name, chain[name])
-    for name, v in CASES.items():
-        if name.startswith('PIN_') or name.endswith('_localMap'):
+    for name, v in cases.items():
+        if name.startswith('PIN_') or name.endswith(('_localMap', '_evidence')):
             side = 'response' if name.startswith('PIN_') else 'request'
             shape = old.ROUTES[name][side]
             doc = v[side]['body']
             assert valid(shape, doc) and not valid(shape, dict(doc, extensions=ordinary.PROFILE))
+            if version == 3:
+                assert not valid(shape, dict(doc, extensions=['ouf.codelist.v2']))
 
 
 def test_profiles_and_quotas(dual, legacy):
+    check_profiles_and_quotas(dual, legacy, CASES)
+
+
+def check_profiles_and_quotas(dual, legacy, cases):
+    call_profile = partial(old.invoke, cases=cases)
+
     assert set(dual) == set(legacy)
-    for name, v in CASES.items():
+    for name, v in cases.items():
         route = old.select(dual, v['request'])
         original = old.select(legacy, v['request'])
         assert route['upstream'] == original['upstream']
@@ -176,26 +207,32 @@ def test_profiles_and_quotas(dual, legacy):
         for key, value in original['labels'].items():
             if key.endswith(('-cert', '-workload', '-key-env')):
                 assert route['labels'][key] == value
-        assert not invoke(dual, name, mtls=False)[3]
-        assert not invoke(dual, name, certificate='authorization')[3]
+        assert not call_profile(dual, name, mtls=False)[3]
+        assert not call_profile(dual, name, certificate='authorization')[3]
         if v['request']['method'] != 'HEAD':
-            assert not invoke(dual, name, token=dict(scope='other'))[3]
+            assert not call_profile(dual, name, token=dict(scope='other'))[3]
     for name in ('VERIFY', 'VERIFY_PAGE', 'CHECK_I', 'CATALOG', 'MANIFEST_U', 'PAGE_I', 'FIRST_LOT'):
-        assert invoke(dual, name, response=old.CASES[name]['response'])[0] >= 400
-        assert old.invoke(dual, name, response=CASES[name]['response'])[0] >= 400
-    assert invoke(legacy, 'VERIFY')[0] >= 400
+        assert call_profile(dual, name, response=old.CASES[name]['response'])[0] >= 400
+        assert old.invoke(dual, name, response=cases[name]['response'])[0] >= 400
+    assert call_profile(legacy, 'VERIFY')[0] >= 400
     name = 'VERIFY_ABSTAIN'
-    v = CASES[name]
+    v = cases[name]
     s = dict(v['response'], body=v['history']['withReceipt'])
-    assert invoke(dual, name, response=s)[:2] == (200, old.wire(s['body']))
+    assert call_profile(dual, name, response=s)[:2] == (200, old.wire(s['body']))
 
 
 def test_limits(dual):
-    for package, ceiling, ordinal, call in [(old.CASES, 4194304, 4095, old.invoke), (CASES, LIMIT, 65535, invoke)]:
+    check_limits(dual, CASES)
+
+
+def check_limits(dual, cases):
+    call_profile = partial(old.invoke, cases=cases)
+
+    for package, ceiling, ordinal, call in [(old.CASES, 4194304, 4095, old.invoke), (cases, LIMIT, 65535, call_profile)]:
         v = package['PAGE_I']
         q = dict(v['request'], body=dict(v['request']['body'], ordinal=ordinal))
         s = deepcopy(v['response'])
-        if package is CASES:
+        if package is cases:
             s['body']['number'] = ordinal
         raw = old.wire(s['body']).ljust(ceiling)
         assert call(dual, 'PAGE_I', request=q, owner_raw=raw)[0] == 200
@@ -205,13 +242,13 @@ def test_limits(dual):
         raw = old.wire(v['request']['body']).ljust(65536 if package is old.CASES else LIMIT)
         assert call(dual, 'PAGE_I', raw=raw)[0] == 200
         assert call(dual, 'PAGE_I', raw=raw+b' ')[0::3] == (413, [])
-    page = CASES['VERIFY_PAGE']
+    page = cases['VERIFY_PAGE']
     body = dict(page['request']['body'], observationCount=100000)
     body['offset'] = 100000-len(body['observations'])
     del body['pageHash']
     body['pageHash'] = old.digest(body)
     ack = dict(page['response']['body'], pageHash=body['pageHash'], nextOffset=100000)
-    assert invoke(dual, 'VERIFY_PAGE', request=dict(page['request'], body=body),
+    assert call_profile(dual, 'VERIFY_PAGE', request=dict(page['request'], body=body),
                   response=dict(page['response'], body=ack))[0] == 200
 
 
@@ -271,24 +308,30 @@ def test_neutral_response(dual):
 
 
 def test_search_pin_without_scope(dual):
+    check_search_pin_without_scope(dual, CASES)
+
+
+def check_search_pin_without_scope(dual, cases):
+    call_profile = partial(old.invoke, cases=cases)
+
     name = 'PIN_CSV_MIXED'
-    q = deepcopy(CASES[name]['request'])
+    q = deepcopy(cases[name]['request'])
     q['query'] = {k: q['query'][k] for k in ('profileId', 'profileVersion')}
-    status, body, *_ = invoke(dual, name, request=q)
+    status, body, *_ = call_profile(dual, name, request=q)
     assert status == 200 and body
     for key, value in (('typedColumns', None), ('proofHash', old.digest('drift')), ('profileHash', old.digest('drift'))):
-        answer = deepcopy(CASES[name]['response'])
+        answer = deepcopy(cases[name]['response'])
         if value is None:
             del answer['body'][key]
         elif key == 'proofHash':
             answer['body']['typedColumns'][key] = value
         else:
             answer['body']['readerProofs'][key] = value
-        assert invoke(dual, name, request=q, response=answer)[:2] == (502 if value is None else 409, b''), key
+        assert call_profile(dual, name, request=q, response=answer)[:2] == (502 if value is None else 409, b''), key
     # A scoped request never falls back to an answer without proofs.
-    answer = deepcopy(CASES[name]['response'])
+    answer = deepcopy(cases[name]['response'])
     del answer['body']['typedColumns'], answer['body']['readerProofs']
-    assert invoke(dual, name, response=answer)[:2] == (409, b'')
+    assert call_profile(dual, name, response=answer)[:2] == (409, b'')
 
 
 @pytest.mark.parametrize('rows,distinct', [(1, 2), (3, 0), (0, 1)])
@@ -352,6 +395,10 @@ def test_segments_and_tuples(dual):
 
 
 def test_postgres_reader_pin_profiles(dual):
+    check_postgres_reader_pin_profiles(dual, (old.CASES, CASES))
+
+
+def check_postgres_reader_pin_profiles(dual, matrices):
     """Read the isolated Onboarding V85 practice used by test_reader_postgres_frozen_pin."""
     import os
     dsn = os.getenv('OUF_TEST_READER_DSN')
@@ -371,7 +418,7 @@ def test_postgres_reader_pin_profiles(dual):
     if old.digest(pin) != row[1] or old.digest(proofs) != row[3]:
         pytest.fail('owner pin or proof digest mismatch')
     name = 'PIN_CSV_MIXED'
-    for cases in (old.CASES, CASES):
+    for cases in matrices:
         v = cases[name]
         q, s = deepcopy(v['request']), deepcopy(v['response'])
         for key in ('profileId', 'profileVersion'):

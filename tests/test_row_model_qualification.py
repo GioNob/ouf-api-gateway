@@ -232,7 +232,7 @@ def assert_channels(profile):
     assert not routes
 
 
-def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', local_key='', codelist_v2=''):
+def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', local_key='', codelist_v2='', codelist_v3=''):
     """Run the actual packaging step with synthetic Actions variables and no inherited opt-ins."""
     workflow = Path('.github/workflows/ci.yml')
     steps = yaml.safe_load(workflow.read_bytes())['jobs']['config-contract']['steps']
@@ -244,6 +244,7 @@ def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', loca
     settings = {'OUF_GATEWAY_INCLUDE_ROW_MODEL': signed, 'OUF_GATEWAY_INCLUDE_ROW_MODEL_V2': v2,
                 'OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE': exchange,
                 'OUF_GATEWAY_INCLUDE_CODELIST_V2': codelist_v2,
+                'OUF_GATEWAY_INCLUDE_CODELIST_V3': codelist_v3,
                 'OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3': batch_v3, 'OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY': local_key}
     assert settings.keys() <= step['env'].keys()
     env.update(settings)
@@ -341,17 +342,20 @@ def test_ci_exchange_requires_v2_and_literal_true(tmp_path):
     assert manifest['options'] == ['--include-analysis-batch-start']
 
 
-def test_ci_codelist_v2(tmp_path):
-    failed = ci_package(tmp_path, '338', v2='true', codelist_v2='true')
-    assert failed.returncode == 2 and '--codelist-v2 requires --include-row-model-exchange' in failed.stderr
+@pytest.mark.parametrize('version', ['v2', 'v3'])
+def test_ci_codelist(tmp_path, version):
+    flag = '--codelist-' + version
+    option = 'codelist_' + version
+    failed = ci_package(tmp_path, '359', v2='true', **{option: 'true'})
+    assert failed.returncode == 2 and flag + ' requires --include-row-model-exchange' in failed.stderr
     for literal in ('TRUE', 'true'):
         root = tmp_path / ('on' if literal == 'true' else 'off')
-        result = ci_package(root, '338', v2='true', exchange='true', codelist_v2=literal)
-        assert result.returncode == 0
+        result = ci_package(root, '359', v2='true', exchange='true', **{option: literal})
+        assert result.returncode == 0, result.stderr
         options = json.loads((root / 'gateway-release-options.json').read_bytes())['options']
         raw = (root / 'gateway-release-bundle/bundle.json').read_bytes()
-        assert ('--codelist-v2' in options) == (literal == 'true')
-        assert (b'ouf.codelist-exchange.v2' in raw) == (literal == 'true')
+        assert (flag in options) == (literal == 'true')
+        assert (('ouf.codelist-exchange.' + version).encode() in raw) == (literal == 'true')
 
 
 def test_ci_exchange_variants(tmp_path):

@@ -9,6 +9,9 @@ local function indexed(leaves)
         if type(leaf) == 'table' and type(leaf.codelist) == 'table'
 -- BEGIN CODELIST_V2
             and (leaf.codelist.contract == 'ouf.codelist.rule.v1' or leaf.codelist.contract == 'ouf.codelist.rule.v2'
+-- BEGIN CODELIST_V3
+                or leaf.codelist.contract == 'ouf.codelist.rule.v3'
+-- END CODELIST_V3
                 or leaf.codelist.rule ~= nil) then return true end
 --[[ LEGACY
             and (leaf.codelist.contract == 'ouf.codelist.rule.v1' or leaf.codelist.rule ~= nil) then return true end
