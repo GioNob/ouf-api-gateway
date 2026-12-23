@@ -27,6 +27,18 @@ malformata produce 502 senza corpo. Il Gateway esegue un solo invio.
 Il titolare applica la ripresa D-155 senza scadenza, conserva la chiave e
 riconcilia gli effetti incerti prima di ritentare.
 
+### Scheda dei significati sugli scambi
+
+Con i vocabolari attivi la proposta e la lettura riassunta di un CSV passano da
+questo host anche quando la tabella non ha vocabolari. Con
+`--csv-meaning-review` la rotta della proposta ammette quindi `meaningOffers`,
+con le foglie dello stesso profilo, gli stessi controlli della rotta ordinaria,
+al massimo 1 MiB di offerte e 2 MiB per l'intera richiesta. Con v3 o con la
+scheda la lettura riassunta ammette anche il modello ridotto di Onboarding, che
+porta solo identità, revisione, stato e impronte: la tabella verificata non ha
+riepiloghi da mostrare. I pacchetti fissati non cambiano e a opzioni spente il
+bundle resta identico.
+
 ### Verifica e ritorno al rilascio precedente
 
 1. Salvare bundle, manifesto, `SHA256SUMS`, opzioni e profilo del sito approvati.
