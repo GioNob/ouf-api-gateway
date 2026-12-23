@@ -5,6 +5,7 @@ from collections import Counter
 from copy import deepcopy
 from pathlib import Path
 
+import jsonschema
 import pytest
 
 from tests import test_row_model_gateway as gw
@@ -117,6 +118,17 @@ def test_negotiation(routes, action):
     else:
         with pytest.raises(Denied):
             forward(routes, action, historical)
+
+
+@pytest.mark.parametrize('name', ['ente-prova', 'Comune di Prova'])
+def test_tenant_is_free_text(name):
+    # Every other message of the package accepts a readable tenant: the preflight and the proof do too.
+    schema = json.loads((Path(__file__).parents[1] / 'contracts/ouf.codelist-exchange.v1/exchange.schema.json').read_text(encoding='utf-8'))
+    for part in ('preflight', 'proof'):
+        tenant = schema['$defs'][part]['properties']['scope']['properties']['tenant']
+        jsonschema.validate(name, tenant)
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate('', tenant)
 
 
 @pytest.mark.parametrize('mode', ['CSV', 'API'])
