@@ -6,7 +6,8 @@ from tools.apply_installation_projection import THS_CLIENT_FIELD, ProjectionErro
 from tools.materialize_managed_file_ths import materialize as picker
 from tools.materialize_trusted_human_authorization_runtime import materialize as authorization
 from tools.materialize_trusted_human_onboarding_runtime import (
-    ACCESS_PAGE_GUARD, ACCESS_PAGE_RESTORE, MaterializationError, human_guard, materialize_route as approval,
+    ACCESS_PAGE_GUARD, ACCESS_PAGE_RESTORE, MaterializationError, enable_meanings, human_guard,
+    materialize_route as approval,
 )
 
 
@@ -34,7 +35,8 @@ def published_page(template):
     return protect(page, 'serverless-post-function', 1024)
 
 
-def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_template=False, publishedData=False):
+def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_template=False,
+                publishedData=False, csv_meaning_review=False):
     if csv:
         # Keep the identifier in JSON data, never splice a site value into Lua.
         if release_template:
@@ -54,6 +56,8 @@ def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_t
             functions = route['plugins']['serverless-pre-function']['functions']
             functions.insert(0, ACCESS_PAGE_GUARD)
             functions.append(ACCESS_PAGE_RESTORE)
+            if csv_meaning_review:
+                enable_meanings(route, page=True)
         yield dict(route, priority=0, status=1)
     managed_picker, _ = picker(runtime)['routes']
     yield managed_picker
@@ -61,8 +65,11 @@ def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_t
     for route_id in APPROVAL_IDS:
         route = approval(bindings[route_id], runtime['x-ouf-installation'], secret_ref)
         if csv and route_id == 'trusted-human-onboarding-approvals-post':
+            if csv_meaning_review:
+                enable_meanings(route, page=False)
             route['labels']['ouf-ths-client-id'] = ths_client
-            route['plugins']['serverless-post-function']['functions'] = [human_guard(approvals=True)]
+            route['plugins']['serverless-post-function']['functions'] = [
+                human_guard(approvals=True, csv_meaning_review=csv_meaning_review)]
         route.update(priority=0, status=1)
         yield with_installation_limits(route, 'thsApprovals')
     admin_routes = {route['id']: route for route in authorization(runtime, secret_ref)['routes']}

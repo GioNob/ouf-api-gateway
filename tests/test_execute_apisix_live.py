@@ -86,6 +86,7 @@ def source_bundle_options(bundle, *, conversation, schema_change):
                 include_analysis_batch_start=any(p['name'] == BATCH_START_KEY for p in bundle['placeholders']),
                 analysis_batch_contract=contract, include_row_model=signed_rows, include_row_model_v2=v2,
                 include_row_model_exchange='row-model-udp-onboarding-withdrawals' in routes,
+                csv_meaning_review=v2 and 'meaningOffers' in json.dumps(routes['row-model-propose']),
                 column_meaning='ouf-schema-semantic-search-batch-v2' in routes['mcp-semantic-search-batch']['labels'],
                 publishedData='ths-published-data-read' in routes,
                 csv_local_key='"LOCAL_KEY"' in json.dumps(assess))
@@ -625,6 +626,15 @@ def test_real_apisix_oidc_delegation_and_execute():
     from cryptography.hazmat.primitives.asymmetric import rsa
     key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
     jwk=json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()));jwk.update(kid='fixture',use='sig',alg='RS256')
+    from tests.test_csv_meaning_review import PAGE, OWNER, VECTORS
+    review_path = PAGE.removesuffix('/meanings')
+    review_doc = dict(contract='ouf.csv-meaning-review.v1', confirmed=0, settled=False, conflicts=[],
+                      total=len(VECTORS['meaningOffers']['columns']), columns=[])
+    for column in VECTORS['meaningOffers']['columns']:
+        options = [dict(optionId=o['optionId'], label=o['label'], definition=o['definition'], path=o['path'],
+                        reasons=o['reasons'], reader=o['leaf']['reader'], vocabulary=None, openable=False)
+                   for o in column['options']]
+        review_doc['columns'].append(dict(column, title='Field', choice=None, options=options))
     csv_calls = []
     access_routes = {'trusted-human-onboarding-review', 'trusted-human-onboarding-approvals-post'}
     access_calls = []
@@ -671,6 +681,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             if reply_onboarding_owner(self, b''): return
             if self.path=='/discovery':
                 self.reply({'issuer':issuer,'jwks_uri':f'http://127.0.0.1:{server.server_port}/jwks','token_endpoint':issuer+'/token','authorization_endpoint':issuer+'/auth','id_token_signing_alg_values_supported':['RS256']})
+            elif self.path == review_path:
+                self.reply(dict(meaningReview=review_doc))
             elif self.path=='/jwks': self.reply({'keys':[jwk]})
             elif self.path.split('?')[0] == NOTICE_READ_PATH:
                 source_calls.append((self.path, b'', {key.lower(): value for key, value in self.headers.items()}))
@@ -701,6 +713,18 @@ def test_real_apisix_oidc_delegation_and_execute():
             else:self.send_error(404)
         def do_POST(self):
             body=self.rfile.read(int(self.headers.get('Content-Length','0')))
+            if self.path in (PAGE, OWNER):
+                if self.path == PAGE:
+                    if (self.headers.get('Cookie') != 'session=demo' or self.headers.get('X-CSRF-TOKEN') != 'demo'
+                            or self.headers.get('Authorization')):
+                        return self.reply({}, 403)
+                    return self.reply(dict(state='SAVED', version=13, confirmed=2, total=6,
+                                           conflicts=VECTORS['conflicts']))
+                if json.loads(body)['complete']:
+                    return self.reply(dict(code='CSV_MEANING_CONFLICT', conflicts=VECTORS['conflicts']), 422)
+                return self.reply(dict(code='IDEMPOTENCY_KEY_REUSE'), 409)
+            if self.path == ACCESS_PAGE and self.headers.get('Cookie') == 'session=review':
+                return self.reply(dict(code='CSV_MEANING_REVIEW_REQUIRED'), 409)
             if self.path in (ACCESS_PAGE, ACCESS_OWNER):
                 access_calls.append((self.path, body, self.headers.get('Cookie'), self.headers.get('X-CSRF-TOKEN'),
                                      bool(self.headers.get('Authorization')),
@@ -914,7 +938,10 @@ def test_real_apisix_oidc_delegation_and_execute():
             bundle_path = Path(folder, 'release')
             commit, run_id = '1' * 40, '50'
             columns = os.environ.get('OUF_GATEWAY_COLUMN_MEANING_TEST') == '1'
+            review = os.environ.get('OUF_GATEWAY_CSV_MEANING_REVIEW_TEST') == '1'
+            columns = columns or review
             generate(bundle_path, commit, workflow, run_id, include_analysis_batch_start=columns,
+                     csv_meaning_review=review,
                      include_row_model=columns, include_row_model_v2=columns, column_meaning=columns)
         base_profile = ci_profile(installation, server.server_port)
         profile = {**base_profile, **source_api_profile(server.server_port), **RATE_PROFILE}
@@ -1108,6 +1135,24 @@ def test_real_apisix_oidc_delegation_and_execute():
                 assert request('POST', ACCESS_OWNER, access, ths, extra_headers=checked)[0] == 202
                 assert access_calls == [(ACCESS_PAGE, access, 'session=demo', 'demo', False, '1'),
                                         (ACCESS_OWNER, access, None, None, True, '1')]
+                if options['csv_meaning_review']:
+                    code, raw = request('GET', review_path, extra_headers=session)
+                    assert code == 200 and json.loads(raw)['meaningReview'] == review_doc
+                    draft = json.dumps(VECTORS['draft']).encode().ljust(262144)
+                    service = token('SERVICE', scope=ACCESS_SCOPE)
+                    assert post(PAGE, draft, service)[0] == 401
+                    assert post(OWNER, draft, service)[0] == 403
+                    assert post(OWNER, draft + b' ', ths)[0] == 413
+                    assert request('POST', PAGE, dict(VECTORS['draft'], extra=True), extra_headers=session)[0] == 422
+                    code, raw = request('POST', ACCESS_PAGE, access,
+                                        extra_headers={**session, 'Cookie': 'session=review'})
+                    assert code == 409 and json.loads(raw)['code'] == 'CSV_MEANING_REVIEW_REQUIRED'
+                    code, raw = request('POST', PAGE, draft, extra_headers=session)
+                    assert code == 200 and json.loads(raw)['conflicts'] == VECTORS['conflicts']
+                    code, raw = post(OWNER, draft, ths)
+                    assert code == 409 and json.loads(raw)['code'] == 'IDEMPOTENCY_KEY_REUSE'
+                    code, raw = post(OWNER, VECTORS['submission'], ths)
+                    assert code == 422 and json.loads(raw)['code'] == 'CSV_MEANING_CONFLICT'
             check_r2b_mixed_window(request, token, installation, exchange=includes_exchange)
             check_handoff_outcome_http(request, token, installation, handoff_replies, handoff_calls)
             if includes_v2:

@@ -365,14 +365,35 @@ def semantic_schemas(*, csv_local_key=False):
     }
 
 
-def proposal_validation(api, *, csv_local_key=False):
+def meaning_offers():
+    def array(item, maximum, minimum=0):
+        return {'type': 'array', 'items': item, 'minItems': minimum, 'maxItems': maximum}
+
+    def text(length):
+        return {'type': 'string', 'minLength': 1, 'maxLength': length}
+
+    leaf = {'allOf': [{'$ref': '#/$defs/leaf'}, props(dataAccessLabel={'enum': ['RESTRICTED']})]}
+    option = closed(optionId=HASH, label=text(90), definition={'type': 'string', 'maxLength': 300}, path=array(text(90), 1024),
+                    reasons=array(text(256), 1024), leaf=leaf, nodes=array({'$ref': '#/$defs/node'}, 1024),
+                    evidence=array({'$ref': '#/$defs/evidence'}, 1024))
+    column = closed(ordinal={'type': 'integer', 'minimum': 0, 'maximum': 1023},
+                    use={'enum': ['KEY', 'VALUE']}, state={'enum': ['READY', 'EMPTY', 'UNKNOWN_HEADING']},
+                    complete={'type': 'boolean'}, options=array(option, 5))
+    return closed(contract={'enum': ['ouf.csv-meaning-offers.v1']}, publicationSetId=UUID,
+                  ruleVersion=text(256), rowClassRef={'$ref': '#/$defs/iri'}, columns=array(column, 1024, 1))
+
+
+def proposal_validation(api, *, csv_local_key=False, csv_meaning_review=False):
     csv = copy.deepcopy(api)
     fields = csv['properties']
     fields['CapabilityID'] = {'const': CSV_PREPARE}
     fields['GatewayBindingRef'] = {'const': 'capability://' + CSV_PREPARE}
     basis, definitions = model_schema(basis=True, csv_only=True, csv_local_key=csv_local_key)
     fields['Arguments'] = closed(**BATCH, practiceRef=UUID, expectedVersion=COUNTER, commandKey=UUID, basis=basis)
-    return dispatch_validation({'oneOf': [api, csv], '$defs': definitions}, CSV_LIMIT)
+    if csv_meaning_review:
+        fields['Arguments']['properties']['meaningOffers'] = meaning_offers()
+    limit = CSV_LIMIT + (1024 * 1024 if csv_meaning_review else 0)
+    return dispatch_validation({'oneOf': [api, csv], '$defs': definitions}, limit)
 
 
 def csv_read_validation(api, action):
@@ -615,7 +636,9 @@ def reader_response_guard(route):
 
 
 def row_model_resources(installation, resources, *, v2=False, exchange=False, csv_local_key=False,
-                        csv_reader_proofs=False, csv_reader_create=False):
+                        csv_reader_proofs=False, csv_reader_create=False, csv_meaning_review=False):
+    if csv_meaning_review and not v2:
+        raise ValueError('--csv-meaning-review requires --include-row-model-v2')
     if (csv_reader_create and not csv_reader_proofs) or (csv_reader_proofs and not v2):
         raise ValueError('CSV reader admission requires reader support and v2')
     if csv_local_key and not v2:
@@ -718,8 +741,12 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                 plugins['serverless-pre-function']['functions'] = [lua_screen(schema['CapabilityID']['const'], csv_proposal=True)]
                 route['labels']['ouf-csv-scope'] = CSV_PREPARE
                 plugins['request-validation'] = proposal_validation(
-                    plugins['request-validation']['body_schema'], csv_local_key=csv_local_key)
-                plugins['client-control']['max_body_size'] = CSV_LIMIT
+                    plugins['request-validation']['body_schema'], csv_local_key=csv_local_key,
+                    csv_meaning_review=csv_meaning_review)
+                plugins['client-control']['max_body_size'] = plugins['request-validation']['max_req_body_size']
+                if csv_meaning_review:
+                    plugins['serverless-pre-function']['functions'].append(
+                        lua_guard('source_api_json.lua', 'screen_meaning_offers.lua', csv_reader_proofs=True))
             elif v2 and action in ('read', 'reconcile'):
                 route['labels']['ouf-csv-scope'] = CSV_READ
                 plugins['request-validation'] = csv_read_validation(plugins['request-validation']['body_schema'], action)

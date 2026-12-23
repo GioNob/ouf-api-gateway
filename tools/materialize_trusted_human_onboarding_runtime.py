@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 
+
 class MaterializationError(RuntimeError):
     pass
 
@@ -78,18 +79,54 @@ ACCESS_PAGE_RESTORE = """return function(conf, ctx)
         ngx.req.set_header('X-OUF-CSV-Personal-Checked', ctx.ouf_csv_checked)
     end
 end"""
-ACCESS_OWNER_GUARD = """
-    if ngx.var.uri:match('/review/access$') then
+
+
+def owner_guard(suffix, limits):
+    return """
+    if ngx.var.uri:match('""" + suffix + """$') then
         local route = ctx and ctx.matched_route and ctx.matched_route.value
         local client = route and route.labels and route.labels['ouf-ths-client-id']
         if type(client) ~= 'string' or not client:match('^[A-Za-z0-9._%-]+$')
             or claims.azp ~= client or (claims.client_id ~= nil and claims.client_id ~= client) then
             return ngx.exit(403)
         end
-""" + ACCESS_LIMITS + "    end\n"
+""" + limits + "    end\n"
 
 
-def human_guard(*, approvals=False):
+ACCESS_OWNER_GUARD = owner_guard('/review/access', ACCESS_LIMITS)
+
+
+def meaning_limits():
+    from tools.csv_lua import lua_source
+    return (lua_source('source_api_json.lua', csv=True) + '\n'
+            + lua_source('meaning_selection.lua'))
+
+
+def enable_meanings(route, *, page):
+    # The wildcard also serves other commands. Retain their original ceiling.
+    plugins = route['plugins']
+    control = plugins['client-control']
+    previous = control['max_body_size']
+    control['max_body_size'] = 256 * 1024
+    prefix = ('/trusted%-human/onboarding/api/' if page else '/api/trusted%-human/v1/approval%-challenges/')
+    guard = f"""return function(conf, ctx)
+    if not ngx.var.uri:match('^{prefix}[^/]+/meanings$') or ngx.req.get_method() ~= 'POST' then
+        local length = tonumber(ngx.var.content_length)
+        if (length and length > {previous}) or (ngx.var.http_transfer_encoding
+            and not require('apisix.core').request.get_body({previous})) then return ngx.exit(413) end
+        return
+    end
+"""
+    if page:
+        guard += """    local headers = ngx.req.get_headers(0)
+    if type(headers.cookie) ~= 'string' or headers.cookie == '' then return ngx.exit(401) end
+    local csrf = headers['x-csrf-token']
+    if type(csrf) ~= 'string' or csrf == '' then return ngx.exit(403) end
+""" + meaning_limits()
+    plugins['serverless-pre-function']['functions'].insert(0, guard + "end")
+
+
+def human_guard(*, approvals=False, csv_meaning_review=False):
     return (
         "return function(conf, ctx) "
         "local cjson=require('cjson.safe'); "
@@ -104,7 +141,8 @@ def human_guard(*, approvals=False):
         "local claims=cjson.decode(ngx.decode_base64(payload) or ''); "
         "if type(claims)~='table' then return ngx.exit(401) end; "
         "if claims['ouf_actor_type']~='HUMAN' then return ngx.exit(403) end; "
-        + (ACCESS_OWNER_GUARD if approvals else "") + "end"
+        + (ACCESS_OWNER_GUARD if approvals else "")
+        + (owner_guard('/meanings', meaning_limits()) if csv_meaning_review else "") + "end"
     )
 
 def materialize_route(route,installation,oidc_secret_ref,streaming_runtime=False,*,strip_all_ouf_headers=False):

@@ -1,0 +1,606 @@
+{
+  "meaningOffers": {
+    "contract": "ouf.csv-meaning-offers.v1",
+    "publicationSetId": "732dd54c-e273-4a56-872f-15b110579123",
+    "ruleVersion": "v1",
+    "rowClassRef": "urn:research:Observation",
+    "columns": [
+      {
+        "ordinal": 0,
+        "use": "KEY",
+        "state": "READY",
+        "complete": true,
+        "options": [
+          {
+            "optionId": "sha256:2d1ee5cff9214a2601a20cd3bd202ee4eb1cd2895bbcd2594e1b7261914cfb49",
+            "label": "identifier",
+            "definition": "Definition of identifier",
+            "path": [
+              "identifier"
+            ],
+            "reasons": [
+              "FIT"
+            ],
+            "leaf": {
+              "field": "field0",
+              "action": "INCLUDE",
+              "verdict": "FIT",
+              "alternatives": [],
+              "dependsOn": [],
+              "dataAccessLabel": "RESTRICTED",
+              "accessReason": "DEFAULT",
+              "reason": "FIT",
+              "reader": "IDENTITY",
+              "evidenceRefs": [
+                "file"
+              ],
+              "target": {
+                "node": "record",
+                "propertyIri": "urn:measure:identifier",
+                "role": "IDENTITY",
+                "direction": "FORWARD"
+              }
+            },
+            "nodes": [],
+            "evidence": []
+          }
+        ]
+      },
+      {
+        "ordinal": 1,
+        "use": "VALUE",
+        "state": "READY",
+        "complete": false,
+        "options": [
+          {
+            "optionId": "sha256:6c0c90d218156e23f701a89ef6fd7770c501c48c3de69cb3b049c192e29fdfd7",
+            "label": "height",
+            "definition": "Definition of height",
+            "path": [
+              "Station",
+              "height"
+            ],
+            "reasons": [
+              "FIT"
+            ],
+            "leaf": {
+              "field": "field1",
+              "action": "INCLUDE",
+              "verdict": "FIT",
+              "alternatives": [],
+              "dependsOn": [],
+              "dataAccessLabel": "RESTRICTED",
+              "accessReason": "DEFAULT",
+              "reason": "FIT",
+              "reader": "INTEGER_V1",
+              "evidenceRefs": [
+                "file"
+              ],
+              "target": {
+                "node": "n-8101d6dd2d055cb1e9c39c36",
+                "propertyIri": "urn:measure:height",
+                "role": "PROPERTY",
+                "direction": "FORWARD"
+              }
+            },
+            "nodes": [
+              {
+                "id": "n-8101d6dd2d055cb1e9c39c36",
+                "parent": "record",
+                "portion": "",
+                "path": [
+                  {
+                    "propertyIri": "urn:research:site",
+                    "classIri": "urn:geography:Station",
+                    "direction": "FORWARD",
+                    "key": [],
+                    "optionalKey": false
+                  }
+                ],
+                "reason": "LINK",
+                "evidenceRefs": [
+                  "file"
+                ]
+              }
+            ],
+            "evidence": []
+          },
+          {
+            "optionId": "sha256:c86f86596de048624b619c311f19928326ea913e74e72e9c0e00ab5ba5491436",
+            "label": "depth",
+            "definition": "Definition of depth",
+            "path": [
+              "Station",
+              "depth"
+            ],
+            "reasons": [
+              "FIT"
+            ],
+            "leaf": {
+              "field": "field1",
+              "action": "INCLUDE",
+              "verdict": "FIT",
+              "alternatives": [],
+              "dependsOn": [],
+              "dataAccessLabel": "RESTRICTED",
+              "accessReason": "DEFAULT",
+              "reason": "FIT",
+              "reader": "INTEGER_V1",
+              "evidenceRefs": [
+                "file"
+              ],
+              "target": {
+                "node": "n-8101d6dd2d055cb1e9c39c36",
+                "propertyIri": "urn:measure:depth",
+                "role": "PROPERTY",
+                "direction": "FORWARD"
+              }
+            },
+            "nodes": [
+              {
+                "id": "n-8101d6dd2d055cb1e9c39c36",
+                "parent": "record",
+                "portion": "",
+                "path": [
+                  {
+                    "propertyIri": "urn:research:site",
+                    "classIri": "urn:geography:Station",
+                    "direction": "FORWARD",
+                    "key": [],
+                    "optionalKey": false
+                  }
+                ],
+                "reason": "LINK",
+                "evidenceRefs": [
+                  "file"
+                ]
+              }
+            ],
+            "evidence": []
+          },
+          {
+            "optionId": "sha256:86acab38f5ef5565d990403ad08887545ce36acc31496832d07b11b4e4d746bb",
+            "label": "length",
+            "definition": "Definition of length",
+            "path": [
+              "Station",
+              "length"
+            ],
+            "reasons": [
+              "FIT"
+            ],
+            "leaf": {
+              "field": "field1",
+              "action": "INCLUDE",
+              "verdict": "FIT",
+              "alternatives": [],
+              "dependsOn": [],
+              "dataAccessLabel": "RESTRICTED",
+              "accessReason": "DEFAULT",
+              "reason": "FIT",
+              "reader": "INTEGER_V1",
+              "evidenceRefs": [
+                "file"
+              ],
+              "target": {
+                "node": "n-8101d6dd2d055cb1e9c39c36",
+                "propertyIri": "urn:measure:length",
+                "role": "PROPERTY",
+                "direction": "FORWARD"
+              }
+            },
+            "nodes": [
+              {
+                "id": "n-8101d6dd2d055cb1e9c39c36",
+                "parent": "record",
+                "portion": "",
+                "path": [
+                  {
+                    "propertyIri": "urn:research:site",
+                    "classIri": "urn:geography:Station",
+                    "direction": "FORWARD",
+                    "key": [],
+                    "optionalKey": false
+                  }
+                ],
+                "reason": "LINK",
+                "evidenceRefs": [
+                  "file"
+                ]
+              }
+            ],
+            "evidence": []
+          },
+          {
+            "optionId": "sha256:2ed635edaee28708cef6712ce9d64fa00ec4d0e763f9c2dbd1b970af9b599b40",
+            "label": "width",
+            "definition": "Definition of width",
+            "path": [
+              "Station",
+              "width"
+            ],
+            "reasons": [
+              "FIT"
+            ],
+            "leaf": {
+              "field": "field1",
+              "action": "INCLUDE",
+              "verdict": "FIT",
+              "alternatives": [],
+              "dependsOn": [],
+              "dataAccessLabel": "RESTRICTED",
+              "accessReason": "DEFAULT",
+              "reason": "FIT",
+              "reader": "INTEGER_V1",
+              "evidenceRefs": [
+                "file"
+              ],
+              "target": {
+                "node": "n-8101d6dd2d055cb1e9c39c36",
+                "propertyIri": "urn:measure:width",
+                "role": "PROPERTY",
+                "direction": "FORWARD"
+              }
+            },
+            "nodes": [
+              {
+                "id": "n-8101d6dd2d055cb1e9c39c36",
+                "parent": "record",
+                "portion": "",
+                "path": [
+                  {
+                    "propertyIri": "urn:research:site",
+                    "classIri": "urn:geography:Station",
+                    "direction": "FORWARD",
+                    "key": [],
+                    "optionalKey": false
+                  }
+                ],
+                "reason": "LINK",
+                "evidenceRefs": [
+                  "file"
+                ]
+              }
+            ],
+            "evidence": []
+          },
+          {
+            "optionId": "sha256:94f6e45a42645eb5a345afd9eee16582cd28c24cefa1b177b5e02cc33cf3e231",
+            "label": "distance",
+            "definition": "Definition of distance",
+            "path": [
+              "Station",
+              "distance"
+            ],
+            "reasons": [
+              "FIT"
+            ],
+            "leaf": {
+              "field": "field1",
+              "action": "INCLUDE",
+              "verdict": "FIT",
+              "alternatives": [],
+              "dependsOn": [],
+              "dataAccessLabel": "RESTRICTED",
+              "accessReason": "DEFAULT",
+              "reason": "FIT",
+              "reader": "INTEGER_V1",
+              "evidenceRefs": [
+                "file"
+              ],
+              "target": {
+                "node": "n-8101d6dd2d055cb1e9c39c36",
+                "propertyIri": "urn:measure:distance",
+                "role": "PROPERTY",
+                "direction": "FORWARD"
+              }
+            },
+            "nodes": [
+              {
+                "id": "n-8101d6dd2d055cb1e9c39c36",
+                "parent": "record",
+                "portion": "",
+                "path": [
+                  {
+                    "propertyIri": "urn:research:site",
+                    "classIri": "urn:geography:Station",
+                    "direction": "FORWARD",
+                    "key": [],
+                    "optionalKey": false
+                  }
+                ],
+                "reason": "LINK",
+                "evidenceRefs": [
+                  "file"
+                ]
+              }
+            ],
+            "evidence": []
+          }
+        ]
+      },
+      {
+        "ordinal": 2,
+        "use": "VALUE",
+        "state": "READY",
+        "complete": true,
+        "options": [
+          {
+            "optionId": "sha256:cf98ac41031818158f726bb206570d5bdc3c66e6ce82661eafd20572dc98bc9c",
+            "label": "date",
+            "definition": "Definition of date",
+            "path": [
+              "Station",
+              "date"
+            ],
+            "reasons": [
+              "FIT"
+            ],
+            "leaf": {
+              "field": "field2",
+              "action": "INCLUDE",
+              "verdict": "FIT",
+              "alternatives": [],
+              "dependsOn": [],
+              "dataAccessLabel": "RESTRICTED",
+              "accessReason": "DEFAULT",
+              "reason": "FIT",
+              "reader": "DATE_ISO_V1",
+              "evidenceRefs": [
+                "file"
+              ],
+              "target": {
+                "node": "n-8101d6dd2d055cb1e9c39c36",
+                "propertyIri": "urn:measure:date",
+                "role": "PROPERTY",
+                "direction": "FORWARD"
+              }
+            },
+            "nodes": [
+              {
+                "id": "n-8101d6dd2d055cb1e9c39c36",
+                "parent": "record",
+                "portion": "",
+                "path": [
+                  {
+                    "propertyIri": "urn:research:site",
+                    "classIri": "urn:geography:Station",
+                    "direction": "FORWARD",
+                    "key": [],
+                    "optionalKey": false
+                  }
+                ],
+                "reason": "LINK",
+                "evidenceRefs": [
+                  "file"
+                ]
+              }
+            ],
+            "evidence": []
+          }
+        ]
+      },
+      {
+        "ordinal": 3,
+        "use": "VALUE",
+        "state": "READY",
+        "complete": true,
+        "options": [
+          {
+            "optionId": "sha256:7875c0c4a5387b666861688b519d1271caa2ab10889d521e56de335c9a1e4779",
+            "label": "height",
+            "definition": "Definition of height",
+            "path": [
+              "Station",
+              "height"
+            ],
+            "reasons": [
+              "FIT"
+            ],
+            "leaf": {
+              "field": "field3",
+              "action": "INCLUDE",
+              "verdict": "FIT",
+              "alternatives": [],
+              "dependsOn": [],
+              "dataAccessLabel": "RESTRICTED",
+              "accessReason": "DEFAULT",
+              "reason": "FIT",
+              "reader": "INTEGER_V1",
+              "evidenceRefs": [
+                "file"
+              ],
+              "target": {
+                "node": "n-8101d6dd2d055cb1e9c39c36",
+                "propertyIri": "urn:measure:height",
+                "role": "PROPERTY",
+                "direction": "FORWARD"
+              }
+            },
+            "nodes": [
+              {
+                "id": "n-8101d6dd2d055cb1e9c39c36",
+                "parent": "record",
+                "portion": "",
+                "path": [
+                  {
+                    "propertyIri": "urn:research:site",
+                    "classIri": "urn:geography:Station",
+                    "direction": "FORWARD",
+                    "key": [],
+                    "optionalKey": false
+                  }
+                ],
+                "reason": "LINK",
+                "evidenceRefs": [
+                  "file"
+                ]
+              }
+            ],
+            "evidence": []
+          }
+        ]
+      },
+      {
+        "ordinal": 4,
+        "use": "VALUE",
+        "state": "READY",
+        "complete": true,
+        "options": [
+          {
+            "optionId": "sha256:9e919dd178f303e104147a901d073b3b3cc822a47695be635b3223c09667ffb9",
+            "label": "habitat",
+            "definition": "Definition of habitat",
+            "path": [
+              "habitat"
+            ],
+            "reasons": [
+              "FIT"
+            ],
+            "leaf": {
+              "field": "field4",
+              "action": "INCLUDE",
+              "verdict": "FIT",
+              "alternatives": [],
+              "dependsOn": [],
+              "dataAccessLabel": "RESTRICTED",
+              "accessReason": "DEFAULT",
+              "reason": "FIT",
+              "reader": "VALUE_MAP_V2",
+              "evidenceRefs": [
+                "file",
+                "vocabulary"
+              ],
+              "target": {
+                "node": "record",
+                "propertyIri": "urn:measure:habitat",
+                "role": "CONCEPT",
+                "direction": "FORWARD"
+              },
+              "codelist": {
+                "station": "CODELIST",
+                "propertyIri": "urn:measure:habitat",
+                "rangeIri": "urn:ecology:Habitat",
+                "codelistRef": "urn:ecology:types",
+                "branch": "urn:ecology:habitat",
+                "level": "type",
+                "edition": "v3",
+                "period": "current",
+                "criterion": "NOTATION",
+                "evidenceRef": "vocabulary",
+                "assessmentRef": "urn:assessment:habitat",
+                "basis": "DISTINCT",
+                "matched": 1,
+                "unmatched": 0,
+                "ambiguous": 0,
+                "rows": {
+                  "matched": 1,
+                  "unmatched": 0,
+                  "ambiguous": 0
+                },
+                "unmatchedPolicy": "KEEP_RAW",
+                "sentinels": [],
+                "rejected": []
+              },
+              "valueMapRef": "urn:ecology:types@732dd54c-e273-4a56-872f-15b110579123"
+            },
+            "nodes": [],
+            "evidence": [
+              {
+                "id": "vocabulary",
+                "kind": "ATTESTED",
+                "ref": "ouf.codelist-exchange.v3",
+                "detail": "FIT"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "ordinal": 5,
+        "use": "VALUE",
+        "state": "EMPTY",
+        "complete": true,
+        "options": []
+      }
+    ]
+  },
+  "draft": {
+    "contract": "ouf.csv-meaning-selection.v1",
+    "configurationHash": "sha256:d4a057bb0019067f3ffab88f1b835c949df570e7f75e717c784bc3f1d4766895",
+    "expectedVersion": 12,
+    "commandKey": "d606082a-372d-4476-86f3-93a164612a80",
+    "complete": false,
+    "columns": [
+      {
+        "ordinal": 1,
+        "action": "SELECT",
+        "open": false,
+        "checked": false,
+        "optionId": "sha256:6c0c90d218156e23f701a89ef6fd7770c501c48c3de69cb3b049c192e29fdfd7"
+      },
+      {
+        "ordinal": 3,
+        "action": "SELECT",
+        "open": false,
+        "checked": false,
+        "optionId": "sha256:7875c0c4a5387b666861688b519d1271caa2ab10889d521e56de335c9a1e4779"
+      }
+    ]
+  },
+  "conflicts": [
+    [
+      1,
+      3
+    ]
+  ],
+  "submission": {
+    "contract": "ouf.csv-meaning-selection.v1",
+    "configurationHash": "sha256:d4a057bb0019067f3ffab88f1b835c949df570e7f75e717c784bc3f1d4766895",
+    "expectedVersion": 13,
+    "commandKey": "e9bcff9d-29e7-4e8d-ae2b-61d51b551ea7",
+    "complete": true,
+    "columns": [
+      {
+        "ordinal": 0,
+        "action": "KEEP",
+        "open": false,
+        "checked": false
+      },
+      {
+        "ordinal": 1,
+        "action": "SELECT",
+        "open": false,
+        "checked": false,
+        "optionId": "sha256:c86f86596de048624b619c311f19928326ea913e74e72e9c0e00ab5ba5491436"
+      },
+      {
+        "ordinal": 2,
+        "action": "SELECT",
+        "open": false,
+        "checked": false,
+        "optionId": "sha256:cf98ac41031818158f726bb206570d5bdc3c66e6ce82661eafd20572dc98bc9c"
+      },
+      {
+        "ordinal": 3,
+        "action": "SELECT",
+        "open": false,
+        "checked": false,
+        "optionId": "sha256:7875c0c4a5387b666861688b519d1271caa2ab10889d521e56de335c9a1e4779"
+      },
+      {
+        "ordinal": 4,
+        "action": "SELECT",
+        "open": false,
+        "checked": false,
+        "optionId": "sha256:9e919dd178f303e104147a901d073b3b3cc822a47695be635b3223c09667ffb9"
+      },
+      {
+        "ordinal": 5,
+        "action": "EXCLUDE",
+        "open": false,
+        "checked": false
+      }
+    ]
+  }
+}
