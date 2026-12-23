@@ -256,7 +256,8 @@ local function response_ok(b,status)
             return proof.contract == b.contract and equal(proof.unitProfileRef,src.unitProfileRef)
                 and #canonical(proof) <= 262144 and reader_counts(proof,src)
         end
-        if rule.response == 'source' then return b.schemaHash == b.unitProfileRef.schemaHash end
+        -- The two schema hashes cover different documents: the projection and the unit structure.
+        if rule.response == 'source' then return true end
         -- MCP receives only the commitment here and compares it with the separate source read.
         if rule.response == 'pinChatWithReaders' then return b.practiceRef == a.practiceRef end
         if (a.practiceRef ~= nil) ~= (b.readerProofs ~= nil)

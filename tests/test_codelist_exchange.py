@@ -248,6 +248,15 @@ def mutate(name, change):
     return vector
 
 
+def test_source_projection_has_its_own_hash(routes):
+    """A real file has one hash for the projection and another for the unit structure."""
+    response = deepcopy(CASES['SOURCE_CHAT']['response'])
+    response['body']['schemaHash'] = 'sha256:' + 'a'*64
+    assert response['body']['unitProfileRef']['schemaHash'] != response['body']['schemaHash']
+    status, body, _, calls, _ = invoke(routes, 'SOURCE_CHAT', response=response)
+    assert (status, body, len(calls)) == (200, wire(response['body']), 1)
+
+
 GROUP = ('practiceRef', 'batchId', 'analysisId', 'expectedRevision')
 # Valid, coherent requests for the wrong resource. Only the recipient holds the current grant or state.
 RECIPIENT = {
