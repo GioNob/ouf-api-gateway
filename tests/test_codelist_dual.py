@@ -270,6 +270,27 @@ def test_neutral_response(dual):
     assert invoke(dual, name)[0] == 200
 
 
+def test_search_pin_without_scope(dual):
+    name = 'PIN_CSV_MIXED'
+    q = deepcopy(CASES[name]['request'])
+    q['query'] = {k: q['query'][k] for k in ('profileId', 'profileVersion')}
+    status, body, *_ = invoke(dual, name, request=q)
+    assert status == 200 and body
+    for key, value in (('typedColumns', None), ('proofHash', old.digest('drift')), ('profileHash', old.digest('drift'))):
+        answer = deepcopy(CASES[name]['response'])
+        if value is None:
+            del answer['body'][key]
+        elif key == 'proofHash':
+            answer['body']['typedColumns'][key] = value
+        else:
+            answer['body']['readerProofs'][key] = value
+        assert invoke(dual, name, request=q, response=answer)[:2] == (502 if value is None else 409, b''), key
+    # A scoped request never falls back to an answer without proofs.
+    answer = deepcopy(CASES[name]['response'])
+    del answer['body']['typedColumns'], answer['body']['readerProofs']
+    assert invoke(dual, name, response=answer)[:2] == (409, b'')
+
+
 @pytest.mark.parametrize('rows,distinct', [(1, 2), (3, 0), (0, 1)])
 def test_summary_counts(dual, rows, distinct):
     answer = deepcopy(CASES['SUMMARY']['response'])

@@ -350,6 +350,12 @@ local function response_ok(b,status)
         if rule.response == 'source' then return true end
         -- MCP receives only the commitment here and compares it with the separate source read.
         if rule.response == 'pinChatWithReaders' then return b.practiceRef == a.practiceRef end
+-- BEGIN CODELIST_V2
+        -- A search has no scope yet but may receive the proofs. A scoped request must always receive them.
+        if rule.version == 2 and a.practiceRef == nil and b.readerProofs ~= nil and text(b.practiceRef) then
+            a = setmetatable({practiceRef=b.practiceRef},{__index=a})
+        end
+-- END CODELIST_V2
         if (a.practiceRef ~= nil) ~= (b.readerProofs ~= nil)
             or (b.readerProofs ~= nil) ~= (b.typedColumns ~= nil) then return false end
         for i,h in ipairs(b.evidenceHashes or {}) do
