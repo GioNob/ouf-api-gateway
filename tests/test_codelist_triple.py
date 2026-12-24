@@ -273,3 +273,38 @@ def test_consent_to_public_links_on_the_exchange_route(triple, dual, name):
     foreign = deepcopy(linked)
     foreign['mapping']['source'] = 'CSV'
     assert check(triple, foreign) == (400, [])
+
+
+# The candidates that Onboarding writes and UDP checks, shared as csv-agreement-v3.
+CANDIDATES = Path(os.environ.get('CODELIST_CANDIDATES', Path(__file__).parent / 'fixtures/codelist-v3-candidates'))
+
+
+@pytest.mark.parametrize('name', sorted(p.stem for p in CANDIDATES.glob('*.json') if p.stem != 'index'))
+def test_a_shared_candidate_crosses_every_control_route(triple_local, monkeypatch, name):
+    v2.keep_nulls(monkeypatch)
+    doc = json.loads((CANDIDATES / (name + '.json')).read_bytes())['candidate']
+    doc['evidence'].pop('attestations', None)
+    scope, extended = doc['mapping']['scope'], 'extensions' in doc['publication']
+    claims = dict(tenant_id=scope['tenant'], source_id=scope['sourceId'])
+    proofs = []
+    for action, owner in zip(ordinary.CHECKS, 'IU'):
+        assert ordinary.forward(triple_local, action, doc, **claims) == doc
+        case = CASES['CHECK_' + owner]
+        proof = dict(case['response']['body'], bundleHash=doc['mapping']['bundleHash'],
+                     **{k: doc['mapping'][k] for k in ('configurationHash', 'configRevision')})
+        if owner == 'I':
+            proof['attestationRef'] = 'ingestion:' + old.digest(doc)[7:]
+        proofs.append(proof)
+        if extended:
+            status, body, _, calls, _ = old.invoke(
+                triple_local, 'CHECK_' + owner, request=dict(case['request'], body=doc),
+                response=dict(case['response'], body=proof), token=claims, cases=CASES)
+            assert (status, len(calls), json.loads(body)) == (case['response']['status'], 1, proof)
+        else:
+            del proof['extensions']
+    doc['evidence']['attestations'] = proofs
+    install = dict(eventId=gw.uid(), candidate=doc, asset=doc['asset'],
+                   **{k: scope[k] for k in ('tenant', 'sourceId', 'bundleRef')})
+    sent = ordinary.send(triple_local, 'udp-onboarding-install', body=install, token=dict(tenant_id=scope['tenant']),
+                         extra={'Idempotency-Key': install['eventId']})
+    assert json.loads(sent.body) == install
