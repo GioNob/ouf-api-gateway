@@ -560,13 +560,16 @@ else
     ngx.req.read_body()
     if ngx.req.get_body_file() or #(ngx.req.get_body_data() or '') > 0 then return fail(400) end
 end
-for name in pairs(headers) do
+for name, value in pairs(headers) do
     local session = human and (name == 'cookie' or name == 'x-xsrf-token' or name == 'origin')
 -- BEGIN CSV
     local common = name == 'accept' or name == 'x-correlation-id'
 -- BEGIN READER_PROOFS
     if method == 'HEAD' and (name == 'ouf-ready-scope' or name == 'ouf-ready-cause') then common = true end
 -- END READER_PROOFS
+    -- What Ingestion tells about its lot. An unusable value is removed: it never stops the decision.
+    if name == 'x-ouf-lot-state' and action == 'onboarding-ingestion-decision' and type(value) == 'string'
+        and #value <= 1024 and value:find('^[ -~]+$') then common = true end
     local json_header = name == 'content-type' and method == 'POST' and action ~= 'catalog'
     if not session and not common and name ~= 'host' and name ~= 'content-length' and not json_header and name ~= 'authorization'
 --[[ LEGACY
