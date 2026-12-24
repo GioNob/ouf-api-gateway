@@ -20,6 +20,7 @@ EXCHANGE = dict(include_row_model=True, include_row_model_v2=True, include_row_m
 RATES = {'gateway.rateLimits.lotBulk.count': 700, 'gateway.rateLimits.lotBulk.timeWindowSeconds': 30}
 SCREEN = 'serverless-pre-function'
 DECISION = 'row-model-onboarding-ingestion-decision'
+CUSTODY = 'lot-bulk-original-custody'
 NOTICE = '{"reason":"INVALID","since":"2026-12-24T14:14:06Z","state":"CLOSED"}'
 
 
@@ -73,10 +74,10 @@ def test_contract_copy_is_the_published_one():
 
 @pytest.mark.parametrize('options', [{}, EXCHANGE, {**EXCHANGE, 'include_source_api_conversation': True,
                                                    'codelist_v3': True, 'csv_reader_proofs': True}])
-def test_switch_adds_three_routes_and_the_state_of_the_lot(options):
+def test_switch_adds_four_routes_and_the_state_of_the_lot(options):
     baseline = bundle(**options)
     assert baseline == bundle(lot_bulk=False, **options)
-    for name in ('lot-bulk', 'lotBulk', 'lot-manifests', 'lot-handoff-groups', 'lake/originals'):
+    for name in ('lot-bulk', 'lotBulk', 'lot-manifests', 'lot-handoff-groups', 'lake/originals', 'original-custody'):
         assert name.encode() not in baseline['bundle.json'] + baseline['manifest.json']
     if not options:
         with pytest.raises(ValueError, match='--lot-bulk requires --include-row-model-exchange'):
@@ -85,8 +86,9 @@ def test_switch_adds_three_routes_and_the_state_of_the_lot(options):
             bundle(lot_bulk='false')
         return
     enabled = resources(lot_bulk=True, **options)
-    assert set(IDS.values()) <= enabled.keys()
-    others, before = {k: v for k, v in enabled.items() if k not in IDS.values()}, resources(**options)
+    added = {*IDS.values(), CUSTODY}
+    assert added <= enabled.keys()
+    others, before = {k: v for k, v in enabled.items() if k not in added}, resources(**options)
     # The state of the lot travels with the decision, and only there.
     assert {k for k in others.keys() | before.keys() if others.get(k) != before.get(k)} == {DECISION}
 
@@ -235,3 +237,55 @@ def test_the_state_of_a_lot_reaches_only_onboarding_and_never_stops_the_decision
 def test_a_state_sent_twice_is_refused_as_any_other_header(routes):
     with pytest.raises(lua.Denied, match='400'):
         decision(routes, DECISION, [NOTICE] * 2)
+
+
+RUN = '390978ca-df5a-4662-8367-e8e45af9b093'
+QUESTION = dict(contract='ouf.original-custody.v1', sourceId='csv-' + RUN, ingestionRunId=RUN)
+
+
+def ask(routes, body=None, *, claims=None, headers=None, route=None, **options):
+    route = route or routes[CUSTODY]
+    token = dict(lua.workload(), azp=route['labels']['ouf-onboarding-workload'], tenant_id='tenant',
+                 scope='ouf.udp.original-custody.read')
+    token.update(claims or {})
+    return gw.mediate(route, token, QUESTION if body is None else body, headers or {}, **options)
+
+
+def test_onboarding_asks_whether_the_original_is_safe(routes):
+    route, head = routes[CUSTODY], routes['row-model-udp-lot-head-onboarding']
+    path = '/api/internal/v1/lake/original-custody'
+    everywhere = [{k: v for k, v in r.items() if k != 'host'} for r in routes.values()]
+    assert sum(covers(r, 'POST', path) for r in everywhere) == 1
+    assert not any(covers(r, method, path) for r in everywhere for method in ('GET', 'PUT', 'PATCH', 'DELETE', 'HEAD'))
+    assert (route['host'], route['upstream']) == (head['host'], head['upstream'])
+    plugins = route['plugins']
+    assert plugins['openid-connect']['required_scopes'] == ['ouf.udp.original-custody.read']
+    assert plugins['limit-count']['key'] == CUSTODY
+    assert plugins['client-control']['max_body_size'] == plugins['request-validation']['max_req_body_size'] == 4096
+    assert plugins['response-rewrite']['headers']['set']['Cache-Control'] == 'no-store'
+    sent = ask(routes, headers={'X-OUF-Tenant-ID': 'forged', 'Cookie': 'a=b'})
+    assert json.loads(sent.body) == QUESTION
+    assert sent.headers[b'x-ouf-source-binding'] == b'OWNER'
+    assert not {b'x-ouf-tenant-id', b'cookie'} & set(sent.headers)
+
+
+def test_custody_admits_only_onboarding_and_only_the_closed_question(routes):
+    labels = routes[CUSTODY]['labels']
+    wrong = [dict(claims=claims) for claims in (
+        dict(azp=labels['ouf-ingestion-workload']), dict(azp=labels['ouf-udp-workload']), dict(azp=labels['ouf-mcp-workload']),
+        dict(scope='ouf.udp.lot.onboarding.head.read'), dict(scope='ouf.udp.original-custody.read other'),
+        dict(source_id=QUESTION['sourceId']), dict(tenant_id=None), dict(ouf_actor_type='HUMAN'), dict(exp=1), dict(aud='other'))]
+    wrong += [dict(body=body) for body in (
+        {}, dict(QUESTION, contract='ouf.original-custody.v2'), dict(QUESTION, ingestionRunId='x'), dict(QUESTION, sourceId='a b'),
+        dict(QUESTION, sourceId=None), dict(QUESTION, extra=1), dict(QUESTION, tenant='tenant'))]
+    wrong += [dict(mtls=False), dict(tls=False), dict(certificate='ingestion'), dict(headers={'Idempotency-Key': 'a'}),
+              dict(uri='/api/internal/v1/lake/original-custody?a=1'), dict(uri='/api/internal/v1/lake/original-custody/'),
+              dict(raw=json.dumps(QUESTION).encode().ljust(4097)), dict(raw=b'{"contract":"x",' + json.dumps(QUESTION).encode()[1:])]
+    for options in wrong:
+        with pytest.raises(lua.Denied):
+            ask(routes, **options)
+    # A fetch scope equal to this one would let the same token open both routes.
+    clash = json.loads(json.dumps(routes[CUSTODY]))
+    clash['labels']['ouf-fetch-scope'] = 'ouf.udp.original-custody.read'
+    with pytest.raises(lua.Denied, match='503'):
+        ask(routes, route=clash)

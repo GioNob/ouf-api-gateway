@@ -35,7 +35,7 @@ from tools.materialize_resolution_ths import UDP, materialize as resolution
 from tools.materialize_semantic_human_runtime import materialize
 from tools.release_family_codelist_doubts import resources as codelist_doubt_resources
 from tools.large_files import DEFAULT as CSV_ROWS, MOST as MOST_CSV_ROWS, admit_large_files
-from tools.release_family_lot_bulk import lot_bulk_routes
+from tools.release_family_lot_bulk import custody_route, lot_bulk_routes
 from tools.release_family_ths_owner_api import owner_routes, recovery_resources
 from tools.release_family_source_api import conversation_resources, extend_revision_prepare, resources as source_api_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
@@ -447,6 +447,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         resources.append(bind_row_model_file(installation, resources))
     if lot_bulk:
         resources.extend(lot_bulk_routes(installation))
+        resources.append(custody_route(resources))
     if include_schema_change:
         extend_revision_prepare(resources)
     if include_handoff_outcome_read:

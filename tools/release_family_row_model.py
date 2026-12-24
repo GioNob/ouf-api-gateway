@@ -308,9 +308,9 @@ def csv_lot_resources():
                         'ingestion', 'ouf.onboarding.lot-grant.request'), grant_request
 
 
-def lot_scope_guard(*, fetch=False):
+def lot_scope_guard(*, fetch=False, more=()):
     """Compare the resolved fetch binding with the CSV lot scopes before forwarding."""
-    scopes = {spec[-1] for _, spec, _ in csv_lot_resources()}
+    scopes = {spec[-1] for _, spec, _ in csv_lot_resources()} | set(more)
     scopes.update(spec[-1] for action, spec, _ in exchange_resources() if action.endswith('-ingestion-decision'))
     reserved = ', '.join(f'[{json.dumps(scope)}]=true' for scope in sorted(scopes))
     binding = "route.plugins['openid-connect'].required_scopes[1]" if fetch else "route.labels['ouf-fetch-scope']"

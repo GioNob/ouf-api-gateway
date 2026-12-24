@@ -9,9 +9,16 @@ Regenerate and publish the bundle to add or withdraw the routes. The runtime nam
 | PUT `/api/internal/v1/lake/originals/{runId}/parts/{n}` | `datalake.write` | The original bytes | 10 MiB |
 | POST `/api/internal/v1/udp/lot-manifests` | `udp.candidate.write` | The announcement | 2 MiB |
 | POST `/api/internal/v1/udp/lot-handoff-groups` | `udp.candidate.write` | Up to 1000 elements | 8 MiB |
+| POST `/api/internal/v1/lake/original-custody` | `ouf.udp.original-custody.read` | The question of Onboarding | 4 KiB |
 
-Paths, scopes, media types, limits and required headers come from `contracts/ouf.lot-bulk.v1/routes.json`. The caller is the
-Ingestion workload with its certificate, on the private host. No scope is new.
+Paths, scopes, media types, limits and required headers of the first three routes come from
+`contracts/ouf.lot-bulk.v1/routes.json`. Their caller is the Ingestion workload with its certificate, on the private host, and
+none of their scopes is new.
+
+The fourth route carries `ouf.original-custody.v1`: Onboarding asks UDP whether the original of a run is safe before it deletes
+its own copy. The caller is the Onboarding workload with its certificate, and the scope is new. The Gateway reads this small JSON
+body and applies the admission and the quota of the lot head (`gateway.rateLimits.rowModel`). The token must not name a source.
+The rest of this page concerns the three delivery routes.
 
 ## What the Gateway decides
 
@@ -47,4 +54,4 @@ The Gateway never retries. UDP has 30 seconds to answer after the last byte.
 Each route has its own counter, and only admitted requests count. The plugins `proxy-control` and `client-control` must be
 enabled in APISIX.
 
-Enable UDP first, then the Gateway, then Ingestion. To withdraw, go in the opposite order.
+Enable UDP first, then the Gateway, then Ingestion, and last the cleanup of Onboarding. To withdraw, go in the opposite order.

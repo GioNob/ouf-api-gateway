@@ -2,17 +2,26 @@
 
 The Gateway decides who calls, for which source and with how many bytes, from the headers alone. It never opens the
 body, which reaches UDP while it arrives. UDP compares the headers with the content and verifies every hash.
+
+A fourth route lets Onboarding ask UDP whether the original of a run is safe (ouf.original-custody.v1).
 """
+import copy
 import json
 import re
 from pathlib import Path
 
+from tools.apisix_request_schema import dispatch_validation
 from tools.csv_lua import _literal
-from tools.release_family_row_model import UDP, source_guard, workload_bindings
+from tools.release_family_row_model import (
+    REF, UDP, UUID, closed, lot_scope_guard, source_guard, workload_bindings,
+)
 from tools.release_family_source_api import resources as fetch_resources
 
 CONTRACT = Path(__file__).resolve().parents[1] / 'contracts/ouf.lot-bulk.v1/routes.json'
 IDS = {'ORIGINAL': 'lot-bulk-original', 'MANIFEST': 'lot-bulk-manifest', 'GROUP': 'lot-bulk-group'}
+CUSTODY = 'lot-bulk-original-custody'
+CUSTODY_PATH = '/api/internal/v1/lake/original-custody'
+CUSTODY_SCOPE = 'ouf.udp.original-custody.read'
 RATE = 'gateway.rateLimits.lotBulk.'
 # Closed forms of the path variables. The limit of the part is the one of the message schemas.
 SEGMENTS = {'{runId}': '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', '{n}': '([1-9][0-9]{0,4}|100000)'}
@@ -76,3 +85,23 @@ def lot_bulk_routes(installation):
                                  # UDP answers after the commit. A repeated group is safe but costs as much as the first.
                                  timeout={'connect': 10, 'send': 10, 'read': 30})
         yield {'kind': 'routes', 'id': route_id, 'body': route}
+
+
+def custody_route(resources):
+    """The same small private read as the head of a lot: same caller, host, certificate, quota and admission."""
+    template, = (r['body'] for r in resources if r['id'] == 'row-model-udp-lot-head-onboarding')
+    route = copy.deepcopy(template)
+    route.update(name=CUSTODY, uri=CUSTODY_PATH)
+    # Only a file has a copy to delete. Its token names no source, and UDP checks the permission for it.
+    route['labels'].update({'ouf-action': CUSTODY, 'ouf-capability': CUSTODY_SCOPE, 'ouf-source-profile': 'csv'})
+    plugins = route['plugins']
+    plugins['proxy-rewrite'] = {'uri': CUSTODY_PATH}
+    plugins['openid-connect']['required_scopes'] = [CUSTODY_SCOPE]
+    plugins['limit-count']['key'] = CUSTODY
+    plugins['request-validation'] = dispatch_validation(closed(
+        contract={'const': 'ouf.original-custody.v1'}, sourceId=REF, ingestionRunId=UUID), 4096)
+    functions = plugins['serverless-post-function']['functions']
+    if functions[0] != lot_scope_guard():
+        raise ValueError('unexpected admission of the lot head')
+    functions[0] = lot_scope_guard(more=[CUSTODY_SCOPE])
+    return {'kind': 'routes', 'id': CUSTODY, 'body': route}
