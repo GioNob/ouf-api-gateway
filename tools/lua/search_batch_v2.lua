@@ -4,16 +4,15 @@ if a.contract == 'ouf.semantic.published-batch.v1' then
     return
 end
 
+__READER_COUNTS__
 local function counts(s)
     local available = a.rowCount - s.nullCount
     if s.distinctCount > available then return false end
     local r = s.readers
     if not r then return true end
-    local n, i, d = r.nonNullCount, r.INTEGER_V1, r.DATE_ISO_V1
-    return a.rowCount <= 10000 and r.blankCount + n == available
-        and i.validCount + i.invalidCount == n and d.validCount + d.invalidCount == n
-        and i.validCount + d.validCount <= n
-        and math.max(i.leadingZeroCount, i.outsideIntCount, i.overLimitCount) <= i.validCount
+    local contract = reader_contract(r)
+    return contract and a.rowCount <= 10000 and r.blankCount + r.nonNullCount == available
+        and column_counts(contract, r)
 end
 local function invalid()
     ngx.status = 400
@@ -59,9 +58,12 @@ local function valid(raw)
         local hits = result.hits
         if result.intentId ~= a.intents[index].intentId or getmetatable(hits) ~= json.array_mt
             or #hits > a.limitPerIntent or (result.hasMore and #hits < a.limitPerIntent) then return false end
+        local known = READER_PROOFS[reader_contract(a.intents[index].summary.readers)]
         local seen = {}
         for j, hit in ipairs(hits) do
             local path = hit.path
+            -- The answer reads the column only with a reader of its own contract.
+            if hit.reader ~= 'IDENTITY' and not known[hit.reader] then return false end
             if not distinct(path) or not distinct(hit.reasons)
                 or #path > a.maxDepth + 1 or path[#path] ~= hit.semanticId
                 or (j > 1 and not ordered(hits[j-1], hit)) then return false end

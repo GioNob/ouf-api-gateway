@@ -46,7 +46,7 @@ if route.name == 'row-model-discovery-assess' or route.name == 'row-model-adopt'
 -- BEGIN READER_PROOFS
         local reader = t.transform
         if reader.id ~= 'IDENTITY' then
-            local kinds = {INTEGER_V1='INTEGER', DATE_ISO_V1='DATE'}
+            local kinds = __READER_TYPES__
             local hash = reader.args.proofHash
             if reader.version ~= 1 or kinds[reader.id] ~= p.dataType
                 or p.nonNullCount < 1 or p.invalidCount ~= 0

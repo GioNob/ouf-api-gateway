@@ -503,8 +503,23 @@ cohort. The CLI has no effect on a running installation.
 | Generator option | New typed create | Typed assess and bounded pin/source reads |
 | --- | --- | --- |
 | Neither | Closed | Closed to typed assess, historical GET rules |
-| `--csv-reader-proofs` | Explicit `readerProofsContract=ouf.csv-reader-proofs.v1` | Enabled |
+| `--csv-reader-proofs` | Explicit `readerProofsContract`, `ouf.csv-reader-proofs.v1` or `ouf.csv-reader-proofs.v2` | Enabled |
 | `--csv-reader-drain` | Closed, including typed create replays | Enabled |
+
+[Version 2](../contracts/ouf.csv-reader-proofs.v2/CONTRATTO.md) adds the Italian
+dates `DATE_DMY_V1` (`gg/mm/aaaa`) and `DATE_DMY_DASH_V1` (`gg-mm-aaaa`) with
+their `ambiguousCount`. It stands beside version 1, which stays unchanged. The
+Gateway has no switch for it: MCP asks for a version when it opens a practice,
+and every later document states its own contract. `READER_PROOFS` in
+`tools/mcp_dispatch_contract.py` is the only table of contracts, readers, types
+and counters. Schemas, listener and Lua guards derive from it. The ordinary host
+and the codelist exchange admit the same versions, both only in a release with
+the readers. The pinned exchange packages stay as published and are extended in
+memory. A proof under the other version's name, a missing or extra reader and
+counts that contradict each other are rejected on both hosts. An ambiguous column
+is valid and passes with its count, because the person decides. The Gateway does
+not know the practice of an assess message, so Semantic rejects an Italian reader
+on a version 1 practice.
 
 In enabled and drain modes, GET `/source` keeps the two default selectors.
 GET `/pin` requires exactly this order for MCP and Semantic:
@@ -534,6 +549,7 @@ service identity. The other four probes reject all queries. The proxy
 preserves HEAD and returns headers only with `Cache-Control: no-store`.
 The caller accepts only 204 with matching scope and cause, `OUF-Ready-Profile`
 equal to `ouf.csv-reader-proofs.v1` and a positive int64 `OUF-Ready-Epoch`.
+That value names the probe protocol, for practices of either version.
 Execution still requires current authority.
 
 Set the batch listener boolean `csvReaderProofsEnabled` only with
@@ -544,8 +560,9 @@ before restoring a predecessor. The owner fences claims and retains history.
 The historical three-element tuple and SPARQL admission remain unchanged.
 
 MCP must reuse the frozen practice choice, include the proof contract in the new
-create intent and supply H(transport) as proofHash. Only version 1 INTEGER_V1
-and DATE_ISO_V1 with positive coverage and no invalid values enter typed assess.
+create intent and supply H(transport) as proofHash. Only the readers
+of the table, at transform version 1, with positive coverage and no invalid
+values enter typed assess.
 The Gateway checks structure, ordinal, subject, reader/type, target digest and
 request hash. The worker also binds analysis and native profile to the mandate.
 A well-formed proof hash identifies the entire transport. Semantic must reread
@@ -614,9 +631,11 @@ independent.
 `inputSchema` for Arguments and `outputSchema` for the successful owner body.
 [Shared examples](../tests/fixtures/semantic-search-batch-v2.json) cover one
 proposal and one complete empty result. Send at most eight intents with
-mandatory summaries and optional counts from both readers. Never include
-samples, values, extrema or frequency tables. Reader counts apply to at most
-10,000 rows. Integer and ISO date matches are disjoint.
+mandatory summaries and optional counts from the readers of one proof contract:
+the two of version 1, or all four of version 2. Never include samples, values,
+extrema or frequency tables. Reader counts apply to at most 10,000 rows. The
+readers' matches are disjoint. A hit names `IDENTITY` or a reader of the same
+contract. Without counts, version 1 applies.
 
 The Gateway signs the original validated envelope on the ordinary route and
 the canonical envelope for a mandate. It checks publication identity, one

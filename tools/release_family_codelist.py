@@ -6,6 +6,7 @@ from pathlib import Path
 
 from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS
+from tools.mcp_dispatch_contract import READER_PROOFS_DEFAULT, reader_transports
 from tools.release_family_source_api import ADAPTER, resources as fetch_resources
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -246,6 +247,26 @@ def plain_answer(schema):
     return {**schema, 'chat': {'oneOf': [waiting, checked, plain]}}
 
 
+def reader_versions(schema):
+    """Admit every proof contract of the table. Pointers into readerProofs/properties must keep resolving."""
+    from tools.release_family_row_model import props
+
+    transports = reader_transports()
+    proofs = copy.deepcopy(schema['readerProofs'])
+    if proofs != transports[READER_PROOFS_DEFAULT]:
+        raise ValueError('unexpected exchange reader proofs')
+    proofs['properties']['contract'] = {'enum': list(transports)}
+    del proofs['properties']['columns']['items']
+    proofs['oneOf'] = [props(contract={'const': contract}, columns={'items': transport['properties']['columns']['items']})
+                       for contract, transport in transports.items()]
+    propose = copy.deepcopy(schema['propose'])
+    marker = propose['properties']['Arguments']['if']['properties']['basis']['properties']['evidence']['contains']
+    if marker['properties']['ref'] != {'const': READER_PROOFS_DEFAULT}:
+        raise ValueError('unexpected exchange reader marker')
+    marker['properties']['ref'] = {'enum': list(transports)}
+    return {**schema, 'readerProofs': proofs, 'propose': propose}
+
+
 def exchange_routes(installation, resources, *, local_key, dual=False, triple=False, meaning_review=False):
     from tools.release_family_row_model import workload_bindings
     contract, schema = load_exchange()
@@ -256,6 +277,10 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
     additional = [defs for _, defs in packages]
     # Release options never change the pinned packages, only the graphs compiled for these routes.
     exchanged = [schema, *additional]
+    # Both doors admit the same proofs, and only in a release with the readers.
+    readers = 'row-model-assess-ready' in {row['id'] for row in resources}
+    if readers:
+        exchanged = [reader_versions(defs) for defs in exchanged]
     if meaning_review:
         exchanged = [meaning_proposal(plain_answer(defs)) for defs in exchanged]
     if dual:
@@ -273,7 +298,7 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
     bind_ordinary(templates, schema, local_key, additional)
     workload = workload_bindings(installation, True, True)
     source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=dual, triple=triple,
-                                  meaning_review=meaning_review) for name in (
+                                  meaning_review=meaning_review, reader_versions=readers) for name in (
         'delegation.lua', 'source_api_json.lua', 'codelist_schema.lua', 'codelist_exchange.lua'))
     if meaning_review:
         source = source.replace('__MEANING_OFFERS__', lua_source('meaning_offers.lua'))

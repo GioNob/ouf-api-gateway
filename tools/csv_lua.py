@@ -1,6 +1,8 @@
 """Select CSV code at bundle generation while keeping legacy Lua bytes stable."""
 from pathlib import Path
 
+from tools.mcp_dispatch_contract import READER_PROOFS, READER_PROOFS_DEFAULT, READER_TYPES
+
 
 def _select(name, source, marker, enabled):
     prefix, *blocks = source.split(f'-- BEGIN {marker}\n')
@@ -15,14 +17,30 @@ def _select(name, source, marker, enabled):
     return prefix
 
 
+def _literal(value):
+    if isinstance(value, dict):
+        return '{' + ','.join(f'["{key}"]={_literal(item)}' for key, item in value.items()) + '}'
+    if isinstance(value, list):
+        return '{' + ','.join(map(_literal, value)) + '}'
+    return f'"{value}"'
+
+
 def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_reader_proofs=False,
                codelist=False, dual=False, triple=False,
-               meaning_review=False):
+               meaning_review=False, reader_versions=False):
     source = (Path(__file__).with_name('lua') / name).read_text(encoding='utf-8')
     source = _select(name, source, 'CODELIST_V3', triple)
     source = _select(name, source, 'CODELIST_V2', dual)
     source = _select(name, source, 'MEANING_REVIEW', meaning_review)
     source = _select(name, source, 'CODELIST', codelist)
+    source = _select(name, source, 'READER_VERSIONS', reader_versions)
     source = _select(name, source, 'READER_PROOFS', csv_reader_proofs)
     source = _select(name, source, 'CSV_LOCAL_KEY', csv_local_key)
-    return _select(name, _select(name, source, 'CSV', csv), 'M8', batch_v3)
+    source = _select(name, _select(name, source, 'CSV', csv), 'M8', batch_v3)
+    if '__READER_COUNTS__' in source:
+        source = source.replace('__READER_COUNTS__', (Path(__file__).with_name('lua') / 'reader_proofs.lua')
+                                .read_text(encoding='utf-8').rstrip())
+    for marker, value in (('__READER_PROOFS__', READER_PROOFS), ('__READER_PROOFS_DEFAULT__', READER_PROOFS_DEFAULT),
+                          ('__READER_TYPES__', READER_TYPES)):
+        source = source.replace(marker, _literal(value))
+    return source

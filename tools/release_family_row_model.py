@@ -8,6 +8,7 @@ from tools.apisix_request_schema import apisix_dialect, dispatch_validation
 from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS
 from tools.materialize_apisix_authorization_runtime import workload_guard
+from tools.mcp_dispatch_contract import READER_PROOFS, READER_PROOFS_DEFAULT, reader_transports
 from tools.release_family_source_api import conversation_resources, lua_dispatch, lua_screen, resources as fetch_resources
 
 ONBOARDING = '/api/internal/v2/onboarding/row-model/'
@@ -446,7 +447,7 @@ def private_arguments(action, *, csv_reader_proofs=False, csv_reader_create=Fals
         unit['properties']['unitRef'] = {'const': 'table:0'}
         create = closed(contract={'const': 'ouf.row-model.v2'}, commandKey=UUID, assetId=UUID, unitProfileRef=unit)
         if csv_reader_create:
-            create['properties']['readerProofsContract'] = {'const': 'ouf.csv-reader-proofs.v1'}
+            create['properties']['readerProofsContract'] = {'enum': list(READER_PROOFS)}
         return {'Arguments': create}
     if action == 'discovery-assess':
         path = LUA.parents[1] / 'schemas/semantic-table-assess-v1.json'
@@ -556,8 +557,7 @@ def reader_schema_hashes(*, column_meaning=False):
         'contracts/mcp-capabilities.json',
         'contracts/mcp-discovery-review-capabilities.json',
         'contracts/mcp-onboarding_mcp-capabilities.json',
-        'contracts/ouf.csv-reader-proofs.v1/proofs.schema.json',
-        'contracts/ouf.csv-reader-proofs.v1/transport.schema.json',
+        *(f'contracts/{contract}/{name}.schema.json' for contract in READER_PROOFS for name in ('proofs', 'transport')),
         *(p.relative_to(root).as_posix() for pattern in (
             'schemas/semantic-table-*.json', 'schemas/mcp-gateway-semantic-discovery-*.json',
             'contracts/ouf.row-model.v2/*.schema.json') for p in root.glob(pattern)),
@@ -568,13 +568,22 @@ def reader_schema_hashes(*, column_meaning=False):
             for path in sorted(paths)}
 
 
+def reader_schema_labels():
+    """Label every schema by its file name. A later contract with the same names adds its own directory."""
+    labels = {}
+    for path, digest in reader_schema_hashes().items():
+        path = Path(path)
+        label = 'ouf-schema-' + path.stem
+        labels[label if label not in labels else f'ouf-schema-{path.parent.name}.{path.stem}'] = digest
+    return labels
+
+
 def reader_response_schema(action):
-    transport = json.loads((CONTRACTS.with_name('ouf.csv-reader-proofs.v1') / 'transport.schema.json').read_bytes())
-    del transport['$schema']
+    transports = reader_transports()
+    transport = transports[READER_PROOFS_DEFAULT]
     unit = transport['properties']['unitProfileRef']
     text = {'type': 'string', 'minLength': 1, 'maxLength': 256}
     source_id = {'type': 'string', 'pattern': '^csv-' + UUID['pattern'][1:], 'maxLength': 40}
-    contract = transport['properties']['contract']
     if action == 'pin':
         empty = {'type': 'array', 'maxItems': 0}
         pin = closed(tenant=text, sourceId=source_id, practiceRef=UUID, assetId=UUID, profileHash=HASH,
@@ -582,9 +591,13 @@ def reader_response_schema(action):
                      unitProfileRef=unit, contracts={'type': 'array', 'minItems': 3, 'maxItems': 3},
                      classifications=empty, sharedLists=empty, points=empty, generation=text,
                      catalog=closed(version=text, publicationSetId=UUID, hash=HASH))
-        pin['properties'].update(accessPolicyRef={'const': 'urn:ouf:csv:access:v1'},
-                                 typedColumns=closed(contract=contract, proofHash=HASH), readerProofs=transport)
-        return pin
+        pin['properties']['accessPolicyRef'] = {'const': 'urn:ouf:csv:access:v1'}
+        # A typed pin carries one contract, the same in the commitment and in the proof.
+        return {'oneOf': [pin, *(
+            {**pin, 'required': [*pin['required'], 'typedColumns'],
+             'properties': {**pin['properties'], 'readerProofs': proofs,
+                            'typedColumns': closed(contract={'const': contract}, proofHash=HASH)}}
+            for contract, proofs in transports.items())]}
 
     count = {'type': 'integer', 'minimum': 0, 'maximum': 10000}
 
@@ -599,7 +612,8 @@ def reader_response_schema(action):
                       columns=columns(nullCount=count, distinctCount=count, frequenciesHash=HASH))
     source = closed(mode={'const': 'CSV'}, sourceId=source_id, schemaVersion=text, schemaHash=HASH,
                     unitProfileRef=unit, projection=projection, observed=observed)
-    return {'oneOf': [source, closed(contract=contract, source=source, readerProofs=transport)]}
+    return {'oneOf': [source, *(closed(contract={'const': contract}, source=source, readerProofs=proofs)
+                              for contract, proofs in transports.items())]}
 
 
 READER_PROBES = {'pin', 'csv-evidence', 'attest', 'catalog', 'assess'}
@@ -850,8 +864,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
         if (csv_reader_proofs and action == 'discovery-assess') or (csv_reader_create and action == 'create'):
             pre['functions'].insert(0, lua_guard('reader_request.lua'))
         if csv_reader_proofs and action == 'discovery-assess':
-            for path, digest in reader_schema_hashes().items():
-                route['labels']['ouf-schema-' + Path(path).stem] = digest
+            route['labels'].update(reader_schema_labels())
         upstream = route['upstream']
         host = installation('services.bindings.' + backend)
         upstream.update(scheme='https', retries=0, pass_host='rewrite', upstream_host=host,

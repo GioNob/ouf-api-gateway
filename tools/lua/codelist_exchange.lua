@@ -386,15 +386,24 @@ local function verified(b)
         and d.definitionSha256 == digest(canonical(d.definition))
         and same_fields(c.rule,a.proposal,{'node','field','match','propertyIri','rangeIri','normalization','validity'})
 end
+-- BEGIN READER_VERSIONS
+__READER_COUNTS__
+-- END READER_VERSIONS
 local function reader_counts(proof,src)
     if src and (proof.rowCount ~= src.observed.rowCount
         or #proof.columns ~= #src.projection.header) then return false end
     for i,c in ipairs(proof.columns) do
+-- BEGIN READER_VERSIONS
+        if c.ordinal ~= i-1 or c.nullCount + c.blankCount + c.nonNullCount ~= proof.rowCount
+            or not column_counts(proof.contract,c)
+--[[ LEGACY
         local n,int,date = c.nonNullCount,c.INTEGER_V1,c.DATE_ISO_V1
         if c.ordinal ~= i-1 or c.nullCount + c.blankCount + n ~= proof.rowCount
             or int.validCount + int.invalidCount ~= n or date.validCount + date.invalidCount ~= n
             or int.validCount + date.validCount > n
             or math.max(int.leadingZeroCount,int.outsideIntCount,int.overLimitCount) > int.validCount
+--]]
+-- END READER_VERSIONS
             or src and c.nullCount ~= src.observed.columns[src.projection.header[i]].nullCount
             then return false end
     end
@@ -441,6 +450,9 @@ local function response_ok(b,status)
             if i > 1 and h <= b.evidenceHashes[i-1] then return false end
         end
         if b.readerProofs then
+-- BEGIN READER_VERSIONS
+            if b.typedColumns.contract ~= b.readerProofs.contract then return false end
+-- END READER_VERSIONS
             return reader_counts(b.readerProofs) and b.practiceRef == a.practiceRef
                 and b.typedColumns.proofHash == hash(b.readerProofs)
                 and same_fields(b.readerProofs,b,{'profileHash','fileHash','unitProfileRef'})

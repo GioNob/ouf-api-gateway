@@ -478,8 +478,7 @@ def delegated(route, cap, args, *, context=None, source=SOURCE['sourceId'], scop
                'X-Correlation-ID': body['CorrelationID'], 'X-Tool-Attempt-ID': body['AttemptID'],
                'Idempotency-Key': body['IdempotencyKey']}
     kw.setdefault('raw', json.dumps(body, indent=1).encode().ljust(padding))
-    typed = 'readerProofsContract' in args or args.get('target', {}).get('transform', {}).get('id') in (
-        'INTEGER_V1', 'DATE_ISO_V1')
+    typed = 'readerProofsContract' in args or args.get('target', {}).get('transform', {}).get('id', 'IDENTITY') != 'IDENTITY'
     length = kw.pop('length', str(len(kw['raw'])) if typed else None)
     if length is not None:
         headers['Content-Length'] = length
@@ -1516,8 +1515,12 @@ def test_reader_frozen_inputs(typed_routes):
     frozen = json.loads((root / 'evidence/csv-reader-proofs-v1.json').read_bytes())
     assert reader_schema_hashes() == frozen['schemasLF']
     labels = typed_routes['row-model-discovery-assess']['labels']
+    assert sorted(value for name, value in labels.items() if name.startswith('ouf-schema-')) == sorted(
+        frozen['schemasLF'].values())
     for path, expected in frozen['schemasLF'].items():
-        assert labels['ouf-schema-' + Path(path).stem] == expected
+        name = Path(path)
+        label = name.parent.name + '.' + name.stem if '/ouf.csv-reader-proofs.v2/' in path else name.stem
+        assert labels['ouf-schema-' + label] == expected
     for path, expected in frozen['vectors'].items():
         assert digest((root / path).read_bytes()) == expected, path
     for path, expected in frozen['authorityInputsLF'].items():

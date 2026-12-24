@@ -3,6 +3,7 @@ local route = ctx.matched_route.value
 local pin = route.labels['ouf-action'] == 'pin'
 local compact = pin and not ctx.ouf_technical_pin
 local limit = tonumber(route.labels[compact and 'ouf-mcp-response-limit' or 'ouf-owner-response-limit'])
+__READER_COUNTS__
 local function valid(raw)
     local _, _, invalid = ngx.re.find(raw, '.', 'su')
     if invalid then return false end
@@ -46,11 +47,8 @@ local function valid(raw)
         if proofs.unitProfileRef[key] ~= value then return false end
     end
     for i, column in ipairs(proofs.columns) do
-        local n, a, b = column.nonNullCount, column.INTEGER_V1, column.DATE_ISO_V1
-        if column.ordinal ~= i-1 or column.nullCount + column.blankCount + n ~= proofs.rowCount
-            or a.validCount + a.invalidCount ~= n or b.validCount + b.invalidCount ~= n
-            or math.max(a.leadingZeroCount, a.outsideIntCount, a.overLimitCount) > a.validCount
-            then return false end
+        if column.ordinal ~= i-1 or column.nullCount + column.blankCount + column.nonNullCount ~= proofs.rowCount
+            or not column_counts(proofs.contract, column) then return false end
     end
     return true
 end

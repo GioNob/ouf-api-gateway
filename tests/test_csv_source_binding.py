@@ -523,9 +523,8 @@ def test_route_inventory(routes):
 
 
 
-@pytest.mark.parametrize('action,caller,limit', [
-    ('pin', 'mcp', 65536), ('pin', 'semantic', 2**21), ('source', 'mcp', 2**21)])
-def test_reader_response_limit(typed_routes, action, caller, limit):
+def reader_server(typed_routes, action, caller):
+    """Run the owner response hook of a pin or source read on synthetic owner answers."""
     from jsonschema import Draft7Validator, FormatChecker
     route = deepcopy(typed_routes['row-model-' + action])
     post = route['plugins']['serverless-post-function']
@@ -582,7 +581,15 @@ def test_reader_response_limit(typed_routes, action, caller, limit):
         else:
             assert set(json.loads(output[0])) == {'code'} and b'0012' not in output[0]
 
-    vector = draft.VECTOR
+    return serve, ngx
+
+
+@pytest.mark.parametrize('version', [1, 2])
+@pytest.mark.parametrize('action,caller,limit', [
+    ('pin', 'mcp', 65536), ('pin', 'semantic', 2**21), ('source', 'mcp', 2**21)])
+def test_reader_response_limit(typed_routes, action, caller, limit, version):
+    serve, ngx = reader_server(typed_routes, action, caller)
+    vector = json.loads((draft.PROOFS.with_name(f'ouf.csv-reader-proofs.v{version}') / '01.json').read_bytes())
     transport = vector['transport']
     if action == 'pin':
         legacy = dict(tenant=draft.TENANT, sourceId=vector['source']['sourceId'], practiceRef=gw.uid(),

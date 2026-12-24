@@ -81,8 +81,37 @@ def manifest_execute_uri(binding_ref):
 BATCH_V2 = 'ouf.semantic.published-batch.v2'
 
 
+# The only table of the readers that can prove a CSV column: contract -> reader -> type and counters bounded by
+# validCount. Schemas, listener and Lua guards derive from it. A practice names its contract, so v1 never changes.
+_READERS_V1 = {
+    'INTEGER_V1': {'type': 'INTEGER', 'counters': ['leadingZeroCount', 'outsideIntCount', 'overLimitCount']},
+    'DATE_ISO_V1': {'type': 'DATE', 'counters': []},
+}
+READER_PROOFS = {
+    'ouf.csv-reader-proofs.v1': _READERS_V1,
+    'ouf.csv-reader-proofs.v2': {
+        **_READERS_V1,
+        'DATE_DMY_V1': {'type': 'DATE', 'counters': ['ambiguousCount']},
+        'DATE_DMY_DASH_V1': {'type': 'DATE', 'counters': ['ambiguousCount']},
+    },
+}
+# A practice or a search that names no contract is v1.
+READER_PROOFS_DEFAULT = 'ouf.csv-reader-proofs.v1'
+READER_TYPES = {name: reader['type'] for readers in READER_PROOFS.values() for name, reader in readers.items()}
+
+
 def column_contract():
     return json.loads(SEARCH_BATCH_CONTRACT.with_name('semantic-search-batch-v2.json').read_bytes())
+
+
+def reader_transports():
+    """The closed transport schema of every proof contract, without its dialect."""
+    schemas = {}
+    for contract in READER_PROOFS:
+        schema = json.loads((MANIFEST.parent / contract / 'transport.schema.json').read_bytes())
+        del schema['$schema']
+        schemas[contract] = schema
+    return schemas
 
 
 def search_batch_contract(*, csv, column_meaning=False):

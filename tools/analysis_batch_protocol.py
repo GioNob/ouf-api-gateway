@@ -11,7 +11,9 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
 
-from tools.mcp_dispatch_contract import BATCH_V2, column_contract, search_batch_contract
+from tools.mcp_dispatch_contract import (
+    BATCH_V2, READER_PROOFS, READER_PROOFS_DEFAULT, READER_TYPES, column_contract, search_batch_contract,
+)
 
 TTL_MS = 24 * 60 * 60 * 1000
 MAX_REQUEST = 65536
@@ -258,9 +260,6 @@ def table_validator(action, version=1):
     return Draft202012Validator(schema, format_checker=FormatChecker())
 
 
-CSV_READERS = {'INTEGER_V1': 'INTEGER', 'DATE_ISO_V1': 'DATE'}
-
-
 def typed_assess(envelope, transform, binding):
     args, context = envelope['Arguments'], envelope['TableContext']
     proof = transform.get('args')
@@ -270,7 +269,7 @@ def typed_assess(envelope, transform, binding):
     target, profile = context['targetProfile'], context['profile']
     require(args['analysisId'] == binding['analysisId'] and profile['schemaHash'] == binding['schemaHash']
             and all(profile[k] == binding['unitProfileRef'][k] for k in ('profileId', 'profileVersion', 'unitRef'))
-            and target['dataType'] == CSV_READERS[transform['id']]
+            and target['dataType'] == READER_TYPES[transform['id']]
             and context['targetContextDigest'] == digest(canonical(target))
             and all(target[k] == args['target'][k] for k in ('ordinal', 'subjectRef')),
             400, 'CSV_READER_CONTEXT_MISMATCH')
@@ -288,7 +287,7 @@ def table_arguments(name, args, context, binding, *, csv_reader_proofs=False, co
     if name == ASSESS and csv_reader_proofs is True:
         target = args.get('target') if isinstance(args, dict) else None
         transform = target.get('transform') if isinstance(target, dict) else None
-        if isinstance(transform, dict) and isinstance(transform.get('id'), str) and transform['id'] in CSV_READERS:
+        if isinstance(transform, dict) and isinstance(transform.get('id'), str) and transform['id'] in READER_TYPES:
             return typed_assess(envelope, transform, binding)
     if op.action in ('request', 'row-classes', 'assess'):
         require(table_validator(op.action).is_valid(envelope), 400, code)
@@ -344,6 +343,14 @@ def arguments(name, args, *, csv=False, column_meaning=False):
     return digest(wire(args))
 
 
+def reader_contract(readers):
+    """A search names no contract: its readers do, and they must be exactly those of one contract."""
+    if readers is None:
+        return READER_PROOFS_DEFAULT
+    names = readers.keys() - {'blankCount', 'nonNullCount'}
+    return next((contract for contract, known in READER_PROOFS.items() if known.keys() == names), None)
+
+
 def valid_counts(summary, rows):
     available = rows - summary['nullCount']
     if summary['distinctCount'] > available:
@@ -351,14 +358,15 @@ def valid_counts(summary, rows):
     readers = summary.get('readers')
     if readers is None:
         return True
+    known = READER_PROOFS.get(reader_contract(readers))
+    if known is None:
+        return False
     n = readers['nonNullCount']
-    integer = readers['INTEGER_V1']
     return (rows <= 10000 and readers['blankCount'] + n == available
-            and all(reader['validCount'] + reader['invalidCount'] == n
-                    for reader in (integer, readers['DATE_ISO_V1']))
-            and integer['validCount'] + readers['DATE_ISO_V1']['validCount'] <= n
-            and max(integer['leadingZeroCount'], integer['outsideIntCount'],
-                    integer['overLimitCount']) <= integer['validCount'])
+            and all(readers[name]['validCount'] + readers[name]['invalidCount'] == n
+                    and all(readers[name][counter] <= readers[name]['validCount'] for counter in reader['counters'])
+                    for name, reader in known.items())
+            and sum(readers[name]['validCount'] for name in known) <= n)
 
 
 INVALID_BATCH = 'SEM_BATCH_RESPONSE_INVALID'
@@ -387,8 +395,11 @@ def batch_response(args, raw, limit):
         hits = result['hits']
         check(len(hits) <= args['limitPerIntent'])
         check(not result['hasMore'] or len(hits) == args['limitPerIntent'])
+        known = READER_PROOFS[reader_contract(intent['summary'].get('readers'))]
         seen, previous = set(), None
         for hit in hits:
+            # The answer reads the column only with a reader of its own contract.
+            check(hit['reader'] == 'IDENTITY' or hit['reader'] in known)
             path = hit['path']
             check(path[-1] == hit['semanticId'] and len(path) <= args['maxDepth'] + 1)
             key = tuple(path), hit['revisionId']
