@@ -19,7 +19,8 @@ from tools import analysis_batch_protocol as protocol
 from tools.mcp_dispatch_contract import READER_PROOFS
 
 ROOT = Path(__file__).resolve().parents[1]
-V1, V2 = 'ouf.csv-reader-proofs.v1', 'ouf.csv-reader-proofs.v2'
+V1, V2, V3 = (f'ouf.csv-reader-proofs.v{version}' for version in (1, 2, 3))
+UNKNOWN = 'ouf.csv-reader-proofs.unknown'
 PACKAGE = ROOT / 'contracts' / V2
 VECTOR = json.loads((PACKAGE / '01.json').read_bytes())
 DATES = json.loads((PACKAGE / 'vectors/date.json').read_bytes())['vectors']
@@ -68,7 +69,7 @@ def test_vectors_and_table():
     for name, expected in published.items():
         assert 'sha256:' + sha256((PACKAGE / name).read_bytes()).hexdigest() == expected, name
     # The only table of the module says exactly what the transport schemas say.
-    assert list(READER_PROOFS) == [V1, V2]
+    assert list(READER_PROOFS) == [V1, V2, V3]
     for contract, readers in READER_PROOFS.items():
         schema = json.loads((ROOT / 'contracts' / contract / 'transport.schema.json').read_bytes())
         fields = schema['properties']['columns']['items']['properties']
@@ -92,7 +93,7 @@ def test_create(routes, typed_routes):
             draft.delegated(routes[1]['row-model-create'], cap, args, source=None)
         with pytest.raises(Denied, match='400'):
             draft.delegated(route, cap, args, source=None, request_hash=H(old)[7:])
-    for contract in ('ouf.csv-reader-proofs.v3', V2 + '\n', '', [V2]):
+    for contract in (UNKNOWN, V2 + '\n', '', [V2]):
         with pytest.raises(Denied, match='400'):
             draft.delegated(route, cap, dict(old, readerProofsContract=contract), source=None)
 
@@ -120,7 +121,7 @@ def pin_document(proof):
                 version=1, state='ACTIVE', eligibleFrom='2026-01-01T00:00:00Z', classifications=[], sharedLists=[],
                 points=[], contracts=['ouf.row-model.v2', 'ouf.mapping-bundle.v1', 'ouf.lot-outcome.v1'],
                 generation='1', catalog=draft.CSV['catalog'], readerProofs=proof,
-                typedColumns=dict(contract=proof['contract'], proofHash=H(proof)),
+                typedColumns=dict(contract=proof['contract'], proofHash=exchange.digest(proof)),
                 **{key: proof[key] for key in ('profileHash', 'fileHash', 'unitProfileRef')})
 
 
@@ -166,7 +167,7 @@ def test_compact_pin(typed_routes):
     serve(exchange.wire(doc), 502)
     del doc['readerProofs']
     serve(exchange.wire(doc), 200)
-    doc['typedColumns']['contract'] = 'ouf.csv-reader-proofs.v3'
+    doc['typedColumns']['contract'] = UNKNOWN
     serve(exchange.wire(doc), 502)
 
 
@@ -269,7 +270,7 @@ def test_apisix_validator(tmp_path, typed_routes, route):
     schemas['search'] = search.schema(route)
     schemas['create'] = search.schema(typed_routes['row-model-create'])['properties']['Arguments']
     cases = [('create', dict(old, readerProofsContract=contract), contract in READER_PROOFS, contract)
-             for contract in (*READER_PROOFS, 'ouf.csv-reader-proofs.v3')]
+             for contract in (*READER_PROOFS, UNKNOWN)]
     v1 = json.loads((ROOT / 'contracts' / V1 / '01.json').read_bytes())['transport']
     for action, document in (('pin', pin_document), ('source', source_document)):
         for proof in (v1, *map(proof_of, DATES)):
@@ -320,6 +321,10 @@ def restated(case, contract=V2, proof=None):
         for column in proof['columns']:
             for reader in ITALIAN:
                 column[reader] = dict(validCount=0, invalidCount=column['nonNullCount'], ambiguousCount=0)
+            if contract == V3:
+                column['partial'] = False
+        if contract == V3:
+            proof['partialRule'] = dict(minReadablePerMille=990, minValues=100)
         proof['contract'] = contract
     if proof:
         body['readerProofs'] = proof
@@ -355,15 +360,15 @@ def ask(door, name, case):
 @pytest.mark.parametrize('name', MIXED)
 def test_exchange_versions(door, name):
     original = door[1][name]
-    for case in (original, restated(original)):
+    for case in (original, restated(original), restated(original, V3)):
         status, body, *_ = ask(door, name, case)
         assert (status, body) == (case['response']['status'], exchange.wire(case['response']['body']))
-    status, body, *_ = ask(door, name, restated(original, 'ouf.csv-reader-proofs.v3'))
+    status, body, *_ = ask(door, name, restated(original, UNKNOWN))
     assert status >= 400 and not body
 
 
 def test_exchange_proposal_keeps_its_revision(door):
-    """The typed marker binds the revision in v2 exactly as in v1."""
+    """The typed marker binds the revision in every version."""
     for contract in READER_PROOFS:
         case = restated(door[1]['PROPOSE_MIXED'], contract)
         sent = case['request']['body']

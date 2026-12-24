@@ -1,7 +1,7 @@
 """Select CSV code at bundle generation while keeping legacy Lua bytes stable."""
 from pathlib import Path
 
-from tools.mcp_dispatch_contract import READER_PROOFS, READER_PROOFS_DEFAULT, READER_TYPES
+from tools.mcp_dispatch_contract import PARTIAL_PROOFS, READER_PROOFS, READER_PROOFS_DEFAULT, READER_TYPES
 
 
 def _select(name, source, marker, enabled):
@@ -18,6 +18,8 @@ def _select(name, source, marker, enabled):
 
 
 def _literal(value):
+    if value is True:
+        return 'true'
     if isinstance(value, dict):
         return '{' + ','.join(f'["{key}"]={_literal(item)}' for key, item in value.items()) + '}'
     if isinstance(value, list):
@@ -41,6 +43,7 @@ def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_read
         source = source.replace('__READER_COUNTS__', (Path(__file__).with_name('lua') / 'reader_proofs.lua')
                                 .read_text(encoding='utf-8').rstrip())
     for marker, value in (('__READER_PROOFS__', READER_PROOFS), ('__READER_PROOFS_DEFAULT__', READER_PROOFS_DEFAULT),
+                          ('__PARTIAL_PROOFS__', dict.fromkeys(PARTIAL_PROOFS, True)),
                           ('__READER_TYPES__', READER_TYPES)):
         source = source.replace(marker, _literal(value))
     return source

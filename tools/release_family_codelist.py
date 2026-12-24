@@ -255,10 +255,20 @@ def reader_versions(schema):
     proofs = copy.deepcopy(schema['readerProofs'])
     if proofs != transports[READER_PROOFS_DEFAULT]:
         raise ValueError('unexpected exchange reader proofs')
-    proofs['properties']['contract'] = {'enum': list(transports)}
-    del proofs['properties']['columns']['items']
-    proofs['oneOf'] = [props(contract={'const': contract}, columns={'items': transport['properties']['columns']['items']})
-                       for contract, transport in transports.items()]
+    base = proofs['properties']
+    base['contract'] = {'enum': list(transports)}
+    del base['columns']['items']
+    later = sorted({name for transport in transports.values() for name in transport['properties']} - base.keys())
+    base.update({name: {} for name in later})
+
+    def version(contract, transport):
+        rules = transport['properties']
+        # A closed transport requires all its fields: counting them excludes those of the other versions.
+        return {'required': transport['required'], 'maxProperties': len(transport['required']),
+                **props(contract={'const': contract}, columns={'items': rules['columns']['items']},
+                        **{name: rules[name] for name in later if name in rules})}
+
+    proofs['oneOf'] = [version(contract, transport) for contract, transport in transports.items()]
     propose = copy.deepcopy(schema['propose'])
     marker = propose['properties']['Arguments']['if']['properties']['basis']['properties']['evidence']['contains']
     if marker['properties']['ref'] != {'const': READER_PROOFS_DEFAULT}:

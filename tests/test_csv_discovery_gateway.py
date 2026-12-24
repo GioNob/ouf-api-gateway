@@ -1234,7 +1234,9 @@ def test_reader_mutations(routes, typed_routes):
                    dict(args=dict(proofHash='sha256:' + 'A'*64))):
         cases.append((dict(args, target=dict(t, transform=dict(transform, **change))), ctx))
     for change in (dict(dataType='DATE'), dict(ordinal=1), dict(subjectRef='urn:other'),
-                   dict(invalidCount=4), dict(invalidCount=1), dict(nonNullCount=0)):
+                   # Fewer invalid values than values may be a partial column: only Semantic reads its proof.
+                   dict(invalidCount=4), dict(invalidCount=ctx['targetProfile']['nonNullCount']),
+                   dict(nonNullCount=0)):
         profile = dict(ctx['targetProfile'], **change)
         cases.append((args, dict(ctx, targetProfile=profile, targetContextDigest=v2.H(profile)[7:])))
     for bad, context in cases:
@@ -1519,7 +1521,8 @@ def test_reader_frozen_inputs(typed_routes):
         frozen['schemasLF'].values())
     for path, expected in frozen['schemasLF'].items():
         name = Path(path)
-        label = name.parent.name + '.' + name.stem if '/ouf.csv-reader-proofs.v2/' in path else name.stem
+        later = name.parent.name.startswith('ouf.csv-reader-proofs.') and name.parent != PROOFS.relative_to(root)
+        label = name.parent.name + '.' + name.stem if later else name.stem
         assert labels['ouf-schema-' + label] == expected
     for path, expected in frozen['vectors'].items():
         assert digest((root / path).read_bytes()) == expected, path

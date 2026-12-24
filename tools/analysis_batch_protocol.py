@@ -12,7 +12,8 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 
 from tools.mcp_dispatch_contract import (
-    BATCH_V2, READER_PROOFS, READER_PROOFS_DEFAULT, READER_TYPES, column_contract, search_batch_contract,
+    BATCH_V2, PARTIAL_PROOFS, READER_PROOFS, READER_PROOFS_DEFAULT, READER_TYPES, column_contract,
+    search_batch_contract,
 )
 
 TTL_MS = 24 * 60 * 60 * 1000
@@ -270,6 +271,8 @@ def typed_assess(envelope, transform, binding):
     require(args['analysisId'] == binding['analysisId'] and profile['schemaHash'] == binding['schemaHash']
             and all(profile[k] == binding['unitProfileRef'][k] for k in ('profileId', 'profileVersion', 'unitRef'))
             and target['dataType'] == READER_TYPES[transform['id']]
+            # A partial column has a few invalid values. Only Semantic reads the proof that says so.
+            and target['invalidCount'] < target['nonNullCount']
             and context['targetContextDigest'] == digest(canonical(target))
             and all(target[k] == args['target'][k] for k in ('ordinal', 'subjectRef')),
             400, 'CSV_READER_CONTEXT_MISMATCH')
@@ -344,11 +347,12 @@ def arguments(name, args, *, csv=False, column_meaning=False):
 
 
 def reader_contract(readers):
-    """A search names no contract: its readers do, and they must be exactly those of one contract."""
+    """A search names no contract: its fields do, and they must be exactly those of one contract."""
     if readers is None:
         return READER_PROOFS_DEFAULT
-    names = readers.keys() - {'blankCount', 'nonNullCount'}
-    return next((contract for contract, known in READER_PROOFS.items() if known.keys() == names), None)
+    names = readers.keys() - {'blankCount', 'nonNullCount', 'partial'}
+    return next((contract for contract, known in READER_PROOFS.items()
+                 if known.keys() == names and (contract in PARTIAL_PROOFS) == ('partial' in readers)), None)
 
 
 def valid_counts(summary, rows):

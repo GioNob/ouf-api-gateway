@@ -9,6 +9,7 @@ tests/fixtures/semantic-hlazy-queries/*.rq text eol=lf
 contracts/mcp-discovery-review-capabilities.json -text
 contracts/ouf.csv-reader-proofs.v1/** text eol=lf
 contracts/ouf.csv-reader-proofs.v2/** text eol=lf
+contracts/ouf.csv-reader-proofs.v3/** text eol=lf
 contracts/ouf.codelist-exchange.v1/** -text
 contracts/ouf.codelist-exchange.v2/** -text
 contracts/ouf.codelist-exchange.v3/** -text

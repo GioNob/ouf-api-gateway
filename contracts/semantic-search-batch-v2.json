@@ -152,6 +152,9 @@
                       "minimum": 0,
                       "maximum": 10000
                     },
+                    "partial": {
+                      "type": "boolean"
+                    },
                     "INTEGER_V1": {
                       "type": "object",
                       "additionalProperties": false,
@@ -281,6 +284,11 @@
                           {
                             "required": [
                               "DATE_DMY_DASH_V1"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "partial"
                             ]
                           }
                         ]

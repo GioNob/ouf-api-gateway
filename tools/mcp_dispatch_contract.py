@@ -87,14 +87,19 @@ _READERS_V1 = {
     'INTEGER_V1': {'type': 'INTEGER', 'counters': ['leadingZeroCount', 'outsideIntCount', 'overLimitCount']},
     'DATE_ISO_V1': {'type': 'DATE', 'counters': []},
 }
+_READERS_V2 = {
+    **_READERS_V1,
+    'DATE_DMY_V1': {'type': 'DATE', 'counters': ['ambiguousCount']},
+    'DATE_DMY_DASH_V1': {'type': 'DATE', 'counters': ['ambiguousCount']},
+}
 READER_PROOFS = {
     'ouf.csv-reader-proofs.v1': _READERS_V1,
-    'ouf.csv-reader-proofs.v2': {
-        **_READERS_V1,
-        'DATE_DMY_V1': {'type': 'DATE', 'counters': ['ambiguousCount']},
-        'DATE_DMY_DASH_V1': {'type': 'DATE', 'counters': ['ambiguousCount']},
-    },
+    'ouf.csv-reader-proofs.v2': _READERS_V2,
+    'ouf.csv-reader-proofs.v3': _READERS_V2,
 }
+# The contracts whose columns also declare `partial`: a few cells are unreadable and stay empty. Onboarding decides it
+# and Semantic counts it again. The Gateway checks only that the field is there, and never in the other contracts.
+PARTIAL_PROOFS = ['ouf.csv-reader-proofs.v3']
 # A practice or a search that names no contract is v1.
 READER_PROOFS_DEFAULT = 'ouf.csv-reader-proofs.v1'
 READER_TYPES = {name: reader['type'] for readers in READER_PROOFS.values() for name, reader in readers.items()}

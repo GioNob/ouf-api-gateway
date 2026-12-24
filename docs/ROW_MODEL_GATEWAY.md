@@ -503,7 +503,7 @@ cohort. The CLI has no effect on a running installation.
 | Generator option | New typed create | Typed assess and bounded pin/source reads |
 | --- | --- | --- |
 | Neither | Closed | Closed to typed assess, historical GET rules |
-| `--csv-reader-proofs` | Explicit `readerProofsContract`, `ouf.csv-reader-proofs.v1` or `ouf.csv-reader-proofs.v2` | Enabled |
+| `--csv-reader-proofs` | Explicit `readerProofsContract`, `ouf.csv-reader-proofs.v1`, `.v2` or `.v3` | Enabled |
 | `--csv-reader-drain` | Closed, including typed create replays | Enabled |
 
 [Version 2](../contracts/ouf.csv-reader-proofs.v2/CONTRATTO.md) adds the Italian
@@ -520,6 +520,15 @@ counts that contradict each other are rejected on both hosts. An ambiguous colum
 is valid and passes with its count, because the person decides. The Gateway does
 not know the practice of an assess message, so Semantic rejects an Italian reader
 on a version 1 practice.
+
+[Version 3](../contracts/ouf.csv-reader-proofs.v3/CONTRATTO.md) keeps the
+readers of version 2 and admits a few unreadable cells (D-191). It requires
+`partialRule` in the proof and the boolean `partial` in every column and in the
+`readers` of a column search. `PARTIAL_PROOFS`, beside the table, marks the
+contracts that carry them. The other versions reject both fields. A search names
+no contract, so with the Italian readers `partial` alone tells version 3 from
+version 2. The Gateway does not recompute `partial`, because it never sees the
+cells: Onboarding decides it and Semantic counts the cells again.
 
 In enabled and drain modes, GET `/source` keeps the two default selectors.
 GET `/pin` requires exactly this order for MCP and Semantic:
@@ -561,8 +570,10 @@ The historical three-element tuple and SPARQL admission remain unchanged.
 
 MCP must reuse the frozen practice choice, include the proof contract in the new
 create intent and supply H(transport) as proofHash. Only the readers
-of the table, at transform version 1, with positive coverage and no invalid
-values enter typed assess.
+of the table, at transform version 1, with at least one valid value enter typed
+assess. The message carries the true `invalidCount`, which must be lower than
+`nonNullCount`. It names neither the version nor the rule, so Semantic rejects
+invalid values in a column that its proof does not mark as partial.
 The Gateway checks structure, ordinal, subject, reader/type, target digest and
 request hash. The worker also binds analysis and native profile to the mandate.
 A well-formed proof hash identifies the entire transport. Semantic must reread
@@ -632,8 +643,8 @@ independent.
 [Shared examples](../tests/fixtures/semantic-search-batch-v2.json) cover one
 proposal and one complete empty result. Send at most eight intents with
 mandatory summaries and optional counts from the readers of one proof contract:
-the two of version 1, or all four of version 2. Never include samples, values,
-extrema or frequency tables. Reader counts apply to at most 10,000 rows. The
+the two of version 1, all four of version 2, or the same four with `partial` in
+version 3. Never include samples, values, extrema or frequency tables. Reader counts apply to at most 10,000 rows. The
 readers' matches are disjoint. A hit names `IDENTITY` or a reader of the same
 contract. Without counts, version 1 applies.
 
