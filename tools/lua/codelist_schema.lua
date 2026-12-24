@@ -118,6 +118,21 @@ local function matches(s,x)
     end
     return true
 end
+-- BEGIN CODELIST_V3
+-- D-183: the consent to public links is in the mapping and in the approval, or in neither. The exchange package
+-- describes the candidate without this extension, while its hashes cover it.
+local function candidate_matches(schema,x)
+    local function field(t,k) if type(t) == 'table' then return t[k] end end
+    local mapping,approval = field(x,'mapping'),field(field(x,'evidence'),'thsApproval')
+    local links,consent = field(mapping,'openLinksV1'),field(approval,'openLinksV1')
+    if links == nil and consent == nil then return matches(schema,x) end
+    if links ~= true or consent ~= true or field(mapping.source,'mode') ~= 'CSV' then return false end
+    mapping.openLinksV1,approval.openLinksV1 = nil,nil
+    local ok = matches(schema,x)
+    mapping.openLinksV1,approval.openLinksV1 = true,true
+    return ok
+end
+-- END CODELIST_V3
 local function document(raw,capture)
     if not ngx.re.find(raw, [[\A.*\z]], 'jsu') then return end
     local x = json.decode(raw)

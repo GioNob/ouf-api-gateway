@@ -102,8 +102,15 @@ for _,r in ipairs(policy.rules) do
     if role == r.caller and scope == r.scope then allowed = true end
 -- BEGIN CODELIST_V2
     defs = graphs[r.version]
+-- BEGIN CODELIST_V3
+    local accepts = r.request == 'check' and candidate_matches or matches
+    if role == r.caller and scope == r.scope and ((r.request == '' and limit == 0)
+        or r.request ~= '' and a and accepts(defs[r.request],a)) then
+--[[ LEGACY
     if role == r.caller and scope == r.scope and ((r.request == '' and limit == 0)
         or r.request ~= '' and a and matches(defs[r.request],a)) then
+--]]
+-- END CODELIST_V3
         if #raw > r.requestLimit then too_large = true
         else
             rules[#rules+1] = r

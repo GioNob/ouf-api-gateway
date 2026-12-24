@@ -248,3 +248,28 @@ def test_consent_to_public_links(triple, triple_local, dual, kind):
     sent = ordinary.send(routes, 'udp-onboarding-install', body=install, token=dict(tenant_id=ordinary.TENANT),
                          extra={'Idempotency-Key': install['eventId']})
     assert json.loads(sent.body) == install
+
+
+@pytest.mark.parametrize('name', ['CHECK_I', 'CHECK_U'])
+def test_consent_to_public_links_on_the_exchange_route(triple, dual, name):
+    def check(routes, body, cases=CASES):
+        request = dict(cases[name]['request'], body=body)
+        answer = deepcopy(cases[name]['response'])
+        answer['body']['bundleHash'] = body['mapping']['bundleHash']
+        if name == 'CHECK_I':
+            answer['body']['attestationRef'] = 'ingestion:' + old.digest(body)[7:]
+        status, _, _, calls, _ = old.invoke(routes, name, request=request, response=answer, cases=cases)
+        return status, [c[b'body'] for c in calls]
+
+    doc = CASES[name]['request']['body']
+    linked = with_links(doc)
+    assert check(triple, linked) == (CASES[name]['response']['status'], [old.wire(linked)])
+    for pair in ((True, None), (None, True), (False, False), (True, False), ('true', 'true'), (1, 1)):
+        assert check(triple, with_links(doc, *pair)) == (400, [])
+    assert check(dual, with_links(v2.CASES[name]['request']['body']), v2.CASES) == (400, [])
+    stale = deepcopy(linked)
+    del stale['mapping']['openLinksV1'], stale['evidence']['thsApproval']['openLinksV1']
+    assert check(triple, stale) == (409, [])
+    foreign = deepcopy(linked)
+    foreign['mapping']['source'] = 'CSV'
+    assert check(triple, foreign) == (400, [])
