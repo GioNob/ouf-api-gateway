@@ -183,3 +183,68 @@ def test_a_lot_with_three_classes_crosses_the_ordinary_routes(triple, dual, monk
                              extra={'Idempotency-Key': 'handoff:' + doc['item']['sourceObjectId'][7:],
                                     'X-OUF-File-Hash': 'sha256:' + 'a' * 64})
         assert json.loads(sent.body) == doc
+
+
+@pytest.fixture(scope='module')
+def triple_local(tmp_path_factory):
+    path = tmp_path_factory.mktemp('triple-local')
+    gw.generate(path, *v2.ARGS, include_analysis_batch_start=True, include_row_model=True,
+                include_row_model_v2=True, include_row_model_exchange=True, codelist_v3=True,
+                csv_local_key=True, csv_reader_proofs=True)
+    return gw.resolve_routes(path, v2.ARGS, v2=True, exchange=True,
+                             overrides={'iam.workloadClients.onboarding': 'client-o'})
+
+
+def with_links(doc, mapping=True, approval=True):
+    doc = deepcopy(doc)
+    if mapping is not None:
+        doc['mapping']['openLinksV1'] = mapping
+    if approval is not None:
+        doc['evidence']['thsApproval']['openLinksV1'] = approval
+    del doc['mapping']['bundleHash']
+    doc['evidence']['bundleHash'] = doc['mapping']['bundleHash'] = old.digest(doc['mapping'])
+    return doc
+
+
+@pytest.mark.parametrize('kind', ['vocabulary', 'local key', 'plain'])
+def test_consent_to_public_links(triple, triple_local, dual, kind):
+    doc = deepcopy(ordinary.CHECK)
+    routes = triple
+    if kind == 'local key':
+        routes = triple_local
+        plan = doc['evidence']['model']['plan']
+        ordinary.use_local_key(plan)
+        doc['mapping'].update(groups=plan['groups'], roots=plan['roots'])
+        doc['mapping']['include'][0] = deepcopy(plan['leaves'][0])
+        doc['mapping']['include'][1]['policyRef'] = plan['leaves'][1]['policyRef']
+    elif kind == 'plain':
+        del doc['evidence']['extensions'], doc['publication']['extensions']
+        for leaves in (doc['mapping']['include'], doc['evidence']['model']['plan']['leaves']):
+            for leaf in leaves:
+                leaf.pop('codelist', None)
+    linked = with_links(doc)
+    for action in ordinary.CHECKS:
+        assert ordinary.forward(routes, action, linked) == linked
+        with pytest.raises(Denied):
+            ordinary.forward(dual, action, linked)
+        for pair in ((True, None), (None, True), (False, False), (True, False), ('true', 'true'), (1, 1)):
+            with pytest.raises(Denied):
+                ordinary.forward(routes, action, with_links(doc, *pair))
+    if kind != 'plain':
+        # The digest of the mapping covers the consent.
+        stale = deepcopy(linked)
+        del stale['mapping']['openLinksV1'], stale['evidence']['thsApproval']['openLinksV1']
+        with pytest.raises(Denied):
+            ordinary.forward(routes, ordinary.CHECKS[0], stale)
+    proofs = [dict(ordinary.CASES['CHECK_' + name]['response']['body'], bundleHash=linked['mapping']['bundleHash'])
+              for name in ('I', 'U')]
+    proofs[0]['attestationRef'] = 'ingestion:' + old.digest(linked)[7:]
+    if kind == 'plain':
+        for proof in proofs:
+            proof.pop('extensions', None)
+    linked['evidence']['attestations'] = proofs
+    install = dict(eventId=gw.uid(), candidate=linked, asset=linked['asset'],
+                   **{k: linked['mapping']['scope'][k] for k in ('tenant', 'sourceId', 'bundleRef')})
+    sent = ordinary.send(routes, 'udp-onboarding-install', body=install, token=dict(tenant_id=ordinary.TENANT),
+                         extra={'Idempotency-Key': install['eventId']})
+    assert json.loads(sent.body) == install

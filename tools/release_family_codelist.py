@@ -175,6 +175,12 @@ def bind_ordinary(templates, schema, local_key, additional=()):
         if install and additional:
             proofs = fields['evidence']['properties']['attestations']
             proofs['items']['properties']['extensions'] = extensions
+        if len(additional) > 1:
+            # Consent to public links (D-183). codelist_install.lua requires it in both documents.
+            fields['evidence']['properties']['thsApproval']['oneOf'][0]['properties']['openLinksV1'] = {'const': True}
+            if local_key:
+                # INSTALL lifts the definitions of its candidate to the root of the body.
+                body['$defs']['mapping']['properties']['openLinksV1'] = {'enum': [True]}
         if local_key:
             # The historical local-key schemas predate the negotiated leaf.
             candidate['anyOf'].append({'required': ['asset'], **props(

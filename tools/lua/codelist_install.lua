@@ -3,6 +3,11 @@ local request = ctx.ouf_row_document
 local candidate = request.candidate or request
 local e = candidate.evidence
 local proofs = e.attestations
+-- BEGIN CODELIST_V3
+-- D-183: the consent to public links is in the mapping and in the approval, or in neither.
+local links, consent = candidate.mapping.openLinksV1, e.thsApproval.openLinksV1
+if links ~= consent or links ~= nil and (links ~= true or candidate.mapping.source.mode ~= 'CSV') then return ngx.exit(400) end
+-- END CODELIST_V3
 local function indexed(leaves)
     if type(leaves) ~= 'table' then return false end
     for _,leaf in pairs(leaves) do
@@ -33,7 +38,14 @@ if not doc or not mapped or not modeled then return ngx.exit(400) end
 local bare = doc.candidate or doc
 local attestations = bare.evidence.attestations
 bare.evidence.attestations = nil
+-- BEGIN CODELIST_V3
+-- The exchange package describes the documents without this extension. The hashes below cover it.
+bare.mapping.openLinksV1, bare.evidence.thsApproval.openLinksV1 = nil, nil
+-- END CODELIST_V3
 if not matches(defs.check,bare) then return ngx.exit(400) end
+-- BEGIN CODELIST_V3
+bare.mapping.openLinksV1, bare.evidence.thsApproval.openLinksV1 = links, links
+-- END CODELIST_V3
 if doc.candidate then
     if not matches(defs.checkINGESTION_RUNTIME,attestations[1])
         or not matches(defs.checkUDP,attestations[2]) then return ngx.exit(400) end
