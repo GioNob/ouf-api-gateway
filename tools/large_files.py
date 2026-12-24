@@ -1,0 +1,61 @@
+"""Admit CSV files above 10000 rows in one release (--csv-max-rows).
+
+The pinned contracts keep their numbers and their hashes. Only the graphs and the guards compiled for the routes change,
+after every other option. Without the option nothing runs, so the bundle stays byte for byte the same.
+"""
+import re
+
+DEFAULT = 10_000
+MOST = 1_000_000
+# A candidate carries one hash and one group for each row. 16 MiB is also the ceiling of the recipients.
+CANDIDATE_BYTES = 16 * 1024 * 1024
+CANDIDATES = {
+    'row-model-ingestion-mapping-compatibility': 1, 'row-model-udp-mapping-compatibility': 1,
+    'codelist-check-i': 1, 'codelist-check-u': 1,
+    'row-model-udp-onboarding-install': 2,  # once in the candidate and once beside it
+}
+ROW_LISTS = ('rowHashes', 'rowGroups')
+# Observations are distinct values, not rows.
+COUNT = r'(?!observationCount")\w+Count'
+NESTED = r'\{(?:[^{}]|\{[^{}]*\})*\}'
+COUNT_RULE = re.compile(rf'("{COUNT}":\{{[^{{}}]*?"maximum":){DEFAULT}\b')
+LIST_RULE = re.compile(rf'("(?:{"|".join(ROW_LISTS)})":\{{(?:[^{{}}]|{NESTED})*?"maxItems":){DEFAULT}\b')
+COMPARISON = re.compile(rf'\b((?:receipt\.count >|a\.rowCount <=) ){DEFAULT}\b')
+
+
+def widen(node, rows):
+    """A count comes from Onboarding, which already admitted the file. The lists of rows follow the installation."""
+    if isinstance(node, str):
+        node = COMPARISON.sub(rf'\g<1>{MOST}', COUNT_RULE.sub(rf'\g<1>{MOST}', node))
+        return LIST_RULE.sub(rf'\g<1>{rows}', node)
+    if isinstance(node, list):
+        return [widen(item, rows) for item in node]
+    if not isinstance(node, dict):
+        return node
+    result = {}
+    for name, value in node.items():
+        value = widen(value, rows)
+        if isinstance(value, dict):
+            if re.fullmatch(COUNT, name) and value.get('maximum') == DEFAULT:
+                value['maximum'] = MOST
+            elif name in ROW_LISTS and value.get('maxItems') == DEFAULT:
+                value['maxItems'] = rows
+        result[name] = value
+    return result
+
+
+def admit_large_files(resources, rows):
+    for resource in resources:
+        if resource['kind'] != 'routes':
+            continue
+        plugins = resource['body']['plugins'] = widen(resource['body']['plugins'], rows)
+        copies = CANDIDATES.get(resource['id'])
+        if not copies:
+            continue
+        limit, previous = copies * CANDIDATE_BYTES, plugins['client-control']['max_body_size']
+        plugins['client-control']['max_body_size'] = limit
+        if 'request-validation' in plugins:
+            plugins['request-validation']['max_req_body_size'] = limit
+        hook = plugins['serverless-post-function']
+        hook['functions'] = [source.replace(f'"requestLimit":{previous}', f'"requestLimit":{limit}')
+                             for source in hook['functions']]

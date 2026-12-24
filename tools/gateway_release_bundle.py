@@ -34,6 +34,7 @@ from tools.materialize_source_revision import materialize as revision_prepare
 from tools.materialize_resolution_ths import UDP, materialize as resolution
 from tools.materialize_semantic_human_runtime import materialize
 from tools.release_family_codelist_doubts import resources as codelist_doubt_resources
+from tools.large_files import DEFAULT as CSV_ROWS, MOST as MOST_CSV_ROWS, admit_large_files
 from tools.release_family_lot_bulk import lot_bulk_routes
 from tools.release_family_ths_owner_api import owner_routes, recovery_resources
 from tools.release_family_source_api import conversation_resources, extend_revision_prepare, resources as source_api_resources
@@ -383,7 +384,11 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
              include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False,
              csv_reader_proofs=False, csv_reader_drain=False, publishedData=False, codelist_v2=False,
              codelist_v3=False, column_meaning=False, csv_meaning_review=False, codelist_doubts=False,
-             lot_bulk=False):
+             lot_bulk=False, csv_max_rows=CSV_ROWS):
+    if type(csv_max_rows) is not int or not CSV_ROWS <= csv_max_rows <= MOST_CSV_ROWS:
+        raise ValueError(f'csv_max_rows must be an integer from {CSV_ROWS} to {MOST_CSV_ROWS}')
+    if csv_max_rows != CSV_ROWS and not include_row_model_v2:
+        raise ValueError('--csv-max-rows requires --include-row-model-v2')
     if type(lot_bulk) is not bool:
         raise ValueError('lot_bulk must be boolean')
     if lot_bulk and not include_row_model_exchange:
@@ -454,6 +459,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     verify_dispatch_arguments(resources, column_meaning=column_meaning,
                               csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
                               csv_reader_create=csv_reader_proofs)
+    if csv_max_rows != CSV_ROWS:
+        admit_large_files(resources, csv_max_rows)
     encoded = canonical(resources)
     if b'bundle-input-' in encoded or b'BUNDLE_INPUT_' in encoded or b'installation://' in encoded:
         raise ValueError('unconverted installation input')
@@ -520,6 +527,9 @@ def main():
                         help='include the THS page of the codelist doubts and the counts for MCP')
     parser.add_argument('--lot-bulk', action='store_true',
                         help='include the bulk delivery of a lot (requires --include-row-model-exchange)')
+    parser.add_argument('--csv-max-rows', type=int, default=CSV_ROWS,
+                        help=f'most rows of a CSV file, up to {MOST_CSV_ROWS}, the same as Onboarding '
+                             '(above the default requires --include-row-model-v2)')
     readers = parser.add_mutually_exclusive_group()
     readers.add_argument('--csv-reader-proofs', action='store_true', help='allow typed CSV create and assess')
     readers.add_argument('--csv-reader-drain', action='store_true', help='retain typed assess without new typed creates')
@@ -539,6 +549,10 @@ def main():
         parser.error('--codelist-v2 requires --include-row-model-exchange')
     if args.lot_bulk and not args.include_row_model_exchange:
         parser.error('--lot-bulk requires --include-row-model-exchange')
+    if not CSV_ROWS <= args.csv_max_rows <= MOST_CSV_ROWS:
+        parser.error(f'--csv-max-rows must be from {CSV_ROWS} to {MOST_CSV_ROWS}')
+    if args.csv_max_rows != CSV_ROWS and not args.include_row_model_v2:
+        parser.error('--csv-max-rows requires --include-row-model-v2')
     if args.include_row_model_exchange and not args.include_row_model_v2:
         parser.error('--include-row-model-exchange requires --include-row-model-v2')
     if args.include_row_model_v2 and args.check_site_profile:
@@ -563,7 +577,8 @@ def main():
              column_meaning=args.column_meaning, csv_meaning_review=args.csv_meaning_review,
              codelist_v2=args.codelist_v2, codelist_v3=args.codelist_v3,
              csv_reader_proofs=args.csv_reader_proofs, csv_reader_drain=args.csv_reader_drain,
-             publishedData=args.publishedData, codelist_doubts=args.codelist_doubts, lot_bulk=args.lot_bulk)
+             publishedData=args.publishedData, codelist_doubts=args.codelist_doubts, lot_bulk=args.lot_bulk,
+             csv_max_rows=args.csv_max_rows)
 
 
 if __name__ == '__main__':

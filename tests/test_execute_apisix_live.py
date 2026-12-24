@@ -86,6 +86,7 @@ def source_bundle_options(bundle, *, conversation, schema_change):
     v3_signer = lua_source('issue_analysis_batch_start.lua', csv=signed_rows and v2, batch_v3=True)
     contract = INSTALLATION_V3 if any(v3_signer in code for code in hooks) else INSTALLATION_V2
     assess = routes['row-model-assess']['plugins']['request-validation']['body_schema'] if v2 else {}
+    check = routes['row-model-ingestion-mapping-compatibility']['plugins']['request-validation']['body_schema'] if v2 else {}
     return dict(include_source_api=True, include_source_api_conversation=conversation,
                 include_handoff_outcome_read=True, include_schema_change=schema_change,
                 include_analysis_batch_start=any(p['name'] == BATCH_START_KEY for p in bundle['placeholders']),
@@ -95,6 +96,7 @@ def source_bundle_options(bundle, *, conversation, schema_change):
                 column_meaning='ouf-schema-semantic-search-batch-v2' in routes['mcp-semantic-search-batch']['labels'],
                 publishedData='ths-published-data-read' in routes, codelist_doubts=DOUBTS_COUNT_ID in routes,
                 lot_bulk='lot-bulk-group' in routes,
+                csv_max_rows=check['properties']['asset']['properties']['rowHashes']['maxItems'] if v2 else 10_000,
                 csv_local_key='"LOCAL_KEY"' in json.dumps(assess))
 
 

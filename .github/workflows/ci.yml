@@ -202,6 +202,7 @@ jobs:
           OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE }}
           OUF_GATEWAY_INCLUDE_LOT_BULK: ${{ vars.OUF_GATEWAY_INCLUDE_LOT_BULK }}
+          OUF_GATEWAY_CSV_MAX_ROWS: ${{ vars.OUF_GATEWAY_CSV_MAX_ROWS }}
           OUF_GATEWAY_INCLUDE_CODELIST_V2: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_V2 }}
           OUF_GATEWAY_COLUMN_MEANING: ${{ vars.OUF_GATEWAY_COLUMN_MEANING }}
           OUF_GATEWAY_CSV_MEANING_REVIEW: ${{ vars.OUF_GATEWAY_CSV_MEANING_REVIEW }}
@@ -229,6 +230,7 @@ jobs:
           fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE" == 'true' ]]; then options+=(--include-row-model-exchange); fi
           if [[ "$OUF_GATEWAY_INCLUDE_LOT_BULK" == 'true' ]]; then options+=(--lot-bulk); fi
+          if [[ -n "$OUF_GATEWAY_CSV_MAX_ROWS" ]]; then options+=(--csv-max-rows "$OUF_GATEWAY_CSV_MAX_ROWS"); fi
           if [[ "$OUF_GATEWAY_INCLUDE_CODELIST_V2" == 'true' ]]; then options+=(--codelist-v2); fi
           if [[ "$OUF_GATEWAY_COLUMN_MEANING" == 'true' ]]; then options+=(--column-meaning); fi
           if [[ "$OUF_GATEWAY_CSV_MEANING_REVIEW" == 'true' ]]; then options+=(--csv-meaning-review); fi

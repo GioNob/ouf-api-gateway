@@ -644,7 +644,7 @@ independent.
 proposal and one complete empty result. Send at most eight intents with
 mandatory summaries and optional counts from the readers of one proof contract:
 the two of version 1, all four of version 2, or the same four with `partial` in
-version 3. Never include samples, values, extrema or frequency tables. Reader counts apply to at most 10,000 rows. The
+version 3. Never include samples, values, extrema or frequency tables. Reader counts apply to at most 10,000 rows, or 1,000,000 with `--csv-max-rows`. The
 readers' matches are disjoint. A hit names `IDENTITY` or a reader of the same
 contract. Without counts, version 1 applies.
 
@@ -668,3 +668,19 @@ test use the isolated reader practice described above. With
 For HTTP qualification also set `OUF_GATEWAY_COLUMN_MEANING_TEST=1` and run
 `tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute`
 with a freshly generated test release.
+
+## CSV files above 10,000 rows
+
+`--csv-max-rows N` (CI variable `OUF_GATEWAY_CSV_MAX_ROWS`, runtime name `csvMaxRows`) goes from 10,000, the default, to
+1,000,000 and needs `--include-row-model-v2`. Use the same number as Onboarding. With the default the bundle is byte for byte
+the previous one. The pinned contracts and their hashes never change: `tools/large_files.py` widens the compiled routes.
+
+| What | Above the default |
+|---|---|
+| Counts of rows decided by Onboarding (`rowCount`, reader counts, search receipt) | Up to 1,000,000, whatever N is |
+| `asset.rowHashes` and `asset.rowGroups` of a candidate | Up to N |
+| Body of the two mapping compatibility checks, on both doors | 16 MiB instead of 2 MiB |
+| Body of the UDP installation, which carries the asset twice | 32 MiB instead of 2 MiB |
+| Pages, distinct observations, local maps and every other body | Unchanged |
+
+A list above N or a larger body receives 400 or 413 before the owner is called.

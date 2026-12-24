@@ -11,6 +11,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
 
+from tools.large_files import MOST, widen
 from tools.mcp_dispatch_contract import (
     BATCH_V2, PARTIAL_PROOFS, READER_PROOFS, READER_PROOFS_DEFAULT, READER_TYPES, column_contract,
     search_batch_contract,
@@ -319,7 +320,8 @@ def table_arguments(name, args, context, binding, *, csv_reader_proofs=False, co
 def argument_validator(name, csv=False, column_meaning=False):
     op = OPERATIONS[name]
     if op.family == 'read':
-        schema = search_batch_contract(csv=csv, column_meaning=column_meaning)['inputSchema']
+        # Onboarding decides the rows of a file. The published contract keeps its numbers.
+        schema = widen(search_batch_contract(csv=csv, column_meaning=column_meaning)['inputSchema'], MOST)
     else:
         path = ROOT / 'schemas' / f'mcp-gateway-semantic-discovery-{op.action}-dispatch-v1.json'
         schema = json.loads(path.read_bytes())['properties']['Arguments']
@@ -366,7 +368,7 @@ def valid_counts(summary, rows):
     if known is None:
         return False
     n = readers['nonNullCount']
-    return (rows <= 10000 and readers['blankCount'] + n == available
+    return (rows <= MOST and readers['blankCount'] + n == available
             and all(readers[name]['validCount'] + readers[name]['invalidCount'] == n
                     and all(readers[name][counter] <= readers[name]['validCount'] for counter in reader['counters'])
                     for name, reader in known.items())
