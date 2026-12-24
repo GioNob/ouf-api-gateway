@@ -190,11 +190,27 @@ def bind_ordinary(templates, schema, local_key, additional=()):
         plugins = templates[f'row-model-{owner}-lot-outcomes']['plugins']
         body = plugins['request-validation']['body_schema']
         body['properties']['pendingSummary'] = closed(codes=count, occurrences=count)
+        if len(additional) > 1:
+            plugins['request-validation']['body_schema'] = three_class_outcome(body, count)
 
     plugins = templates['row-model-lot-preflight']['plugins']
     plugins['request-validation']['body_schema']['properties']['extensions'] = extensions
     plugins['serverless-pre-function']['functions'].append(
         document_guard(schema, ['preflight'], local_key, 'codelist_preflight.lua', additional))
+
+
+def three_class_outcome(body, count):
+    """With the v3 profile a controlled column also reports its three classes and the values in doubt. Never a value."""
+    from tools.release_family_row_model import closed
+
+    body = copy.deepcopy(body)
+    counts = closed(**dict.fromkeys(('positive', 'negative', 'doubt', 'missing', 'total'), count))
+    text = {'type': 'string', 'minLength': 1, 'maxLength': 512}
+    body['$defs']['measure']['properties']['summary'] = closed(
+        contract={'const': 'ouf.codelist.summary.v3'}, status={'enum': ['VERIFIED', 'VERIFIED_PARTIAL']},
+        rows=counts, distinct=counts, route=text, meaning=text, explanation=text)
+    body['properties']['anomalies']['items']['properties']['code']['enum'].append('DOUBT')
+    return body
 
 
 def meaning_proposal(schema):

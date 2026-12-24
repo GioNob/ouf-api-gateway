@@ -1,14 +1,18 @@
 """Exercise the three owner profiles on the same generated routes."""
 import hashlib
 import json
+import os
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
 from tests import test_codelist_dual as v2
 from tests import test_codelist_exchange as old
+from tests import test_codelist_ordinary as ordinary
 from tests import test_row_model_gateway as gw
 from tests.test_codelist_dual import dual, legacy
+from tests.test_execute_delegation import Denied
 
 PACKAGE = old.PACKAGE.with_name('ouf.codelist-exchange.v3')
 CASES = json.loads((PACKAGE / 'vectors.json').read_bytes())
@@ -150,3 +154,32 @@ def test_the_reason_of_a_wrong_proposal_reaches_its_author(triple, name):
             answer(None, raw=b'{"code":"RECORD_KEY","code":"OTHER","status":400}'),
             answer(None, raw=b'not json')):
         assert refused[:2] == (400, b'')
+
+
+# Written by Ingestion, and shared with UDP in csv-agreement-v3/lots.
+LOTS = Path(os.environ.get('CODELIST_LOTS', Path(__file__).parent / 'fixtures/codelist-v3-lots'))
+
+
+@pytest.mark.parametrize('name', sorted(p.stem for p in LOTS.glob('*.json')))
+def test_a_lot_with_three_classes_crosses_the_ordinary_routes(triple, dual, monkeypatch, name):
+    v2.keep_nulls(monkeypatch)
+    lot = json.loads((LOTS / (name + '.json')).read_bytes())
+    outcome = lot['outcome']
+    measure = next(i for i, m in enumerate(outcome['measures']) if 'summary' in m)
+    for action in ordinary.OUTCOMES:
+        assert ordinary.forward(triple, action, outcome) == outcome
+        with pytest.raises(Denied):
+            ordinary.forward(dual, action, outcome)
+        for key, value in (('extra', 1), ('values', ['x']), ('explanation', 'x' * 513), ('rows', {'positive': 1})):
+            wrong = {k: v for k, v in deepcopy(outcome).items() if k != 'outcomeHash'}
+            wrong['measures'][measure]['summary'][key] = value
+            wrong['outcomeHash'] = old.digest(wrong)
+            with pytest.raises(Denied):
+                ordinary.forward(triple, action, wrong)
+    for doc in lot['handoffs']:
+        scope = doc['lot']['scope']
+        token = dict(tenant_id=scope['tenant'], source_id=scope['sourceId'])
+        sent = ordinary.send(triple, 'lot-handoffs', body=doc, token=token,
+                             extra={'Idempotency-Key': 'handoff:' + doc['item']['sourceObjectId'][7:],
+                                    'X-OUF-File-Hash': 'sha256:' + 'a' * 64})
+        assert json.loads(sent.body) == doc

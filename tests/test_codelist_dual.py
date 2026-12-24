@@ -90,8 +90,7 @@ def test_ordinary(dual, monkeypatch):
     check_ordinary(dual, monkeypatch, CASES)
 
 
-def check_ordinary(dual, monkeypatch, cases):
-    # The v2 target and interval have required, nullable members.
+def keep_nulls(monkeypatch):
     original = Engine.__init__
 
     def initialize(engine, *args, **kwargs):
@@ -99,6 +98,11 @@ def check_ordinary(dual, monkeypatch, cases):
         old.preserve_nulls(engine)
 
     monkeypatch.setattr(Engine, '__init__', initialize)
+
+
+def check_ordinary(dual, monkeypatch, cases):
+    # The v2 target and interval have required, nullable members.
+    keep_nulls(monkeypatch)
     chain = cases['CHECK_I']['history']
     for action, doc in ordinary.commands().items():
         assert ordinary.forward(dual, action, doc) == doc
