@@ -130,3 +130,23 @@ def test_omitted_dependency_equals_null(triple):
     del body['pageHash']
     body['pageHash'] = old.digest(body)
     assert old.invoke(triple, name, cases=CASES, request=case['request'])[0::3] == (400, [])
+
+
+@pytest.mark.parametrize('name', [n for n in CASES if n.startswith(('VERIFY', 'CHUNK', 'FINALIZE'))])
+def test_the_reason_of_a_wrong_proposal_reaches_its_author(triple, name):
+    def answer(body, status=400, kind='application/problem+json', raw=None):
+        s = dict(status=status, headers={'Content-Type': kind}, body=body)
+        return old.invoke(triple, name, cases=CASES, response=s, owner_raw=raw)[:3]
+
+    status, body, headers = answer({'code': 'RECORD_KEY', 'status': 400, 'detail': 'private'})
+    assert (status, json.loads(body), headers[b'Content-Type']) == (
+        400, {'code': 'RECORD_KEY', 'status': 400}, b'application/problem+json')
+    for refused in (
+            answer({'code': 'RECORD_KEY', 'status': 409}),
+            answer({'code': 'private value', 'status': 400}),
+            answer({'code': 'A' * 65, 'status': 400}),
+            answer({'code': 'RECORD_KEY', 'status': 400, 'detail': 'x' * 4096}),
+            answer({'code': 'RECORD_KEY', 'status': 400}, kind='application/json'),
+            answer(None, raw=b'{"code":"RECORD_KEY","code":"OTHER","status":400}'),
+            answer(None, raw=b'not json')):
+        assert refused[:2] == (400, b'')

@@ -6,7 +6,12 @@ local function reply(status, body, headers)
     ngx.status = status
     ngx.header['Cache-Control'] = 'no-store'
     for k,v in pairs(headers or {}) do ngx.header[k] = v end
+-- BEGIN CODELIST_V3
+    if body and not (headers and headers['Content-Type']) then ngx.header.content_type = 'application/json' end
+--[[ LEGACY
     if body then ngx.header.content_type = 'application/json' end
+--]]
+-- END CODELIST_V3
     if body then ngx.print(body) else ngx.send_headers() end
     return ngx.exit(status)
 end
@@ -587,6 +592,27 @@ if status == 202 then
     return reply(202,nil,{['Retry-After']=after})
 end
 local abstain = status == 422 and policy.abstention ~= json.null
+-- BEGIN CODELIST_V3
+-- Without its reason a wrong proposal looks like a fault between services, and the caller waits for nothing.
+-- Only the code of a verification crosses, rebuilt here. Any other text from the owner stays behind.
+if rule.version == 3 and includes(policy.permanent,status) and not abstain and response.body_reader
+    and (kind == 'verify' or kind == 'chunk' or kind == 'finalize')
+    and h['Content-Type'] == 'application/problem+json' and not h['Content-Encoding'] then
+    local parts, held = {}, 0
+    while held <= 4096 do
+        local part, failure = response.body_reader(4097-held)
+        if failure then return reply(status) end
+        if not part or #part == 0 then break end
+        held = held+#part
+        parts[#parts+1] = part
+    end
+    local problem = held <= 4096 and document(table.concat(parts))
+    local code = type(problem) == 'table' and problem.code
+    if type(code) == 'string' and #code <= 64 and code:match('^[A-Z][A-Z0-9_]*$') and problem.status == status then
+        return reply(status,canonical({code=code,status=status}),{['Content-Type']='application/problem+json'})
+    end
+end
+-- END CODELIST_V3
 if includes(policy.permanent,status) and not abstain then return reply(status) end
 if head then
     if status ~= 204 or h['OUF-Ready-Scope'] ~= ready or h['OUF-Ready-Cause'] ~= cause
