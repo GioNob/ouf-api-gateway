@@ -409,6 +409,7 @@ def row_model_profile(*, v2, exchange):
     roles = ['onboarding', 'semantic', 'mcp', 'ingestion', 'udp']
     if exchange:
         profile['iam.workloadClients.authorization'] = 'test-authorization'
+        profile.update({'gateway.rateLimits.lotBulk.count': 12, 'gateway.rateLimits.lotBulk.timeWindowSeconds': 60})
         roles.append('authorization')
     for role in roles:
         profile['gateway.rowModel.clientCertSha256.' + role] = sha256(role.encode())

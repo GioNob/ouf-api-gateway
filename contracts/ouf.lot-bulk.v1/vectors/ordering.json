@@ -1,0 +1,4 @@
+{
+ "input": ["b2fe6bfe-57b3-3ef7-9ee8-1f0d1a7b2ad2", "api:0f", "B-2", "a-10", "a-1", "a.1", "a1", "0b", "Z", "_x", "a", "api:0F"],
+ "sorted": ["0b", "B-2", "Z", "_x", "a", "a-1", "a-10", "a.1", "a1", "api:0F", "api:0f", "b2fe6bfe-57b3-3ef7-9ee8-1f0d1a7b2ad2"]
+}

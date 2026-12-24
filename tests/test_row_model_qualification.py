@@ -233,7 +233,7 @@ def assert_channels(profile):
 
 
 def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', local_key='', codelist_v2='', codelist_v3='',
-               meaning_review='', reader_proofs=''):
+               meaning_review='', reader_proofs='', lot_bulk=''):
     """Run the actual packaging step with synthetic Actions variables and no inherited opt-ins."""
     workflow = Path('.github/workflows/ci.yml')
     steps = yaml.safe_load(workflow.read_bytes())['jobs']['config-contract']['steps']
@@ -244,7 +244,7 @@ def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', loca
         env[key] = ''
     settings = {'OUF_GATEWAY_INCLUDE_ROW_MODEL': signed, 'OUF_GATEWAY_INCLUDE_ROW_MODEL_V2': v2,
                 'OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE': exchange,
-                'OUF_GATEWAY_INCLUDE_CODELIST_V2': codelist_v2,
+                'OUF_GATEWAY_INCLUDE_CODELIST_V2': codelist_v2, 'OUF_GATEWAY_INCLUDE_LOT_BULK': lot_bulk,
                 'OUF_GATEWAY_INCLUDE_CODELIST_V3': codelist_v3,
                 'OUF_GATEWAY_CSV_MEANING_REVIEW': meaning_review, 'OUF_GATEWAY_CSV_READER_PROOFS': reader_proofs,
                 'OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3': batch_v3, 'OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY': local_key}

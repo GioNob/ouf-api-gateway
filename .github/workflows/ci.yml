@@ -185,6 +185,7 @@ jobs:
           node contracts/ouf.codelist-exchange.v1/verify.mjs
           node contracts/ouf.codelist-exchange.v2/verify.mjs
           node contracts/ouf.codelist-exchange.v3/verify.mjs
+          node contracts/ouf.lot-bulk.v1/verify.mjs
       - name: Record pinned Psycopg startup authentication classification
         run: python -m pytest -q -rP tests/test_source_api_adapter.py::test_rate_store_startup_authentication_with_pinned_psycopg
       - run: PYTHONPATH="$PWD" AUTHORIZATION_PAIRWISE_ROOT="$PWD/.pairwise/authorization" pytest -q tests/test_authorization_gateway_pairwise.py
@@ -200,6 +201,7 @@ jobs:
           OUF_GATEWAY_INCLUDE_PUBLISHED_DATA: ${{ vars.OUF_GATEWAY_INCLUDE_PUBLISHED_DATA }}
           OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE }}
+          OUF_GATEWAY_INCLUDE_LOT_BULK: ${{ vars.OUF_GATEWAY_INCLUDE_LOT_BULK }}
           OUF_GATEWAY_INCLUDE_CODELIST_V2: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_V2 }}
           OUF_GATEWAY_COLUMN_MEANING: ${{ vars.OUF_GATEWAY_COLUMN_MEANING }}
           OUF_GATEWAY_CSV_MEANING_REVIEW: ${{ vars.OUF_GATEWAY_CSV_MEANING_REVIEW }}
@@ -226,6 +228,7 @@ jobs:
             options+=(--csv-local-key)
           fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE" == 'true' ]]; then options+=(--include-row-model-exchange); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_LOT_BULK" == 'true' ]]; then options+=(--lot-bulk); fi
           if [[ "$OUF_GATEWAY_INCLUDE_CODELIST_V2" == 'true' ]]; then options+=(--codelist-v2); fi
           if [[ "$OUF_GATEWAY_COLUMN_MEANING" == 'true' ]]; then options+=(--column-meaning); fi
           if [[ "$OUF_GATEWAY_CSV_MEANING_REVIEW" == 'true' ]]; then options+=(--csv-meaning-review); fi
@@ -287,6 +290,10 @@ jobs:
         env:
           OUF_APISIX_LIVE_TEST: '1'
         run: python3 -m pytest -q tests/test_codelist_exchange_live.py
+      - name: Bulk delivery of a lot through APISIX without buffering
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+        run: python3 -m pytest -q tests/test_lot_bulk_live.py
       - name: Build qualified Gateway quota reader archives
         run: python3 -m tools.gateway_quota_reader_archive --output "$RUNNER_TEMP/gateway-quota-reader"
       - name: Upload qualified Gateway quota reader

@@ -61,6 +61,7 @@ from tools import source_api_adapter as source_api
 from tools.release_family_codelist_doubts import (
     COUNT_ID as DOUBTS_COUNT_ID, OWNER as DOUBTS_OWNER, PAGE as DOUBTS_PAGE, resources as codelist_doubt_resources,
 )
+from tools.release_family_lot_bulk import IDS as LOT_BULK_IDS
 
 
 DOUBT_IDS = {item['id'] for item in codelist_doubt_resources(release_resources())}
@@ -93,6 +94,7 @@ def source_bundle_options(bundle, *, conversation, schema_change):
                 csv_meaning_review=v2 and 'meaningOffers' in json.dumps(routes['row-model-propose']),
                 column_meaning='ouf-schema-semantic-search-batch-v2' in routes['mcp-semantic-search-batch']['labels'],
                 publishedData='ths-published-data-read' in routes, codelist_doubts=DOUBTS_COUNT_ID in routes,
+                lot_bulk='lot-bulk-group' in routes,
                 csv_local_key='"LOCAL_KEY"' in json.dumps(assess))
 
 
@@ -1005,6 +1007,8 @@ def test_real_apisix_oidc_delegation_and_execute():
                     from tests.release_bundle_fixture import CODELIST_IDS
                     row_ids.extend(sorted(CODELIST_IDS))
                     row_ids.extend(('onboarding-managed-file-read-own', 'mcp-generic-recovery'))
+                    if options['lot_bulk']:
+                        row_ids.extend(LOT_BULK_IDS.values())
         includes_fetch = any(row['id'] == FETCH_ID for row in bundle['resources'])
         includes_handoff_outcome = any(row['id'] == HANDOFF_OUTCOME_ID for row in bundle['resources'])
         bindings_key = None

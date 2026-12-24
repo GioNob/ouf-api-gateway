@@ -275,11 +275,12 @@ def assert_private_host(route, internal='private-host', exchange='exchange.inval
     assert route['host'] == (exchange if route['id'] == 'row-model-handoff-read' else internal)
 
 
-def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=None, certificate=None):
+def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=None, certificate=None,
+            body_forbidden=False):
     assert_private_host(route)
     assert route['upstream']['scheme'] == 'https' and route['upstream']['retries'] == 0
     plugins = route['plugins']
-    if route.get('vars'):
+    if route.get('vars') or route['uri'].endswith('*'):
         assert 'proxy-rewrite' not in plugins
     else:
         owners = {
@@ -321,6 +322,12 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
         args = parse_qs(uri.partition('?')[2], keep_blank_values=True)
         query = {key: values[0] if len(values) == 1 else values for key, values in args.items()}
         ngx[b'req'][b'get_uri_args'] = lambda limit: engine.modules[b'cjson.safe'][b'decode'](wire(query))
+    if body_forbidden:
+        def refuse(*_):
+            raise AssertionError('the body was read')
+        for name in (b'read_body', b'get_body_data', b'get_body_file', b'set_body_data', b'socket'):
+            ngx[b'req'][name] = refuse
+        engine.modules[b'apisix.core'][b'request'] = engine.lua.table_from({b'get_body': refuse})
     core = engine.modules[b'apisix.core']
     core[b'json'] = engine.modules[b'cjson.safe']
     if 'request-validation' in plugins:

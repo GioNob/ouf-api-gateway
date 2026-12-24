@@ -1,0 +1,210 @@
+"""Bulk delivery of a lot (ouf.lot-bulk.v1). The generated Lua decides from the headers and never reads the body."""
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tests import test_execute_delegation as lua
+from tests import test_row_model_gateway as gw
+from tests.test_published_data import bundle
+from tests.test_row_model_qualification import ci_package
+from tests.test_ths_page_route_contract import covers
+
+FOLDER = Path(__file__).resolve().parents[1] / 'contracts/ouf.lot-bulk.v1'
+CONTRACT = json.loads((FOLDER / 'routes.json').read_bytes())
+IDS = {'ORIGINAL': 'lot-bulk-original', 'MANIFEST': 'lot-bulk-manifest', 'GROUP': 'lot-bulk-group'}
+CSV, API = (json.loads((FOLDER / 'vectors' / (name + '.json')).read_bytes()) for name in ('csv', 'api'))
+EXCHANGE = dict(include_row_model=True, include_row_model_v2=True, include_row_model_exchange=True)
+RATES = {'gateway.rateLimits.lotBulk.count': 700, 'gateway.rateLimits.lotBulk.timeWindowSeconds': 30}
+SCREEN = 'serverless-pre-function'
+
+
+def cases():
+    for name, vector in (('csv', CSV), ('api', API)):
+        for message in (*vector['originals'], *vector['manifests'], *vector['groups']):
+            message.setdefault('path', CONTRACT['routes'][message['route']]['path'])
+            yield pytest.param(name, message, id=f"{name}-{message['route']}-{message['headers']['Idempotency-Key'][-6:]}")
+
+
+MESSAGES = list(cases())
+SAMPLES = {m['route']: m for m in (CSV['originals'][0], CSV['manifests'][0], CSV['groups'][0])}
+
+
+def resources(**options):
+    return {r['id']: r['body'] for r in json.loads(bundle(**options)['bundle.json'])['resources']}
+
+
+@pytest.fixture(scope='module')
+def routes(tmp_path_factory):
+    directory = tmp_path_factory.mktemp('bundle')
+    args = ('1' * 40, '.github/workflows/ci.yml', '11')
+    gw.generate(directory, *args, include_source_api_conversation=True, lot_bulk=True, **EXCHANGE)
+    return gw.resolve_routes(directory, args, v2=True, exchange=True, overrides=RATES)
+
+
+def send(routes, message, *, claims=None, headers=None, uri=None, **options):
+    """Pass one request through every generated function. Reading the body is a failure of the test."""
+    route = routes[IDS[message['route']]]
+    token = dict(lua.workload(), azp=route['labels']['ouf-ingestion-workload'], scope=route['labels']['ouf-capability'],
+                 tenant_id='tenant')
+    token.update(claims or {})
+    sent = {k: v for k, v in {**message['headers'], **(headers or {})}.items() if v is not None}
+    return gw.mediate(route, token, None, sent, uri=uri or message['path'], body_forbidden=True, **options)
+
+
+def refusal(status, code, call):
+    with pytest.raises(lua.Denied, match=str(status)) as denied:
+        call()
+    body = denied.value.response_body
+    assert (json.loads(body) if body else None) == (code and {'code': code})
+    if code:
+        assert denied.value.response_content_type == b'application/json' and denied.value.response_status == status
+
+
+def test_contract_copy_is_the_published_one():
+    assert hashlib.sha256((FOLDER / 'manifest.json').read_bytes()).hexdigest() == (
+        'd3b9453da793d5fb5c790905ddb876abad555dea0b01782013aa431ee70a7939')
+    subprocess.run(['node', 'verify.mjs'], cwd=FOLDER, check=True, stdout=subprocess.DEVNULL)
+
+
+@pytest.mark.parametrize('options', [{}, EXCHANGE, {**EXCHANGE, 'include_source_api_conversation': True,
+                                                   'codelist_v3': True, 'csv_reader_proofs': True}])
+def test_switch_only_adds_three_routes(options):
+    baseline = bundle(**options)
+    assert baseline == bundle(lot_bulk=False, **options)
+    for name in ('lot-bulk', 'lotBulk', 'lot-manifests', 'lot-handoff-groups', 'lake/originals'):
+        assert name.encode() not in baseline['bundle.json'] + baseline['manifest.json']
+    if not options:
+        with pytest.raises(ValueError, match='--lot-bulk requires --include-row-model-exchange'):
+            bundle(lot_bulk=True)
+        with pytest.raises(ValueError, match='lot_bulk must be boolean'):
+            bundle(lot_bulk='false')
+        return
+    enabled = resources(lot_bulk=True, **options)
+    assert {k: v for k, v in enabled.items() if k not in IDS.values()} == resources(**options)
+    assert set(IDS.values()) <= enabled.keys()
+
+
+@pytest.mark.parametrize('literal', ['true', 'TRUE', '1', ''])
+def test_ci_switch_needs_the_literal(tmp_path, literal):
+    result = ci_package(tmp_path, '445', v2='true', exchange='true', lot_bulk=literal)
+    assert result.returncode == 0, result.stderr
+    options = json.loads((tmp_path / 'gateway-release-options.json').read_bytes())['options']
+    raw = (tmp_path / 'gateway-release-bundle/bundle.json').read_bytes()
+    assert ('--lot-bulk' in options) == (b'lot-bulk-group' in raw) == (literal == 'true')
+
+
+def test_ci_switch_requires_the_exchange(tmp_path):
+    failed = ci_package(tmp_path, '446', v2='true', lot_bulk='true')
+    assert failed.returncode == 2 and '--lot-bulk requires --include-row-model-exchange' in failed.stderr
+
+
+def test_routes_follow_the_contract(routes):
+    for name, spec in CONTRACT['routes'].items():
+        route = routes[IDS[name]]
+        path, method = SAMPLES[name]['path'], spec['method']
+        everywhere = [{k: v for k, v in r.items() if k != 'host'} for r in routes.values()]
+        assert route['host'] == routes['row-model-lot-handoffs']['host']
+        assert sum(covers(r, method, path) for r in everywhere) == 1
+        assert not any(covers(r, other, path) for r in everywhere
+                       for other in {'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'} - {method})
+        plugins, upstream = route['plugins'], route['upstream']
+        assert plugins['openid-connect']['required_scopes'] == [spec['scope']]
+        assert plugins['client-control']['max_body_size'] == spec['maxBytes']
+        assert plugins['proxy-control'] == {'request_buffering': False}
+        # The coded refusal comes before the anonymous one of the size plugin. The quota comes after the admission.
+        assert plugins['client-control']['_meta']['priority'] < 10000 and plugins['limit-count']['_meta']['priority'] < -2000
+        assert 'request-validation' not in plugins and 'proxy-cache' not in plugins
+        assert plugins['limit-count'].items() >= dict(key=IDS[name], key_type='constant', count=700, time_window=30,
+                                                      rejected_code=429, allow_degradation=False).items()
+        assert upstream['scheme'] == 'https' and upstream['retries'] == 0 and upstream['timeout']['read'] == 30
+        assert upstream['nodes'] == routes['row-model-lot-handoffs']['upstream']['nodes']
+        assert plugins['response-rewrite']['headers']['set']['Cache-Control'] == 'no-store'
+
+
+@pytest.mark.parametrize('mode,message', MESSAGES)
+def test_every_vector_passes_from_its_headers(routes, mode, message):
+    source = message['headers']['X-OUF-Source-Id']
+    kept = {**message['headers'], 'Authorization': None, 'X-Correlation-ID': 'trace'}
+    for claim, binding in ((None, b'OWNER'), (source, None)):
+        engine = send(routes, message, claims={'source_id': claim},
+                      headers={'X-Correlation-ID': 'trace', 'X-OUF-Tenant-ID': 'forged', 'X-OUF-Gateway-Verified': 'true',
+                               'X-Forwarded-User': 'forged', 'Cookie': 'a=b'})
+        assert engine.headers.get(b'x-ouf-source-binding') == binding
+        assert {k for k in engine.headers if k != b'x-ouf-source-binding'} == {k.lower().encode() for k in kept}
+        assert all(engine.headers[k.lower().encode()] == v.encode() for k, v in kept.items() if v)
+
+
+@pytest.mark.parametrize('name', IDS)
+def test_source_of_the_header_must_be_the_one_of_the_token(routes, name):
+    """Test 16. Without a source in the token the obligation passes to UDP."""
+    message = SAMPLES[name]
+    for claim in ('other', message['headers']['X-OUF-Source-Id'].upper(), '', ' '):
+        refusal(403, None, lambda: send(routes, message, claims={'source_id': claim}))
+    refusal(403, None, lambda: send(routes, message, headers={'X-OUF-Source-Id': 'other'},
+                                    claims={'source_id': message['headers']['X-OUF-Source-Id']}))
+    assert send(routes, message).headers[b'x-ouf-source-binding'] == b'OWNER'
+
+
+@pytest.mark.parametrize('name', IDS)
+def test_only_ingestion_with_its_certificate_and_scope(routes, name):
+    message, labels = SAMPLES[name], routes[IDS[name]]['labels']
+    for claims in (dict(scope='other'), dict(scope=labels['ouf-capability'] + ' other'), dict(ouf_actor_type='HUMAN'),
+                   dict(azp=labels['ouf-onboarding-workload']), dict(azp=labels['ouf-udp-workload']),
+                   dict(client_id='other'), dict(tenant_id=None), dict(sub=None), dict(sub=' '), dict(iss='https://other.invalid'),
+                   dict(aud='other'), dict(exp=1), dict(exp=None)):
+        refusal(403, None, lambda: send(routes, message, claims=claims))
+    refusal(403, None, lambda: send(routes, message, mtls=False))
+    refusal(403, None, lambda: send(routes, message, certificate='onboarding'))
+    refusal(503, None, lambda: send(routes, message, tls=False))
+
+
+@pytest.mark.parametrize('name', IDS)
+def test_length_is_declared_and_within_the_limit(routes, name):
+    """Test 17. The refusal comes before the body, also for a caller without a valid token."""
+    message, limit = SAMPLES[name], CONTRACT['routes'][name]['maxBytes']
+    send(routes, message, headers={'Content-Length': str(limit)})
+    for length in (str(limit + 1), '9' * 400):
+        for options in ({}, dict(claims={'scope': 'other'}), dict(mtls=False)):
+            refusal(413, 'UDP_LOT_TOO_LARGE', lambda: send(routes, message, headers={'Content-Length': length}, **options))
+    for extra in ({}, {'Transfer-Encoding': 'chunked'}):
+        refusal(411, 'UDP_LOT_LENGTH_REQUIRED', lambda: send(routes, message, headers={'Content-Length': None, **extra}))
+    for length in ('-1', '1e3', '0x10', '+1', ' 1', '1.0'):
+        refusal(400, 'UDP_LOT_HEADER_INVALID', lambda: send(routes, message, headers={'Content-Length': length}))
+
+
+@pytest.mark.parametrize('name', IDS)
+def test_headers_are_complete_and_single(routes, name):
+    message, spec = SAMPLES[name], CONTRACT['routes'][name]
+    required = [h for h in CONTRACT['requiredHeaders'] + spec['headers'] if h != 'Content-Length']
+    wrong = [{h: value} for h in required for value in (None, '', [message['headers'][h]] * 2)
+             if (h, value) != ('Content-Type', None)]  # The engine always supplies one. See the live test.
+    wrong += [{h: 'gzip'} for h in CONTRACT['forbiddenHeaders']]
+    wrong += [{'Content-Type': 'text/plain'}, {'Content-Type': spec['contentType'] + 'x'}, {'Idempotency-Key': 'a, b'},
+              {'X-OUF-Source-Id': 'a b'}, {'X-OUF-Source-Id': 'a\u00a0b'}, {'X-OUF-Source-Id': 'x' * 4097}]
+    if name == 'ORIGINAL':
+        wrong += [{'X-OUF-Media-Type': value} for value in ('text/html', 'text/csv; charset=utf-8', 'TEXT/CSV')]
+        for media in spec['mediaTypes']:
+            send(routes, message, headers={'X-OUF-Media-Type': media})
+    for headers in wrong:
+        refusal(400, 'UDP_LOT_HEADER_INVALID', lambda: send(routes, message, headers=headers))
+    send(routes, message, headers={'Content-Type': spec['contentType'] + '; charset=utf-8'})
+
+
+@pytest.mark.parametrize('name', IDS)
+def test_target_is_exact(routes, name):
+    message = SAMPLES[name]
+    path = message['path']
+    wrong = [path + '?a=1', path + '?', path + '/', path + '/x', path.replace('/v1/', '/v1//'), path.replace('/v1/', '/v1/./'),
+             path.replace('l', '%6c', 1)]
+    if name == 'ORIGINAL':
+        run = message['headers']['X-OUF-Run-Id']
+        base = '/api/internal/v1/lake/originals/'
+        wrong += [base + run + '/parts/' + n for n in ('0', '01', '-1', '100001', '1000000', '1a', '')]
+        wrong += [base + bad + '/parts/1' for bad in (run.upper().replace('2', 'A'), run[:-1], run + '0', '..', '*')]
+        for part in ('9', '10', '99999', '100000'):
+            send(routes, message, uri=base + run + '/parts/' + part)
+    for uri in wrong:
+        refusal(400, 'UDP_LOT_HEADER_INVALID', lambda: send(routes, message, uri=uri))

@@ -34,6 +34,7 @@ from tools.materialize_source_revision import materialize as revision_prepare
 from tools.materialize_resolution_ths import UDP, materialize as resolution
 from tools.materialize_semantic_human_runtime import materialize
 from tools.release_family_codelist_doubts import resources as codelist_doubt_resources
+from tools.release_family_lot_bulk import lot_bulk_routes
 from tools.release_family_ths_owner_api import owner_routes, recovery_resources
 from tools.release_family_source_api import conversation_resources, extend_revision_prepare, resources as source_api_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
@@ -381,7 +382,12 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
              include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
              include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False,
              csv_reader_proofs=False, csv_reader_drain=False, publishedData=False, codelist_v2=False,
-             codelist_v3=False, column_meaning=False, csv_meaning_review=False, codelist_doubts=False):
+             codelist_v3=False, column_meaning=False, csv_meaning_review=False, codelist_doubts=False,
+             lot_bulk=False):
+    if type(lot_bulk) is not bool:
+        raise ValueError('lot_bulk must be boolean')
+    if lot_bulk and not include_row_model_exchange:
+        raise ValueError('--lot-bulk requires --include-row-model-exchange')
     if type(codelist_doubts) is not bool:
         raise ValueError('codelist_doubts must be boolean')
     if type(column_meaning) is not bool:
@@ -434,6 +440,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                                               triple=codelist_v3, meaning_review=csv_meaning_review)))
         bind_row_model_raw(installation, resources)
         resources.append(bind_row_model_file(installation, resources))
+    if lot_bulk:
+        resources.extend(lot_bulk_routes(installation))
     if include_schema_change:
         extend_revision_prepare(resources)
     if include_handoff_outcome_read:
@@ -510,6 +518,8 @@ def main():
                         help='allow technical keys on CSV v2 routes (requires --include-row-model-v2)')
     parser.add_argument('--codelist-doubts', action='store_true',
                         help='include the THS page of the codelist doubts and the counts for MCP')
+    parser.add_argument('--lot-bulk', action='store_true',
+                        help='include the bulk delivery of a lot (requires --include-row-model-exchange)')
     readers = parser.add_mutually_exclusive_group()
     readers.add_argument('--csv-reader-proofs', action='store_true', help='allow typed CSV create and assess')
     readers.add_argument('--csv-reader-drain', action='store_true', help='retain typed assess without new typed creates')
@@ -527,6 +537,8 @@ def main():
         parser.error('--codelist-v3 requires --include-row-model-exchange')
     if args.codelist_v2 and not args.include_row_model_exchange:
         parser.error('--codelist-v2 requires --include-row-model-exchange')
+    if args.lot_bulk and not args.include_row_model_exchange:
+        parser.error('--lot-bulk requires --include-row-model-exchange')
     if args.include_row_model_exchange and not args.include_row_model_v2:
         parser.error('--include-row-model-exchange requires --include-row-model-v2')
     if args.include_row_model_v2 and args.check_site_profile:
@@ -551,7 +563,7 @@ def main():
              column_meaning=args.column_meaning, csv_meaning_review=args.csv_meaning_review,
              codelist_v2=args.codelist_v2, codelist_v3=args.codelist_v3,
              csv_reader_proofs=args.csv_reader_proofs, csv_reader_drain=args.csv_reader_drain,
-             publishedData=args.publishedData, codelist_doubts=args.codelist_doubts)
+             publishedData=args.publishedData, codelist_doubts=args.codelist_doubts, lot_bulk=args.lot_bulk)
 
 
 if __name__ == '__main__':
