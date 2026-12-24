@@ -512,20 +512,21 @@ def managed_arguments(legacy):
                   unitProfileRef=unit, rowModelBinding=closed(contract={'const': 'ouf.row-model.v2'}, **BATCH))
 
 
-def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False):
+def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False):
     source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key,
-                                   csv_reader_proofs=csv_reader_proofs, codelist=codelist) for name in files)
+                                   csv_reader_proofs=csv_reader_proofs, codelist=codelist,
+                                   lot_state=lot_state) for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
-def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False):
+def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False):
     files = ['delegation.lua']
     if v2:
         files.append('source_branch.lua')
     if name != 'admit_csv_lot.lua':
         files.append('source_api_json.lua')
     return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key, csv_reader_proofs=csv_reader_proofs,
-                     codelist=codelist)
+                     codelist=codelist, lot_state=lot_state)
 
 
 def workload_bindings(installation, v2, exchange):
@@ -650,7 +651,8 @@ def reader_response_guard(route):
 
 
 def row_model_resources(installation, resources, *, v2=False, exchange=False, csv_local_key=False,
-                        csv_reader_proofs=False, csv_reader_create=False, csv_meaning_review=False):
+                        csv_reader_proofs=False, csv_reader_create=False, csv_meaning_review=False,
+                        lot_state=False):
     if csv_meaning_review and not v2:
         raise ValueError('--csv-meaning-review requires --include-row-model-v2')
     if (csv_reader_create and not csv_reader_proofs) or (csv_reader_proofs and not v2):
@@ -824,6 +826,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             elif csv_local_key and action in ('ingestion-mapping-compatibility', 'udp-mapping-compatibility',
                                               'udp-onboarding-install'):
                 functions.append(source_guard('admit_row_model_service.lua', csv_local_key=True, codelist=exchange))
+            elif lot_state and action == 'onboarding-ingestion-decision':
+                functions.append(source_guard('admit_row_model_service.lua', lot_state=True))
             else:
                 functions.append(reader_guard if csv_reader_proofs and action == 'pin' else guard)
             if action in ('pin', 'source'):

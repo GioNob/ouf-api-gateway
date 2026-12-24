@@ -630,26 +630,3 @@ def test_reader_response_limit(typed_routes, action, caller, limit, version):
         serve(raw, 413, **{header: 'gzip'})
     serve(b'0012', 429, status=429, **{'Retry-After': '3600'})
     assert ngx[b'header'][b'Retry-After'] == b'3600'
-
-
-NOTICE = '{"reason":"INVALID","since":"2026-12-24T14:14:06Z","state":"CLOSED"}'
-
-
-@pytest.mark.parametrize('action, value, kept', [
-    ('onboarding-ingestion-decision', NOTICE, True),
-    ('onboarding-ingestion-decision', NOTICE.ljust(1024), True),
-    ('onboarding-ingestion-decision', NOTICE.ljust(1025), False),
-    ('onboarding-ingestion-decision', NOTICE + '\t', False),
-    ('onboarding-ingestion-decision', NOTICE + 'è', False),
-    ('onboarding-ingestion-decision', '', False),
-    ('authorization-ingestion-decision', NOTICE, False),
-    ('handoff-read', NOTICE, False),
-])
-def test_the_state_of_a_lot_reaches_only_onboarding_and_never_stops_the_decision(routes, action, value, kept):
-    sent = send(routes, action, 'correct', extra={'X-OUF-Lot-State': value})
-    assert sent.headers.get(b'x-ouf-lot-state') == (value.encode() if kept else None)
-
-
-def test_a_lot_state_sent_twice_is_refused_as_any_other_header(routes):
-    with pytest.raises(Denied):
-        send(routes, 'onboarding-ingestion-decision', 'correct', extra={'X-OUF-Lot-State': [NOTICE] * 2})

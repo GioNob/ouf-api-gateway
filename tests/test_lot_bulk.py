@@ -19,6 +19,8 @@ CSV, API = (json.loads((FOLDER / 'vectors' / (name + '.json')).read_bytes()) for
 EXCHANGE = dict(include_row_model=True, include_row_model_v2=True, include_row_model_exchange=True)
 RATES = {'gateway.rateLimits.lotBulk.count': 700, 'gateway.rateLimits.lotBulk.timeWindowSeconds': 30}
 SCREEN = 'serverless-pre-function'
+DECISION = 'row-model-onboarding-ingestion-decision'
+NOTICE = '{"reason":"INVALID","since":"2026-12-24T14:14:06Z","state":"CLOSED"}'
 
 
 def cases():
@@ -71,7 +73,7 @@ def test_contract_copy_is_the_published_one():
 
 @pytest.mark.parametrize('options', [{}, EXCHANGE, {**EXCHANGE, 'include_source_api_conversation': True,
                                                    'codelist_v3': True, 'csv_reader_proofs': True}])
-def test_switch_only_adds_three_routes(options):
+def test_switch_adds_three_routes_and_the_state_of_the_lot(options):
     baseline = bundle(**options)
     assert baseline == bundle(lot_bulk=False, **options)
     for name in ('lot-bulk', 'lotBulk', 'lot-manifests', 'lot-handoff-groups', 'lake/originals'):
@@ -83,8 +85,10 @@ def test_switch_only_adds_three_routes(options):
             bundle(lot_bulk='false')
         return
     enabled = resources(lot_bulk=True, **options)
-    assert {k: v for k, v in enabled.items() if k not in IDS.values()} == resources(**options)
     assert set(IDS.values()) <= enabled.keys()
+    others, before = {k: v for k, v in enabled.items() if k not in IDS.values()}, resources(**options)
+    # The state of the lot travels with the decision, and only there.
+    assert {k for k in others.keys() | before.keys() if others.get(k) != before.get(k)} == {DECISION}
 
 
 @pytest.mark.parametrize('literal', ['true', 'TRUE', '1', ''])
@@ -208,3 +212,26 @@ def test_target_is_exact(routes, name):
             send(routes, message, uri=base + run + '/parts/' + part)
     for uri in wrong:
         refusal(400, 'UDP_LOT_HEADER_INVALID', lambda: send(routes, message, uri=uri))
+
+
+def decision(routes, route_id, value):
+    route = routes[route_id]
+    labels = route['labels']
+    token = dict(lua.workload(), azp=labels['ouf-ingestion-workload'], scope=labels['ouf-capability'],
+                 tenant_id='tenant', source_id='source')
+    return gw.mediate(route, token, None, {'X-OUF-Lot-State': value}, uri=route['uri'] + '?scopeHash=' + 'a' * 64)
+
+
+@pytest.mark.parametrize('route_id, value, kept', [
+    (DECISION, NOTICE, True), (DECISION, NOTICE.ljust(1024), True), (DECISION, NOTICE.ljust(1025), False),
+    (DECISION, NOTICE + '\t', False), (DECISION, NOTICE + 'è', False), (DECISION, '', False),
+    ('row-model-authorization-ingestion-decision', NOTICE, False),
+])
+def test_the_state_of_a_lot_reaches_only_onboarding_and_never_stops_the_decision(routes, route_id, value, kept):
+    sent = decision(routes, route_id, value)
+    assert sent.headers.get(b'x-ouf-lot-state') == (value.encode() if kept else None)
+
+
+def test_a_state_sent_twice_is_refused_as_any_other_header(routes):
+    with pytest.raises(lua.Denied, match='400'):
+        decision(routes, DECISION, [NOTICE] * 2)
