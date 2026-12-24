@@ -28,8 +28,10 @@ Le rotte sono **spente per difetto** (`ouf.udp.lot-bulk.enabled=false`): da spen
 3. **Annuncio**. Per un'interfaccia possono precederlo annunci parziali (`final: false`), anche prima dell'esito.
 4. **Gruppi**, in parallelo e in qualunque ordine.
 
-Un annuncio contiene sempre l'elenco completo dei gruppi e delle parti conosciuti: non se ne toglie nessuno, e `common`
-non cambia da un annuncio all'altro.
+Un annuncio contiene sempre l'elenco completo dei gruppi e delle parti conosciuti. Le parti annunciate e `common` non
+cambiano da un annuncio all'altro. Un annuncio parziale può solo aggiungere. Quello finale dice il totale, e si può
+mandare di nuovo con gruppi composti diversamente, per esempio dopo un riavvio: i gruppi non ancora ricevuti che non vi
+compaiono non valgono più, quelli ricevuti restano e i loro elementi non si contano due volte.
 
 ## Impronte
 
@@ -62,7 +64,8 @@ In `common` vanno `ingestionRunId`, `contractRefs`, `dataAccessLabels` e, se ugu
 ## Ripetizioni
 
 Stessa chiave e stesso contenuto: stessa risposta, con `duplicate: true`. Un gruppo si ripete **identico**, mai diviso
-diversamente dopo l'annuncio; per dividerlo dopo un 413 si manda prima un nuovo annuncio, solo se quello finale non è partito.
+diversamente dopo l'annuncio; per dividerlo dopo un 413 si manda prima un nuovo annuncio finale. Un 409
+`UDP_LOT_GROUP_UNKNOWN` dice che il gruppo non è nell'annuncio corrente: si rimanda l'annuncio, poi il gruppo.
 
 Un errore non dice mai quale elemento è sbagliato. Un elemento non valido ma integro non ferma gli altri: la risposta è 200
 e lo elenca in `rejected`, con riga e codice, senza valori.

@@ -65,7 +65,7 @@ def refusal(status, code, call):
 
 def test_contract_copy_is_the_published_one():
     assert hashlib.sha256((FOLDER / 'manifest.json').read_bytes()).hexdigest() == (
-        'd3b9453da793d5fb5c790905ddb876abad555dea0b01782013aa431ee70a7939')
+        '7049fa144927dcf643d063e0495cb421a3268920960e6259ea397828e21d84a6')
     subprocess.run(['node', 'verify.mjs'], cwd=FOLDER, check=True, stdout=subprocess.DEVNULL)
 
 

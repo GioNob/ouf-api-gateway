@@ -1,7 +1,7 @@
 {
   "version": "ouf.lot-bulk.v1",
   "files": {
-    "README.md": "sha256:fbc27fc782c6887f23c09752cf12e3a2b05b9f5c0f575da20ea2b3fbfbe90f8c",
+    "README.md": "sha256:052740ec0030cf0f5e36209d1d0676aff8c42b07d149dbd649001d5df37656b6",
     "routes.json": "sha256:1851e241ec8ff93e8e63aaa2bc12eca3b4c50560ba52259b4837e1338461cb63",
     "ouf.lot-manifest.v1.schema.json": "sha256:531da646200e19a818890643f8dcf16fef41b69c26d9dd77448cc905698af9d0",
     "ouf.lot-handoff-group.v1.schema.json": "sha256:3f0560df5a5c4ab776a8e570a50cced68e8c353adcbfac22544262c68d466b4f",
