@@ -3,6 +3,7 @@
 The pinned contracts keep their numbers and their hashes. Only the graphs and the guards compiled for the routes change,
 after every other option. Without the option nothing runs, so the bundle stays byte for byte the same.
 """
+import json
 import re
 
 DEFAULT = 10_000
@@ -20,13 +21,21 @@ COUNT = r'(?!observationCount")\w+Count'
 NESTED = r'\{(?:[^{}]|\{[^{}]*\})*\}'
 COUNT_RULE = re.compile(rf'("{COUNT}":\{{[^{{}}]*?"maximum":){DEFAULT}\b')
 LIST_RULE = re.compile(rf'("(?:{"|".join(ROW_LISTS)})":\{{(?:[^{{}}]|{NESTED})*?"maxItems":){DEFAULT}\b')
+# Onboarding declares the usual limit, or the rows of a larger file.
+FIXED = {'const': DEFAULT}
+FIXED_RULE = re.compile(rf'("maxRows":)\{{"const":{DEFAULT}\}}')
 COMPARISON = re.compile(rf'\b((?:receipt\.count >|a\.rowCount <=) ){DEFAULT}\b')
+
+
+def declared(rows):
+    return {'type': 'integer', 'minimum': DEFAULT, 'maximum': rows}
 
 
 def widen(node, rows):
     """A count comes from Onboarding, which already admitted the file. The lists of rows follow the installation."""
     if isinstance(node, str):
         node = COMPARISON.sub(rf'\g<1>{MOST}', COUNT_RULE.sub(rf'\g<1>{MOST}', node))
+        node = FIXED_RULE.sub(lambda found: found[1] + json.dumps(declared(rows), separators=(',', ':')), node)
         return LIST_RULE.sub(rf'\g<1>{rows}', node)
     if isinstance(node, list):
         return [widen(item, rows) for item in node]
@@ -40,6 +49,8 @@ def widen(node, rows):
                 value['maximum'] = MOST
             elif name in ROW_LISTS and value.get('maxItems') == DEFAULT:
                 value['maxItems'] = rows
+            elif name == 'maxRows' and value == FIXED:
+                value = declared(rows)
         result[name] = value
     return result
 

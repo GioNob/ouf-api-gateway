@@ -100,7 +100,7 @@ def test_every_count_of_rows_is_covered(releases):
     def visit(node, name=''):
         if isinstance(node, dict):
             for key, value in node.items():
-                if key in ('maximum', 'maxItems') and value == 10_000:
+                if key in ('maximum', 'maxItems', 'const') and type(value) is int and value == 10_000:
                     leftovers.add(name)
                 visit(value, name if key in ('items', 'oneOf', 'anyOf', 'allOf') else key)
         elif isinstance(node, list):
@@ -113,7 +113,7 @@ def test_every_count_of_rows_is_covered(releases):
                         visit(json.JSONDecoder().raw_decode(part)[0], name)
 
     visit(releases[1])
-    assert not {name for name in leftovers if name.endswith('Count') or name.startswith('row')} - {'observationCount'}
+    assert not {name for name in leftovers if name.endswith('Count') or name.startswith('row') or name == 'maxRows'} - {'observationCount'}
     assert 'minValues' in leftovers and 'observationCount' in leftovers
 
 
@@ -192,6 +192,13 @@ def candidate(rows, source=ordinary.CHECK, *, vocabulary=True):
                 leaf.pop('codelist', None)
     doc['asset'].update(rowHashes=[f'sha256:{row:064x}' for row in range(rows)], rowGroups=['tutte le righe'] * rows)
     doc['evidence']['model']['source']['observed']['rowCount'] = rows
+    # Onboarding writes here the usual limit, or the rows of a larger file.
+    doc['publication']['extractionProfile']['runtime']['execution']['maxRows'] = max(10_000, rows)
+    # The reference of the bundle carries the digest of the publication.
+    publication = doc['publication']
+    before = publication.pop('checksum')
+    publication['checksum'] = ordinary.digest(publication)
+    doc = json.loads(json.dumps(doc).replace(before, publication['checksum']))
     del doc['mapping']['bundleHash']
     doc['evidence']['bundleHash'] = doc['mapping']['bundleHash'] = ordinary.digest(doc['mapping'])
     return doc
