@@ -14981,7 +14981,10 @@
               "$ref": "#/$defs/profile/$defs/hash"
             },
             "engineHash": {
-              "const": "sha256:20f255a79baff0e23bd0e44504b51ce43c40aab974f352eccd9ec7b16746158a"
+              "enum": [
+                "sha256:9bce1435628e0fcd6cf65b0c74537c12330485ef9edfa3cab4816c8e064f78a4",
+                "sha256:20f255a79baff0e23bd0e44504b51ce43c40aab974f352eccd9ec7b16746158a"
+              ]
             },
             "listsHash": {
               "const": "sha256:7bb5a0dba81adbe6824fdd27f7e723c0d2e530abf9024e5425cc8962090127b4"

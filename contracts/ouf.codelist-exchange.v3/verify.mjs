@@ -72,7 +72,7 @@ const manifest = load('manifest.json');
 assert.equal(manifest.version,'ouf.codelist-exchange.v3');
 assert.equal(matrix.contract,manifest.version);
 assert.equal(matrix.profile,profile);
-assert.equal(matrix.profileManifest,'sha256:b10355c3b3fc49175aa1b35d0ec2e4f8e886bda39cec7be6c074a89d8e349266');
+assert.equal(matrix.profileManifest,'sha256:6b95131acf5ab5609067dc523d27b18cf10886e5d8a3f38d23fc7b1e73843457');
 assert.deepEqual(Object.keys(manifest.files).sort(),
   ['CONTRATTO.md','exchange.schema.json','native-vectors.json','routes.json','vectors.json','verify.mjs']);
 const entries=readdirSync(root,{withFileTypes:true});
@@ -97,7 +97,7 @@ if (existsSync(new URL(v1,root))) {
     assert.deepEqual(legacy[name],omit(r,'requestBytes','responseBytes'),name);
 }
 const defs=JSON.parse(JSON.stringify(schema.$defs.profile.$defs).replaceAll('#/$defs/profile/$defs/','#/$defs/'));
-assert.equal(hash(defs),'sha256:c7619d86b41f2b2ea58edeefd2d5be1f08702b10e3335a7c199f2aeff0437c61');
+assert.equal(hash(defs),'sha256:87fda8cd95f16712a5e9f635d3534047511af46c54047d50f75d8e845834f7b4');
 if (existsSync(new URL('../ouf.codelist.v3/manifest.json',root))) {
   assert.equal(digest(bytes('../ouf.codelist.v3/manifest.json')),matrix.profileManifest);
   assert.deepEqual(defs,load('../ouf.codelist.v3/ouf.codelist.v3.schema.json').$defs);

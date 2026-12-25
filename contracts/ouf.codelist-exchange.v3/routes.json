@@ -1,7 +1,7 @@
 {
   "contract": "ouf.codelist-exchange.v3",
   "profile": "ouf.codelist.v3",
-  "profileManifest": "sha256:b10355c3b3fc49175aa1b35d0ec2e4f8e886bda39cec7be6c074a89d8e349266",
+  "profileManifest": "sha256:6b95131acf5ab5609067dc523d27b18cf10886e5d8a3f38d23fc7b1e73843457",
   "transient": [
     401,
     403,
