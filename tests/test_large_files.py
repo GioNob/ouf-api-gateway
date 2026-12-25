@@ -1,6 +1,7 @@
 """CSV files above 10000 rows (--csv-max-rows): counts, lists of rows and the bodies that carry them."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -68,11 +69,34 @@ def ordinary_door(tmp_path_factory):
 def test_option():
     assert bundle(**OPTIONS) == bundle(**OPTIONS, csv_max_rows=10_000)
     assert bundle() == bundle(csv_max_rows=10_000)
-    for wrong in (9_999, MOST + 1, True, '100000', None, 1e5):
+    for wrong in (9_999, large_files.MOST_ROWS + 1, MOST, True, '100000', None, 1e5):
         with pytest.raises(ValueError, match='csv_max_rows'):
             bundle(**OPTIONS, csv_max_rows=wrong)
     with pytest.raises(ValueError, match='include-row-model-v2'):
         bundle(csv_max_rows=ROWS)
+
+
+def test_the_most_rows_of_the_option_cross_every_check(tmp_path_factory):
+    """What the package admits must also fit its bodies, with the rest of the candidate at its usual size."""
+    help_text = subprocess.run([sys.executable, '-B', '-m', 'tools.gateway_release_bundle', '--help'], text=True,
+                               capture_output=True, check=True).stdout
+    most = int(re.search(r'most rows of a CSV file, up to (\d+)', ' '.join(help_text.split()))[1])
+    routes = resolved(tmp_path_factory, csv_max_rows=most)
+    asset = dict(rowHashes=['sha256:' + '0' * 64] * most, rowGroups=['g' * 23] * most)
+    room = 2 * MIB
+    assert most == large_files.MOST_ROWS >= ROWS
+    for action, copies in (('ingestion-mapping-compatibility', 1), ('udp-mapping-compatibility', 1),
+                           ('udp-onboarding-install', 2)):
+        limit = routes['row-model-' + action]['plugins']['client-control']['max_body_size']
+        assert copies * len(json.dumps(asset, separators=(',', ':'))) + room <= limit, (action, most)
+    doc = candidate(most, group='g' * 23)
+    for action in ordinary.CHECKS:
+        route = routes['row-model-' + action]
+        token = dict(ordinary.workload(), tenant_id=doc['evidence']['model']['tenant'],
+                     azp=route['labels']['ouf-onboarding-workload'], scope=route['labels']['ouf-capability'])
+        assert json.loads(proofs.gw.mediate(route, token, doc, {}).body) == doc
+    with pytest.raises(ValueError, match='csv_max_rows'):
+        bundle(**OPTIONS, csv_max_rows=most + 1)
 
 
 def test_only_the_candidates_have_a_larger_body(releases):
@@ -183,14 +207,14 @@ def test_receipt_of_the_published_file(large, usual, rows, admitted):
         assert execution.search(routes)(200, data) == (data if accepted else b'')
 
 
-def candidate(rows, source=ordinary.CHECK, *, vocabulary=True):
+def candidate(rows, source=ordinary.CHECK, *, vocabulary=True, group='tutte le righe'):
     doc = deepcopy(source)
     if not vocabulary:
         del doc['evidence']['extensions'], doc['publication']['extensions']
         for leaves in (doc['mapping']['include'], doc['evidence']['model']['plan']['leaves']):
             for leaf in leaves:
                 leaf.pop('codelist', None)
-    doc['asset'].update(rowHashes=[f'sha256:{row:064x}' for row in range(rows)], rowGroups=['tutte le righe'] * rows)
+    doc['asset'].update(rowHashes=[f'sha256:{row:064x}' for row in range(rows)], rowGroups=[group] * rows)
     doc['evidence']['model']['source']['observed']['rowCount'] = rows
     # Onboarding writes here the usual limit, or the rows of a larger file.
     doc['publication']['extractionProfile']['runtime']['execution']['maxRows'] = max(10_000, rows)
@@ -280,7 +304,7 @@ def test_large_candidates_through_apisix(large, tmp_path):
         bench.close()
 
 
-@pytest.mark.parametrize('value,options', [('', []), (str(ROWS), ['--csv-max-rows', str(ROWS)]), ('9999', None), ('tante', None)])
+@pytest.mark.parametrize('value,options', [('', []), (str(ROWS), ['--csv-max-rows', str(ROWS)]), ('9999', None), (str(large_files.MOST_ROWS + 1), None), ('tante', None)])
 def test_ci_variable(tmp_path, value, options):
     result = ci_package(tmp_path, '446', signed='true', v2='true', csv_max_rows=value)
     assert (result.returncode == 0) == (options is not None), result.stderr

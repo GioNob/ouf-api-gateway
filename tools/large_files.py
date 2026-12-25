@@ -7,9 +7,16 @@ import json
 import re
 
 DEFAULT = 10_000
+# The counts of the contracts. The option stops earlier, see MOST_ROWS.
 MOST = 1_000_000
-# A candidate carries one hash and one group for each row. 16 MiB is also the ceiling of the recipients.
+# A candidate carries one hash and one group for each row. 16 MiB is also the default ceiling of Ingestion.
 CANDIDATE_BYTES = 16 * 1024 * 1024
+# Quoted, with their commas: 74 bytes of hash and a group name of 23. UDP counts the same 100 bytes for each copy.
+ROW_BYTES = 100
+# Everything else keeps the 2 MiB it has without the option.
+OTHER_BYTES = 2 * 1024 * 1024
+# The most rows whose candidate fits. A release never admits a number that its own checks would refuse.
+MOST_ROWS = (CANDIDATE_BYTES - OTHER_BYTES) // ROW_BYTES
 CANDIDATES = {
     'row-model-ingestion-mapping-compatibility': 1, 'row-model-udp-mapping-compatibility': 1,
     'codelist-check-i': 1, 'codelist-check-u': 1,

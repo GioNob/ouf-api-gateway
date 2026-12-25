@@ -34,7 +34,7 @@ from tools.materialize_source_revision import materialize as revision_prepare
 from tools.materialize_resolution_ths import UDP, materialize as resolution
 from tools.materialize_semantic_human_runtime import materialize
 from tools.release_family_codelist_doubts import resources as codelist_doubt_resources
-from tools.large_files import DEFAULT as CSV_ROWS, MOST as MOST_CSV_ROWS, admit_large_files
+from tools.large_files import DEFAULT as CSV_ROWS, MOST_ROWS as MOST_CSV_ROWS, admit_large_files
 from tools.release_family_lot_bulk import custody_route, lot_bulk_routes
 from tools.release_family_ths_owner_api import owner_routes, recovery_resources
 from tools.release_family_source_api import conversation_resources, extend_revision_prepare, resources as source_api_resources
