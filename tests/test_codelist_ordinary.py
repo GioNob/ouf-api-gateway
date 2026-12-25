@@ -58,7 +58,7 @@ def commands(mode='CSV'):
                                       basisHash=digest(basis))
     return {
         'assess': dict(ids, basis=basis),
-        'attest': dict(ids, model=model, manifest=proof['manifest'], generation=proof['generation']),
+        'attest': dict(ids, model=model, manifest=deepcopy(proof['manifest']), generation=proof['generation']),
         # RowModelCsv.collect keeps the command selectors and removes basis.
         'csv-evidence': dict(ids, profileHash=model['result']['binding']['profileHash'], offset=0, limit=1),
     }

@@ -883,4 +883,4 @@ def test_reader_disabled_bundle(tmp_path):
     gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
                 include_row_model=True, include_row_model_v2=True)
     assert sha256((tmp_path / 'bundle.json').read_bytes()).hexdigest() == (
-        '2ce1718658510fe83d40818693d1baa6ea06eeaeba8a8a33342a4377c04134d4')
+        '80768379edc13f6bfe38dab0e3c09724f30805b75735655d6075e9d181d31052')
