@@ -7,6 +7,7 @@ import json
 import re
 
 DEFAULT = 10_000
+DEFAULT_CONCURRENCY = 2
 # The counts of the contracts. The option stops earlier, see MOST_ROWS.
 MOST = 1_000_000
 # A candidate carries one hash and one group for each row. 16 MiB is also the default ceiling of Ingestion.
@@ -62,7 +63,46 @@ def widen(node, rows):
     return result
 
 
-def admit_large_files(resources, rows):
+def admission(concurrency, exchange):
+    # Each route has a separate compiled closure. package.loaded belongs to the worker Lua VM.
+    busy = """ngx.status = 503
+                ngx.header['Cache-Control'] = 'no-store'
+                ngx.send_headers()
+                """ if exchange else ''
+    return f"""return function(conf, ctx)
+    if ctx.ouf_csv_slot then return end
+    local key = 'ouf.csv.active'
+    local limit = {concurrency}
+    if (package.loaded[key] or 0) >= limit then
+        local deadline = ngx.now() + 5
+        repeat
+            ngx.sleep(0.05)
+            if ngx.now() >= deadline then
+                ngx.header['Retry-After'] = '5'
+                {busy}return ngx.exit(503)
+            end
+        until (package.loaded[key] or 0) < limit
+    end
+    -- APISIX runs log even when ngx.exit, errors, client aborts or timeouts skip the rest of the guard.
+    local function release(_, request)
+        if request.ouf_csv_slot then
+            request.ouf_csv_slot = nil
+            package.loaded[key] = math.max(0, package.loaded[key] - 1)
+        end
+    end
+    -- Both serverless phases are occupied. Extend only this request's plugin/config pairs.
+    local plugins = {{}}
+    for i, item in ipairs(ctx.plugins) do plugins[i] = item end
+    plugins[#plugins + 1] = {{name = 'ouf-csv-slot', log = release}}
+    plugins[#plugins + 1] = {{}}
+    ctx.plugins = plugins
+    -- No yield between the capacity check and increment.
+    ctx.ouf_csv_slot = true
+    package.loaded[key] = (package.loaded[key] or 0) + 1
+end"""
+
+
+def admit_large_files(resources, rows, concurrency):
     for resource in resources:
         if resource['kind'] != 'routes':
             continue
@@ -70,6 +110,8 @@ def admit_large_files(resources, rows):
         copies = CANDIDATES.get(resource['id'])
         if not copies:
             continue
+        pre = plugins['serverless-pre-function']
+        pre['functions'].insert(0, admission(concurrency, resource['id'].startswith('codelist-')))
         limit, previous = copies * CANDIDATE_BYTES, plugins['client-control']['max_body_size']
         plugins['client-control']['max_body_size'] = limit
         if 'request-validation' in plugins:

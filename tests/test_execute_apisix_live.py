@@ -47,6 +47,7 @@ from tests.test_schema_change_routes import EVENTS, NOTICE_ID_VALUE, event, pred
 from tools.release_family_handoff_outcomes import PATH_PREFIX as HANDOFF_PREFIX, ROUTE_ID as HANDOFF_OUTCOME_ID
 from tools.analysis_batch_protocol import INSTALLATION_V2, INSTALLATION_V3, verify_start
 from tools.csv_lua import lua_source
+from tools import large_files
 from tools.release_family_public_mcp import BATCH_START_KEY, ENDPOINT_ID, PUBLIC_IDS
 from tools.release_family_row_model import MANAGED_REVIEW, PRIVATE_EXECUTE, V2_ROUTES
 from tools.release_family_source_api import (
@@ -87,7 +88,12 @@ def source_bundle_options(bundle, *, conversation, schema_change):
     contract = INSTALLATION_V3 if any(v3_signer in code for code in hooks) else INSTALLATION_V2
     assess = routes['row-model-assess']['plugins']['request-validation']['body_schema'] if v2 else {}
     check = routes['row-model-ingestion-mapping-compatibility']['plugins']['request-validation']['body_schema'] if v2 else {}
-    return dict(include_source_api=True, include_source_api_conversation=conversation,
+    concurrency = large_files.DEFAULT_CONCURRENCY
+    if v2 and check['properties']['asset']['properties']['rowHashes']['maxItems'] > 10_000:
+        admission = routes['row-model-ingestion-mapping-compatibility']['plugins']['serverless-pre-function']['functions'][0]
+        if admission == large_files.admission(1, exchange=False):
+            concurrency = 1
+    return dict(include_source_api=True, include_source_api_conversation=conversation, csv_concurrency=concurrency,
                 include_handoff_outcome_read=True, include_schema_change=schema_change,
                 include_analysis_batch_start=any(p['name'] == BATCH_START_KEY for p in bundle['placeholders']),
                 analysis_batch_contract=contract, include_row_model=signed_rows, include_row_model_v2=v2,

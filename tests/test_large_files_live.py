@@ -9,6 +9,7 @@ import ssl
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from http.client import HTTPSConnection
 
@@ -21,6 +22,7 @@ from tests import test_csv_reader_proofs_v2 as proofs
 from tests import test_lot_bulk_live as bulk
 from tests.test_codelist_exchange_live import der
 from tests.test_large_files import ROWS, candidate, resolved
+from tools.large_files import MOST_ROWS
 
 pytestmark = pytest.mark.skipif(os.environ.get('OUF_APISIX_LIVE_TEST') != '1', reason='requires Docker APISIX image')
 CHECK, INSTALL = 'row-model-udp-mapping-compatibility', 'row-model-udp-onboarding-install'
@@ -70,10 +72,15 @@ class Small(threading.Thread):
         self.waits.sort()
 
 
-def memory(port):
-    """The largest resident size of the worker so far, in MiB."""
+def container(port):
     running = subprocess.check_output(['docker', 'ps', '--format', '{{.ID}} {{.Ports}}'], text=True).splitlines()
     name, = (line.split()[0] for line in running if f':{port}->' in line)
+    return name
+
+
+def memory(port):
+    """The largest resident size of the worker so far, in MiB."""
+    name = container(port)
     peaks = subprocess.check_output(['docker', 'exec', name, 'sh', '-c', 'grep -h VmHWM /proc/[0-9]*/status'], text=True)
     return max(int(line.split()[1]) for line in peaks.splitlines()) // 1024
 
@@ -111,7 +118,7 @@ def on_exchange(tmp_path_factory):
 
 @pytest.fixture(scope='module')
 def on_ordinary(tmp_path_factory):
-    routes = resolved(tmp_path_factory, csv_max_rows=ROWS, lot_bulk=True, include_source_api_conversation=True)
+    routes = resolved(tmp_path_factory, csv_max_rows=MOST_ROWS, lot_bulk=True, include_source_api_conversation=True)
     bench = bulk.Bench(tmp_path_factory.mktemp('ordinary'), routes, extra=(CHECK, INSTALL))
     bench.identity_of_small = bench.gateway
     bench.onboarding = bench.ca.issue('onboarding.invalid')
@@ -167,7 +174,8 @@ def post(bench, name, raw, *, wait=60, **headers):
              f'Content-Length: {len(raw)}', f'Authorization: Bearer {token}', *(f'{k}: {v}' for k, v in headers.items())]
     with bench.connection(bench.onboarding) as secure:
         secure.settimeout(wait)
-        secure.sendall('\r\n'.join(lines).encode() + b'\r\n\r\n' + raw)
+        secure.sendall('\r\n'.join(lines).encode() + b'\r\n\r\n')
+        secure.sendall(raw)
         return bench.answer(secure)
 
 
@@ -242,3 +250,56 @@ def test_requests_do_not_mix(on_ordinary):
             assert 'runtime error' not in logs() and 'failed to call' not in logs()
     finally:
         route['upstream']['timeout'], bench.service.RequestHandlerClass = usual, owner
+
+
+@pytest.mark.parametrize('route', [CHECK, INSTALL])
+def test_eight_at_once(on_ordinary, monkeypatch, route):
+    bench = on_ordinary
+    arguments = bench.arguments
+    monkeypatch.setattr(bench, 'arguments', lambda: ['--memory-swap', '768m', *arguments(workers=1)])
+    doc = candidate(MOST_ROWS)
+    bench.tenant = doc['evidence']['model']['tenant']
+    body = installation(doc) if route == INSTALL else doc
+    raw = proofs.exchange.wire(body)
+    bench.service.answer = 200, {'Content-Type': 'application/json'}, b'{}'
+    start = threading.Barrier(8, timeout=30)
+    together = threading.Barrier(2, timeout=10)
+    probe = threading.Event()
+
+    class Owner(bulk.Owner):
+        def do_POST(self):
+            if probe.is_set():
+                # Neither response may finish until both follow-up requests have acquired a slot.
+                together.wait()
+            self.reply()
+
+    def send(_):
+        data, headers = raw, {}
+        if route == INSTALL:
+            event = proofs.gw.uid()
+            data = raw.replace(body['eventId'].encode(), event.encode())
+            headers['Idempotency-Key'] = event
+        start.wait()
+        return post(bench, route, data, wait=120, **headers)
+
+    def worker():
+        top = subprocess.check_output(['docker', 'top', name, '-eo', 'pid,args'], text=True)
+        pid, = (line.split()[0] for line in top.splitlines() if 'nginx: worker process' in line)
+        return pid
+
+    monkeypatch.setattr(bench.service, 'RequestHandlerClass', Owner)
+    with bench.apisix() as logs, ThreadPoolExecutor(max_workers=8) as pool:
+        name = container(bench.address[1])
+        original = worker()
+        results = list(pool.map(send, range(8)))
+        assert worker() == original
+        assert sum(status == 200 for status, _, _ in results) >= 2, logs()[-2000:]
+        for status, _, headers in results:
+            assert status in (200, 503), logs()[-2000:]
+            if status == 503:
+                assert {k.lower(): v for k, v in headers.items()}['retry-after'] == '5'
+        probe.set()
+        small = proofs.exchange.wire(candidate(1))
+        assert [r[0] for r in pool.map(partial(post, bench, CHECK), [small, small])] == [200, 200]
+        assert worker() == original and not together.broken
+        assert 'runtime error' not in logs() and 'failed to call' not in logs()

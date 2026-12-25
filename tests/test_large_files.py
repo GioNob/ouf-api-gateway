@@ -318,6 +318,13 @@ def test_ci_variable(tmp_path, value, options):
         assert probe['csv_max_rows'] == (ROWS if options else 10_000)
 
 
+def test_ci_concurrency(tmp_path):
+    result = ci_package(tmp_path, '446', signed='true', v2='true', csv_max_rows=str(ROWS), csv_concurrency='1')
+    assert result.returncode == 0, result.stderr
+    released = json.loads((tmp_path / 'gateway-release-bundle/bundle.json').read_bytes())
+    assert source_bundle_options(released, conversation=False, schema_change=False)['csv_concurrency'] == 1
+
+
 def test_listener_image_has_every_module(tmp_path):
     """The image copies files by name. Run the validation with those files alone."""
     root = Path(__file__).resolve().parents[1]

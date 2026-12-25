@@ -93,11 +93,17 @@ def execute(engine, route, phases, *, reencode=False):
     decode = engine.modules[b'cjson.safe'][b'decode']
     ctx = decode(wire(dict(matched_route=dict(value=route))))
     engine.request_context = ctx
-    for phase in phases:
-        for code in route['plugins'][phase]['functions']:
-            engine.lua.execute(code.encode())(None, ctx)
-        if reencode and phase == 'serverless-pre-function':
-            engine.body = json.dumps(json.loads(engine.body), separators=(',', ':')).encode()
+    ctx[b'plugins'] = engine.lua.table()
+    try:
+        for phase in phases:
+            for code in route['plugins'][phase]['functions']:
+                engine.lua.execute(code.encode())(None, ctx)
+            if reencode and phase == 'serverless-pre-function':
+                engine.body = json.dumps(json.loads(engine.body), separators=(',', ':')).encode()
+    finally:
+        plugins = ctx[b'plugins']
+        for index in range(1, len(plugins), 2):
+            plugins[index][b'log'](plugins[index + 1], ctx)
 
 
 def sign(routes, plan, *, enabled=True, claims=None, duplicate=False):

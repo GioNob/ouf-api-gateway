@@ -716,7 +716,17 @@ option. N must be the same number in the Gateway, in Onboarding (`csv-max-rows`)
 
 ### Checks that give way
 
-A worker of the Gateway serves one request at a time. With `--csv-max-rows` the three checks of the candidate (repeated members,
+Above 10,000 rows, `--csv-concurrency` (CI variable `OUF_GATEWAY_CSV_CONCURRENCY`) admits 1 or 2 checks per
+worker, default 2. All requests on the five routes share the same slots, including small candidates, because admission
+precedes reading the body. A full worker yields every 50 ms for up to about 5 seconds, then returns 503 with
+`Retry-After: 5`. The caller retains its retry budget and idempotency key. APISIX releases the slot in the log phase,
+including on rejection, timeout or disconnect. At 10,000 rows the setting has no effect on generated routes.
+
+Set `nginx_config.worker_processes` explicitly. Reserve at least 768 MiB per worker, including when sizing the
+container for multiple workers. With one worker and 768 MiB use `worker_processes: 1`. Each additional worker
+has its own limit and memory requirements.
+
+A Gateway worker runs one Lua coroutine at a time. With `--csv-max-rows` the three checks of the candidate (repeated members,
 schema, hashes) call `ngx.sleep(0)` every 1,000 steps, in `source_api_json.lua` and `codelist_schema.lua`, only on the five
 routes of the table above and only in the rewrite and access phases. The other requests pass in between, and the clock of the
 worker stays current: a check in one breath made its own connection time out (504) as soon as it lasted longer than the 3

@@ -34,7 +34,7 @@ from tools.materialize_source_revision import materialize as revision_prepare
 from tools.materialize_resolution_ths import UDP, materialize as resolution
 from tools.materialize_semantic_human_runtime import materialize
 from tools.release_family_codelist_doubts import resources as codelist_doubt_resources
-from tools.large_files import DEFAULT as CSV_ROWS, MOST_ROWS as MOST_CSV_ROWS, admit_large_files
+from tools.large_files import DEFAULT as CSV_ROWS, DEFAULT_CONCURRENCY, MOST_ROWS as MOST_CSV_ROWS, admit_large_files
 from tools.release_family_lot_bulk import custody_route, lot_bulk_routes
 from tools.release_family_ths_owner_api import owner_routes, recovery_resources
 from tools.release_family_source_api import conversation_resources, extend_revision_prepare, resources as source_api_resources
@@ -384,7 +384,9 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
              include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False,
              csv_reader_proofs=False, csv_reader_drain=False, publishedData=False, codelist_v2=False,
              codelist_v3=False, column_meaning=False, csv_meaning_review=False, codelist_doubts=False,
-             lot_bulk=False, csv_max_rows=CSV_ROWS):
+             lot_bulk=False, csv_max_rows=CSV_ROWS, csv_concurrency=DEFAULT_CONCURRENCY):
+    if type(csv_concurrency) is not int or not 1 <= csv_concurrency <= 2:
+        raise ValueError('csv_concurrency must be 1 or 2')
     if type(csv_max_rows) is not int or not CSV_ROWS <= csv_max_rows <= MOST_CSV_ROWS:
         raise ValueError(f'csv_max_rows must be an integer from {CSV_ROWS} to {MOST_CSV_ROWS}')
     if csv_max_rows != CSV_ROWS and not include_row_model_v2:
@@ -463,7 +465,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                               csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
                               csv_reader_create=csv_reader_proofs)
     if csv_max_rows != CSV_ROWS:
-        admit_large_files(resources, csv_max_rows)
+        admit_large_files(resources, csv_max_rows, csv_concurrency)
     encoded = canonical(resources)
     if b'bundle-input-' in encoded or b'BUNDLE_INPUT_' in encoded or b'installation://' in encoded:
         raise ValueError('unconverted installation input')
@@ -533,6 +535,8 @@ def main():
     parser.add_argument('--csv-max-rows', type=int, default=CSV_ROWS,
                         help=f'most rows of a CSV file, up to {MOST_CSV_ROWS}, the same as Onboarding '
                              '(above the default requires --include-row-model-v2)')
+    parser.add_argument('--csv-concurrency', type=int, choices=(1, 2), default=DEFAULT_CONCURRENCY,
+                        help='large CSV checks per worker with --csv-max-rows (default 2)')
     readers = parser.add_mutually_exclusive_group()
     readers.add_argument('--csv-reader-proofs', action='store_true', help='allow typed CSV create and assess')
     readers.add_argument('--csv-reader-drain', action='store_true', help='retain typed assess without new typed creates')
@@ -581,7 +585,7 @@ def main():
              codelist_v2=args.codelist_v2, codelist_v3=args.codelist_v3,
              csv_reader_proofs=args.csv_reader_proofs, csv_reader_drain=args.csv_reader_drain,
              publishedData=args.publishedData, codelist_doubts=args.codelist_doubts, lot_bulk=args.lot_bulk,
-             csv_max_rows=args.csv_max_rows)
+             csv_max_rows=args.csv_max_rows, csv_concurrency=args.csv_concurrency)
 
 
 if __name__ == '__main__':

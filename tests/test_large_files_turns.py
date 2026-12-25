@@ -11,11 +11,96 @@ from tests import test_codelist_triple as triple
 from tests import test_csv_reader_proofs_v2 as proofs
 from tests.test_execute_delegation import Engine, workload
 from tests.test_large_files import OPTIONS, ROWS, candidate, resolved, resources
+from tests.test_published_data import bundle
 from tools import csv_lua, large_files
 
 GIVES_WAY = 'ngx.sleep(0)'
 ODD = ('', '\\', '"', '\\"', '\\\\"', '{"a":1,"a":2}', '\u00e8\U0001f600\u2028', '\x00\x1f', 'a' * 300, ':', '["', '1.0',
        None, True, 0, -1, 1.5, 2 ** 53, 2 ** 53 + 1, {}, [], [[]], {'': ''}, {'"': '\\'}, [None, {}], 'sha256:' + '0' * 64)
+
+
+def test_concurrency_option():
+    assert bundle(**OPTIONS, csv_concurrency=1) == bundle(**OPTIONS)
+    for wrong in (True, None, '2', 1.0, 0, -1, 3):
+        with pytest.raises(ValueError, match='csv_concurrency'):
+            bundle(**OPTIONS, csv_max_rows=ROWS, csv_concurrency=wrong)
+
+
+@pytest.mark.parametrize('limit', [1, 2])
+def test_worker_slots(limit):
+    options = {'csv_concurrency': 1} if limit == 1 else {}
+    routes = resources(**OPTIONS, csv_max_rows=ROWS, **options)
+    lua = Engine(workload()).lua
+    guards = {}
+    for name in large_files.CANDIDATES:
+        hook = routes[name]['plugins']['serverless-pre-function']
+        assert hook['phase'] == 'rewrite'
+        guards[name.encode()] = lua.execute(hook['functions'][0].encode())
+    simulate = lua.eval(b"""function(guards, limit)
+        local clock, current = 0
+        ngx.now = function() return clock end
+        ngx.sleep = function(delay) return coroutine.yield(delay) end
+        ngx.exit = function(code) error(code) end
+        ngx.send_headers = function() current.sent = ngx.status end
+        ngx.req.read_body = function() current.read = true end
+        local function start(guard, outcome)
+            local ctx = {plugins = {}, headers = {}}
+            local co = coroutine.create(function()
+                guard(nil, ctx)
+                guard(nil, ctx) -- re-entry must not take another slot
+                ngx.req.read_body()
+                if outcome == 'exit' then ngx.exit(409) end
+                if outcome == 'error' then error('failure', 0) end
+                if outcome == 'abort' or outcome == 'timeout' then coroutine.yield(outcome) end
+                return outcome or 'normal'
+            end)
+            function ctx.step()
+                current, ngx.header = ctx, ctx.headers
+                local ok, value = coroutine.resume(co)
+                return value, ok
+            end
+            function ctx.finish()
+                for i = 1, #ctx.plugins, 2 do ctx.plugins[i].log(ctx.plugins[i+1], ctx) end
+            end
+            return ctx
+        end
+        local install = guards['row-model-udp-onboarding-install']
+        for _, outcome in ipairs({'normal', 'reject', 'exit', 'error', 'abort', 'timeout'}) do
+            local held = start(guards['codelist-check-i'], outcome)
+            local value, ok = held.step()
+            assert(value == ({exit=409, error='failure'})[outcome] or (ok and value == outcome))
+            assert(held.read)
+            local other = start(guards['row-model-udp-mapping-compatibility'])
+            if limit == 2 then assert(other.step() == 'normal') end
+            for name, guard in pairs(guards) do
+                local busy, began = start(guard), clock
+                local delay = busy.step()
+                while delay == 0.05 and clock - began < 6 do
+                    clock = clock + delay
+                    delay = busy.step()
+                end
+                assert(delay == 503 and not busy.read and busy.headers['Retry-After'] == '5')
+                assert(clock - began >= 5 and clock - began < 5.1)
+                if name:match('^codelist') then
+                    assert(busy.sent == 503 and busy.headers['Cache-Control'] == 'no-store')
+                else assert(not busy.sent) end
+                busy.finish()
+            end
+            local waiting = start(install)
+            assert(waiting.step() == 0.05 and not waiting.read)
+            held.finish()
+            held.finish()
+            clock = clock + 0.05
+            assert(waiting.step() == 'normal' and waiting.read)
+            local abandoned = start(install)
+            assert(abandoned.step() == 0.05)
+            abandoned.finish()
+            other.finish()
+            waiting.finish()
+            assert(package.loaded['ouf.csv.active'] == 0)
+        end
+    end""")
+    simulate(lua.table_from(guards), limit)
 
 
 @pytest.fixture(scope='module')
