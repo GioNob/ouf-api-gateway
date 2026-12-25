@@ -399,7 +399,7 @@ CODELIST_IDS = {'codelist-' + suffix for suffix in (
     'probe-recheck', 'probe-read', 'probe-mandate', 'probe-snapshot')}
 
 
-def row_model_profile(*, v2, exchange):
+def row_model_profile(*, v2, exchange, lot_bulk=True):
     profile = {'gateway.rateLimits.rowModel.count': 12, 'gateway.rateLimits.rowModel.timeWindowSeconds': 60}
     if not v2:
         return {**profile, 'gateway.rowModel.catalogMethod': 'GET'}
@@ -409,7 +409,8 @@ def row_model_profile(*, v2, exchange):
     roles = ['onboarding', 'semantic', 'mcp', 'ingestion', 'udp']
     if exchange:
         profile['iam.workloadClients.authorization'] = 'test-authorization'
-        profile.update({'gateway.rateLimits.lotBulk.count': 12, 'gateway.rateLimits.lotBulk.timeWindowSeconds': 60})
+        if lot_bulk:
+            profile.update({'gateway.rateLimits.lotBulk.count': 12, 'gateway.rateLimits.lotBulk.timeWindowSeconds': 60})
         roles.append('authorization')
     for role in roles:
         profile['gateway.rowModel.clientCertSha256.' + role] = sha256(role.encode())

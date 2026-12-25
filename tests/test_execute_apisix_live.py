@@ -1005,7 +1005,8 @@ def test_real_apisix_oidc_delegation_and_execute():
         if includes_rows:
             row_ids = ['row-model-' + name for name in ('project', 'read', 'propose', 'catalog', 'assess',
                                                          'attest', 'catalog-changed')]
-            profile.update(row_model_profile(v2=includes_v2, exchange=includes_exchange))
+            profile.update(row_model_profile(v2=includes_v2, exchange=includes_exchange,
+                                             lot_bulk=options['lot_bulk']))
             if includes_v2:
                 row_ids.extend('row-model-' + name for name in ('reconcile', 'managed-review-prepare', *PRIVATE_EXECUTE, *V2_ROUTES))
                 if includes_exchange:
