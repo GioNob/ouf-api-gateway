@@ -6,6 +6,7 @@ from pathlib import Path
 
 from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS
+from tools.large_files import CANDIDATES
 from tools.mcp_dispatch_contract import READER_PROOFS_DEFAULT, reader_transports
 from tools.release_family_source_api import ADAPTER, resources as fetch_resources
 
@@ -71,11 +72,11 @@ def literal(value):
     return '[==[' + data + ']==]'
 
 
-def document_guard(schema, names, local_key, script, additional=()):
+def document_guard(schema, names, local_key, script, additional=(), *, turns=False):
     triple = len(additional) == 2
     scripts = ('source_api_json.lua', 'codelist_schema.lua', script)
-    source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=bool(additional), triple=triple)
-                       for name in scripts)
+    source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=bool(additional), triple=triple,
+                                  turns=turns) for name in scripts)
     graph = definitions(schema, names, local_key)
     if additional:
         graph = [graph] + [definitions(other, names, local_key) for other in additional]
@@ -144,7 +145,7 @@ def extension_schema(*profiles):
     return {'type': 'array', 'minItems': 1, 'maxItems': 1, 'items': {'enum': list(profiles)}}
 
 
-def bind_ordinary(templates, schema, local_key, additional=()):
+def bind_ordinary(templates, schema, local_key, additional=(), *, large=False):
     from tools.release_family_row_model import COUNTER, EXTENSIONS, closed, props, technical_plan
 
     readers = 'row-model-assess-ready' in templates
@@ -189,7 +190,7 @@ def bind_ordinary(templates, schema, local_key, additional=()):
                 evidence={'required': ['extensions'], **props(model=props(plan=technical_plan('leaves')))})})
         names = ['check', 'checkINGESTION_RUNTIME', 'checkUDP'] if install else ['check']
         plugins['serverless-pre-function']['functions'].append(
-            document_guard(schema, names, local_key, 'codelist_install.lua', additional))
+            document_guard(schema, names, local_key, 'codelist_install.lua', additional, turns=large))
 
     # The owner schema adds only these counters. Recipients require them exactly when the bundle has codelists.
     count = {**COUNTER, 'minimum': 0}
@@ -277,7 +278,8 @@ def reader_versions(schema):
     return {**schema, 'readerProofs': proofs, 'propose': propose}
 
 
-def exchange_routes(installation, resources, *, local_key, dual=False, triple=False, meaning_review=False):
+def exchange_routes(installation, resources, *, local_key, dual=False, triple=False, meaning_review=False,
+                    large=False):
     from tools.release_family_row_model import workload_bindings
     contract, schema = load_exchange()
     dual = dual or triple
@@ -305,16 +307,20 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
         grouped.setdefault((spec['method'], spec['path']), {})[case] = spec
     fetch, = fetch_resources(installation)
     templates = {row['id']: row['body'] for row in resources}
-    bind_ordinary(templates, schema, local_key, additional)
+    bind_ordinary(templates, schema, local_key, additional, large=large)
     workload = workload_bindings(installation, True, True)
-    source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=dual, triple=triple,
-                                  meaning_review=meaning_review, reader_versions=readers) for name in (
-        'delegation.lua', 'source_api_json.lua', 'codelist_schema.lua', 'codelist_exchange.lua'))
-    if meaning_review:
-        source = source.replace('__MEANING_OFFERS__', lua_source('meaning_offers.lua'))
-    if dual:
-        source = source.replace('__SELECT_PROFILE__', 'local graphs = defs')
-        source = source.replace('__VERIFY_V2__', lua_source('codelist_verify_v2.lua', triple=triple))
+
+    def exchange_guard(turns):
+        source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=dual, triple=triple, turns=turns,
+                                      meaning_review=meaning_review, reader_versions=readers) for name in (
+            'delegation.lua', 'source_api_json.lua', 'codelist_schema.lua', 'codelist_exchange.lua'))
+        if meaning_review:
+            source = source.replace('__MEANING_OFFERS__', lua_source('meaning_offers.lua'))
+        if dual:
+            source = source.replace('__SELECT_PROFILE__', 'local graphs = defs')
+            source = source.replace('__VERIFY_V2__', lua_source('codelist_verify_v2.lua', triple=triple))
+        return source
+
     for (method, path), variants in grouped.items():
         name, first = next(iter(variants.items()))
         route_id = 'codelist-' + name.lower().replace('_', '-')
@@ -372,6 +378,7 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
             labels['ouf-owner-response-limit'] = str(max(r['limit'] for r in rules))
         else:
             graphs = graph(exchanged[0], rules)
+        source = exchange_guard(large and route_id in CANDIDATES)
         body = source.replace('__POLICY__', literal(policy)).replace('__DEFS__', literal(graphs))
         plugins['serverless-post-function']['functions'] = ['return function(conf, ctx)\n'
             "local route = ctx.matched_route.value\n"

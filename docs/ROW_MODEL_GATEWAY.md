@@ -693,6 +693,32 @@ the previous one. The pinned contracts and their hashes never change: `tools/lar
 
 A list above N or a larger body receives 400 or 413 before the owner is called.
 
-The most rows come from the 16 MiB of the check: 2 MiB for the rest of the candidate and 100 bytes for each row, that is its
-hash and a group name of 23 bytes. Longer group names need a smaller N: with L bytes a row weighs 77 + L. The proposals name
-the only group `all`. More rows need a larger body here, in Ingestion (`max-check-bytes`) and in UDP.
+The most rows come from the 16 MiB of the check: 2 MiB for the rest of the candidate and 100 bytes for each row. But the
+length of the group names has a lower ceiling, and it is in UDP. A row weighs 77 + L bytes: its hash and a group name of L
+bytes, as written in JSON. The check carries the rows once, the installation twice. R is everything else in the body. Every
+step of the chain must hold it:
+
+| Step | Body allowed for N rows | Longest group name, N = 100,000 | N = 146,800 |
+|---|---|---|---|
+| Onboarding, check | 3 MiB for each 10,000 rows, rounded up | 216 | 230 |
+| Gateway, check | 16 MiB | 69 | 23 |
+| Ingestion, check | 16 MiB (`max-check-bytes`) | 69 | 23 |
+| UDP, check | 200 bytes for each row | 102 | 108 |
+| Onboarding, installation | 3 MiB for each 10,000 rows, rounded up | 69 | 76 |
+| Gateway, installation | 32 MiB | 80 | 30 |
+| **UDP, installation** | **200 bytes for each row** | **12** | **15** |
+
+The names are computed with R = 2 MiB. **The installation in UDP decides:** L is at most 23 - R / (2 x N), so a name of 23 bytes
+never passes, whatever N is, and UDP answers 413 after the approval. The proposals name the only group `all`: 40 bytes a row
+are left for R, that is 4 MB with 100,000 rows. Up to 10,485 rows UDP keeps its 2 MiB, and so does the Gateway without the
+option. N must be the same number in the Gateway, in Onboarding (`csv-max-rows`) and in UDP (also `csv-max-rows`), and not above
+`max-rows` of Ingestion, 100,000 by default. More rows need a larger body in all four.
+
+### Checks that give way
+
+A worker of the Gateway serves one request at a time. With `--csv-max-rows` the three checks of the candidate (repeated members,
+schema, hashes) call `ngx.sleep(0)` every 1,000 steps, in `source_api_json.lua` and `codelist_schema.lua`, only on the five
+routes of the table above and only in the rewrite and access phases. The other requests pass in between, and the clock of the
+worker stays current: a check in one breath made its own connection time out (504) as soon as it lasted longer than the 3
+seconds allowed to connect. Every value of a check belongs to one request. What cannot be divided remains: reading and
+validating the JSON in one call. More large checks together share the worker, so each takes longer and holds its own memory.

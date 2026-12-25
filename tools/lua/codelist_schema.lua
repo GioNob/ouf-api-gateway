@@ -29,6 +29,9 @@ local function quote(s)
 end
 local function utf16(s) return (s:gsub('\238','\254'):gsub('\239','\255')) end
 local function canonical(x, omit)
+-- BEGIN TURNS
+    turn()
+-- END TURNS
     if x == json.null then return 'null' end
     if type(x) == 'number' then return x == 0 and '0' or string.format('%.0f', x) end
     if type(x) == 'boolean' then return tostring(x) end
@@ -53,6 +56,9 @@ local function regex(x, pattern)
     return ngx.re.find(x, '(*UCP)' .. pattern, 'u') ~= nil
 end
 local function matches(s,x)
+-- BEGIN TURNS
+    turn()
+-- END TURNS
     if type(s) == 'boolean' then return s end
     if s['$ref'] and not matches(defs[s['$ref']],x) then return false end
     if s.const ~= nil and not equal(s.const,x) or s.enum and not includes(s.enum,x) then return false end

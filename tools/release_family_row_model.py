@@ -7,6 +7,7 @@ from pathlib import Path
 from tools.apisix_request_schema import apisix_dialect, dispatch_validation
 from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS
+from tools.large_files import CANDIDATES
 from tools.materialize_apisix_authorization_runtime import workload_guard
 from tools.mcp_dispatch_contract import READER_PROOFS, READER_PROOFS_DEFAULT, reader_transports
 from tools.release_family_source_api import conversation_resources, lua_dispatch, lua_screen, resources as fetch_resources
@@ -541,10 +542,10 @@ def managed_arguments(legacy):
 
 
 def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False,
-              exchange=False):
+              exchange=False, turns=False):
     source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key,
                                    csv_reader_proofs=csv_reader_proofs, codelist=codelist,
-                                   lot_state=lot_state, exchange=exchange) for name in files)
+                                   lot_state=lot_state, exchange=exchange, turns=turns) for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
@@ -681,7 +682,7 @@ def reader_response_guard(route):
 
 def row_model_resources(installation, resources, *, v2=False, exchange=False, csv_local_key=False,
                         csv_reader_proofs=False, csv_reader_create=False, csv_meaning_review=False,
-                        lot_state=False):
+                        lot_state=False, large=False):
     if csv_meaning_review and not v2:
         raise ValueError('--csv-meaning-review requires --include-row-model-v2')
     if (csv_reader_create and not csv_reader_proofs) or (csv_reader_proofs and not v2):
@@ -906,7 +907,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             yield reader_probe(route, reader_guard)
         if action in schemas:
             pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua',
-                                              exchange=exchange))
+                                              exchange=exchange, turns=large and route_id in CANDIDATES))
         if csv_reader_proofs and action in ('pin', 'source'):
             reader_response_guard(route)
         yield {'kind': 'routes', 'id': route_id, 'body': route}

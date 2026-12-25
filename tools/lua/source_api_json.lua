@@ -1,3 +1,12 @@
+-- BEGIN TURNS
+-- A long check gives way to the other requests of the worker (--csv-max-rows), also so that its own timers read a
+-- current clock. Only the rewrite and access phases may wait. Every value here belongs to one request.
+local steps = 0
+local function turn()
+    steps = steps + 1
+    if steps % 1000 == 0 then ngx.sleep(0) end
+end
+-- END TURNS
 -- cjson decodes duplicate members with last-value-wins. Reject them before
 -- signing the original bytes so neither parser sees an overwritten argument.
 -- BEGIN CSV
@@ -12,9 +21,20 @@ local function unique_members(cjson, raw, integers)
         if char == '"' then
             local first = pos
             pos = pos + 1
+-- BEGIN TURNS
+            turn()
+            while true do
+                pos = raw:find('["\\]', pos) or #raw + 1
+                if raw:sub(pos,pos) ~= '\\' then break end
+                pos = pos + 2
+                turn()
+            end
+--[[ LEGACY
             while pos <= #raw and raw:sub(pos,pos) ~= '"' do
                 pos = pos + (raw:sub(pos,pos) == '\\' and 2 or 1)
             end
+--]]
+-- END TURNS
             local after = raw:find('%S', pos + 1)
             if after and raw:sub(after,after) == ':' then
                 local object = stack[#stack]
@@ -54,6 +74,9 @@ local function unique_members(cjson, raw, integers)
             stack[#stack] = nil
         end
         pos = pos + 1
+-- BEGIN TURNS
+        turn()
+-- END TURNS
     end
     return true
 end
