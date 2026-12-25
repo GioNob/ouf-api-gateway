@@ -20,14 +20,14 @@ ROUTES = json.loads((PACKAGE / 'routes.json').read_bytes())['routes']
 CASES = json.loads((PACKAGE / 'vectors.json').read_bytes())
 
 
-# Integration changed only the THS approval guard after the v1 evidence was sealed.
+# Integration changed the THS approval guard and the new attestation of a lot (D-166) after the v1 evidence was sealed.
 # Compare the live build against the unmodified integration branch, and separately
 # reproduce both original fingerprints on the exact historical base.
 INTEGRATED = {
     False: ('93258c4793ce14f652d4bf59ef1e638cee5a0bd349c396e0fb4bfe3a1dae13ae',
             '80768379edc13f6bfe38dab0e3c09724f30805b75735655d6075e9d181d31052'),
-    True: ('cd6e00049de22ccc8e917fe0596075653b88675d2e278013c159f9e2932b023e',
-           'a58931ee9c0a9224a91af0ca4d8e1bff8397a1a66fcdd84dfcf0b5c2a292415e'),
+    True: ('d290010ea43559833b1b9b7694b1f2a9fe2c75295e39d4dded76124552645aba',
+           'c06151c1c8e0b5345057047440dd2d50dfce05d1dea012a4f6ca73eb036e2673'),
 }
 
 

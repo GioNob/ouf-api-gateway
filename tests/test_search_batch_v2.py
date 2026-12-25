@@ -29,16 +29,17 @@ def test_examples():
 
 
 @pytest.mark.parametrize('profile,expected', enumerate([
-    '7c846b9e1eb3f68e01600c5a97b0a9dcbe9989eaf364bfd5c0dbf36ac7034969',
-    'cc416fdb99de64f982ed72206152e351523481a6470962efd4a37419e58b2b00',
-    'cfea98d7503d2792d50020c83a8d9ed364f995c35f04e022f5367c7887d5aa08',
-    '5d27c23c838a7ada0a1ec7e03bc63043187d02e6e3551cec991f0b47592764f0',
+    'b794c931311db319b2438f63655a9ed45e774f86fbd508bab8dba7a810be633a',
+    '2aa785b78ce04d43deba7dbb67ab993eba923283e0134a758be7a513e930c5e7',
+    '0ab4e12250f6d8565755d514b192b50e157b68e7c28067431f694839b0bf228d',
+    'b188e6864e8cd8b55b6361e7e2042631a91b2cc92f544a74d005d8c72967aee7',
 ]))
 def test_disabled_bytes(tmp_path, profile, expected):
     options = dict(CSV, include_row_model_exchange=True, codelist_v2=profile == 2,
                    codelist_v3=profile == 3) if profile else {}
     generate(tmp_path, *ARGS, **options)
-    assert hashlib.sha256(b''.join(p.read_bytes() for p in sorted(tmp_path.iterdir()))).hexdigest() == expected
+    files = sorted(tmp_path.iterdir(), key=lambda p: p.name)  # Paths sort differently on Windows.
+    assert hashlib.sha256(b''.join(p.read_bytes() for p in files)).hexdigest() == expected
 
 
 @pytest.fixture(scope='module')

@@ -85,7 +85,7 @@ Il prefisso E vale `/internal/capabilities/v1/execute/`. I prefissi R, S e V val
 | I,U→O N | GET /api/onboarding/v1/runtime/publications/{sourceId}/active e /resolve | PublicationGatewayClient.active, PublishedRuntimeConfiguration | fonte o bundleRef → publication | passa |
 | I,U→O N | GET V/onboarding/mapping-bundles/resolve | MappingInstallation, PublishedRuntimeConfiguration.readLot | bundleRef → mapping | passa |
 | I→O N | GET V/onboarding/mapping-evidence/resolve | MappingInstallation, mappingDocument | bundleRef → proof | passa |
-| I,U→O N | V/onboarding/lot-candidates/resolve | PublicationGatewayClient, CsvOwnerClient, LotRecheck | scope e due hash → conferma | passa |
+| I,U→O N | V/onboarding/lot-candidates/resolve | PublicationGatewayClient, CsvOwnerClient, LotRecheck | scope e due hash → conferma; solo da U `ouf.lot-recheck.v1` → nuova attestazione (D-166) | passa |
 | U→O N | V/onboarding/lot-runs/resolve | CsvOwnerClient | run, fonte e operazione → conferma | passa |
 | I→O,A N | GET V/{onboarding,authorization}/ingestion-decision | MappingDecisions.gateway | scopeHash → decisione | passa |
 | I→O N | V/onboarding/lot-grants | PublicationGatewayClient.grant | grant_request o periodic → grant con extensions e prove | passa |

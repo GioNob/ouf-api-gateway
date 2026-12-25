@@ -104,8 +104,8 @@ def test_cross_profile(triple, name):
 
 def test_previous_bundles(tmp_path):
     for enabled, expected in (
-        (False, 'a58931ee9c0a9224a91af0ca4d8e1bff8397a1a66fcdd84dfcf0b5c2a292415e'),
-        (True, 'dd4ed6adb5ae71a305a2bbd5c5a9f6ac70c92f237b02887f4e236cbfef751df9'),
+        (False, 'c06151c1c8e0b5345057047440dd2d50dfce05d1dea012a4f6ca73eb036e2673'),
+        (True, '761f08fabbfe65bb9f9628c2d5ee8126dc09544c0711eb887507b823fdaffa0b'),
     ):
         gw.generate(tmp_path, *v2.ARGS, include_analysis_batch_start=True, include_row_model=True,
                     include_row_model_v2=True, include_row_model_exchange=True, codelist_v2=enabled)
@@ -302,6 +302,15 @@ def test_a_shared_candidate_crosses_every_control_route(triple_local, monkeypatc
             assert (status, len(calls), json.loads(body)) == (case['response']['status'], 1, proof)
         else:
             del proof['extensions']
+    # After an expired attestation UDP asks again with these members (LotRecheck) for each effect left (D-166).
+    recheck = dict(contract='ouf.lot-recheck.v1', attestationRef=proofs[1]['attestationRef'],
+                   candidateHash=old.digest(doc), publicationHash=old.digest(doc['publication']),
+                   **{k: doc['mapping'][k] for k in ('scope', 'onboardingVersionId', 'configurationHash',
+                                                     'configRevision', 'bundleHash')})
+    for effect in ('INSTALL', 'PROMOTE:' + old.digest(doc)):
+        body = dict(recheck, effect=effect)
+        sent = ordinary.send(triple_local, 'lot-candidate', body=body, role='udp', token=dict(tenant_id=scope['tenant']))
+        assert json.loads(sent.body) == body
     doc['evidence']['attestations'] = proofs
     install = dict(eventId=gw.uid(), candidate=doc, asset=doc['asset'],
                    **{k: scope[k] for k in ('tenant', 'sourceId', 'bundleRef')})

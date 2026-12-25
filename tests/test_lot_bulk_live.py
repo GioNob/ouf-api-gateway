@@ -77,7 +77,7 @@ class Owner(BaseHTTPRequestHandler):
 class Bench:
     """Throwaway identities and the generated routes. Only the installation values differ from the release."""
 
-    def __init__(self, folder, routes, *, service=None):
+    def __init__(self, folder, routes, *, service=None, extra=()):
         self.folder, self.ca = folder, Authority(folder, 'ca')
         self.ingestion, self.stranger = self.ca.issue('ingestion.invalid'), self.ca.issue('stranger.invalid')
         self.gateway, self.listener = self.ca.issue('gateway.invalid'), self.ca.issue(HOST)
@@ -89,7 +89,7 @@ class Bench:
         self.issuer = ThreadingHTTPServer((bind, 0), Issuer)
         self.port = service or self.service.server_port
         base = f'http://issuer.bulk.invalid:{self.issuer.server_port}'
-        self.routes = deepcopy({key: routes[key] for key in IDS.values()})
+        self.routes = deepcopy({key: routes[key] for key in (*IDS.values(), *extra)})
         for route in self.routes.values():
             route['labels']['ouf-ingestion-cert'] = hashlib.sha256(der(self.ingestion[0])).hexdigest()
             route['upstream'].update(upstream_host=SERVICE, nodes=[dict(host=SERVICE, port=self.port, weight=1)])

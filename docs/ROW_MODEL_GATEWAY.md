@@ -669,10 +669,18 @@ For HTTP qualification also set `OUF_GATEWAY_COLUMN_MEANING_TEST=1` and run
 `tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute`
 with a freshly generated test release.
 
+## New attestation of an expired lot (D-166)
+
+After a long failure UDP asks `lot-candidates/resolve` for a new attestation of one effect, `INSTALL` or `PROMOTE:<outcomeHash>`,
+with `ouf.lot-recheck.v1`. The Gateway admits the ten members written by UDP `LotRecheck`, at most 4096 bytes, only from the UDP
+workload. The first confirmation (`scope`, `candidateHash`, `evidenceHash`) is unchanged for Ingestion and UDP. Onboarding decides:
+its answer, positive or not, returns byte for byte, like `503` with `Retry-After`.
+
 ## CSV files above 10,000 rows
 
 `--csv-max-rows N` (CI variable `OUF_GATEWAY_CSV_MAX_ROWS`, runtime name `csvMaxRows`) goes from 10,000, the default, to
-1,000,000 and needs `--include-row-model-v2`. Use the same number as Onboarding. With the default the bundle is byte for byte
+146,800 and needs `--include-row-model-v2`. Use the same number as Onboarding, which by itself accepts up to 1,000,000: a larger
+number there lets a person approve a file that the compatibility check then refuses. With the default the bundle is byte for byte
 the previous one. The pinned contracts and their hashes never change: `tools/large_files.py` widens the compiled routes.
 
 | What | Above the default |
@@ -684,3 +692,7 @@ the previous one. The pinned contracts and their hashes never change: `tools/lar
 | Pages, distinct observations, local maps and every other body | Unchanged |
 
 A list above N or a larger body receives 400 or 413 before the owner is called.
+
+The most rows come from the 16 MiB of the check: 2 MiB for the rest of the candidate and 100 bytes for each row, that is its
+hash and a group name of 23 bytes. Longer group names need a smaller N: with L bytes a row weighs 77 + L. The proposals name
+the only group `all`. More rows need a larger body here, in Ingestion (`max-check-bytes`) and in UDP.
