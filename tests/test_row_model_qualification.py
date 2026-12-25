@@ -173,7 +173,7 @@ def test_channels(profiles):
 
 @pytest.fixture(scope='module')
 def published(tmp_path_factory):
-    return gw.release_routes(tmp_path_factory, True, v2=True, exchange=True, published_data=True)
+    return gw.release_routes(tmp_path_factory, True, False, v2=True, batch=False, exchange=True, published_data=True)
 
 
 def test_published_channels(profiles, published):
