@@ -20,19 +20,25 @@ ADMIN_IDS = ('trusted-human-authorization-get', 'trusted-human-authorization-pos
 ADMIN_IDS += ('trusted-human-authorization-put', 'trusted-human-authorization-delete')
 
 
-def published_page(template):
+def published_pages(template):
     page = copy.deepcopy(template)
     if (page.pop('uri') != '/trusted-human/onboarding/*' or 'proxy-rewrite' in page['plugins']
             or 'openid-connect' in page['plugins'] or page['upstream']['retries'] != 0):
         raise ValueError('unexpected Onboarding session boundary')
     prefix = '/trusted-human/published-data/'
     page.update(id='trusted-human-published-data', methods=['GET'], priority=0, status=1,
-                uris=[prefix + suffix for suffix in ('', 'review.js', 'review.css', 'api/rows')])
+                uris=[prefix + suffix for suffix in (
+                    '', 'review.js', 'review.css', 'api/rows', 'api/visibility', 'api/publications')])
     page['upstream']['timeout'] = {'connect': 3, 'send': 3, 'read': 30}
+    commands = copy.deepcopy(page)
+    commands.update(id='trusted-human-published-data-post', methods=['POST'],
+                    uris=[prefix + suffix for suffix in (
+                        'api/visibility', 'api/visibility/decide', 'api/visibility/confirm', 'api/withdraw')])
     page['plugins']['serverless-pre-function']['functions'].append(
         "return function() if ngx.var.http_transfer_encoding or (ngx.var.content_length "
         "and ngx.var.content_length ~= '0') then return ngx.exit(413) end end")
-    return protect(page, 'serverless-post-function', 1024)
+    yield protect(page, 'serverless-post-function', 1024)
+    yield protect(commands, 'serverless-post-function', 262144)
 
 
 def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_template=False,
@@ -50,7 +56,7 @@ def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_t
     for route_id in PAGE_IDS:
         route, = (row for row in reviewed['routes'] if row['id'] == route_id)
         if publishedData is True and route_id == 'trusted-human-onboarding-review':
-            yield published_page(route)
+            yield from published_pages(route)
         if csv and route_id == 'trusted-human-onboarding-review':
             route = copy.deepcopy(route)
             functions = route['plugins']['serverless-pre-function']['functions']

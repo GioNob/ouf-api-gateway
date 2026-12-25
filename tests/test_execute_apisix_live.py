@@ -607,7 +607,7 @@ def assert_no_route_errors(container):
 def test_real_apisix_loads_entire_csv_bundle(tmp_path, tmp_path_factory):
     from tests.test_row_model_gateway import release_routes
 
-    routes = release_routes(tmp_path_factory, True, v2=True, exchange=True)
+    routes = release_routes(tmp_path_factory, True, v2=True, exchange=True, published_data=True)
     config = {
         'apisix': {'node_listen': 9080, 'enable_admin': False, 'dns_resolver': ['127.0.0.1']},
         'plugins': sorted({key for r in routes.values() for key in r['plugins']}),
@@ -625,6 +625,7 @@ def test_real_apisix_loads_entire_csv_bundle(tmp_path, tmp_path_factory):
     # No trust marker in this isolated container. A matched route stops at
     # the first rewrite gate, before OIDC, without contacting any owner.
     probes = ['row-model-' + name for name in ('assess', 'attest', 'propose', 'lot-grant', 'lot-candidate', 'lot-run')]
+    probes.extend(['row-model-udp-onboarding-visibility', 'row-model-udp-onboarding-visibility-lookup'])
     probes.extend(['onboarding-managed-file-read', 'r4a-udp-runtime-lake-write'])
     targets = [routes[key]['methods'][0] + ' ' + routes[key]['uri'] for key in probes]
     script = r"""
@@ -659,6 +660,8 @@ def test_real_apisix_oidc_delegation_and_execute():
     key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
     jwk=json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()));jwk.update(kid='fixture',use='sig',alg='RS256')
     from tests.test_csv_meaning_review import PAGE, OWNER, VECTORS
+    published_root = '/trusted-human/published-data/'
+    published_ids = {'trusted-human-published-data', 'trusted-human-published-data-post', 'ths-published-data-read'}
     review_path = PAGE.removesuffix('/meanings')
     review_doc = dict(contract='ouf.csv-meaning-review.v1', confirmed=0, settled=False, conflicts=[],
                       total=len(VECTORS['meaningOffers']['columns']), columns=[])
@@ -713,6 +716,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             if reply_onboarding_owner(self, b''): return
             if self.path=='/discovery':
                 self.reply({'issuer':issuer,'jwks_uri':f'http://127.0.0.1:{server.server_port}/jwks','token_endpoint':issuer+'/token','authorization_endpoint':issuer+'/auth','id_token_signing_alg_values_supported':['RS256']})
+            elif self.path.startswith(published_root):
+                self.reply({'path': self.path})
             elif self.path == review_path:
                 self.reply(dict(meaningReview=review_doc))
             elif self.path=='/jwks': self.reply({'keys':[jwk]})
@@ -745,6 +750,11 @@ def test_real_apisix_oidc_delegation_and_execute():
             else:self.send_error(404)
         def do_POST(self):
             body=self.rfile.read(int(self.headers.get('Content-Length','0')))
+            if self.path.startswith(published_root):
+                if (self.headers.get('Cookie') != 'session=demo' or self.headers.get('X-XSRF-TOKEN') != 'demo'
+                        or self.headers.get('Authorization') or self.headers.get('X-OUF-Unknown')):
+                    return self.reply({}, 403)
+                return self.reply(body)
             if self.path in (PAGE, OWNER):
                 if self.path == PAGE:
                     if (self.headers.get('Cookie') != 'session=demo' or self.headers.get('X-CSRF-TOKEN') != 'demo'
@@ -1005,7 +1015,7 @@ def test_real_apisix_oidc_delegation_and_execute():
                 if includes_exchange:
                     from tools.release_family_row_model import csv_lot_resources, exchange_resources
                     row_ids.extend('row-model-' + name for name, _, _ in csv_lot_resources())
-                    row_ids.extend('row-model-' + name for name, _, _ in exchange_resources())
+                    row_ids.extend('row-model-' + name for name, _, _ in exchange_resources(visibility=options['publishedData']))
                     from tests.release_bundle_fixture import CODELIST_IDS
                     row_ids.extend(sorted(CODELIST_IDS))
                     row_ids.extend(('onboarding-managed-file-read-own', 'mcp-generic-recovery'))
@@ -1059,6 +1069,8 @@ def test_real_apisix_oidc_delegation_and_execute():
         read_uris = {r['uri'] for r in reads}
         doc['routes'] = [r for r in doc['routes'] if r.get('uri') not in read_uris]
         optional_ids = [r['id'] for r in release if r['id'] in THS_LINK_DISPATCH_CASES]
+        if options['publishedData']:
+            optional_ids.extend(published_ids)
         assert [route['id'] for route in release] == sorted(RELEASE_ROUTE_IDS + row_ids + optional_ids
                                                           + [r['id'] for r in conversation] + [HANDOFF_OUTCOME_ID]
                                                           + [r['id'] for r in doubts])
@@ -1071,7 +1083,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         else:
             doc['routes'].extend(route for route in release if route['id'] in READ_OPERATIONS_IDS or route.get('uri') in wave2_dispatch
                                  or route['id'] == RECOVERY_PAGE_ID or route['id'] in RUN_ROUTES
-                                 or route['id'] in access_routes
+                                 or route['id'] in access_routes or route['id'] in published_ids
                                  or route['id'] in R2B_ROUTE_IDS or route['id'] in ONBOARDING_IDS
                                  or route['id'] == HANDOFF_OUTCOME_ID or route['id'] in conversation_ids
                                  or route['id'] in DOUBT_IDS
@@ -1157,6 +1169,20 @@ def test_real_apisix_oidc_delegation_and_execute():
                                        contract=options['analysis_batch_contract'], row_model=options['include_row_model'],
                                        row_model_v2=includes_v2)
             check_owner_http(request, token)
+            if options['publishedData']:
+                session = {'Cookie': 'session=demo', 'X-XSRF-TOKEN': 'demo'}
+                command = json.dumps({'commandId': str(uuid4())}).encode().ljust(262144)
+                for suffix in ('api/publications', 'api/visibility?practice=' + str(uuid4())):
+                    path = published_root + suffix
+                    code, raw = request('GET', path, extra_headers=session)
+                    assert code == 200 and json.loads(raw)['path'] == path
+                for suffix in ('api/visibility', 'api/visibility/decide', 'api/visibility/confirm', 'api/withdraw'):
+                    path = published_root + suffix
+                    assert request('POST', path, command, token(), extra_headers=session) == (200, command)
+                    assert request('POST', path, command + b' ', extra_headers=session)[0] == 413
+                assert request('POST', published_root + 'api/publications', command)[0] == 404
+                assert request('GET', published_root + 'api/withdraw')[0] == 404
+                assert request('GET', published_root + 'api/visibility/extra')[0] == 404
             if includes_v2:
                 # Same wildcard IDs, two distinct boundaries. Only the THS client may reach the owner.
                 access = json.dumps(ACCESS_COMMAND).encode().ljust(16384)

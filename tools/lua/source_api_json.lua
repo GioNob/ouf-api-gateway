@@ -21,7 +21,15 @@ local function unique_members(cjson, raw, integers)
                 local key = cjson.decode(raw:sub(first,pos))
                 if not object or key == nil or object[key] then return false end
                 -- cjson would otherwise sign 1.0 or 1e0 as the integer 1.
+-- BEGIN VISIBILITY
+                -- cjson may represent both [] and {} as an empty Lua table.
+                if (key == 'columns' or key == 'links') and not raw:find('^%s*%[', after+1) then return false end
+                local token = key == 'baseNumber' and '^%s*%d+%s*[,}]' or '^%s*[1-9]%d*%s*[,}]'
+                if integers and integers[key] and not raw:find(token, after+1) then
+--[[ LEGACY
                 if integers and integers[key] and not raw:find('^%s*[1-9]%d*%s*[,}]', after+1) then
+--]]
+-- END VISIBILITY
                     return false
                 end
 -- BEGIN CSV

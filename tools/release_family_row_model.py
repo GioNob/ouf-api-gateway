@@ -105,8 +105,11 @@ RAW_ID = 'r4a-udp-runtime-lake-write'
 FILE_ID = 'onboarding-managed-file-read'
 FILE_SCOPE = 'ouf.internal.object-storage.read'
 CONFIRMATIONS = {'lot-candidate', 'lot-run'}
+VISIBILITY = 'udp-onboarding-visibility'
+VISIBILITY_BYTES = 262144
 # Only these existing private routes can carry OWNER. New actions default to API.
 CSV_EXECUTION = {
+    VISIBILITY, VISIBILITY + '-lookup',
     'publication', 'publication-active', 'mapping-bundle', 'mapping-evidence',
     'ingestion-mapping-compatibility', 'udp-mapping-compatibility',
     'lot-handoffs', 'udp-lot-outcomes', 'onboarding-lot-outcomes',
@@ -220,7 +223,7 @@ def constrain_csv_candidate(candidate):
         mapping={'$ref': '#/$defs/mapping'}, evidence=props(model=model))}]
 
 
-def exchange_resources(*, csv_local_key=False):
+def exchange_resources(*, csv_local_key=False, visibility=False):
     identity = dict(eventId=UUID, tenant=REF, sourceId=REF)
     lookup = closed(**identity, bodyHash=HASH)
     common = dict(**identity, bundleRef=REF)
@@ -235,6 +238,13 @@ def exchange_resources(*, csv_local_key=False):
             channels = {'decisions': decision}
             if producer == 'onboarding':
                 channels['withdrawals'] = closed(**withdrawal)
+                if visibility and recipient == 'udp':
+                    iris = {'type': 'array', 'uniqueItems': True, 'items': {'type': 'string', 'minLength': 1}}
+                    state = closed(columns=iris, links=iris)
+                    channels['visibility'] = closed(
+                        **common, number=COUNTER, baseNumber={**COUNTER, 'minimum': 0}, baseHash=HASH,
+                        action={'enum': ['CLOSE', 'OPEN']}, open=state, opened=state,
+                        decisionRef=UUID, effectiveAt=TIMESTAMP)
             for kind, schema in channels.items():
                 controls.append((f'{recipient}-{producer}-{kind}', f'{recipient}/row-model/{producer}/{kind}',
                                  service, producer, f'ouf.{recipient}.{producer}.{kind}.write', schema))
@@ -250,7 +260,8 @@ def exchange_resources(*, csv_local_key=False):
                          UDP, producer, f'ouf.udp.lot.{producer}.{kind}', schema))
     for action, path, service, producer, scope, schema in controls:
         yield action, ('POST', INTERNAL + path, service, producer, scope), schema
-        yield action + '-lookup', ('POST', INTERNAL + path + '/lookup', service, producer, scope), lookup
+        query = closed(**common, bodyHash=HASH) if action == VISIBILITY else lookup
+        yield action + '-lookup', ('POST', INTERNAL + path + '/lookup', service, producer, scope), query
     # Authorization and Onboarding have distinct authorities in the same service.
     for owner in ('onboarding', 'authorization'):
         yield owner + '-ingestion-decision', (
@@ -541,10 +552,10 @@ def managed_arguments(legacy):
 
 
 def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False,
-              exchange=False):
+              exchange=False, visibility=False):
     source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key,
                                    csv_reader_proofs=csv_reader_proofs, codelist=codelist,
-                                   lot_state=lot_state, exchange=exchange) for name in files)
+                                   lot_state=lot_state, exchange=exchange, visibility=visibility) for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
@@ -681,7 +692,7 @@ def reader_response_guard(route):
 
 def row_model_resources(installation, resources, *, v2=False, exchange=False, csv_local_key=False,
                         csv_reader_proofs=False, csv_reader_create=False, csv_meaning_review=False,
-                        lot_state=False):
+                        lot_state=False, visibility=False):
     if csv_meaning_review and not v2:
         raise ValueError('--csv-meaning-review requires --include-row-model-v2')
     if (csv_reader_create and not csv_reader_proofs) or (csv_reader_proofs and not v2):
@@ -721,7 +732,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                 lots.add(action)
                 extra[action] = spec
                 schemas[action] = schema
-            for action, spec, schema in exchange_resources(csv_local_key=csv_local_key):
+            for action, spec, schema in exchange_resources(csv_local_key=csv_local_key, visibility=visibility):
                 extra[action] = spec
                 if schema is not None:
                     controls.add(action)
@@ -836,8 +847,11 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                 limit = 8192
             elif action in controls:
                 kind = action.rsplit('-', 1)[1]
-                route['labels'].update({'ouf-exchange': kind, 'ouf-owner-response-limit': '4096'})
-                if kind != 'install':
+                response_limit = VISIBILITY_BYTES if action.removesuffix('-lookup') == VISIBILITY else 4096
+                route['labels'].update({'ouf-exchange': kind, 'ouf-owner-response-limit': str(response_limit)})
+                if action == VISIBILITY:
+                    limit = VISIBILITY_BYTES
+                elif kind != 'install':
                     limit = 4096 if kind == 'lookup' else 65536
             elif v2 and (method == 'GET' or action == 'catalog'):
                 # Empty requests are enforced in Lua (NGINX interprets zero as unlimited).
@@ -906,7 +920,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             yield reader_probe(route, reader_guard)
         if action in schemas:
             pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua',
-                                              exchange=exchange))
+                                              exchange=exchange, visibility=action == VISIBILITY))
         if csv_reader_proofs and action in ('pin', 'source'):
             reader_response_guard(route)
         yield {'kind': 'routes', 'id': route_id, 'body': route}

@@ -147,7 +147,8 @@ def test_giro25_transport(profiles, version, name):
 
 
 PINS = {
-    'row-model-exchange': 'f440f6ce332e1e01ef1e725a4210518ddba0c3c17d5b1df54456fe500666267d',
+    'row-model-exchange': 'a6cb7c40fe1d77c56193b28c24d512b48303195e94cc7ddd6135a226d8efa678',
+    'visibility': '8dab22411314e924ef3422b085ee0c389a59b624fcb8c688e6c6c087d240325a',
     'withdrawals': '1763b960c939ae2fc01bcea5a45b1cde2422a2d0e189a84b3f1e053ab3a12aa6',
     'lot-control': 'edae37df0bc824bedebcb1478cc7983f3d3c16e5093015903e6abeee8178e9e1',
     'ths-api': '7fd05c34cdbbe375b432066819929259581ceee7ad6c3368e6691ddde58acbe6',
@@ -170,8 +171,25 @@ def test_channels(profiles):
     assert_channels(profiles[-1])
 
 
-def assert_channels(profile):
+@pytest.fixture(scope='module')
+def published(tmp_path_factory):
+    return gw.release_routes(tmp_path_factory, True, v2=True, exchange=True, published_data=True)
+
+
+def test_published_channels(profiles, published):
+    original = profiles[-1]
+    assert published.keys() - original.keys() == {
+        'trusted-human-published-data', 'trusted-human-published-data-post', 'ths-published-data-read',
+        'row-model-udp-onboarding-visibility', 'row-model-udp-onboarding-visibility-lookup'}
+    assert all(published[k] == route for k, route in original.items())
+    assert_channels(published, visibility=True)
+
+
+def assert_channels(profile, *, visibility=False):
     expected = vectors()['channels']
+    assert len(expected) == 45
+    if not visibility:
+        expected = [c for c in expected if c['scope'] != 'ouf.udp.onboarding.visibility.write']
     routes = [r for k, r in profile.items() if k.startswith('row-model-') or k == RAW_ID]
     # The frozen wave-4 vector predates the private CSV extensions.
     additions = {'row-model-pin', 'row-model-source', 'row-model-terms', 'row-model-discovery-assess',
@@ -182,7 +200,7 @@ def assert_channels(profile):
                  'row-model-udp-lot-head-authorization', 'row-model-udp-lot-head-ingestion'}
     assert additions <= {r['id'] for r in routes}
     routes = [r for r in routes if r['id'] not in additions]
-    assert len(routes) == len(expected) == 43
+    assert len(routes) == len(expected) == (45 if visibility else 43)
     for channel in expected:
         uri = channel['uri'].replace('{sourceId}/active', '*').replace('{handoffId}', '*')
         route, = (r for r in routes if r['uri'] == uri)
@@ -565,6 +583,61 @@ def transmit(profile, recipient, doc, producer='onboarding'):
     return control(profile, f'{recipient}-{producer}-{kind}', doc)
 
 
+VISIBILITY = 'udp-onboarding-visibility'
+
+
+def test_visibility_vectors(published):
+    data = vectors('visibility')
+    assert vectors()['crossChecks']['visibility'] == v2.H(data)
+    for case in data['cases']:
+        assert v2.H(case['body']) == case['bodyHash']
+        for field, suffix in [('body', ''), ('lookup', '-lookup')]:
+            doc = case[field]
+            assert control(published, VISIBILITY + suffix, doc) == doc
+            assert control(published, VISIBILITY + suffix, doc, claims={'source_id': None}) == doc
+    lookup = data['start']['lookup']
+    assert control(published, VISIBILITY + '-lookup', lookup) == lookup
+    with pytest.raises(Denied):
+        control(published, 'udp-onboarding-withdrawals-lookup', lookup)
+    large = deepcopy(data['cases'][0]['ack'])
+    large['state']['open']['columns'] = [f'urn:example:{i:0200}' for i in range(200)]
+    for suffix in ('', '-lookup'):
+        route = published['row-model-' + VISIBILITY + suffix]
+        assert route['labels']['ouf-source-profile'] == 'dual'
+        assert 4096 < len(gw.wire(large)) <= int(route['labels']['ouf-owner-response-limit'])
+        assert route['plugins']['response-rewrite'] == {'headers': {'set': {'Cache-Control': 'no-store'}}}
+        assert all(p.get('phase') not in ('body_filter', 'header_filter') for p in route['plugins'].values())
+
+
+def test_visibility_invalid(published):
+    case = vectors('visibility')['cases'][0]
+    for field, suffix in [('body', ''), ('lookup', '-lookup')]:
+        doc = case[field]
+        for missing in doc:
+            # Keep the original credentials and idempotency key.
+            with pytest.raises(Denied):
+                control(published, VISIBILITY + suffix, doc, raw=gw.wire(
+                    {k: v for k, v in doc.items() if k != missing}))
+    doc = case['body']
+    for key, values in [('number', [0, 1.5, '1', 1.0]), ('baseNumber', [-1, 0.5, '0', 0.0]),
+                        ('action', ['UNKNOWN'])]:
+        for value in values:
+            with pytest.raises(Denied):
+                control(published, VISIBILITY, dict(doc, **{key: value}))
+    for key in ('number', 'baseNumber'):
+        with pytest.raises(Denied):
+            control(published, VISIBILITY, doc, raw=('{"' + key + '":1,').encode() + gw.wire(doc)[1:])
+    with pytest.raises(Denied):
+        control(published, VISIBILITY, dict(doc, opened=doc['open']))
+    doc = dict(doc, action='OPEN')
+    for name in ('open', 'opened'):
+        for field in ('columns', 'links'):
+            for value in (['a', 'a'], ['b', 'a'], [1], {}):
+                bad = dict(doc[name], **{field: value})
+                with pytest.raises(Denied):
+                    control(published, VISIBILITY, dict(doc, **{name: bad}))
+
+
 def controls():
     for recipient in ('ingestion', 'udp'):
         for producer in ('onboarding', 'authorization'):
@@ -574,13 +647,15 @@ def controls():
     yield 'udp-authorization-decision', vectors('lot-control')['resolution']['decisions'][0]['body']
 
 
-@pytest.mark.parametrize('action,body', list(controls()))
+@pytest.mark.parametrize('action,body', [*controls(), (VISIBILITY, vectors('visibility')['cases'][0]['body'])])
 @pytest.mark.parametrize('lookup', [False, True])
-def test_exchange_isolation(profiles, action, body, lookup):
-    profile = profiles[-1]
+def test_exchange_isolation(published, action, body, lookup):
+    profile = published
     doc = body
     if lookup:
         doc = dict(eventId=body['eventId'], tenant=body['tenant'], sourceId=body['sourceId'], bodyHash=v2.H(body))
+        if action == VISIBILITY:
+            doc['bundleRef'] = body['bundleRef']
         original = profile['row-model-' + action]
         action += '-lookup'
         target = profile['row-model-' + action]

@@ -15,7 +15,24 @@ local integers = (kind == 'withdrawals' or kind == 'decisions') and
 -- BEGIN EXCHANGE
 if action == 'lot-candidate' then integers = {configRevision=true} end
 -- END EXCHANGE
+-- BEGIN VISIBILITY
+if kind == 'visibility' then
+    integers = {number=true, baseNumber=true}
+    safe_numbers = true
+end
+-- END VISIBILITY
 local doc = core.json.decode(body)
 if type(doc) ~= 'table' or not body:find('^%s*{') or not unique_members(cjson, body, integers, safe_numbers)
     or not core.schema.check(validation.body_schema, doc) then return ngx.exit(400) end
+-- BEGIN VISIBILITY
+-- Check wire order without sorting or changing the bytes sent to UDP.
+for _, state in ipairs({doc.open, doc.opened}) do
+    for _, list in ipairs({state.columns, state.links}) do
+        for i = 2, #list do
+            if list[i-1] >= list[i] then return ngx.exit(400) end
+        end
+    end
+end
+if doc.action == 'CLOSE' and (#doc.opened.columns > 0 or #doc.opened.links > 0) then return ngx.exit(400) end
+-- END VISIBILITY
 ctx.ouf_row_body, ctx.ouf_row_document = body, doc
