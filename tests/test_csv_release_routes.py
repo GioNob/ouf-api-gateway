@@ -25,7 +25,7 @@ CLIENTS['source-onboarding'] = 'test-preflight-consumer'
 @pytest.fixture(scope='module')
 def routes(tmp_path_factory):
     # The bench enables signed starts, v2 and exchange, without the API conversation.
-    return gw.release_routes(tmp_path_factory, True, conversation=False, v2=True, exchange=True)
+    return gw.release_routes(tmp_path_factory, True, conversation=False, v2=True, exchange=True, published_data=True)
 
 
 def contracts():

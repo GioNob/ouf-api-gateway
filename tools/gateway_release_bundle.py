@@ -437,7 +437,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         resources.extend(list(conversation_resources(installation, resources, schema_change=include_schema_change)))
     if include_row_model or include_row_model_v2:
         resources.extend(list(row_model_resources(installation, resources, v2=include_row_model_v2,
-                                                  exchange=include_row_model_exchange, csv_local_key=csv_local_key,
+                                                  exchange=include_row_model_exchange, visibility=publishedData,
+                                                  csv_local_key=csv_local_key,
                                                   csv_meaning_review=csv_meaning_review,
                                                   csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
                                                   csv_reader_create=csv_reader_proofs, lot_state=lot_bulk,

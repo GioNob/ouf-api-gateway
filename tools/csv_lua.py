@@ -30,9 +30,10 @@ def _literal(value):
 def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_reader_proofs=False,
                codelist=False, dual=False, triple=False,
                meaning_review=False, reader_versions=False, lot_state=False, exchange=False,
-               turns=False):
+               turns=False, visibility=False):
     source = (Path(__file__).with_name('lua') / name).read_text(encoding='utf-8')
     source = _select(name, source, 'TURNS', turns)
+    source = _select(name, source, 'VISIBILITY', visibility)
     source = _select(name, source, 'EXCHANGE', exchange)
     source = _select(name, source, 'CODELIST_V3', triple)
     source = _select(name, source, 'LOT_STATE', lot_state)

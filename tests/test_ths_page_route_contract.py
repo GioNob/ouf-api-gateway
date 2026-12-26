@@ -15,7 +15,7 @@ from tools.materialize_onboarding_review import materialize as review
 from tools.materialize_permission_proposals import materialize as permissions
 from tools.materialize_resolution_ths import materialize as resolution
 from tools.release_family_codelist_doubts import page_routes as doubt_pages
-from tools.release_family_ths_pages import published_page
+from tools.release_family_ths_pages import published_pages
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = json.loads((ROOT / "config/ths-page-route-contract-v1.json").read_text(encoding="utf-8"))
@@ -45,7 +45,7 @@ def routes():
     template, = (r for r in workflows["routes"] if r["id"] == "trusted-human-onboarding-review")
     semantic, = (r for r in workflows["routes"] if r["id"] == "trusted-human-semantic-review")
     return [*workflows["routes"], select(managed), select_login(managed), *resolution(runtime, "$ENV://OIDC_SECRET"),
-            published_page(template), *(item["body"] for item in doubt_pages(semantic))]
+            *published_pages(template), *(item["body"] for item in doubt_pages(semantic))]
 
 
 def covers(route, method, path):

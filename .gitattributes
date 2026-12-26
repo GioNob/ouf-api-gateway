@@ -6,6 +6,7 @@ contracts/mcp-capabilities.json -text
 contracts/mcp-capabilities-predecessor.json -text
 contracts/mcp-picker-capabilities.json -text
 tests/fixtures/semantic-hlazy-queries/*.rq text eol=lf
+tests/fixtures/visibility.json -text
 contracts/mcp-discovery-review-capabilities.json -text
 contracts/ouf.csv-reader-proofs.v1/** text eol=lf
 contracts/ouf.csv-reader-proofs.v2/** text eol=lf

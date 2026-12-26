@@ -8,7 +8,7 @@ The [codelist exchange](CODELIST_GATEWAY.md) uses the private exchange host and 
 
 | Setting | Default and use |
 |---|---|
-| `publishedData` | Boolean, default false. Only literal `true` in CI variable `OUF_GATEWAY_INCLUDE_PUBLISHED_DATA` passes `--publishedData`. Regenerate and publish the bundle to change the routes. Independent of CSV start flags. |
+| `publishedData` | Boolean, default false. Only literal `true` in CI variable `OUF_GATEWAY_INCLUDE_PUBLISHED_DATA` passes `--publishedData`. Regenerate and publish the bundle to change the routes. Enables the published-data session and HUMAN read. With private exchange enabled it also adds both visibility POSTs. Independent of CSV start flags. |
 | `OUF_GATEWAY_INCLUDE_ROW_MODEL` | Unset. Only the literal `true` passes `--include-row-model` to the release generator. |
 | `OUF_GATEWAY_INCLUDE_ROW_MODEL_V2` | Unset. Literal `true` adds `--include-row-model-v2` for dual private mediation and CSV column access. Requires the site's `iam.thsClientId`. It grants no start authority. |
 | `--include-row-model` | Off. The bundle adds seven private routes and enables the signed start on authenticated MCP ingress. The standalone execute materializer supports the ingress portion with `--analysis-start-key-env`. Fetch and D-109 conversation have independent release flags. |
@@ -24,18 +24,22 @@ Keep the flags off until the owner contracts, service scopes, TLS, per-source el
 
 ## Published data (ouf.published-data.v1)
 
-The optional GET route preserves the Onboarding THS session and strips
-Authorization and X-OUF headers. It matches only `/trusted-human/published-data/`
-and its `review.js`, `review.css` and `api/rows` children. Onboarding checks
+Under `/trusted-human/published-data/`, GET matches the root, `review.js`,
+`review.css`, `api/rows`, `api/visibility?practice={id}` and `api/publications`.
+A separate POST route matches only `api/visibility`, `api/visibility/decide`,
+`api/visibility/confirm` and `api/withdraw` with a 262144-byte body ceiling.
+Both preserve cookies and XSRF and strip Authorization and X-OUF headers.
+Onboarding validates the command, session and XSRF and deduplicates by
+`commandId`. For the published rows read, Onboarding checks
 the session, resolves the practice version and supplies the person's bearer
 token to POST `/api/udp/v1/objects/published`. The Gateway checks OIDC,
 audience, HUMAN and `urban.object.search`. UDP rechecks visibility on every
 page. Only enable after both owner flags and installation log redaction are
-qualified. Disable both owners and withdraw the two routes to roll back.
+qualified. Disable both owners and withdraw the three routes and both private visibility routes if enabled to roll back.
 
 GET rejects declared bodies and transfer encoding with a 1 KiB transport
-ceiling. POST accepts a closed JSON selector up to 64 KiB, page size 1–100
-(default 50). Both routes use no-store, zero upstream retries and a 4 MiB
+ceiling. The HUMAN UDP POST accepts a closed JSON selector up to 64 KiB, page size 1–100
+(default 50). All three routes use no-store, zero upstream retries and a 4 MiB
 in-memory response limit per request. Above the limit the filter emits no
 body, including for chunked responses. Headers have already been sent so
 callers must reject empty responses even with status 200. Preserve upstream
@@ -207,11 +211,11 @@ and 3 MiB ceiling. Verify host separation and priority before enabling the dual 
 
 ## Private exchange (decision 40)
 
-The frozen [43-channel matrix](../tests/fixtures/row-model-exchange.json) covers the 24
-original dual routes, 18 exchange routes and the **existing** lake write.
+The [45-channel matrix](../tests/fixtures/row-model-exchange.json) covers the 24
+original dual routes, 18 exchange routes, two optional visibility routes and the **existing** lake write.
 The seven discovery additions bring v2 to 31 routes. Exchange adds the
 18 original channels and nine CSV publication and execution routes for
-58 row-model routes in total, plus the existing lake write and file read. The generator
+58 row-model routes (60 with `--publishedData`), plus the existing lake write and file read. The generator
 rejects `--include-row-model-exchange` without `--include-row-model-v2`.
 Both are off by default. Exchange also binds two internal routes on
 `gateway.publicApiHost` for existing service clients. It adds no start
@@ -220,6 +224,7 @@ switch. Keep the profile closed until the installed artifact is verified.
 
 | Method and path under `/api/internal/v1/` | Caller | Scope |
 |---|---|---|
+| POST `udp/row-model/onboarding/visibility` and `udp/row-model/onboarding/visibility/lookup` | Onboarding | `ouf.udp.onboarding.visibility.write` |
 | POST `{recipient}/row-model/onboarding/withdrawals` | Onboarding | `ouf.{recipient}.onboarding.withdrawals.write` |
 | POST `{recipient}/row-model/{producer}/decisions` | Onboarding or Authorization per URI | `ouf.{recipient}.{producer}.decisions.write` |
 | POST `udp/lot-control/ONBOARDING/install` | Onboarding | `ouf.udp.lot.onboarding.install` |
@@ -241,7 +246,7 @@ infer visibility from an installation ACK. Provision a distinct fetch scope.
 
 Recipients are `ingestion` and `udp`. Producers are `onboarding` and
 `authorization`. The two GETs terminate at the Onboarding service under
-different paths and scopes. Use one lowercase 64-hex scopeHash. The eight
+different paths and scopes. Use one lowercase 64-hex scopeHash. The eight original
 control POSTs each have a POST `/lookup` with the original caller, target,
 scope and Idempotency-Key equal to eventId. Forward only the original bytes.
 Lookup fields are eventId, tenant, sourceId and bodyHash. The producer must
@@ -249,9 +254,14 @@ verify the authenticated response against the original request before any
 resend. An ambiguous result remains paused. Only exact ABSENT and current
 authority permit replay. A stale positive stays superseded. No retries here.
 
-Control requests allow 64 KiB, install 2 MiB and lookup 4096 bytes. The
-`ouf-owner-response-limit` label records the owner's bound (4096 for control
-and lookup, 2 MiB for CSV evidence). Owners enforce response size before
+Visibility uses the same eventId key and forbids query strings on both POSTs.
+Its lookup also requires bundleRef. The event and both owner responses allow
+262144 bytes. Lookup requests allow 4096 bytes. UDP owns state hashes and
+current visibility, including after a duplicate event. There is no Ingestion route.
+
+Other control requests allow 64 KiB, install 2 MiB and lookup 4096 bytes. The
+`ouf-owner-response-limit` label records the owner's bound (4096 for other controls
+and their lookups, 2 MiB for CSV evidence). Owners enforce response size before
 success. Require 413 for a read above 1 MiB. The proxy preserves ACK, ABSENT,
 429 and Retry-After. It never truncates the entity to claim success.
 

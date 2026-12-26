@@ -34,13 +34,14 @@ class PublishedDataTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             bundle(publishedData='false')
 
-    def test_csv_profile_only_adds_two_routes(self):
+    def test_csv_profile_only_adds_three_routes(self):
         def resources(**options):
             data = bundle(include_row_model=True, include_row_model_v2=True, **options)
             return {r['id']: r for r in json.loads(data['bundle.json'])['resources']}
 
         enabled = resources(publishedData=True)
         enabled.pop('trusted-human-published-data')
+        enabled.pop('trusted-human-published-data-post')
         enabled.pop('ths-published-data-read')
         self.assertEqual(enabled, resources())
 
@@ -50,24 +51,33 @@ class PublishedDataTest(unittest.TestCase):
         page, = [r for r in routes if PAGE in r.get('uris', [])]
         udp, = [r for r in routes if r.get('uri') == UDP]
         self.assertEqual(page['methods'], ['GET'])
-        self.assertEqual(set(page['uris']), {PAGE + suffix for suffix in ('', 'review.js', 'review.css', 'api/rows')})
+        post, = [r for r in routes if PAGE + 'api/withdraw' in r.get('uris', [])]
+        self.assertEqual(post['methods'], ['POST'])
+        self.assertEqual(set(page['uris']), {PAGE + suffix for suffix in (
+            '', 'review.js', 'review.css', 'api/rows', 'api/visibility', 'api/publications')})
+        self.assertEqual(set(post['uris']), {PAGE + suffix for suffix in (
+            'api/visibility', 'api/visibility/decide', 'api/visibility/confirm', 'api/withdraw')})
+        self.assertEqual(post['upstream'], page['upstream'])
+        self.assertNotIn('uri', post)
+        self.assertNotIn('proxy-rewrite', post['plugins'])
         self.assertNotIn('uri', page)
         self.assertEqual(udp['methods'], ['POST'])
         self.assertNotIn('uris', udp)
-        for path, method in [(p, 'GET') for p in page['uris']] + [(UDP, 'POST')]:
-            self.assertEqual(sum(covers(r, method, path) for r in routes), 1)
-            for other in {'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'} - {method}:
-                self.assertFalse(any(covers(r, other, path) for r in routes))
-            for suffix in ('/extra', '.bak'):
-                self.assertFalse(any(covers(r, method, path + suffix) for r in routes))
+        allowed = {(p, 'GET') for p in page['uris']} | {(p, 'POST') for p in post['uris']} | {(UDP, 'POST')}
+        for path in {p for p, _ in allowed} | {PAGE + 'api/unknown'}:
+            for method in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'):
+                self.assertEqual(sum(covers(r, method, path) for r in routes), int((path, method) in allowed))
+                for suffix in ('/extra', '.bak'):
+                    self.assertFalse(any(covers(r, method, path + suffix) for r in routes))
         self.assertEqual(udp['plugins']['proxy-rewrite']['uri'], UDP)
-        for route, owner in [(page, 'ouf-onboarding'), (udp, 'ouf-udp-object-resolution')]:
+        for route, owner, limit in [(page, 'ouf-onboarding', 1024), (post, 'ouf-onboarding', 262144),
+                                    (udp, 'ouf-udp-object-resolution', 65536)]:
             self.assertEqual(route['upstream']['nodes'][0]['host']['$installation'], 'services.bindings.' + owner)
             self.assertEqual(route['upstream']['retries'], 0)
             plugins = route['plugins']
             self.assertNotIn('proxy-cache', plugins)
             self.assertEqual(plugins['response-rewrite']['headers']['set']['Cache-Control'], 'no-store')
-            self.assertLessEqual(plugins['client-control']['max_body_size'], 65536)
+            self.assertEqual(plugins['client-control']['max_body_size'], limit)
             hook, = [p for p in plugins.values() if p.get('phase') == 'body_filter']
             lua = LuaRuntime()
             lua.execute('ngx={arg={}}; ctx={}')
@@ -94,6 +104,15 @@ class PublishedDataTest(unittest.TestCase):
         self.assertEqual(dict(lua.globals().headers), {'Cookie': 'c'})
         lua.globals().ngx.var.content_length = '1'
         self.assertEqual(lua.execute(source)(), 413)
+
+        lua.execute("headers={Cookie='session',['X-XSRF-TOKEN']='token',Authorization='a',['X-OUF-Actor']='b'}")
+        lua.globals().body = '{"commandId":"00000000-0000-4000-8000-000000000001"}'
+        lua.execute("ngx.req.get_body_data=function() return body end")
+        original = lua.globals().body
+        for source in post['plugins']['serverless-pre-function']['functions']:
+            self.assertIsNone(lua.execute(source)())
+        self.assertEqual(dict(lua.globals().headers), {'Cookie': 'session', 'X-XSRF-TOKEN': 'token'})
+        self.assertEqual(lua.globals().body, original)
 
         plugins = udp['plugins']
         self.assertEqual(plugins['openid-connect']['required_scopes'], ['urban.object.search'])
