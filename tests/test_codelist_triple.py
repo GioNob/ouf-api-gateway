@@ -177,7 +177,8 @@ def refused(triple, name, body, status=422, kind='application/json', raw=None):
 @pytest.mark.parametrize('name', MEDIATED)
 def test_every_refusal_says_its_reason(triple, name):
     for body in (blocked('KEY_UNIQUENESS_OR_MINIMALITY', 'Con la chiave «sigla» entrano 1 righe su 4.'),
-                 blocked('NODE_KEY'), blocked('A_CODE_OF_TOMORROW', actor='OPERATOR')):
+                 blocked('NODE_KEY'), blocked('A_CODE_OF_TOMORROW', actor='OPERATOR'),
+                 blocked('CSV_ROW_NUMBER_MIXED'), blocked('CSV_ROW_NUMBER_USAGE')):
         assert refused(triple, name, body) == (422, body)
         assert refused(triple, name, {**body, 'message': 'private', 'rows': [{'cell': 'private'}]}) == (422, body)
     # The other handler of the owner names the code in a problem document.

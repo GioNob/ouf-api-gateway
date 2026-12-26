@@ -11,6 +11,7 @@ import pytest
 from tests import test_csv_discovery_gateway as draft, test_csv_source_binding as binding
 from tests import test_row_model_gateway as gw, test_row_model_v2_gateway as v2
 from tests.test_execute_delegation import Denied, envelope
+from tools.apisix_request_schema import apisix_dialect
 
 ROOT = v2.ROOT / 'csv-130'
 FILES = ('128-01-local.json', '128-02-composite.json', '128-03-property.json')
@@ -131,6 +132,46 @@ def test_round_trip(routes, name, revision, monkeypatch):
         sent = binding.send(routes[1], 'lot-handoffs', body=handoff, token=dict(tenant_id=vector['tenant']),
                             extra=headers)
         assert json.loads(sent.body) == handoff
+
+
+@pytest.mark.parametrize('local', [False, True])
+def test_csv_empty_group_key(routes, monkeypatch, local):
+    vector = VECTORS['V1' if local else 'V3']
+    monkeypatch.setattr(draft, 'TENANT', vector['tenant'])
+    revision = deepcopy(vector['revision1'])
+    mapping = revision['mapping']
+    for model in (revision['reviewInput']['model'], revision['evidence']['model']):
+        assert model['source']['mode'] == 'CSV'
+    for plan, leaves in ((revision['reviewInput']['model']['plan'], 'leaves'),
+                         (revision['evidence']['model']['plan'], 'leaves'), (mapping, 'include')):
+        included = [group for group in plan['groups'] if group['action'] == 'INCLUDE']
+        assert included
+        for group in included:
+            assert group['scope'] == 'LOT'
+            group['key'] = []
+        targets = [leaf['target'] for leaf in plan[leaves] if 'target' in leaf]
+        if local:
+            assert any(target['role'] == 'LOCAL_KEY' for target in targets)
+        else:
+            for target in targets:
+                if target['role'] == 'IDENTITY':
+                    target['role'] = 'PROPERTY'
+            assert targets and all(target['role'] == 'PROPERTY' for target in targets)
+    if not local:
+        resolution = revision['configuration']['extractionProfile']['runtime']['udp']['resolution']
+        del resolution['canonicalKeyProperty'], resolution['matchProperty']
+
+    bodies = documents(revision)
+    for action in ('propose', *CHECKS, INSTALL):
+        body = bodies[action]
+        generated = schema(routes[1], action)
+        for request in (generated, apisix_dialect(generated, csv_local_key=True)):
+            assert Draft7Validator(request).is_valid(body) == (not local), action
+        if local:
+            with pytest.raises(Denied):
+                send(routes[1], action, body)
+        else:
+            assert json.loads(send(routes[1], action, body).body) == body
 
 
 def mutated(case):
