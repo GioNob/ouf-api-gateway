@@ -301,15 +301,32 @@ def opened(**changes):
           ('https://' + THS_HOST + ':1@other.invalid', published('held')['publishedDataUrl'][-36:], ''),
           ('https://' + THS_HOST, '10000000-0000-4000-8000-0000000000ff', ''),
           ('https://' + THS_HOST, published('held')['publishedDataUrl'][-36:], '&x=1'))),
-    opened(reviewUrl='https://other.invalid' + published('held')['publishedDataUrl'].split(THS_HOST)[1]),
-    opened(url='http://dati.example.org/a'), opened(url='https://u:p@dati.example.org/a'), opened(status='X'),
-    opened(rows=-1), opened(rule={}), altered(openData=None), altered(publicColumns=-1), altered(publicColumns='1'),
+    {**opened(rule={}), 'publicColumns': -1}, altered(publicColumns=-1), altered(publicColumns='1'),
     altered(closedByOther='ieri'), altered(publishedDataUrl=None),
     {k: v for k, v in altered().items() if k != 'visibilityUrl'},
 ])
 def test_a_published_member_out_of_form_never_stops_the_reading(triple, more):
     status, body, _ = reading(triple, more)
     assert (status, body) == (200, CASES['SUMMARY']['response']['body'])
+
+
+@pytest.mark.parametrize('more', [
+    opened(reviewUrl='https://other.invalid' + published('held')['publishedDataUrl'].split(THS_HOST)[1]),
+    opened(url='http://dati.example.org/a'), opened(url='https://u:p@dati.example.org/a'), opened(status='X'),
+    opened(rows=-1), opened(rule={}), opened(excludedByPerson=-1), opened(excludedByRule='1'), altered(openData=None)])
+def test_a_summary_of_the_internet_file_out_of_form_stays_behind_alone(triple, more):
+    status, body, _ = reading(triple, more)
+    kept = {name: value for name, value in more.items() if name != 'openData'}
+    assert (status, body) == (200, {**CASES['SUMMARY']['response']['body'], **kept})
+
+
+@pytest.mark.parametrize('counts', [{}, {'toDecide': 0}, {'excludedByPerson': 1}, {
+    'toDecide': 0, 'excludedByPerson': 1, 'excludedByRule': 3}])
+def test_the_reasons_of_the_rows_outside_cross_when_the_owner_knows_them(triple, counts):
+    more = altered(openData={**{name: value for name, value in published('held')['openData'].items()
+                               if name != 'toDecide'}, 'status': 'ACTIVE', **counts})
+    status, body, sent = reading(triple, more)
+    assert (status, body) == (200, sent)
 
 
 def test_other_members_still_close_the_reading(triple):

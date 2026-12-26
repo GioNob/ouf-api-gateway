@@ -686,16 +686,22 @@ local function own_page(link,path)
     return (port == '' or port:match('^:%d+$') and #port <= 6) and link == origin .. port .. page
 end
 -- What Onboarding adds to a published practice. It informs the person and proves nothing about the table, so it is
--- checked apart: out of form it stays behind whole, and the reading goes on.
+-- checked apart: out of form it stays behind whole, and the reading goes on. A summary of the internet file out of form
+-- stays behind alone: the person keeps the link to the page.
 local published = json.decode(__PUBLISHED_PRACTICE__)
-local function set_published_apart(b)
-    local fields = {}
-    for name in pairs(published.properties) do fields[name], b[name] = b[name], nil end
-    if next(fields) == nil then return true end
+local function publishable(fields)
     local path = '/trusted-human/published-data/'
     return matches(published,fields) and own_page(fields.publishedDataUrl,path)
         and (not fields.visibilityUrl or own_page(fields.visibilityUrl,path))
         and (not fields.openData or own_page(fields.openData.reviewUrl,path))
+end
+local function set_published_apart(b)
+    local fields = {}
+    for name in pairs(published.properties) do fields[name], b[name] = b[name], nil end
+    if next(fields) == nil then return true end
+    if publishable(fields) then return true end
+    fields.openData = nil
+    return false, publishable(fields) and fields or {}
 end
 local function refusal(body)
     local b = body and document(body)
@@ -816,7 +822,14 @@ local ok, valid = pcall(function()
 --]]
 -- END CODELIST_V2
 -- BEGIN CODELIST_V3
-    if kind == 'readSummary' and not set_published_apart(b) then body = canonical(b) end
+    if kind == 'readSummary' then
+        local whole, kept = set_published_apart(b)
+        if not whole then
+            for name, value in pairs(kept) do b[name] = value end
+            body = canonical(b)
+            for name in pairs(kept) do b[name] = nil end
+        end
+    end
 -- END CODELIST_V3
 -- BEGIN CODELIST_V2
     -- Neutral requests (selectors, recovery) may leave both profiles possible.

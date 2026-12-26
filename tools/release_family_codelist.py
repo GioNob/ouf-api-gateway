@@ -93,11 +93,15 @@ def published_practice():
 
     page = {'type': 'string', 'maxLength': 400}  # codelist_exchange.lua admits a single page.
     count = {**COUNTER, 'minimum': 0}
+    internet = closed(
+        status={'enum': ['OFF', 'ACTIVE', 'HELD', 'STOPPED']}, reviewUrl=page, rows=count,
+        # Why some rows are not in the public file. Onboarding leaves out a count that it cannot attest.
+        toDecide=count, excludedByPerson=count, excludedByRule=count,
+        # The public address of the file, outside THS. MCP compares it with the one of the installation.
+        url={'type': ['string', 'null'], 'maxLength': 400, 'pattern': r'^https://[^/?#@\s]+/[^?#\s]+$'})
+    internet['required'] = ['status', 'reviewUrl', 'url', 'rows']
     fields = closed(publishedDataUrl=page, visibilityUrl=page, publicColumns=count, closedByOther={
-        'type': 'string', 'pattern': r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z$'}, openData=closed(
-            status={'enum': ['OFF', 'ACTIVE', 'HELD', 'STOPPED']}, reviewUrl=page, rows=count, toDecide=count,
-            # The public address of the file, outside THS. MCP compares it with the one of the installation.
-            url={'type': ['string', 'null'], 'maxLength': 400, 'pattern': r'^https://[^/?#@\s]+/[^?#\s]+$'}))
+        'type': 'string', 'pattern': r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z$'}, openData=internet)
     fields['required'] = ['publishedDataUrl']
     fields['dependentRequired'] = {'closedByOther': ['visibilityUrl']}
     return fields
