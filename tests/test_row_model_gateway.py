@@ -337,6 +337,9 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
         for name in (b'read_body', b'get_body_data', b'get_body_file', b'set_body_data', b'socket'):
             ngx[b'req'][name] = refuse
         engine.modules[b'apisix.core'][b'request'] = engine.lua.table_from({b'get_body': refuse})
+    if route['labels'].get('ouf-csv-version'):
+        from tests.test_codelist_exchange import preserve_nulls
+        preserve_nulls(engine)
     core = engine.modules[b'apisix.core']
     core[b'json'] = engine.modules[b'cjson.safe']
     if 'request-validation' in plugins:

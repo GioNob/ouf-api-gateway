@@ -205,6 +205,7 @@ jobs:
           OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE }}
           OUF_GATEWAY_INCLUDE_LOT_BULK: ${{ vars.OUF_GATEWAY_INCLUDE_LOT_BULK }}
+          OUF_GATEWAY_INCLUDE_CSV_VERSION: ${{ vars.OUF_GATEWAY_INCLUDE_CSV_VERSION }}
           OUF_GATEWAY_CSV_CONCURRENCY: ${{ vars.OUF_GATEWAY_CSV_CONCURRENCY }}
           OUF_GATEWAY_CSV_MAX_ROWS: ${{ vars.OUF_GATEWAY_CSV_MAX_ROWS }}
           OUF_GATEWAY_INCLUDE_CODELIST_V2: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_V2 }}
@@ -239,6 +240,7 @@ jobs:
           fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE" == 'true' ]]; then options+=(--include-row-model-exchange); fi
           if [[ "$OUF_GATEWAY_INCLUDE_LOT_BULK" == 'true' ]]; then options+=(--lot-bulk); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_CSV_VERSION" == 'true' ]]; then options+=(--csv-version); fi
           if [[ -n "$OUF_GATEWAY_CSV_CONCURRENCY" ]]; then options+=(--csv-concurrency "$OUF_GATEWAY_CSV_CONCURRENCY"); fi
           if [[ -n "$OUF_GATEWAY_CSV_MAX_ROWS" ]]; then options+=(--csv-max-rows "$OUF_GATEWAY_CSV_MAX_ROWS"); fi
           if [[ "$OUF_GATEWAY_INCLUDE_CODELIST_V2" == 'true' ]]; then options+=(--codelist-v2); fi

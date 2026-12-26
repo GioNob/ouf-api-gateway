@@ -317,7 +317,7 @@ def reader_versions(schema):
 
 
 def exchange_routes(installation, resources, *, local_key, dual=False, triple=False, meaning_review=False,
-                    large=False):
+                    large=False, version=None):
     from tools.release_family_row_model import workload_bindings
     contract, schema = load_exchange()
     dual = dual or triple
@@ -327,6 +327,9 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
     additional = [defs for _, defs in packages]
     # Release options never change the pinned packages, only the graphs compiled for these routes.
     exchanged = [schema, *additional]
+    if version:
+        for index, defs in enumerate(exchanged, 1):
+            version.exchange(defs, index)
     # Both doors admit the same proofs, and only in a release with the readers.
     readers = 'row-model-assess-ready' in {row['id'] for row in resources}
     if readers:
@@ -348,9 +351,10 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
     bind_ordinary(templates, schema, local_key, additional, large=large)
     workload = workload_bindings(installation, True, True)
 
-    def exchange_guard(turns):
+    def exchange_guard(turns, versioned):
         source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=dual, triple=triple, turns=turns,
-                                      meaning_review=meaning_review, reader_versions=readers) for name in (
+                                      meaning_review=meaning_review, reader_versions=readers,
+                                      csv_version=versioned) for name in (
             'delegation.lua', 'source_api_json.lua', 'codelist_schema.lua', 'codelist_exchange.lua'))
         if meaning_review:
             source = source.replace('__MEANING_OFFERS__', lua_source('meaning_offers.lua'))
@@ -360,6 +364,8 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
         if triple:
             source = source.replace('__ROW_OUTCOME__', literal(row_outcome()))
             source = source.replace('__PUBLISHED_PRACTICE__', literal(published_practice()))
+        if versioned:
+            source = source.replace('__VALID_ASSET__', version.asset_guard())
         return source
 
     for (method, path), variants in grouped.items():
@@ -397,14 +403,14 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
                 labels.update({'ouf-contract-sha256': MANIFEST_V3, 'ouf-contract-v2-sha256': MANIFEST_V2})
             for matrix, _ in packages:
                 versions.append({key: matrix['routes'][key] for key in variants})
-        for version, group in enumerate(versions, 1):
+        for index, group in enumerate(versions, 1):
             for v in group.values():
                 if any(v[k] != first[k] for k in ('to', 'path', 'method', 'success', 'pending', 'idempotencyKey')):
                     raise ValueError('ambiguous exchange route')
                 row = dict(caller=ROLES[v['from']], scope=v['scope'], request=v['request'] or '',
                            response=v['response'] or '', limit=v['responseBytes'])
                 if dual:
-                    row.update(version=version, requestLimit=v['requestBytes'])
+                    row.update(version=index, requestLimit=v['requestBytes'])
                 if row not in rules:
                     rules.append(row)
         policy = dict(rules=rules, pending=first['pending'], keyed=first['idempotencyKey'] == 'H(body)',
@@ -413,6 +419,8 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
 
         def graph(defs, rows):
             names = [r[k] for r in rows for k in ('request', 'response')]
+            if version and name in ('OPEN', 'CHECK_I', 'CHECK_U'):
+                names.append('versionFailure')
             return definitions(defs, names + [first.get('abstention')], local_key)
 
         if dual:
@@ -422,7 +430,8 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
             labels['ouf-owner-response-limit'] = str(max(r['limit'] for r in rules))
         else:
             graphs = graph(exchanged[0], rules)
-        source = exchange_guard(large and route_id in CANDIDATES)
+        source = exchange_guard(large and route_id in CANDIDATES,
+                                bool(version and name in ('OPEN', 'CHECK_I', 'CHECK_U')))
         body = source.replace('__POLICY__', literal(policy)).replace('__DEFS__', literal(graphs))
         plugins['serverless-post-function']['functions'] = ['return function(conf, ctx)\n'
             "local route = ctx.matched_route.value\n"

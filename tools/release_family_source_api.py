@@ -106,7 +106,7 @@ def resources(installation):
     }}
 
 
-def lua_dispatch(installation_labels, capability, owner, operation, owner_path, *, csv_branch=False):
+def lua_dispatch(installation_labels, capability, owner, operation, owner_path, *, csv_branch=False, destinations=False):
     purpose = {'gateway': 'source-api-bindings', 'onboarding': 'source-api-owner',
                'ingestion': 'ingestion-read-owner'}[owner]
     values = {'CAPABILITY': capability, 'OWNER': owner, 'OPERATION': operation,
@@ -116,7 +116,7 @@ def lua_dispatch(installation_labels, capability, owner, operation, owner_path, 
         settings += "\nif ctx.ouf_csv then CAPABILITY = route.labels['ouf-csv-scope'] end"
     labels = '\n'.join(f'local {key} = route.labels[{json.dumps(installation_labels[key])}]'
                        for key in installation_labels)
-    source = '\n'.join(lua_source(name, csv=csv_branch) for name in
+    source = '\n'.join(lua_source(name, csv=csv_branch, csv_version=destinations) for name in
                        ('delegation.lua', 'source_api_errors.lua', 'execute_source_api.lua'))
     return ('return function(conf, ctx)\nlocal route = ctx.matched_route.value\n'
             "local issuers = route.plugins['openid-connect'].claim_validator.issuer.valid_issuers\n"

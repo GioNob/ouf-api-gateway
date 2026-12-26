@@ -63,7 +63,7 @@ def widen(node, rows):
     return result
 
 
-def admission(concurrency, exchange):
+def admission(concurrency, exchange, *, pool='ouf.csv.active'):
     # Each route has a separate compiled closure. package.loaded belongs to the worker Lua VM.
     busy = """ngx.status = 503
                 ngx.header['Cache-Control'] = 'no-store'
@@ -71,7 +71,7 @@ def admission(concurrency, exchange):
                 """ if exchange else ''
     return f"""return function(conf, ctx)
     if ctx.ouf_csv_slot then return end
-    local key = 'ouf.csv.active'
+    local key = '{pool}'
     local limit = {concurrency}
     if (package.loaded[key] or 0) >= limit then
         local deadline = ngx.now() + 5

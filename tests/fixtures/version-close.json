@@ -1,0 +1,22 @@
+{
+  "eventId": "10000000-0000-4000-8000-000000000413",
+  "tenant": "test",
+  "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+  "bundleRef": "10000000-0000-4000-8000-000000000301:3:sha256:64738953ecfb004405385978516eba35307515dc33fd5bfc86ae7d02c01142fd",
+  "action": "CLOSE",
+  "baseNumber": 2,
+  "baseHash": "sha256:f386dfa2755510a95b93333c4e9bf3edc432a479304152b5a8871f7436bcc4ac",
+  "number": 3,
+  "open": {
+    "columns": [
+      "urn:test:title"
+    ],
+    "links": []
+  },
+  "opened": {
+    "columns": [],
+    "links": []
+  },
+  "decisionRef": "10000000-0000-4000-8000-000000000414",
+  "effectiveAt": "2026-01-04T00:00:30Z"
+}

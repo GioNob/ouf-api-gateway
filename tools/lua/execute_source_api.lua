@@ -32,6 +32,11 @@ if type(p) ~= 'table' or p.v ~= 1 or p.purpose ~= 'mcp-execute' or p.iss ~= ISSU
     or p.aud ~= AUDIENCE or p.workload ~= MCP_WORKLOAD or p.actor ~= 'HUMAN' or p.tenant ~= claims.tenant_id
     or type(p.iat) ~= 'number' or type(p.exp) ~= 'number' or p.iat > now or p.exp <= now or p.exp-p.iat > 60
     or not scope_has(p.scope, CAPABILITY) then return reject(403, 'SOURCE_ADMISSION_DENIED') end
+-- BEGIN CSV_VERSION
+if claims.source_id ~= nil or not scope_has(p.scope, 'ouf.managed-source.onboarding.review.prepare') then
+    return reject(403, 'SOURCE_ADMISSION_DENIED')
+end
+-- END CSV_VERSION
 for _, name in ipairs({'principal','tenant','acr','client'}) do
     if not text(p[name]) then return reject(403, 'SOURCE_ADMISSION_DENIED') end
 end

@@ -269,7 +269,7 @@ def assert_channels(profile, *, visibility=False, open_data=False):
 
 
 def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', local_key='', codelist_v2='', codelist_v3='',
-               meaning_review='', reader_proofs='', lot_bulk='', csv_max_rows='', csv_concurrency='',
+               meaning_review='', reader_proofs='', lot_bulk='', csv_version='', csv_max_rows='', csv_concurrency='',
                open_data='', open_prefix='', open_stem=''):
     """Run the actual packaging step with synthetic Actions variables and no inherited opt-ins."""
     workflow = Path('.github/workflows/ci.yml')
@@ -284,6 +284,7 @@ def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', loca
                 'OUF_GATEWAY_INCLUDE_OPEN_DATA': open_data, 'OUF_GATEWAY_OPEN_DATA_PREFIX': open_prefix,
                 'OUF_GATEWAY_OPEN_DATA_FILE_STEM': open_stem,
                 'OUF_GATEWAY_INCLUDE_CODELIST_V2': codelist_v2, 'OUF_GATEWAY_INCLUDE_LOT_BULK': lot_bulk,
+                'OUF_GATEWAY_INCLUDE_CSV_VERSION': csv_version,
                 'OUF_GATEWAY_CSV_MAX_ROWS': csv_max_rows, 'OUF_GATEWAY_CSV_CONCURRENCY': csv_concurrency,
                 'OUF_GATEWAY_INCLUDE_CODELIST_V3': codelist_v3,
                 'OUF_GATEWAY_CSV_MEANING_REVIEW': meaning_review, 'OUF_GATEWAY_CSV_READER_PROOFS': reader_proofs,
