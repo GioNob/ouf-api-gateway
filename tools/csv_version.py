@@ -6,7 +6,7 @@ from pathlib import Path
 from tools.csv_lua import lua_source
 
 SCHEMA = Path(__file__).resolve().parents[1] / 'contracts/ouf.csv-version.v1/ouf.csv-version.v1.schema.json'
-DIGEST = '330bd69dc813a55cdad7688ebbc0f486282a7725d35f0ad8b4ae8767d0ba6d98'
+DIGEST = 'd232845b217e5afad83bc7afc5de598354497610cb449bf9d7f940660c9e23ca'
 OPERATIONS = {'csv-version-' + op: op for op in ('start', 'group', 'resume', 'finish', 'lookup', 'differences', 'lists')}
 CHECKS = ('ingestion-mapping-compatibility', 'udp-mapping-compatibility', 'udp-onboarding-install')
 ROUTES = {'codelist-open', 'codelist-check-i', 'codelist-check-u',
@@ -92,9 +92,13 @@ class CsvVersion:
         from tools.release_family_codelist import document_guard
         defs = self.defs.copy()
         if op == 'destinations':
-            item = {'type': 'object', 'additionalProperties': False, 'required': ['name', 'destination'],
+            item = {'type': 'object', 'additionalProperties': False,
+                    'required': ['name', 'destination', 'visibleSince', 'visibleRows'],
                     'properties': {'name': {'type': 'string'},
-                                   'destination': self.schema('destination')['oneOf'][1]}}
+                                   'destination': self.schema('destination')['oneOf'][1],
+                                   'visibleSince': {'type': 'string',
+                                                    'pattern': r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$'},
+                                   'visibleRows': {'type': 'integer', 'minimum': 0, 'maximum': self.rows}}}
             answer = {'type': 'array', 'items': item}
         elif op in ('differences', 'lists'):
             answer = defs['page' if op == 'differences' else 'listGroup']

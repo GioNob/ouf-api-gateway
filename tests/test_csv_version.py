@@ -73,7 +73,9 @@ def test_create(routes, case):
                                     analysisId=gw.uid(), expectedRevision=1) for v in '123']]:
             args = dict(base, **readers, **vocabulary)
             assert json.loads(open_csv(args).body)['Arguments'] == args
-    for changes in (dict(destination={'mode': 'REPLACE'}), dict(destination=dict(REPLACE['create']['destination'],
+    for changes in (dict(destination={'mode': 'NEW', 'sourceId': NEW['start']['sourceId']}),
+                    dict(destination=dict(REPLACE['create']['destination'], basePracticeRef=None)),
+                    dict(destination={'mode': 'REPLACE'}), dict(destination=dict(REPLACE['create']['destination'],
                                                                                  mode='NEW')),
                     dict(destination={'mode': 'NEW', 'extra': 1}), dict(sourceCurrent=True),
                     dict(readerProofsContract='ouf.csv-reader-proofs.v1'), dict(extra=False)):
@@ -95,8 +97,16 @@ def test_destinations(routes):
     assert route['uri'] == '/api/internal/v2/onboarding/row-model/destinations'
     sent = request({})
     assert b'x-ouf-source-api-receipt' in sent.headers
-    item = {'name': 'Elenco', 'destination': REPLACE['create']['destination']}
+    item = {'name': 'Elenco', 'destination': REPLACE['create']['destination'],
+            'visibleSince': '2026-01-11T00:00:00Z', 'visibleRows': 0}
     answer(sent, response, [item])
+    answer(sent, response, [dict(item, visibleRows=100000)])
+    for field in item:
+        answer(sent, response, [{k: v for k, v in item.items() if k != field}], expected=502)
+    for rows in (-1, 100001, 1.5, True, '1', None):
+        answer(sent, response, [item, dict(item, visibleRows=rows)], expected=502)
+    for since in (None, '2026-01-11', '2026-01-11T00:00:00.1Z', '2026-01-11T00:00:00+00:00'):
+        answer(sent, response, [dict(item, visibleSince=since)], expected=502)
     answer(sent, response, [dict(item, keyHash='private')], expected=502)
     with pytest.raises(Denied):
         request({}, draft.CSV_READ)
@@ -355,6 +365,56 @@ def test_replies(routes):
             answer(sent, script, dict(doc, comparisonRef=gw.uid()), expected=502)
 
 
+def test_version_negatives(routes):
+    # negativi.json, examples 1 and 2. Rehash structural mutations to isolate schema checks.
+    start = routes['row-model-csv-version-start']
+    for change in ('retired', 'reader', 'NUMBER'):
+        doc = deepcopy(REPLACE['start'])
+        plan = doc['identityPlan']
+        key = plan['groups'][0]['key'][0]
+        if change == 'retired':
+            del plan['retired']
+        elif change == 'reader':
+            key['reader'] = key.pop('type')
+        else:
+            key['type'] = 'NUMBER'  # stale identityPlanHash
+        if change != 'NUMBER':
+            doc['identityPlanHash'] = large.ordinary.digest(plan)
+        with pytest.raises(Denied):
+            send(start, doc)
+    for field in ('value', 'digest', 'reader'):
+        group = deepcopy(NEW['groups'][0])
+        identity = group['items'][0]['identity']
+        if field == 'reader':
+            part = identity['parts'][0]
+            part[field] = part.pop('type')
+        else:
+            identity[field] = 'K1' if field == 'value' else NEW['start']['fileHash']
+        group['itemsHash'] = large.ordinary.digest(group['items'])
+        with pytest.raises(Denied):
+            send(routes['row-model-csv-version-group'], group)
+    for field, value in (('ordinal', 2), ('value', 'K2')):
+        group = deepcopy(REPLACE['groups'][0])
+        item = group['items'][0]
+        if field == 'ordinal':
+            item[field] = value
+            group['itemsHash'] = large.ordinary.digest(group['items'])
+        else:
+            item['identity']['parts'][0][field] = value
+        with pytest.raises(Denied):
+            send(routes['row-model-csv-version-group'], group)
+    doc = deepcopy(NEW['candidate'])
+    version = doc['asset']['version']
+    version['identityPlan']['groups'][0]['key'][0]['value'] = 'K1'
+    version['identityPlanHash'] = large.ordinary.digest(version['identityPlan'])
+    with pytest.raises(Denied):
+        send(routes['row-model-udp-mapping-compatibility'], doc)
+    doc = deepcopy(REPLACE['candidate'])
+    doc['version'] = doc['asset'].pop('version')
+    with pytest.raises(Denied):
+        send(routes['row-model-udp-mapping-compatibility'], doc)
+
+
 def test_integrity(routes):
     start = routes['row-model-csv-version-start']
     doc = REPLACE['start']
@@ -366,7 +426,8 @@ def test_integrity(routes):
             send(start, dict(doc, **changes))
     route = routes['row-model-csv-version-group']
     group = REPLACE['groups'][0]
-    for changes in (dict(firstRow=1), dict(items=group['items'][:-1]), dict(items=group['items']*251)):
+    for changes in (dict(itemsHash=NEW['start']['fileHash']), dict(firstRow=1),
+                    dict(items=group['items'][:-1]), dict(items=group['items']*251)):
         with pytest.raises(Denied):
             send(route, dict(group, **changes))
     with pytest.raises(Denied):

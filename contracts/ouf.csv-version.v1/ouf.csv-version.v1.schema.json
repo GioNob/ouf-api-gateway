@@ -155,37 +155,16 @@
         }
       ]
     },
-    "reader": {
-      "enum": [
-        "IDENTITY",
-        "TEXT_NFC_TRIM_V1",
-        "INTEGER_V1",
-        "INTEGER_GROUP_DOT_V1",
-        "DECIMAL_DOT_V1",
-        "DECIMAL_COMMA_V1",
-        "DECIMAL_GROUP_DOT_COMMA_V1",
-        "DECIMAL_GROUP_COMMA_DOT_V1",
-        "BOOLEAN_IT_V1",
-        "DATE_ISO_V1",
-        "DATE_DMY_V1",
-        "DATE_DMY_DASH_V1",
-        "DATETIME_ISO_OFFSET_V1",
-        "DATETIME_LOCAL_ROME_V1",
-        "GEOJSON_V1",
-        "WKT_V1",
-        "VALUE_MAP_V1",
-        "VALUE_MAP_V2"
-      ]
-    },
+    "keyType": {"enum":["TEXT","NUMBER","BOOLEAN","DATE","INSTANT"]},
     "key": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["field","reader","componentRef"],
+        "required": ["field","type","componentRef"],
         "properties": {
           "field": {"type":"string","pattern":"\\S"},
-          "reader": {"$ref":"#/$defs/reader"},
+          "type": {"$ref":"#/$defs/keyType"},
           "componentRef": {"$ref":"#/$defs/uuid"}
         }
       },
@@ -269,10 +248,19 @@
     "identityPlan": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["groups","nodes","correspondences"],
+      "required": ["groups","nodes","retired","correspondences"],
       "properties": {
         "groups": {"type":"array","items":{"$ref":"#/$defs/record"},"minItems":1,"uniqueItems":true},
         "nodes": {"type":"array","items":{"$ref":"#/$defs/link"},"minItems":0,"uniqueItems":true},
+        "retired": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["groups","nodes"],
+          "properties": {
+            "groups": {"type":"array","items":{"$ref":"#/$defs/record"},"minItems":0,"uniqueItems":true},
+            "nodes": {"type":"array","items":{"$ref":"#/$defs/link"},"minItems":0,"uniqueItems":true}
+          }
+        },
         "correspondences": {"type":"array","items":{"$ref":"#/$defs/correspondence"},"minItems":0}
       }
     },
@@ -565,8 +553,8 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["reader","value"],
-            "properties": {"reader":{"$ref":"#/$defs/reader"},"value":{"oneOf":[{"type":"string","minLength":1},{"type":"boolean"}]}}
+            "required": ["type","value"],
+            "properties": {"type":{"$ref":"#/$defs/keyType"},"value":{"oneOf":[{"type":"string","minLength":1},{"type":"boolean"}]}}
           },
           "minItems": 1,
           "maxItems": 3

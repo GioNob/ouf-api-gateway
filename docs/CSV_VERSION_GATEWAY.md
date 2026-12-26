@@ -33,8 +33,15 @@ deve comprendere sia la lettura sia
 `ouf.managed-source.onboarding.review.prepare`. Tenant e soggetto della ricevuta
 firmata provengono dalla delega verificata. Onboarding verifica proprietà,
 pubblicazione attiva e diritti correnti su ogni fonte. La risposta ammette
-solo una lista di coppie `name` e `destination` REPLACE entro il budget della
+solo una lista di oggetti con quattro campi obbligatori e nessun altro campo.
+`name` è il nome e `destination` ha forma REPLACE. `visibleSince` indica
+l'istante UTC al secondo (`YYYY-MM-DDTHH:MM:SSZ`) e `visibleRows` è un intero
+da 0 al limite di righe configurato, estremi inclusi. Vale il budget della
 busta, massimo 65.536 byte. Per elenchi più grandi serve concordare la paginazione.
+
+Nel piano di identità e nelle parti della chiave, `type` usa il dominio
+`keyType` (TEXT, NUMBER, BOOLEAN, DATE, INSTANT). Il campo `reader` è escluso.
+`identityPlan.retired` è obbligatorio anche quando non ci sono ritiri.
 
 Per il confronto il Gateway rifiuta una fonte imposta nel token e ogni
 `X-OUF-Source-Binding` ricevuto. Inoltra `OWNER` con il bearer verificato.
