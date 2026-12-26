@@ -17,6 +17,11 @@ local function valid(raw)
     local proofs = doc.readerProofs
     local owner = doc.source or doc
     if pin then
+        local a = ctx.ouf_pin_selectors
+        if not a or doc.unitProfileRef.profileId ~= a.profileId
+            or doc.unitProfileRef.profileVersion ~= tonumber(a.profileVersion)
+            or (a.practiceRef and (doc.practiceRef ~= a.practiceRef or not doc.typedColumns))
+            then return false end
         local c = doc.contracts
         if c[1] ~= 'ouf.row-model.v2' or c[2] ~= 'ouf.mapping-bundle.v1' or c[3] ~= 'ouf.lot-outcome.v1'
             or (proofs ~= nil) ~= (not compact and doc.typedColumns ~= nil) then return false end

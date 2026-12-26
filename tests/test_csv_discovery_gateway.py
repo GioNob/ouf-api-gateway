@@ -1100,7 +1100,18 @@ def test_reader_pin_query(typed_routes, caller):
         for bad in (parts[:i] + parts[i+1:], parts + [part]):
             with pytest.raises(Denied, match='400'):
                 get('?' + '&'.join(bad))
-    for bad in ('', SELECTORS, PIN_QUERY + '&x=1', PIN_QUERY + '1', PIN_QUERY[:-1] + '2147483648',
+    if caller == 'semantic':
+        assert get(SELECTORS).headers.keys() == {b'authorization'}
+        with pytest.raises(Denied, match='403'):
+            service(route, caller, PIN_READ, uri=route['uri'] + SELECTORS, source=None, token={'azp': 'other'})
+    else:
+        with pytest.raises(Denied, match='400'):
+            get(SELECTORS)
+    for count in (3, 4, 5):
+        with pytest.raises(Denied, match='400'):
+            get('?' + '&'.join(parts[:count]))
+    for bad in ('', '?' + '&'.join(parts[1::-1]), SELECTORS + '&' + parts[0], PIN_QUERY + '&x=1',
+                PIN_QUERY + '1', PIN_QUERY[:-1] + '2147483648',
                 PIN_QUERY.replace('batchId=', 'batchId=A'), PIN_QUERY.replace('practiceRef=', 'practiceRef=X'),
                 PIN_QUERY.replace('analysisId=', 'analysisId=%'), '?' + '&'.join(reversed(parts))):
         with pytest.raises(Denied, match='400'):
@@ -1147,6 +1158,8 @@ def test_reader_heads(tmp_path, drain):
             return service(route, who, permission, headers=headers, source=None, **kw)
 
         if action == 'pin':
+            with pytest.raises(Denied, match='400'):
+                head(uri=route['uri'] + SELECTORS)
             for query, status in [('', '400'), (PIN_QUERY, '403')]:
                 with pytest.raises(Denied, match=status):
                     head('mcp', uri=route['uri'] + query)

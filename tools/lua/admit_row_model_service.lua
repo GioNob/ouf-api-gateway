@@ -131,19 +131,27 @@ elseif method == 'GET' and action ~= 'catalog' then
             return text(value) and #value == 36
                 and ngx.re.find(value, [[^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$]], 'jo')
         end
-        local revision = args.expectedRevision
-        if not uuid(args.profileId) or not uuid(args.practiceRef) or not uuid(args.analysisId)
-            or not text(args.profileVersion) or not args.profileVersion:match('^[1-9]%d*$')
-            or tonumber(args.profileVersion) > 2147483647
-            or not text(args.batchId) or #args.batchId ~= 64 or args.batchId:find('[^0-9a-f]')
-            or not text(revision) or (revision ~= '0' and not revision:match('^[1-9]%d*$'))
-            or tonumber(revision) > 2147483647 then return fail(400) end
-        required = {profileId=true, profileVersion=true, practiceRef=true, batchId=true,
-                    analysisId=true, expectedRevision=true}
+        if not uuid(args.profileId) or not text(args.profileVersion)
+            or not args.profileVersion:match('^[1-9]%d*$')
+            or tonumber(args.profileVersion) > 2147483647 then return fail(400) end
         local target = 'profileId=' .. args.profileId .. '&profileVersion=' .. args.profileVersion
-            .. '&practiceRef=' .. args.practiceRef .. '&batchId=' .. args.batchId
-            .. '&analysisId=' .. args.analysisId .. '&expectedRevision=' .. revision
-        if raw_query ~= target then return fail(400) end
+        required = {profileId=true, profileVersion=true}
+        if raw_query == target then
+            -- Only Semantic searches before a practice is selected.
+            if method ~= 'GET' or action ~= 'pin'
+                or (claims.azp or claims.client_id) ~= labels['ouf-semantic-workload'] then return fail(400) end
+        else
+            local revision = args.expectedRevision
+            if not uuid(args.practiceRef) or not uuid(args.analysisId)
+                or not text(args.batchId) or #args.batchId ~= 64 or args.batchId:find('[^0-9a-f]')
+                or not text(revision) or (revision ~= '0' and not revision:match('^[1-9]%d*$'))
+                or tonumber(revision) > 2147483647 then return fail(400) end
+            required.practiceRef, required.batchId, required.analysisId, required.expectedRevision = true,true,true,true
+            target = target .. '&practiceRef=' .. args.practiceRef .. '&batchId=' .. args.batchId
+                .. '&analysisId=' .. args.analysisId .. '&expectedRevision=' .. revision
+            if raw_query ~= target then return fail(400) end
+        end
+        ctx.ouf_pin_selectors = args
 --[[ LEGACY
         required = {profileId=true, profileVersion=true}
         if not text(args.profileId) or not text(args.profileVersion)

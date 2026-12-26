@@ -13,7 +13,7 @@ from tests import test_csv_discovery_gateway as draft
 from tests import test_row_model_gateway as gw
 from tests import test_search_batch_v2 as search
 from tests.test_csv_discovery_gateway import routes, typed_routes
-from tests.test_csv_source_binding import reader_server
+from tests.test_csv_source_binding import PIN_PRACTICE, reader_server
 from tests.test_execute_delegation import Denied
 from tools import analysis_batch_protocol as protocol
 from tools.mcp_dispatch_contract import READER_PROOFS
@@ -117,7 +117,7 @@ def source_document(proof):
 
 
 def pin_document(proof):
-    return dict(tenant=draft.TENANT, sourceId=VECTOR['source']['sourceId'], practiceRef=gw.uid(), assetId=gw.uid(),
+    return dict(tenant=draft.TENANT, sourceId=VECTOR['source']['sourceId'], practiceRef=PIN_PRACTICE, assetId=gw.uid(),
                 version=1, state='ACTIVE', eligibleFrom='2026-01-01T00:00:00Z', classifications=[], sharedLists=[],
                 points=[], contracts=['ouf.row-model.v2', 'ouf.mapping-bundle.v1', 'ouf.lot-outcome.v1'],
                 generation='1', catalog=draft.CSV['catalog'], readerProofs=proof,
@@ -159,6 +159,19 @@ def test_responses(typed_routes, action, caller, document):
         mark, inside = MARKS[action], ('readerProofs',)
         for places in ((mark,), (inside,), (mark, inside)):
             answer(declared(doc, other, *places), 502)
+
+
+def test_search_pin(typed_routes):
+    search, _ = reader_server(typed_routes, 'pin', 'semantic', search=True)
+    scoped, _ = reader_server(typed_routes, 'pin', 'semantic')
+    doc = pin_document(VECTOR['transport'])
+    search(exchange.wire(doc), 200)
+    scoped(exchange.wire(dict(doc, practiceRef=gw.uid())), 502)
+    del doc['readerProofs'], doc['typedColumns']
+    search(exchange.wire(doc), 200)
+    scoped(exchange.wire(doc), 502)
+    doc['unitProfileRef'] = dict(doc['unitProfileRef'], profileVersion=2)
+    search(exchange.wire(doc), 502)
 
 
 def test_compact_pin(typed_routes):

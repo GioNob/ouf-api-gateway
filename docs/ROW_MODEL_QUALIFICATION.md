@@ -80,8 +80,8 @@ Il confronto `test_channels` verifica le 43 righe storiche. Con `--publishedData
 
 | Vettore di test | H integrale RowJson, SHA-256 |
 |---|---|
-| [Gateway](../tests/fixtures/row-model-exchange.json) | `e0b2d0ed5afd296737d0a9415dddfd24fb5745821cc7d56dd45208893834a6e2` |
-| [Open data](../tests/fixtures/open-data.json) | `9abfff5ac9ee69e738bff90f75e97b26ad5dc1286fb287cc484cfe0773d8a308` |
+| [Gateway](../tests/fixtures/row-model-exchange.json) | `53704edf5e6cbcfb128292c97d190319b1eadd2c8e6f1235bc69a3bc7f0eb44a` |
+| [Open data](../tests/fixtures/open-data.json) | `45869aeb15c8f0a10316111693a0c29bc137b66d836653664f00ef9f2c9ecde3` |
 | [Visibility](../tests/fixtures/visibility.json) | `8dab22411314e924ef3422b085ee0c389a59b624fcb8c688e6c6c087d240325a` |
 | [Ritiri](../tests/fixtures/withdrawals.json) | `1763b960c939ae2fc01bcea5a45b1cde2422a2d0e189a84b3f1e053ab3a12aa6` |
 | [Lotto](../tests/fixtures/lot-control.json) | `edae37df0bc824bedebcb1478cc7983f3d3c16e5093015903e6abeee8178e9e1` |

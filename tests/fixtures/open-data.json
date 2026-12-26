@@ -32,6 +32,11 @@
               "node": "record",
               "iri": "https://voc.example/tipologia",
               "header": "tipologia"
+            },
+            {
+              "node": "zona",
+              "iri": "https://w3id.org/italia/onto/l0/name",
+              "header": "zona"
             }
           ],
           "person": {
@@ -55,6 +60,16 @@
               "node": "record",
               "iri": "https://w3id.org/italia/onto/l0/name",
               "signal": "PHONE"
+            },
+            {
+              "node": "record",
+              "iri": "https://w3id.org/italia/onto/l0/name",
+              "signal": "FORMULA"
+            },
+            {
+              "node": "record",
+              "iri": "urn:ouf:csv:local-key:v1",
+              "signal": "PHONE"
             }
           ],
           "rows": [
@@ -69,17 +84,17 @@
         "decisionRef": "00000000-0000-4000-8000-000000000101",
         "effectiveAt": "2027-01-02T00:01:00Z"
       },
-      "bodyHash": "sha256:2c6f19487ab7c61c2869b289063bf26b57bf8d790ec44702983c12b8e9953cab",
+      "bodyHash": "sha256:2adfb2afebfb7f27e905bce14796b346fd5f5de45b017b6c216498f5db5fe61d",
       "lookup": {
         "eventId": "00000000-0000-4000-8000-000000000001",
-        "bodyHash": "sha256:2c6f19487ab7c61c2869b289063bf26b57bf8d790ec44702983c12b8e9953cab",
+        "bodyHash": "sha256:2adfb2afebfb7f27e905bce14796b346fd5f5de45b017b6c216498f5db5fe61d",
         "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
         "sourceId": "csv-esempio",
         "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:6666666666666666666666666666666666666666666666666666666666666666"
       },
       "ack": {
         "eventId": "00000000-0000-4000-8000-000000000001",
-        "bodyHash": "sha256:2c6f19487ab7c61c2869b289063bf26b57bf8d790ec44702983c12b8e9953cab",
+        "bodyHash": "sha256:2adfb2afebfb7f27e905bce14796b346fd5f5de45b017b6c216498f5db5fe61d",
         "receiptRef": "00000000-0000-4000-8000-000000000201",
         "duplicate": false,
         "applied": true,
@@ -109,7 +124,7 @@
       },
       "replay": {
         "eventId": "00000000-0000-4000-8000-000000000001",
-        "bodyHash": "sha256:2c6f19487ab7c61c2869b289063bf26b57bf8d790ec44702983c12b8e9953cab",
+        "bodyHash": "sha256:2adfb2afebfb7f27e905bce14796b346fd5f5de45b017b6c216498f5db5fe61d",
         "receiptRef": "00000000-0000-4000-8000-000000000201",
         "duplicate": true,
         "applied": true,
@@ -170,7 +185,7 @@
         "applied": true,
         "state": {
           "number": 1,
-          "stateHash": "sha256:ee77e0ec80c74f67fb372bfb30d407ddd7dd10a2b6eb1d0e3f9e71c36f5ead2e",
+          "stateHash": "sha256:d3ab36d3c99796c8c80241ef51401d5d5fb4cf008301371ad698209d564b38ac",
           "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:6666666666666666666666666666666666666666666666666666666666666666",
           "withdrawn": false,
           "status": "ACTIVE",
@@ -193,6 +208,11 @@
                 "node": "record",
                 "iri": "https://voc.example/tipologia",
                 "header": "tipologia"
+              },
+              {
+                "node": "zona",
+                "iri": "https://w3id.org/italia/onto/l0/name",
+                "header": "zona"
               }
             ],
             "person": {
@@ -215,6 +235,16 @@
               {
                 "node": "record",
                 "iri": "https://w3id.org/italia/onto/l0/name",
+                "signal": "PHONE"
+              },
+              {
+                "node": "record",
+                "iri": "https://w3id.org/italia/onto/l0/name",
+                "signal": "FORMULA"
+              },
+              {
+                "node": "record",
+                "iri": "urn:ouf:csv:local-key:v1",
                 "signal": "PHONE"
               }
             ],
@@ -246,7 +276,7 @@
         "applied": true,
         "state": {
           "number": 1,
-          "stateHash": "sha256:ee77e0ec80c74f67fb372bfb30d407ddd7dd10a2b6eb1d0e3f9e71c36f5ead2e",
+          "stateHash": "sha256:d3ab36d3c99796c8c80241ef51401d5d5fb4cf008301371ad698209d564b38ac",
           "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:6666666666666666666666666666666666666666666666666666666666666666",
           "withdrawn": false,
           "status": "ACTIVE",
@@ -269,6 +299,11 @@
                 "node": "record",
                 "iri": "https://voc.example/tipologia",
                 "header": "tipologia"
+              },
+              {
+                "node": "zona",
+                "iri": "https://w3id.org/italia/onto/l0/name",
+                "header": "zona"
               }
             ],
             "person": {
@@ -291,6 +326,16 @@
               {
                 "node": "record",
                 "iri": "https://w3id.org/italia/onto/l0/name",
+                "signal": "PHONE"
+              },
+              {
+                "node": "record",
+                "iri": "https://w3id.org/italia/onto/l0/name",
+                "signal": "FORMULA"
+              },
+              {
+                "node": "record",
+                "iri": "urn:ouf:csv:local-key:v1",
                 "signal": "PHONE"
               }
             ],
@@ -381,6 +426,20 @@
                 "open": true,
                 "signal": "PHONE",
                 "rows": 1
+              },
+              {
+                "node": "record",
+                "iri": "https://w3id.org/italia/onto/l0/name",
+                "open": true,
+                "signal": "FORMULA",
+                "rows": 1
+              },
+              {
+                "node": "record",
+                "iri": "urn:ouf:csv:local-key:v1",
+                "open": false,
+                "signal": "PHONE",
+                "rows": 42
               }
             ],
             "unique": [
@@ -388,6 +447,16 @@
                 "node": "record",
                 "iri": "https://w3id.org/italia/onto/l0/name",
                 "rows": 40
+              },
+              {
+                "node": "record",
+                "iri": "https://voc.example/tipologia",
+                "rows": 0
+              },
+              {
+                "node": "zona",
+                "iri": "https://w3id.org/italia/onto/l0/name",
+                "rows": 0
               }
             ],
             "unread": [
@@ -412,30 +481,30 @@
         "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:6666666666666666666666666666666666666666666666666666666666666666",
         "number": 2,
         "baseNumber": 1,
-        "baseHash": "sha256:ee77e0ec80c74f67fb372bfb30d407ddd7dd10a2b6eb1d0e3f9e71c36f5ead2e",
+        "baseHash": "sha256:d3ab36d3c99796c8c80241ef51401d5d5fb4cf008301371ad698209d564b38ac",
         "action": "STOP",
         "rule": null,
         "draftHash": null,
         "decisionRef": "00000000-0000-4000-8000-000000000104",
         "effectiveAt": "2027-01-02T00:04:00Z"
       },
-      "bodyHash": "sha256:46a5ff801ecb968c5b2860472aa2d42fde3797164bc752c797e12b380798dd0d",
+      "bodyHash": "sha256:6c0900c079e8051f3140c426e2aa8194a8e895f2e0535647e36da141cee38334",
       "lookup": {
         "eventId": "00000000-0000-4000-8000-000000000004",
-        "bodyHash": "sha256:46a5ff801ecb968c5b2860472aa2d42fde3797164bc752c797e12b380798dd0d",
+        "bodyHash": "sha256:6c0900c079e8051f3140c426e2aa8194a8e895f2e0535647e36da141cee38334",
         "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
         "sourceId": "csv-esempio",
         "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:6666666666666666666666666666666666666666666666666666666666666666"
       },
       "ack": {
         "eventId": "00000000-0000-4000-8000-000000000004",
-        "bodyHash": "sha256:46a5ff801ecb968c5b2860472aa2d42fde3797164bc752c797e12b380798dd0d",
+        "bodyHash": "sha256:6c0900c079e8051f3140c426e2aa8194a8e895f2e0535647e36da141cee38334",
         "receiptRef": "00000000-0000-4000-8000-000000000204",
         "duplicate": false,
         "applied": true,
         "state": {
           "number": 2,
-          "stateHash": "sha256:a395d22e668fb81c49703bb7053c8b79296f6852c8f88b69471cd0377a7dfcf4",
+          "stateHash": "sha256:82f83adeec88a027dca64cae81b026a6dccdd183e3b2ef7889285de2326d577c",
           "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:6666666666666666666666666666666666666666666666666666666666666666",
           "withdrawn": false,
           "status": "STOPPED",
@@ -458,6 +527,11 @@
                 "node": "record",
                 "iri": "https://voc.example/tipologia",
                 "header": "tipologia"
+              },
+              {
+                "node": "zona",
+                "iri": "https://w3id.org/italia/onto/l0/name",
+                "header": "zona"
               }
             ],
             "person": {
@@ -481,6 +555,16 @@
                 "node": "record",
                 "iri": "https://w3id.org/italia/onto/l0/name",
                 "signal": "PHONE"
+              },
+              {
+                "node": "record",
+                "iri": "https://w3id.org/italia/onto/l0/name",
+                "signal": "FORMULA"
+              },
+              {
+                "node": "record",
+                "iri": "urn:ouf:csv:local-key:v1",
+                "signal": "PHONE"
               }
             ],
             "rows": [
@@ -498,13 +582,13 @@
       },
       "replay": {
         "eventId": "00000000-0000-4000-8000-000000000004",
-        "bodyHash": "sha256:46a5ff801ecb968c5b2860472aa2d42fde3797164bc752c797e12b380798dd0d",
+        "bodyHash": "sha256:6c0900c079e8051f3140c426e2aa8194a8e895f2e0535647e36da141cee38334",
         "receiptRef": "00000000-0000-4000-8000-000000000204",
         "duplicate": true,
         "applied": true,
         "state": {
           "number": 2,
-          "stateHash": "sha256:a395d22e668fb81c49703bb7053c8b79296f6852c8f88b69471cd0377a7dfcf4",
+          "stateHash": "sha256:82f83adeec88a027dca64cae81b026a6dccdd183e3b2ef7889285de2326d577c",
           "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:6666666666666666666666666666666666666666666666666666666666666666",
           "withdrawn": false,
           "status": "STOPPED",
@@ -527,6 +611,11 @@
                 "node": "record",
                 "iri": "https://voc.example/tipologia",
                 "header": "tipologia"
+              },
+              {
+                "node": "zona",
+                "iri": "https://w3id.org/italia/onto/l0/name",
+                "header": "zona"
               }
             ],
             "person": {
@@ -549,6 +638,16 @@
               {
                 "node": "record",
                 "iri": "https://w3id.org/italia/onto/l0/name",
+                "signal": "PHONE"
+              },
+              {
+                "node": "record",
+                "iri": "https://w3id.org/italia/onto/l0/name",
+                "signal": "FORMULA"
+              },
+              {
+                "node": "record",
+                "iri": "urn:ouf:csv:local-key:v1",
                 "signal": "PHONE"
               }
             ],
@@ -575,30 +674,30 @@
         "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:6666666666666666666666666666666666666666666666666666666666666666",
         "number": 3,
         "baseNumber": 1,
-        "baseHash": "sha256:ee77e0ec80c74f67fb372bfb30d407ddd7dd10a2b6eb1d0e3f9e71c36f5ead2e",
+        "baseHash": "sha256:d3ab36d3c99796c8c80241ef51401d5d5fb4cf008301371ad698209d564b38ac",
         "action": "STOP",
         "rule": null,
         "draftHash": null,
         "decisionRef": "00000000-0000-4000-8000-000000000105",
         "effectiveAt": "2027-01-02T00:05:00Z"
       },
-      "bodyHash": "sha256:559fb7590ecaa5035e6e92a0226cc70f9ac85ed8a0845c1a693278ebc6801146",
+      "bodyHash": "sha256:d2963d115888b0f82b7ee2ad50d0e4b66450107fb6036db0edd5ad0208219136",
       "lookup": {
         "eventId": "00000000-0000-4000-8000-000000000005",
-        "bodyHash": "sha256:559fb7590ecaa5035e6e92a0226cc70f9ac85ed8a0845c1a693278ebc6801146",
+        "bodyHash": "sha256:d2963d115888b0f82b7ee2ad50d0e4b66450107fb6036db0edd5ad0208219136",
         "tenant": "9872343b-fad8-59d7-a048-8d39e2462db5",
         "sourceId": "csv-esempio",
         "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:6666666666666666666666666666666666666666666666666666666666666666"
       },
       "ack": {
         "eventId": "00000000-0000-4000-8000-000000000005",
-        "bodyHash": "sha256:559fb7590ecaa5035e6e92a0226cc70f9ac85ed8a0845c1a693278ebc6801146",
+        "bodyHash": "sha256:d2963d115888b0f82b7ee2ad50d0e4b66450107fb6036db0edd5ad0208219136",
         "receiptRef": null,
         "duplicate": false,
         "applied": false,
         "state": {
           "number": 3,
-          "stateHash": "sha256:597cfe3091f9ac4a9f8c00594d8aa4466a8d8b547e9cc8049dbf3296d69ae40e",
+          "stateHash": "sha256:0eb2dd1a509dbdaa4cf6c8a9a76ed2710a34577bf6d206b195479ab1f4424653",
           "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:6666666666666666666666666666666666666666666666666666666666666666",
           "withdrawn": true,
           "status": "STOPPED",
@@ -621,6 +720,11 @@
                 "node": "record",
                 "iri": "https://voc.example/tipologia",
                 "header": "tipologia"
+              },
+              {
+                "node": "zona",
+                "iri": "https://w3id.org/italia/onto/l0/name",
+                "header": "zona"
               }
             ],
             "person": {
@@ -644,6 +748,16 @@
                 "node": "record",
                 "iri": "https://w3id.org/italia/onto/l0/name",
                 "signal": "PHONE"
+              },
+              {
+                "node": "record",
+                "iri": "https://w3id.org/italia/onto/l0/name",
+                "signal": "FORMULA"
+              },
+              {
+                "node": "record",
+                "iri": "urn:ouf:csv:local-key:v1",
+                "signal": "PHONE"
               }
             ],
             "rows": [
@@ -663,7 +777,7 @@
   ],
   "held": {
     "number": 1,
-    "stateHash": "sha256:1ae4eada3367460a439071623e6267bd5c13568781af21a36a00f6a6668d12b9",
+    "stateHash": "sha256:70905aa047cd4e5bd5dc91a9bf3ac32c68da07d034b6d4f615aef6e13588b7d1",
     "bundleRef": "c6599295-18f9-5351-89b1-af222e421242:1:sha256:6666666666666666666666666666666666666666666666666666666666666666",
     "withdrawn": false,
     "status": "HELD",
@@ -686,6 +800,11 @@
           "node": "record",
           "iri": "https://voc.example/tipologia",
           "header": "tipologia"
+        },
+        {
+          "node": "zona",
+          "iri": "https://w3id.org/italia/onto/l0/name",
+          "header": "zona"
         }
       ],
       "person": {
@@ -708,6 +827,16 @@
         {
           "node": "record",
           "iri": "https://w3id.org/italia/onto/l0/name",
+          "signal": "PHONE"
+        },
+        {
+          "node": "record",
+          "iri": "https://w3id.org/italia/onto/l0/name",
+          "signal": "FORMULA"
+        },
+        {
+          "node": "record",
+          "iri": "urn:ouf:csv:local-key:v1",
           "signal": "PHONE"
         }
       ],

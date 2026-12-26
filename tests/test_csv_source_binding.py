@@ -523,7 +523,10 @@ def test_route_inventory(routes):
 
 
 
-def reader_server(typed_routes, action, caller):
+PIN_PRACTICE = gw.uid()
+
+
+def reader_server(typed_routes, action, caller, *, search=False):
     """Run the owner response hook of a pin or source read on synthetic owner answers."""
     from jsonschema import Draft7Validator, FormatChecker
     route = deepcopy(typed_routes['row-model-' + action])
@@ -534,7 +537,12 @@ def reader_server(typed_routes, action, caller):
     headers = {}
     if caller == 'mcp':
         headers['X-OUF-Delegation'] = proof(dict(human(), tenant_id=draft.TENANT, scope=draft.PIN_READ))
-    target = route['uri'] + (draft.PIN_QUERY if action == 'pin' else draft.SELECTORS)
+    target = route['uri'] + draft.SELECTORS
+    if action == 'pin':
+        unit = draft.VECTOR['transport']['unitProfileRef']
+        target = route['uri'] + f"?profileId={unit['profileId']}&profileVersion={unit['profileVersion']}"
+        if not search:
+            target += f'&practiceRef={PIN_PRACTICE}&batchId={gw.BATCH}&analysisId={gw.uid()}&expectedRevision=0'
     engine = draft.service(route, caller, draft.PIN_READ, source=None, headers=headers, uri=target)
     with pytest.raises(Denied):
         draft.service(route, caller, draft.PIN_READ, source=None, headers={**headers, HEADER: 'forged'},
@@ -592,7 +600,7 @@ def test_reader_response_limit(typed_routes, action, caller, limit, version):
     vector = json.loads((draft.PROOFS.with_name(f'ouf.csv-reader-proofs.v{version}') / '01.json').read_bytes())
     transport = vector['transport']
     if action == 'pin':
-        legacy = dict(tenant=draft.TENANT, sourceId=vector['source']['sourceId'], practiceRef=gw.uid(),
+        legacy = dict(tenant=draft.TENANT, sourceId=vector['source']['sourceId'], practiceRef=PIN_PRACTICE,
                       assetId=gw.uid(), profileHash=transport['profileHash'], fileHash=transport['fileHash'],
                       version=1, state='ACTIVE', eligibleFrom='2026-01-01T00:00:00Z',
                       unitProfileRef=transport['unitProfileRef'], classifications=[], sharedLists=[], points=[],
@@ -610,7 +618,7 @@ def test_reader_response_limit(typed_routes, action, caller, limit, version):
         bad = deepcopy(doc)
         bad['source']['observed']['columns']['c0']['value'] = '0012'
         serve(draft.wire(bad), 502)
-    serve(draft.wire(legacy), 200)
+    serve(draft.wire(legacy), 502 if action == 'pin' else 200)
     raw = draft.wire(doc)
     serve(raw, 200)
     serve(raw.ljust(limit), 200)

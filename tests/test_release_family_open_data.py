@@ -49,7 +49,18 @@ def test_switch_and_unchanged_routes():
     with pytest.raises(ValueError):
         bundle(open_data='false')
     assert hashlib.sha256(Path('tests/fixtures/open-data.json').read_bytes()).hexdigest() == (
-        'a26c7f9a215fd272a8dca1d70679531d1a8a0727ae41b7e4af0ce0a7f63e785c')
+        '91c5e7207a71612218f6749812c43a2d638edf233e10a392b613f35976a2f544')
+
+
+def test_formula():
+    from tools.release_family_row_model import open_data_event
+    event = json.loads(Path('tests/fixtures/open-data.json').read_bytes())['cases'][0]['body']
+    rule = event['rule']
+    signal = next(item for item in rule['accepted'] if item['signal'] == 'FORMULA')
+    validator = Draft7Validator(open_data_event({})['properties']['rule'])
+    validator.validate(rule)
+    signal['signal'] = 'UNKNOWN'
+    assert not validator.is_valid(rule)
 
 
 def test_projection_and_selectors():

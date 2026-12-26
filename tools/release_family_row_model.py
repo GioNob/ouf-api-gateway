@@ -236,7 +236,7 @@ def open_data_event(common):
                     rowCriteria=criteria)
     person['anyOf'] = [{'properties': {'answer': {'enum': ['SOME_ROWS']}}},
                        {'properties': {'rowCriteria': {'maxItems': 0}}}]
-    signals = ['IBAN', 'EMAIL', 'PHONE', 'PLATE', 'NAME_SHAPE', 'NEW_VALUE', 'LOCATION']
+    signals = ['IBAN', 'EMAIL', 'PHONE', 'PLATE', 'NAME_SHAPE', 'NEW_VALUE', 'LOCATION', 'FORMULA']
     header = {'type': 'string', 'pattern': r'^[a-z][a-z0-9_]{0,62}$(?!\n)', 'not': {'enum': ['id']}}
     rule = closed(
         name={'type': 'string', 'maxLength': 80, 'pattern': r'^[a-z0-9]+(-[a-z0-9]+)*$(?!\n)',
