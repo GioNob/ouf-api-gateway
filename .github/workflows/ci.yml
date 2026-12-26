@@ -198,6 +198,9 @@ jobs:
           OUF_GATEWAY_INCLUDE_ROW_MODEL: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_V2: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_V2 }}
           OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY: ${{ vars.OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY }}
+          OUF_GATEWAY_INCLUDE_OPEN_DATA: ${{ vars.OUF_GATEWAY_INCLUDE_OPEN_DATA }}
+          OUF_GATEWAY_OPEN_DATA_PREFIX: ${{ vars.OUF_GATEWAY_OPEN_DATA_PREFIX }}
+          OUF_GATEWAY_OPEN_DATA_FILE_STEM: ${{ vars.OUF_GATEWAY_OPEN_DATA_FILE_STEM }}
           OUF_GATEWAY_INCLUDE_PUBLISHED_DATA: ${{ vars.OUF_GATEWAY_INCLUDE_PUBLISHED_DATA }}
           OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE }}
@@ -220,6 +223,11 @@ jobs:
           fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL" == 'true' ]]; then options+=(--include-row-model); fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_V2" == 'true' ]]; then options+=(--include-row-model-v2); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_OPEN_DATA" == 'true' ]]; then
+            options+=(--open-data)
+            if [[ -n "$OUF_GATEWAY_OPEN_DATA_PREFIX" ]]; then options+=(--open-data-prefix "$OUF_GATEWAY_OPEN_DATA_PREFIX"); fi
+            if [[ -n "$OUF_GATEWAY_OPEN_DATA_FILE_STEM" ]]; then options+=(--open-data-file-stem "$OUF_GATEWAY_OPEN_DATA_FILE_STEM"); fi
+          fi
           if [[ "$OUF_GATEWAY_INCLUDE_PUBLISHED_DATA" == 'true' ]]; then options+=(--publishedData); fi
           if [[ "$OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS" == 'true' ]]; then options+=(--codelist-doubts); fi
           if [[ "$OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY" == 'true' ]]; then

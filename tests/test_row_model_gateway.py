@@ -45,12 +45,15 @@ def uid():
 
 
 def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, batch=True, exchange=False,
-                   overrides=None, published_data=False):
+                   overrides=None, published_data=False, open_data=False):
     directory = tmp_path_factory.mktemp('bundle')
     args = ('1' * 40, '.github/workflows/ci.yml', '11')
     generate(directory, *args, include_analysis_batch_start=batch,
              include_source_api_conversation=conversation, include_row_model=enabled, include_row_model_v2=v2,
-             include_row_model_exchange=exchange, publishedData=published_data)
+             include_row_model_exchange=exchange, publishedData=published_data, open_data=open_data)
+    if open_data:
+        from tests.release_bundle_fixture import OPEN_DATA_PROFILE
+        overrides = {**OPEN_DATA_PROFILE, **(overrides or {})}
     return resolve_routes(directory, args, v2=v2, exchange=exchange, overrides=overrides)
 
 

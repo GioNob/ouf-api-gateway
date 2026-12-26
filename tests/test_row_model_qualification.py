@@ -147,7 +147,8 @@ def test_giro25_transport(profiles, version, name):
 
 
 PINS = {
-    'row-model-exchange': 'a6cb7c40fe1d77c56193b28c24d512b48303195e94cc7ddd6135a226d8efa678',
+    'row-model-exchange': 'e0b2d0ed5afd296737d0a9415dddfd24fb5745821cc7d56dd45208893834a6e2',
+    'open-data': '9abfff5ac9ee69e738bff90f75e97b26ad5dc1286fb287cc484cfe0773d8a308',
     'visibility': '8dab22411314e924ef3422b085ee0c389a59b624fcb8c688e6c6c087d240325a',
     'withdrawals': '1763b960c939ae2fc01bcea5a45b1cde2422a2d0e189a84b3f1e053ab3a12aa6',
     'lot-control': 'edae37df0bc824bedebcb1478cc7983f3d3c16e5093015903e6abeee8178e9e1',
@@ -185,9 +186,26 @@ def test_published_channels(profiles, published):
     assert_channels(published, visibility=True)
 
 
-def assert_channels(profile, *, visibility=False):
+@pytest.fixture(scope='module')
+def opened(tmp_path_factory):
+    return gw.release_routes(tmp_path_factory, True, False, v2=True, batch=False, exchange=True,
+                             published_data=True, open_data=True)
+
+
+def test_open_data_channels(published, opened):
+    assert opened.keys() - published.keys() == {
+        'public-open-data', 'trusted-human-open-data', 'trusted-human-open-data-post', 'ths-open-data-preview',
+        'row-model-families', 'row-model-udp-onboarding-open-data', 'row-model-udp-onboarding-open-data-lookup'}
+    assert all(opened[k] == route for k, route in published.items())
+    assert not any('/ingestion/row-model/onboarding/open-data' in r.get('uri', '') for r in opened.values())
+    assert_channels(opened, visibility=True, open_data=True)
+
+
+def assert_channels(profile, *, visibility=False, open_data=False):
     expected = vectors()['channels']
-    assert len(expected) == 45
+    assert len(expected) == 48
+    if not open_data:
+        expected = [c for c in expected if '/open-data' not in c['uri'] and not c['uri'].endswith('/families')]
     if not visibility:
         expected = [c for c in expected if c['scope'] != 'ouf.udp.onboarding.visibility.write']
     routes = [r for k, r in profile.items() if k.startswith('row-model-') or k == RAW_ID]
@@ -200,7 +218,7 @@ def assert_channels(profile, *, visibility=False):
                  'row-model-udp-lot-head-authorization', 'row-model-udp-lot-head-ingestion'}
     assert additions <= {r['id'] for r in routes}
     routes = [r for r in routes if r['id'] not in additions]
-    assert len(routes) == len(expected) == (45 if visibility else 43)
+    assert len(routes) == len(expected) == 43 + 2 * visibility + 3 * open_data
     for channel in expected:
         uri = channel['uri'].replace('{sourceId}/active', '*').replace('{handoffId}', '*')
         route, = (r for r in routes if r['uri'] == uri)
@@ -251,7 +269,8 @@ def assert_channels(profile, *, visibility=False):
 
 
 def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', local_key='', codelist_v2='', codelist_v3='',
-               meaning_review='', reader_proofs='', lot_bulk='', csv_max_rows='', csv_concurrency=''):
+               meaning_review='', reader_proofs='', lot_bulk='', csv_max_rows='', csv_concurrency='',
+               open_data='', open_prefix='', open_stem=''):
     """Run the actual packaging step with synthetic Actions variables and no inherited opt-ins."""
     workflow = Path('.github/workflows/ci.yml')
     steps = yaml.safe_load(workflow.read_bytes())['jobs']['config-contract']['steps']
@@ -262,6 +281,8 @@ def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', loca
         env[key] = ''
     settings = {'OUF_GATEWAY_INCLUDE_ROW_MODEL': signed, 'OUF_GATEWAY_INCLUDE_ROW_MODEL_V2': v2,
                 'OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE': exchange,
+                'OUF_GATEWAY_INCLUDE_OPEN_DATA': open_data, 'OUF_GATEWAY_OPEN_DATA_PREFIX': open_prefix,
+                'OUF_GATEWAY_OPEN_DATA_FILE_STEM': open_stem,
                 'OUF_GATEWAY_INCLUDE_CODELIST_V2': codelist_v2, 'OUF_GATEWAY_INCLUDE_LOT_BULK': lot_bulk,
                 'OUF_GATEWAY_CSV_MAX_ROWS': csv_max_rows, 'OUF_GATEWAY_CSV_CONCURRENCY': csv_concurrency,
                 'OUF_GATEWAY_INCLUDE_CODELIST_V3': codelist_v3,
@@ -272,6 +293,21 @@ def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', loca
     # Git Bash on Windows may not have a python3 alias.
     script = 'python3() { echo "python3 $1 $2" >&2; "$PYTHON" "$@"; }\n' + step['run']
     return subprocess.run([shutil.which('bash'), '-e', '-c', script], env=env, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize('literal', ['true', 'TRUE', '1'])
+def test_ci_open_data(tmp_path, literal):
+    result = ci_package(tmp_path, '554', open_data=literal, open_prefix='/public/export', open_stem='table')
+    assert result.returncode == 0, result.stderr
+    options = json.loads((tmp_path / 'gateway-release-options.json').read_bytes())['options']
+    expected = ['--open-data', '--open-data-prefix', '/public/export', '--open-data-file-stem', 'table']
+    assert options == ['--include-analysis-batch-start'] + (expected if literal == 'true' else [])
+    release = json.loads((tmp_path / 'gateway-release-bundle/bundle.json').read_bytes())
+    rows = [r for r in release['resources'] if r['id'] == 'public-open-data']
+    assert bool(rows) == (literal == 'true')
+    if rows:
+        assert rows[0]['body']['uri'] == '/public/export/*'
+        assert '/table' in rows[0]['body']['vars'][0][2]
 
 
 @pytest.mark.parametrize('batch_v3,local_key,v2', [
@@ -584,6 +620,61 @@ def transmit(profile, recipient, doc, producer='onboarding'):
 
 
 VISIBILITY = 'udp-onboarding-visibility'
+OPEN_DATA = 'udp-onboarding-open-data'
+
+
+def test_open_data_vectors(opened):
+    data = vectors('open-data')
+    assert vectors()['crossChecks']['openData'] == v2.H(data)
+    for case in data['cases']:
+        assert v2.H(case['body']) == case['bodyHash']
+        for field, suffix in [('body', ''), ('lookup', '-lookup')]:
+            doc = case[field]
+            for claims in ({}, {'source_id': None}):
+                assert control(opened, OPEN_DATA + suffix, doc, claims=claims) == doc
+            for key in doc:
+                with pytest.raises(Denied):
+                    control(opened, OPEN_DATA + suffix, doc, raw=gw.wire({k: v for k, v in doc.items() if k != key}))
+
+
+def test_open_data_rejections(opened):
+    doc = vectors('open-data')['cases'][0]['body']
+    for key in ('number', 'baseNumber'):
+        for value in (1.0, 1.5, '1', -1, 2**53, True):
+            with pytest.raises(Denied):
+                control(opened, OPEN_DATA, dict(doc, **{key: value}))
+        with pytest.raises(Denied):
+            control(opened, OPEN_DATA, doc, raw=('{"' + key + '":1,').encode() + gw.wire(doc)[1:])
+    rule = doc['rule']
+    with pytest.raises(Denied, match='422'):
+        control(opened, OPEN_DATA, dict(doc, rule=dict(rule, accepted=[dict(rule['accepted'][0], signal='TAX_CODE')])))
+    for patch in (dict(unknown=True), dict(name='catalogo'), dict(title=''), dict(rows={}),
+                  dict(columns=[]), dict(columns=rule['columns'] * 2),
+                  dict(columns=[dict(rule['columns'][0], header='id')]),
+                  dict(person=dict(rule['person'], answer='THINGS')),
+                  dict(accepted=[dict(rule['accepted'][0], signal='UNKNOWN')]),
+                  dict(rows=[dict(rule['rows'][0], extra=True)])):
+        with pytest.raises(Denied):
+            control(opened, OPEN_DATA, dict(doc, rule=dict(rule, **patch)))
+    for patch in (dict(action='UNKNOWN'), dict(number=0), dict(action='APPROVE'), dict(rule=None),
+                  dict(draftHash=doc['baseHash']), dict(action='STOP')):
+        with pytest.raises(Denied):
+            control(opened, OPEN_DATA, dict(doc, **patch))
+
+
+def test_families(opened):
+    from tests.test_csv_discovery_gateway import service, CSV
+    route = opened['row-model-families']
+    scope = 'ouf.semantic.row-model.read'
+    doc = dict(catalog=CSV['catalog'], generation='test', terms=[f'urn:t:{i:03}' for i in range(512)],
+               roots=[f'urn:r:{i:02}' for i in range(32)])
+    assert json.loads(service(route, 'onboarding', scope, doc, source=None).body) == doc
+    for field in ('terms', 'roots'):
+        for items in (doc[field][::-1], ['urn:a'] * 2, ['relative'], doc[field] + ['urn:z']):
+            with pytest.raises(Denied):
+                service(route, 'onboarding', scope, dict(doc, **{field: items}), source=None)
+    with pytest.raises(Denied):
+        service(route, 'semantic', scope, doc, source=None)
 
 
 def test_visibility_vectors(published):
@@ -647,14 +738,15 @@ def controls():
     yield 'udp-authorization-decision', vectors('lot-control')['resolution']['decisions'][0]['body']
 
 
-@pytest.mark.parametrize('action,body', [*controls(), (VISIBILITY, vectors('visibility')['cases'][0]['body'])])
+@pytest.mark.parametrize('action,body', [*controls(), (VISIBILITY, vectors('visibility')['cases'][0]['body']),
+                                        (OPEN_DATA, vectors('open-data')['cases'][0]['body'])])
 @pytest.mark.parametrize('lookup', [False, True])
-def test_exchange_isolation(published, action, body, lookup):
-    profile = published
+def test_exchange_isolation(published, opened, action, body, lookup):
+    profile = opened if action == OPEN_DATA else published
     doc = body
     if lookup:
         doc = dict(eventId=body['eventId'], tenant=body['tenant'], sourceId=body['sourceId'], bodyHash=v2.H(body))
-        if action == VISIBILITY:
+        if action in (VISIBILITY, OPEN_DATA):
             doc['bundleRef'] = body['bundleRef']
         original = profile['row-model-' + action]
         action += '-lookup'

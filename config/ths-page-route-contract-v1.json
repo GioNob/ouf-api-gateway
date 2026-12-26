@@ -59,8 +59,9 @@
       "scripts": ["review.js"],
       "stylesheets": ["review.css"],
       "api": {
-        "GET": ["api/rows", "api/visibility", "api/publications"],
-        "POST": ["api/visibility", "api/visibility/decide", "api/visibility/confirm", "api/visibility/seen", "api/withdraw"]
+        "GET": ["api/rows", "api/visibility", "api/publications", "api/open-data"],
+        "POST": ["api/visibility", "api/visibility/decide", "api/visibility/confirm", "api/visibility/seen", "api/withdraw",
+                 "api/open-data/prepare", "api/open-data/preview", "api/open-data/decide", "api/open-data/stop"]
       }
     },
     "codelist-doubts": {

@@ -41,6 +41,10 @@ local function unique_members(cjson, raw, integers)
                 local key = cjson.decode(raw:sub(first,pos))
                 if not object or key == nil or object[key] then return false end
                 -- cjson would otherwise sign 1.0 or 1e0 as the integer 1.
+-- BEGIN OPEN_DATA
+                if (key == 'accepted' or key == 'rows' or key == 'rowCriteria' or key == 'out' or key == 'known')
+                    and not raw:find('^%s*%[', after+1) then return false end
+-- END OPEN_DATA
 -- BEGIN VISIBILITY
                 -- cjson may represent both [] and {} as an empty Lua table.
                 if (key == 'columns' or key == 'links') and not raw:find('^%s*%[', after+1) then return false end

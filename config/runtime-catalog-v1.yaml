@@ -62,6 +62,15 @@ entries:
   gateway.rateLimits.semanticMcp.timeWindowSeconds: *r2bTimeWindowSeconds
   gateway.rateLimits.readOperationsMcp.count: *r2bCount
   gateway.rateLimits.readOperationsMcp.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.openData.enabled: {type: boolean, unit: boolean, default: false, minimum: false, maximum: true, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
+  gateway.openData.prefix: {type: string, unit: path, default: /opendata, minimum: null, maximum: null, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
+  gateway.openData.fileStem: {type: string, unit: segment, default: dati, minimum: null, maximum: null, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
+  gateway.openData.trustedProxies: {type: string, unit: CIDRs, default: null, minimum: null, maximum: null, scope: data-plane, environmentScope: installation, secretClassification: public, reload: restart}
+  gateway.rateLimits.openData.count: *r2bCount
+  gateway.rateLimits.openData.timeWindowSeconds: *r2bTimeWindowSeconds
+  gateway.rateLimits.openData.downloadsPerAddress: &openDataSlots {type: string, unit: decimal, default: null, minimum: null, maximum: null, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
+  gateway.rateLimits.openData.downloadsTotal: *openDataSlots
+  gateway.rateLimits.openData.maxDurationSeconds: {type: string, unit: seconds, default: null, minimum: null, maximum: null, scope: data-plane, environmentScope: installation, secretClassification: public, reload: publication}
   gateway.rateLimits.publicMcp.count: *r2bCount
   gateway.rateLimits.publicMcp.timeWindowSeconds: *r2bTimeWindowSeconds
   gateway.rateLimits.publicMcpMetadata.count: *r2bCount

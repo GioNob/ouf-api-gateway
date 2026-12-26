@@ -1,0 +1,182 @@
+"""Release integrity, session boundaries and the actual public handler with synthetic sockets."""
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+from zipfile import ZipFile
+
+import pytest
+import yaml
+from jsonschema import Draft7Validator
+from lupa import LuaRuntime
+
+from tests.test_published_data import PAGE, bundle
+from tools.gateway_release_bundle import installation
+from tools.release_family_open_data import PUBLIC_ID, nginx_configuration, public_route
+
+
+def test_disabled_bundle_against_512(tmp_path):
+    base = '578c27319d56a79c87edd768f9be493df43697cf'
+    if subprocess.run(['git', 'cat-file', '-e', base], capture_output=True).returncode:
+        pytest.skip('512 commit unavailable in this checkout')
+    exported = subprocess.check_output(['git', 'archive', '--format=zip', base, 'tools', 'ops', 'ouf-config',
+                                        'contracts', 'config', 'schemas', 'vendor'])
+    with ZipFile(io.BytesIO(exported)) as archive:
+        archive.extractall(tmp_path)
+    options = dict(include_row_model=True, include_row_model_v2=True, include_row_model_exchange=True,
+                   publishedData=True)
+    subprocess.run([sys.executable, '-B', '-c', """
+from pathlib import Path
+from tools.gateway_release_bundle import generate
+generate(Path('baseline'), '1' * 40, '.github/workflows/ci.yml', '246', **%r)
+""" % options], cwd=tmp_path, check=True)
+    assert bundle(**options) == {p.name: p.read_bytes() for p in (tmp_path / 'baseline').iterdir()}
+
+
+def test_switch_and_unchanged_routes():
+    for options in ({}, dict(include_row_model_v2=True, include_row_model_exchange=True, publishedData=True)):
+        old = bundle(**options)
+        assert old == bundle(**options, open_data=False)
+        assert b'open-data' not in old['bundle.json']
+        previous = json.loads(old['bundle.json'])['resources']
+        enabled = json.loads(bundle(**options, open_data=True)['bundle.json'])['resources']
+        ids = {r['id'] for r in previous}
+        assert [r for r in enabled if r['id'] in ids] == previous
+        assert sum(r['id'] == PUBLIC_ID for r in enabled) == 1
+    with pytest.raises(ValueError):
+        bundle(open_data='false')
+    assert hashlib.sha256(Path('tests/fixtures/open-data.json').read_bytes()).hexdigest() == (
+        'a26c7f9a215fd272a8dca1d70679531d1a8a0727ae41b7e4af0ce0a7f63e785c')
+
+
+def test_projection_and_selectors():
+    route = public_route(installation, '/public/export', 'table')['body']
+    assert route['methods'] == ['GET', 'HEAD']
+    assert route['uri'] == '/public/export/*'
+    assert route['upstream']['retries'] == 0
+    assert route['host'] == installation('gateway.publicApiHost')
+    assert set(route['plugins']) == {'serverless-pre-function', 'serverless-post-function', 'limit-count', 'client-control'}
+    assert route['plugins']['limit-count']['key'] == 'remote_addr'
+    pattern = route['vars'][0][2]
+    for path in ('', 'catalogo.rdf', 'catalogo.ttl', 'catalogo.jsonld', 'a', 'a' * 80,
+                 'x-2/table.ttl', '1/table.csv', 'x/table.jsonld'):
+        assert re.fullmatch(pattern, '/public/export/' + path)
+    for path in ('catalogo', 'ente', 'ufficio', 'a' * 81, '/', 'A', 'a-', '-a', 'a--b', 'a/', 'catalogo.csv',
+                 '%61', 'a/dati.csv', 'x/table.rdf', '../api', 'x/table.csv/extra', 'api/public/v1/open-data/'):
+        assert not re.fullmatch(pattern, '/public/export/' + path)
+    for prefix, stem in [('/', 'x'), ('/api/public', 'x'), ('/x*', 'x'), ('/x', '..'), ('/x', 'x/y')]:
+        with pytest.raises(ValueError):
+            public_route(installation, prefix, stem)
+    assert nginx_configuration()['http']['real_ip_from'] == []
+    with pytest.raises(ValueError):
+        nginx_configuration(['0.0.0.0/0'])
+    entries = yaml.safe_load(Path('config/runtime-catalog-v1.yaml').read_bytes())['entries']
+    assert entries['gateway.openData.enabled']['default'] is False
+    manifest = json.loads(bundle(open_data=True)['bundle.json'])
+    fields = [p for p in manifest['placeholders'] if p['name'].startswith('gateway.rateLimits.openData.')]
+    assert len(fields) == 5
+    for p in fields:
+        assert entries[p['name']]['type'] == p['type']
+
+
+def test_session_and_human_preview():
+    rows = json.loads(bundle(open_data=True, publishedData=True)['bundle.json'])['resources']
+    routes = {r['id']: r['body'] for r in rows}
+    for ending, method, suffixes in [('', 'GET', ['']), ('-post', 'POST', ['/prepare', '/preview', '/decide', '/stop'])]:
+        route = routes['trusted-human-open-data' + ending]
+        original = routes['trusted-human-published-data' + ending]
+        assert route['methods'] == [method]
+        assert route['uris'] == [PAGE + 'api/open-data' + suffix for suffix in suffixes]
+        assert route['upstream'] == original['upstream']
+        assert route['plugins']['client-control'] == original['plugins']['client-control']
+        guard = route['plugins']['serverless-pre-function']['functions']
+        assert guard[:-1] == original['plugins']['serverless-pre-function']['functions']
+        lua = LuaRuntime()
+        lua.execute("ngx={var={},req={get_method=function() return method end},exit=function(code) return code end}")
+        lua.globals().method = method
+        var = lua.globals().ngx.var
+        var.uri = route['uris'][0]
+        var.request_uri = var.uri + ('?practice=example' if method == 'GET' else '')
+        screen = lua.execute(guard[-1])
+        assert screen() is None
+        var.request_uri += '&practice=second' if method == 'GET' else '?'
+        assert screen() == 400
+        assert 'proxy-rewrite' not in route['plugins']
+    route = routes['ths-open-data-preview']
+    plugins = route['plugins']
+    original = routes['ths-published-data-read']['plugins']
+    assert route['methods'] == ['POST']
+    assert route['uri'] == plugins['proxy-rewrite']['uri'] == '/api/udp/v1/open-data/preview'
+    assert plugins['openid-connect'] == original['openid-connect']
+    assert plugins['serverless-post-function']['functions'][1:] == original['serverless-post-function']['functions']
+    assert plugins['client-control']['max_body_size'] == plugins['request-validation']['max_req_body_size'] == 4096
+    validator = Draft7Validator(plugins['request-validation']['body_schema'])
+    event = json.loads(Path('tests/fixtures/open-data.json').read_bytes())['cases'][0]['body']
+    doc = dict(contract='ouf.open-data.v1', publicationRef=event['bundleRef'], sourceId=event['sourceId'],
+               canonicalType='sample', practiceRef=event['decisionRef'], draftHash=event['baseHash'], cursor=None)
+    for part in ('HELD', 'FILE', 'OUT'):
+        validator.validate(dict(doc, part=part))
+    for bad in (doc, dict(doc, part='ALL'), dict(doc, part='OUT', pageSize=50), dict(doc, part='OUT', cursor=1)):
+        assert not validator.is_valid(bad)
+
+
+def handler():
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    env = lua.globals()
+    env.matches = lambda value, pattern, _: bool(re.fullmatch(pattern, value))
+    lua.execute("""
+        calls, response, chunks = {}, {status=200, headers={ETag='tag', ['Set-Cookie']='private'}}, {'a','bc'}
+        local client = {}
+        function client:set_timeout(t) end
+        function client:connect(options) return true end
+        function client:request(req) table.insert(calls, req) return response end
+        function client:close() closed=true end
+        require = function(name) assert(name=='resty.http') return {new=function() return client end} end
+        function response.body_reader(size) return table.remove(chunks, 1) end
+        ctx={plugins={}}
+        ngx={HTTP_OK=200, ERROR=-1, header={}, var={remote_addr='peer'}, re={find=matches},
+             shared={ouf_open_data={safe_add=function() return true end, delete=function() end}},
+             req={get_method=function() return 'GET' end, http_version=function() return 1.1 end,
+                  get_headers=function() return {authorization='token', cookie='secret', ['x-ouf-user']='actor',
+                                                 range='bytes=1-3', ['if-none-match']='tag'} end},
+             now=function() return 10 end, on_abort=function() return 1 end,
+             send_headers=function() ngx.headers_sent=true end,
+             print=function(data) ngx.headers_sent=true output=(output or '')..data return 1 end,
+             flush=function() return 1 end,
+             thread={spawn=function(fn) return fn end, kill=function() end, wait=function(fn) return true,fn() end},
+             exit=function(code) return code end}
+    """)
+    route = public_route(installation)['body']
+    route['labels'] = {'ouf-total-limit': '3', 'ouf-address-limit': '1', 'ouf-duration': '60'}
+    env.ctx.matched_route = lua.table_from({'value': route}, recursive=True)
+    run = lua.execute(route['plugins']['serverless-post-function']['functions'][0])
+    env.ngx.var.uri = env.ngx.var.request_uri = '/opendata/a/dati.csv'
+    return env, lambda: run(None, env.ctx)
+
+
+def test_lua_stream_headers_and_errors():
+    env, run = handler()
+    assert run() == 200 and env.output == 'abc' and env.closed
+    assert len(env.calls) == 1
+    assert env.calls[1].path == '/api/public/v1/open-data/a/dati.csv'
+    assert dict(env.calls[1].headers) == {'range': 'bytes=1-3', 'if-none-match': 'tag', 'Connection': 'close'}
+    assert dict(env.ngx.header) == {'ETag': 'tag'}
+    for status in (404, 410, 416, 503):
+        env, run = handler()
+        env.response.status = status
+        env.response.headers['Retry-After'] = '17'
+        run()
+        assert env.ngx.status == status and env.ngx.header['Retry-After'] == '17'
+        assert env.ngx.header['Set-Cookie'] is None and env.output != 'abc' and len(env.chunks) == 2
+
+
+@pytest.mark.parametrize('raw,status', [('a/dati.csv?', 400), ('a/dati.csv?q', 400), ('x/../a/dati.csv', 404),
+                                        ('/a/dati.csv', 404), ('%61/dati.csv', 404), ('%2561/dati.csv', 404)])
+def test_raw_target(raw, status):
+    env, run = handler()
+    env.ngx.var.request_uri = '/opendata/' + raw
+    run()
+    assert env.ngx.status == status and not len(env.calls)

@@ -93,7 +93,10 @@ def source_bundle_options(bundle, *, conversation, schema_change):
         admission = routes['row-model-ingestion-mapping-compatibility']['plugins']['serverless-pre-function']['functions'][0]
         if admission == large_files.admission(1, exchange=False):
             concurrency = 1
-    return dict(include_source_api=True, include_source_api_conversation=conversation, csv_concurrency=concurrency,
+    public = routes.get('public-open-data')
+    extra = dict(open_data=True, open_data_prefix=public['uri'].removesuffix('/*'),
+                 open_data_file_stem=public['labels']['ouf-file-stem']) if public else {}
+    return dict(**extra, include_source_api=True, include_source_api_conversation=conversation, csv_concurrency=concurrency,
                 include_handoff_outcome_read=True, include_schema_change=schema_change,
                 include_analysis_batch_start=any(p['name'] == BATCH_START_KEY for p in bundle['placeholders']),
                 analysis_batch_contract=contract, include_row_model=signed_rows, include_row_model_v2=v2,
@@ -613,7 +616,7 @@ def assert_no_route_errors(container):
 def test_real_apisix_loads_entire_csv_bundle(tmp_path, tmp_path_factory):
     from tests.test_row_model_gateway import release_routes
 
-    routes = release_routes(tmp_path_factory, True, v2=True, exchange=True, published_data=True)
+    routes = release_routes(tmp_path_factory, True, v2=True, exchange=True, published_data=True, open_data=True)
     config = {
         'apisix': {'node_listen': 9080, 'enable_admin': False, 'dns_resolver': ['127.0.0.1']},
         'plugins': sorted({key for r in routes.values() for key in r['plugins']}),
@@ -632,6 +635,8 @@ def test_real_apisix_loads_entire_csv_bundle(tmp_path, tmp_path_factory):
     # the first rewrite gate, before OIDC, without contacting any owner.
     probes = ['row-model-' + name for name in ('assess', 'attest', 'propose', 'lot-grant', 'lot-candidate', 'lot-run')]
     probes.extend(['row-model-udp-onboarding-visibility', 'row-model-udp-onboarding-visibility-lookup'])
+    probes.extend(['row-model-udp-onboarding-open-data', 'row-model-udp-onboarding-open-data-lookup',
+                   'row-model-families'])
     probes.extend(['onboarding-managed-file-read', 'r4a-udp-runtime-lake-write'])
     targets = [routes[key]['methods'][0] + ' ' + routes[key]['uri'] for key in probes]
     script = r"""
@@ -1003,6 +1008,9 @@ def test_real_apisix_oidc_delegation_and_execute():
         exercise_schema_change = includes_schema_change or os.environ.get('OUF_GATEWAY_SCHEMA_CHANGE_TEST') == '1'
         exercise_conversation = includes_conversation or bool(bundle_dir) or exercise_schema_change
         options = source_bundle_options(bundle, conversation=exercise_conversation, schema_change=exercise_schema_change)
+        if options.get('open_data'):
+            from tests.release_bundle_fixture import OPEN_DATA_PROFILE
+            profile.update(OPEN_DATA_PROFILE)
         batch_start_key = None
         if options['include_analysis_batch_start']:
             import secrets
@@ -1022,7 +1030,10 @@ def test_real_apisix_oidc_delegation_and_execute():
                 if includes_exchange:
                     from tools.release_family_row_model import csv_lot_resources, exchange_resources
                     row_ids.extend('row-model-' + name for name, _, _ in csv_lot_resources())
-                    row_ids.extend('row-model-' + name for name, _, _ in exchange_resources(visibility=options['publishedData']))
+                    row_ids.extend('row-model-' + name for name, _, _ in exchange_resources(
+                        visibility=options['publishedData'], open_data=options.get('open_data', False)))
+                    if options.get('open_data'):
+                        row_ids.append('row-model-families')
                     from tests.release_bundle_fixture import CODELIST_IDS
                     row_ids.extend(sorted(CODELIST_IDS))
                     row_ids.extend(('onboarding-managed-file-read-own', 'mcp-generic-recovery'))
@@ -1078,6 +1089,10 @@ def test_real_apisix_oidc_delegation_and_execute():
         optional_ids = [r['id'] for r in release if r['id'] in THS_LINK_DISPATCH_CASES]
         if options['publishedData']:
             optional_ids.extend(published_ids)
+        if options.get('open_data'):
+            optional_ids.append('public-open-data')
+            if options['publishedData']:
+                optional_ids.extend(['trusted-human-open-data', 'trusted-human-open-data-post', 'ths-open-data-preview'])
         assert [route['id'] for route in release] == sorted(RELEASE_ROUTE_IDS + row_ids + optional_ids
                                                           + [r['id'] for r in conversation] + [HANDOFF_OUTCOME_ID]
                                                           + [r['id'] for r in doubts])

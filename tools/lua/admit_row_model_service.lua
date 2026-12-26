@@ -349,9 +349,16 @@ if method == 'POST' and action ~= 'catalog' then
         if key ~= doc.outcomeHash then return fail(400) end
     end
 -- BEGIN CSV
+-- BEGIN FAMILIES
+    for _, list in ipairs({doc.terms, doc.roots}) do
+        local previous
+        for _, iri in ipairs(list) do
+--[[ LEGACY
     if action == 'terms' then
         local previous
         for _, iri in ipairs(doc.terms) do
+--]]
+-- END FAMILIES
             -- Semantic uses Java String.length/compareTo (unsigned UTF-16).
             -- Count supplementary characters twice and move U+E000..FFFF
             -- after them for comparison. UTF-8 already orders the other ranges.

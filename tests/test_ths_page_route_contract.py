@@ -45,7 +45,7 @@ def routes():
     template, = (r for r in workflows["routes"] if r["id"] == "trusted-human-onboarding-review")
     semantic, = (r for r in workflows["routes"] if r["id"] == "trusted-human-semantic-review")
     return [*workflows["routes"], select(managed), select_login(managed), *resolution(runtime, "$ENV://OIDC_SECRET"),
-            *published_pages(template), *(item["body"] for item in doubt_pages(semantic))]
+            *published_pages(template, open_data=True), *(item["body"] for item in doubt_pages(semantic))]
 
 
 def covers(route, method, path):

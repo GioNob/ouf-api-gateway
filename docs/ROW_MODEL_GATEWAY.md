@@ -211,11 +211,12 @@ and 3 MiB ceiling. Verify host separation and priority before enabling the dual 
 
 ## Private exchange (decision 40)
 
-The [45-channel matrix](../tests/fixtures/row-model-exchange.json) covers the 24
-original dual routes, 18 exchange routes, two optional visibility routes and the **existing** lake write.
+The [48-channel matrix](../tests/fixtures/row-model-exchange.json) covers the 24
+original dual routes, 18 exchange routes, two optional visibility routes, the **existing** lake write and three optional
+[open data channels](OPEN_DATA_GATEWAY.md).
 The seven discovery additions bring v2 to 31 routes. Exchange adds the
 18 original channels and nine CSV publication and execution routes for
-58 row-model routes (60 with `--publishedData`), plus the existing lake write and file read. The generator
+58 row-model routes (60 with `--publishedData`, 63 with both `--publishedData` and `--open-data`), plus the existing lake write and file read. The generator
 rejects `--include-row-model-exchange` without `--include-row-model-v2`.
 Both are off by default. Exchange also binds two internal routes on
 `gateway.publicApiHost` for existing service clients. It adds no start
@@ -224,6 +225,8 @@ switch. Keep the profile closed until the installed artifact is verified.
 
 | Method and path under `/api/internal/v1/` | Caller | Scope |
 |---|---|---|
+| POST `udp/row-model/onboarding/open-data` and `udp/row-model/onboarding/open-data/lookup` | Onboarding | `ouf.udp.onboarding.open-data.write` |
+| POST `semantic/row-model/families` | Onboarding | `ouf.semantic.row-model.read` |
 | POST `udp/row-model/onboarding/visibility` and `udp/row-model/onboarding/visibility/lookup` | Onboarding | `ouf.udp.onboarding.visibility.write` |
 | POST `{recipient}/row-model/onboarding/withdrawals` | Onboarding | `ouf.{recipient}.onboarding.withdrawals.write` |
 | POST `{recipient}/row-model/{producer}/decisions` | Onboarding or Authorization per URI | `ouf.{recipient}.{producer}.decisions.write` |

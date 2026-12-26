@@ -426,6 +426,15 @@ def source_api_profile(port):
     }
 
 
+OPEN_DATA_PROFILE = {
+    'gateway.rateLimits.openData.count': 60,
+    'gateway.rateLimits.openData.timeWindowSeconds': 60,
+    'gateway.rateLimits.openData.downloadsPerAddress': '2',
+    'gateway.rateLimits.openData.downloadsTotal': '4',
+    'gateway.rateLimits.openData.maxDurationSeconds': '60',
+}
+
+
 def ci_profile(installation, port):
     return {
         'gateway.rateLimits.semanticMcp.count': 12, 'gateway.rateLimits.semanticMcp.timeWindowSeconds': 60,

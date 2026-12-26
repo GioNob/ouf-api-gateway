@@ -20,7 +20,7 @@ ADMIN_IDS = ('trusted-human-authorization-get', 'trusted-human-authorization-pos
 ADMIN_IDS += ('trusted-human-authorization-put', 'trusted-human-authorization-delete')
 
 
-def published_pages(template):
+def published_pages(template, *, open_data=False):
     page = copy.deepcopy(template)
     if (page.pop('uri') != '/trusted-human/onboarding/*' or 'proxy-rewrite' in page['plugins']
             or 'openid-connect' in page['plugins'] or page['upstream']['retries'] != 0):
@@ -38,12 +38,29 @@ def published_pages(template):
     page['plugins']['serverless-pre-function']['functions'].append(
         "return function() if ngx.var.http_transfer_encoding or (ngx.var.content_length "
         "and ngx.var.content_length ~= '0') then return ngx.exit(413) end end")
+    if open_data:
+        api = prefix + 'api/open-data'
+        for base, suffix, paths, limit in (
+                (page, '', [api], 1024),
+                (commands, '-post', [api + '/' + name for name in ('prepare', 'preview', 'decide', 'stop')], 262144)):
+            route = copy.deepcopy(base)
+            route.update(id='trusted-human-open-data' + suffix, uris=paths)
+            route['labels']['ouf-surface'] = 'TRUSTED_HUMAN_OPEN_DATA'
+            route['plugins']['client-control'] = {'max_body_size': limit}
+            route['plugins']['serverless-pre-function']['functions'].append("""return function()
+    local raw = ngx.var.request_uri
+    if ngx.req.get_method() == 'GET' then
+        if raw:match('^([^?]+)%?practice=[^&;#?]+$') ~= ngx.var.uri then return ngx.exit(400) end
+    elseif raw ~= ngx.var.uri then return ngx.exit(400) end
+end""")
+            route['plugins']['response-rewrite'] = {'headers': {'set': {'Cache-Control': 'no-store'}}}
+            yield route
     yield protect(page, 'serverless-post-function', 1024)
     yield protect(commands, 'serverless-post-function', 262144)
 
 
 def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_template=False,
-                publishedData=False, csv_meaning_review=False):
+                publishedData=False, csv_meaning_review=False, open_data=False):
     if csv:
         # Keep the identifier in JSON data, never splice a site value into Lua.
         if release_template:
@@ -57,7 +74,7 @@ def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_t
     for route_id in PAGE_IDS:
         route, = (row for row in reviewed['routes'] if row['id'] == route_id)
         if publishedData is True and route_id == 'trusted-human-onboarding-review':
-            yield from published_pages(route)
+            yield from published_pages(route, open_data=open_data)
         if csv and route_id == 'trusted-human-onboarding-review':
             route = copy.deepcopy(route)
             functions = route['plugins']['serverless-pre-function']['functions']

@@ -107,10 +107,11 @@ FILE_ID = 'onboarding-managed-file-read'
 FILE_SCOPE = 'ouf.internal.object-storage.read'
 CONFIRMATIONS = {'lot-candidate', 'lot-run'}
 VISIBILITY = 'udp-onboarding-visibility'
+OPEN_DATA = 'udp-onboarding-open-data'
 VISIBILITY_BYTES = 262144
 # Only these existing private routes can carry OWNER. New actions default to API.
 CSV_EXECUTION = {
-    VISIBILITY, VISIBILITY + '-lookup',
+    VISIBILITY, VISIBILITY + '-lookup', OPEN_DATA, OPEN_DATA + '-lookup',
     'publication', 'publication-active', 'mapping-bundle', 'mapping-evidence',
     'ingestion-mapping-compatibility', 'udp-mapping-compatibility',
     'lot-handoffs', 'udp-lot-outcomes', 'onboarding-lot-outcomes',
@@ -224,7 +225,39 @@ def constrain_csv_candidate(candidate):
         mapping={'$ref': '#/$defs/mapping'}, evidence=props(model=model))}]
 
 
-def exchange_resources(*, csv_local_key=False, visibility=False):
+def open_data_event(common):
+    text = {'type': 'string', 'pattern': r'\S'}
+    iri = {'type': 'string', 'pattern': r'^[A-Za-z][A-Za-z0-9+.-]*:\S+$'}
+    null = {'type': 'null'}
+    key = dict(node=text, iri=iri)
+    entries = {'type': 'array', 'items': iri, 'uniqueItems': True}
+    criteria = {'type': 'array', 'items': closed(**key, out=entries, known=entries)}
+    person = closed(answer={'enum': ['THINGS', 'SOME_ROWS']}, reason={**text, 'maxLength': 1000},
+                    rowCriteria=criteria)
+    person['anyOf'] = [{'properties': {'answer': {'enum': ['SOME_ROWS']}}},
+                       {'properties': {'rowCriteria': {'maxItems': 0}}}]
+    signals = ['IBAN', 'EMAIL', 'PHONE', 'PLATE', 'NAME_SHAPE', 'NEW_VALUE', 'LOCATION']
+    header = {'type': 'string', 'pattern': r'^[a-z][a-z0-9_]{0,62}$(?!\n)', 'not': {'enum': ['id']}}
+    rule = closed(
+        name={'type': 'string', 'maxLength': 80, 'pattern': r'^[a-z0-9]+(-[a-z0-9]+)*$(?!\n)',
+              'not': {'enum': ['catalogo', 'ente', 'ufficio']}},
+        title={**text, 'maxLength': 200}, description={**text, 'maxLength': 4000},
+        theme=iri, frequency=iri, office=text, hvd={'oneOf': [null, iri]}, territorial={'type': 'boolean'},
+        columns={'type': 'array', 'minItems': 1, 'maxItems': 1024, 'items': closed(**key, header=header)},
+        person=person, accepted={'type': 'array', 'items': closed(**key, signal={'enum': signals})},
+        rows={'type': 'array', 'maxItems': 1000,
+              'items': closed(id=UUID, valueHash=HASH, publish={'type': 'boolean'})})
+    event = closed(**common, number=COUNTER, baseNumber={**COUNTER, 'minimum': 0}, baseHash=HASH,
+                   action={'enum': ['PREPARE', 'APPROVE', 'STOP']}, rule={'oneOf': [null, rule]},
+                   draftHash={'oneOf': [null, HASH]}, decisionRef=UUID, effectiveAt=TIMESTAMP)
+    event['oneOf'] = [
+        {'properties': {'action': {'enum': [action]}, 'rule': {'type': 'object'} if action == 'PREPARE' else null,
+                        'draftHash': {'type': 'string'} if action == 'APPROVE' else null}}
+        for action in ('PREPARE', 'APPROVE', 'STOP')]
+    return event
+
+
+def exchange_resources(*, csv_local_key=False, visibility=False, open_data=False):
     identity = dict(eventId=UUID, tenant=REF, sourceId=REF)
     lookup = closed(**identity, bodyHash=HASH)
     common = dict(**identity, bundleRef=REF)
@@ -239,6 +272,8 @@ def exchange_resources(*, csv_local_key=False, visibility=False):
             channels = {'decisions': decision}
             if producer == 'onboarding':
                 channels['withdrawals'] = closed(**withdrawal)
+                if open_data and recipient == 'udp':
+                    channels['open-data'] = open_data_event(common)
                 if visibility and recipient == 'udp':
                     iris = {'type': 'array', 'uniqueItems': True, 'items': {'type': 'string', 'minLength': 1}}
                     state = closed(columns=iris, links=iris)
@@ -261,7 +296,7 @@ def exchange_resources(*, csv_local_key=False, visibility=False):
                          UDP, producer, f'ouf.udp.lot.{producer}.{kind}', schema))
     for action, path, service, producer, scope, schema in controls:
         yield action, ('POST', INTERNAL + path, service, producer, scope), schema
-        query = closed(**common, bodyHash=HASH) if action == VISIBILITY else lookup
+        query = closed(**common, bodyHash=HASH) if action in (VISIBILITY, OPEN_DATA) else lookup
         yield action + '-lookup', ('POST', INTERNAL + path + '/lookup', service, producer, scope), query
     # Authorization and Onboarding have distinct authorities in the same service.
     for owner in ('onboarding', 'authorization'):
@@ -553,21 +588,24 @@ def managed_arguments(legacy):
 
 
 def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False,
-              exchange=False, turns=False, visibility=False):
+              exchange=False, turns=False, visibility=False, open_data=False, families=False):
     source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key,
                                    csv_reader_proofs=csv_reader_proofs, codelist=codelist, lot_state=lot_state,
-                                   exchange=exchange, turns=turns, visibility=visibility) for name in files)
+                                   exchange=exchange, turns=turns, families=families, open_data=open_data,
+                                   visibility=visibility or (open_data and name == 'source_api_json.lua'))
+                       for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
-def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False):
+def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False,
+                 families=False):
     files = ['delegation.lua']
     if v2:
         files.append('source_branch.lua')
     if name != 'admit_csv_lot.lua':
         files.append('source_api_json.lua')
     return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key, csv_reader_proofs=csv_reader_proofs,
-                     codelist=codelist, lot_state=lot_state)
+                     codelist=codelist, lot_state=lot_state, families=families)
 
 
 def workload_bindings(installation, v2, exchange):
@@ -693,7 +731,7 @@ def reader_response_guard(route):
 
 def row_model_resources(installation, resources, *, v2=False, exchange=False, csv_local_key=False,
                         csv_reader_proofs=False, csv_reader_create=False, csv_meaning_review=False,
-                        lot_state=False, large=False, visibility=False):
+                        lot_state=False, large=False, visibility=False, open_data=False):
     if csv_meaning_review and not v2:
         raise ValueError('--csv-meaning-review requires --include-row-model-v2')
     if (csv_reader_create and not csv_reader_proofs) or (csv_reader_proofs and not v2):
@@ -733,7 +771,13 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                 lots.add(action)
                 extra[action] = spec
                 schemas[action] = schema
-            for action, spec, schema in exchange_resources(csv_local_key=csv_local_key, visibility=visibility):
+            if open_data:
+                method, _, backend, caller, scope = extra['terms']
+                extra['families'] = (method, SEMANTIC + 'families', backend, caller, scope)
+                fields = schemas['terms']['properties']
+                schemas['families'] = closed(**fields, roots={**fields['terms'], 'maxItems': 32})
+            for action, spec, schema in exchange_resources(csv_local_key=csv_local_key, visibility=visibility,
+                                                          open_data=open_data):
                 extra[action] = spec
                 if schema is not None:
                     controls.add(action)
@@ -847,10 +891,11 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                 route['labels']['ouf-xsrf-cookie'] = '__Host-OUF-SEM-XSRF'
                 limit = 8192
             elif action in controls:
-                kind = action.rsplit('-', 1)[1]
-                response_limit = VISIBILITY_BYTES if action.removesuffix('-lookup') == VISIBILITY else 4096
+                kind = 'open-data' if action == OPEN_DATA else action.rsplit('-', 1)[1]
+                revision = action.removesuffix('-lookup') in (VISIBILITY, OPEN_DATA)
+                response_limit = VISIBILITY_BYTES if revision else 4096
                 route['labels'].update({'ouf-exchange': kind, 'ouf-owner-response-limit': str(response_limit)})
-                if action == VISIBILITY:
+                if action in (VISIBILITY, OPEN_DATA):
                     limit = VISIBILITY_BYTES
                 elif kind != 'install':
                     limit = 4096 if kind == 'lookup' else 65536
@@ -865,7 +910,9 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             if action in schemas:
                 plugins['request-validation'] = dispatch_validation(schemas[action], limit)
             functions = [lot_scope_guard()] if lot_route else []
-            if exchange and action in ('assess', 'attest'):
+            if action == 'families':
+                functions.append(source_guard('admit_row_model_service.lua', families=True))
+            elif exchange and action in ('assess', 'attest'):
                 functions.append(source_guard('admit_row_model_service.lua', codelist=True))
             elif csv_local_key and action in ('ingestion-mapping-compatibility', 'udp-mapping-compatibility',
                                               'udp-onboarding-install'):
@@ -908,7 +955,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                                       count=installation('gateway.rateLimits.rowModel.count'),
                                       time_window=installation('gateway.rateLimits.rowModel.timeWindowSeconds'))
         pre = plugins.setdefault('serverless-pre-function', {'phase': 'rewrite', 'functions': []})
-        pre['functions'].insert(0, source_guard('screen_row_model.lua', v2=v2))
+        pre['functions'].insert(0, source_guard('screen_row_model.lua', v2=v2, families=action == 'families'))
         if (csv_reader_proofs and action == 'discovery-assess') or (csv_reader_create and action == 'create'):
             pre['functions'].insert(0, lua_guard('reader_request.lua'))
         if csv_reader_proofs and action == 'discovery-assess':
@@ -922,7 +969,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
         if action in schemas:
             pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua',
                                               exchange=exchange, turns=large and route_id in CANDIDATES,
-                                              visibility=action == VISIBILITY))
+                                              visibility=action == VISIBILITY, open_data=action == OPEN_DATA))
         if csv_reader_proofs and action in ('pin', 'source'):
             reader_response_guard(route)
         yield {'kind': 'routes', 'id': route_id, 'body': route}

@@ -23,6 +23,7 @@ from tools.release_family_module_api import module_api_routes
 from tools.release_family_read_operations_mcp import materialize as read_operations
 from tools.release_family_mcp_recovery import recovery_resource
 from tools.release_family_public_mcp import public_mcp_resources
+from tools.release_family_open_data import public_route, DEFAULT_PREFIX, DEFAULT_STEM
 from tools.release_family_row_model import bind_row_model_file, bind_row_model_raw, lot_scope_guard, row_model_resources
 from tools.release_family_ths_pages import materialize as ths_pages
 from tools.materialize_managed_file_mcp import materialize as managed_file
@@ -96,11 +97,13 @@ def placeholder_type(name):
 
 def release_resources(*, include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
                       include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, publishedData=False,
-                      column_meaning=False, csv_meaning_review=False):
+                      column_meaning=False, csv_meaning_review=False, open_data=False):
     if type(csv_meaning_review) is not bool:
         raise ValueError('csv_meaning_review must be boolean')
     if csv_meaning_review and not include_row_model_v2:
         raise ValueError('--csv-meaning-review requires --include-row-model-v2')
+    if type(open_data) is not bool:
+        raise ValueError('open_data must be boolean')
     if type(publishedData) is not bool:
         raise ValueError('publishedData must be boolean')
     if analysis_batch_contract not in INSTALLATIONS:
@@ -142,11 +145,13 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     managed = managed_file(runtime, secret_ref, delegation, onboarding, use_route_labels=True)
     reviewed = onboarding_review(managed, runtime, delegation, onboarding, use_route_labels=True)
     for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2,
-                           release_template=True, publishedData=publishedData, csv_meaning_review=csv_meaning_review):
+                           release_template=True, publishedData=publishedData, csv_meaning_review=csv_meaning_review,
+                           open_data=open_data):
         resources.append(route_resource(route, 'ouf-onboarding', optional_labels='uris' in route))
     for route in onboarding_rest(bindings, runtime['x-ouf-installation'], secret_ref):
         resources.append(route_resource(route, 'ouf-onboarding'))
-    for route, service in owner_routes(runtime, secret_ref, routes, reviewed['routes'], publishedData=publishedData):
+    for route, service in owner_routes(runtime, secret_ref, routes, reviewed['routes'], publishedData=publishedData,
+                                       open_data=open_data):
         resources.append(route_resource(route, service))
     resources.extend(recovery_resources(installation))
     for route, service in module_api_routes(runtime, bindings, routes, reviewed['routes'], clients, secret_ref, installation):
@@ -384,7 +389,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
              include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False,
              csv_reader_proofs=False, csv_reader_drain=False, publishedData=False, codelist_v2=False,
              codelist_v3=False, column_meaning=False, csv_meaning_review=False, codelist_doubts=False,
-             lot_bulk=False, csv_max_rows=CSV_ROWS, csv_concurrency=DEFAULT_CONCURRENCY):
+             lot_bulk=False, csv_max_rows=CSV_ROWS, csv_concurrency=DEFAULT_CONCURRENCY,
+             open_data=False, open_data_prefix=DEFAULT_PREFIX, open_data_file_stem=DEFAULT_STEM):
     if type(csv_concurrency) is not int or not 1 <= csv_concurrency <= 2:
         raise ValueError('csv_concurrency must be 1 or 2')
     if type(csv_max_rows) is not int or not CSV_ROWS <= csv_max_rows <= MOST_CSV_ROWS:
@@ -427,7 +433,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                                   analysis_batch_contract=analysis_batch_contract,
                                   include_row_model=include_row_model, include_row_model_v2=include_row_model_v2,
                                   include_row_model_exchange=include_row_model_exchange, publishedData=publishedData,
-                                  column_meaning=column_meaning, csv_meaning_review=csv_meaning_review)
+                                  column_meaning=column_meaning, csv_meaning_review=csv_meaning_review,
+                                  open_data=open_data)
     if include_source_api or include_source_api_conversation or include_schema_change:
         fetch, = source_api_resources(installation)
         if include_row_model_exchange:
@@ -438,6 +445,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     if include_row_model or include_row_model_v2:
         resources.extend(list(row_model_resources(installation, resources, v2=include_row_model_v2,
                                                   exchange=include_row_model_exchange, visibility=publishedData,
+                                                  open_data=open_data,
                                                   csv_local_key=csv_local_key,
                                                   csv_meaning_review=csv_meaning_review,
                                                   csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
@@ -461,6 +469,9 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         resources.extend(list(codelist_doubt_resources(resources)))
     if include_row_model_v2:
         protect_source_binding(resources)
+    # Public requests discard all identity headers, including the reserved source binding.
+    if open_data:
+        resources.append(public_route(installation, open_data_prefix, open_data_file_stem))
     resources = ordered_resources(resources)
     verify_dispatch_arguments(resources, column_meaning=column_meaning,
                               csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
@@ -542,6 +553,9 @@ def main():
     readers.add_argument('--csv-reader-proofs', action='store_true', help='allow typed CSV create and assess')
     readers.add_argument('--csv-reader-drain', action='store_true', help='retain typed assess without new typed creates')
     parser.add_argument('--publishedData', action='store_true', help='include THS published data and HUMAN UDP read')
+    parser.add_argument('--open-data', action='store_true', help='publish anonymous GET/HEAD and enabled owner routes')
+    parser.add_argument('--open-data-prefix', default=DEFAULT_PREFIX)
+    parser.add_argument('--open-data-file-stem', default=DEFAULT_STEM)
     args = parser.parse_args()
     if (args.csv_reader_proofs or args.csv_reader_drain) and not args.include_row_model_v2:
         parser.error('CSV reader proofs require --include-row-model-v2')
@@ -586,6 +600,8 @@ def main():
              codelist_v2=args.codelist_v2, codelist_v3=args.codelist_v3,
              csv_reader_proofs=args.csv_reader_proofs, csv_reader_drain=args.csv_reader_drain,
              publishedData=args.publishedData, codelist_doubts=args.codelist_doubts, lot_bulk=args.lot_bulk,
+             open_data=args.open_data, open_data_prefix=args.open_data_prefix,
+             open_data_file_stem=args.open_data_file_stem,
              csv_max_rows=args.csv_max_rows, csv_concurrency=args.csv_concurrency)
 
 
