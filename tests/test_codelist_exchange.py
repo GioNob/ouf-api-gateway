@@ -21,13 +21,14 @@ CASES = json.loads((PACKAGE / 'vectors.json').read_bytes())
 
 
 # Integration changed the THS approval guard and the new attestation of a lot (D-166) after the v1 evidence was sealed.
+# Then the search receipt began to carry the rows in quarantine (D-202).
 # Compare the live build against the unmodified integration branch, and separately
 # reproduce both original fingerprints on the exact historical base.
 INTEGRATED = {
-    False: ('93258c4793ce14f652d4bf59ef1e638cee5a0bd349c396e0fb4bfe3a1dae13ae',
-            '80768379edc13f6bfe38dab0e3c09724f30805b75735655d6075e9d181d31052'),
-    True: ('d290010ea43559833b1b9b7694b1f2a9fe2c75295e39d4dded76124552645aba',
-           'c06151c1c8e0b5345057047440dd2d50dfce05d1dea012a4f6ca73eb036e2673'),
+    False: ('efd9aa306e99b0f54e9fe83b7075f22db07fcf7044726e20109dd064877d2cf8',
+            'b1f4dd2bfc058072eb4211f7b41f23de7ff0815cd559c40ce8e8d827509c80f5'),
+    True: ('ca5369b04b518d9e6854913d33d28e15fa7f023f7ca7dd2dda371b1dba641561',
+           '5d843558bebb3e8e7f6cbc21c811d1be48062722289016ad9f190ed92816e712'),
 }
 
 
