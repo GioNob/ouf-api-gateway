@@ -17,6 +17,9 @@ PACKAGE_V2 = PACKAGE.with_name('ouf.codelist-exchange.v2')
 MANIFEST_V2 = '8747645d8d3826927cb0b4d9d4c16bdc95e9ed72268ba4aa51d09bb8e351cea2'
 PACKAGE_V3 = PACKAGE.with_name('ouf.codelist-exchange.v3')
 MANIFEST_V3 = '608bd97fcffbdccb7f63725e79d9675bcf2d3082ea6e0cd58f46b231e329a681'
+# Counts and questions about the rows of a file, as Onboarding publishes them. Unchanged copy.
+ROW_OUTCOME = PACKAGE.with_name('ouf.csv-row-outcome.v1') / 'ouf.csv-row-outcome.v1.schema.json'
+ROW_OUTCOME_SHA256 = '354e7b73db9fe2d73c945cb44f8468b86373b57096ab532ea1d519175c368d88'
 ROLES = dict(M='mcp', S='semantic', O='onboarding', I='ingestion', U='udp')
 SERVICES = dict(S='ouf-semantic-registry', O='ouf-onboarding', I='ouf-ingestion-runtime',
                 U='ouf-udp-object-resolution', SOURCE=ADAPTER)
@@ -63,6 +66,25 @@ def definitions(schema, names, local_key, *, apisix=False, namespace=''):
             value = schema[name]
         result[name] = project(value)
     return result
+
+
+def row_outcome():
+    """The closed schema without references, so that its pointers never meet those of the exchange packages."""
+    raw = ROW_OUTCOME.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != ROW_OUTCOME_SHA256:
+        raise ValueError('unrecognized row outcome schema')
+    schema = json.loads(raw)
+
+    def inline(value):
+        if isinstance(value, list):
+            return [inline(v) for v in value]
+        if not isinstance(value, dict):
+            return value
+        if '$ref' in value:
+            return inline(schema['$defs'][value['$ref'].removeprefix('#/$defs/')])
+        return {k: inline(v) for k, v in value.items()}
+
+    return inline({k: v for k, v in schema.items() if k in ('type', 'additionalProperties', 'required', 'properties')})
 
 
 def literal(value):
@@ -319,6 +341,8 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
         if dual:
             source = source.replace('__SELECT_PROFILE__', 'local graphs = defs')
             source = source.replace('__VERIFY_V2__', lua_source('codelist_verify_v2.lua', triple=triple))
+        if triple:
+            source = source.replace('__ROW_OUTCOME__', literal(row_outcome()))
         return source
 
     for (method, path), variants in grouped.items():

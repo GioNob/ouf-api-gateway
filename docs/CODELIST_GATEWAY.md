@@ -41,6 +41,35 @@ bundle resta identico. In CI la scheda si accende con
 `OUF_GATEWAY_CSV_MEANING_REVIEW=true`, le prove dei lettori con
 `OUF_GATEWAY_CSV_READER_PROOFS=true`: vale solo il valore esatto `true`.
 
+### Il motivo di un rifiuto
+
+Con v3 ogni rifiuto di Onboarding verso MCP attraversa lo scambio in una forma
+sola, qualunque sia il codice. Vale per proposta, lettura, piano, apertura e pin.
+Senza il motivo il chiamante scambia la proposta sbagliata per un guasto e aspetta.
+Il Gateway non inoltra il corpo ricevuto. Lo ricostruisce con questi membri.
+
+| Membro | Passa se |
+|---|---|
+| `code` | Da 3 a 80 caratteri, maiuscole, cifre e `_`. Senza codice il corpo resta vuoto |
+| `next` | Contratto `ouf.next-step.v1`, azione `BLOCKED`, `reasonCode` uguale a `code`, attore `AGENT`, `HUMAN` o `OPERATOR`, nessuna alternativa, `userMessage` da 1 a 4096 caratteri. I caratteri di controllo diventano spazi |
+| `reviewUrl` | È la pagina THS della stessa pratica della richiesta: `https://<gateway.publicApiHost>[:porta]/trusted-human/onboarding/?practice=<practiceRef>` |
+| `rowOutcome` | Rispetta `contracts/ouf.csv-row-outcome.v1`, copia invariata del contratto di Onboarding |
+
+Un membro fuori forma resta fuori e gli altri passano. Se il risultato supera
+`MaxResultBytes` cade prima `rowOutcome`, poi tutto tranne il codice. Il corpo
+ricevuto può occupare fino al maggiore fra 64 KiB e `MaxResultBytes`.
+La risposta è `application/json`. Lo stato è quello di Onboarding se il
+contratto lo elenca fra i permanenti, altrimenti 409 come prima.
+
+`CODELIST_ABSTAIN` conserva la sua forma completa, con i riepiloghi. Senza
+riepiloghi validi resta 422 senza corpo. Gli stati 401, 403, 404, 408, 425, 429
+e 5xx sono attese e restano senza corpo. Se la THS sta su un host diverso da
+`gateway.publicApiHost` il collegamento cade e il motivo passa.
+I pacchetti fissati e i bundle senza v3 non cambiano.
+
+Lo stato della pratica, con il suo `rowOutcome`, passa dalla rotta
+`managed.file/review-read`, che non modifica la risposta.
+
 ### Verifica e ritorno al rilascio precedente
 
 1. Salvare bundle, manifesto, `SHA256SUMS`, opzioni e profilo del sito approvati.

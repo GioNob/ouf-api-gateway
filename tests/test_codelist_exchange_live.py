@@ -33,12 +33,14 @@ from tests import test_execute_delegation as lua
 from tests import test_row_model_gateway as gw
 from tests.test_codelist_exchange import CASES, ROLES, ROUTES, digest, select, service_claims, wire
 from tests.test_codelist_dual import CASES as V2
-from tests.test_codelist_triple import CASES as V3, triple
+from tests.test_codelist_triple import CASES as V3, REFUSALS, ROWS, crossing, triple
+from tests.test_onboarding_review import request as review_request
 from tools.release_family_source_api import upstream_tls_configuration
 
 IMAGE = 'apache/apisix:3.18.0-debian'
 SERVICE = 'service.exchange.invalid'
 CONF = '/usr/local/apisix/conf/'
+STATE = 'mcp-managed-file-review-read'
 pytestmark = pytest.mark.skipif(os.environ.get('OUF_APISIX_LIVE_TEST') != '1', reason='requires Docker APISIX image')
 
 
@@ -147,6 +149,11 @@ class Issuer(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def do_POST(self):
+        """The plain recipient of the state of a practice."""
+        self.rfile.read(int(self.headers['Content-Length']))
+        self.do_GET()
+
     def log_message(self, *_):
         pass
 
@@ -189,6 +196,9 @@ class Bench:
             route['upstream']['nodes'] = [dict(host=SERVICE, port=self.service.server_port, weight=1)]
             if 'limit-count' in route['plugins']:
                 route['plugins']['limit-count']['count'] = 1000
+        state = self.routes[STATE] = deepcopy(routes[STATE])
+        state['upstream']['nodes'] = [dict(host='issuer.exchange.invalid', port=self.issuer.server_port, weight=1)]
+        for route in self.routes.values():
             if 'openid-connect' in route['plugins']:
                 oidc = route['plugins']['openid-connect']
                 oidc['discovery'] = base + '/discovery'
@@ -277,9 +287,40 @@ class Bench:
         mac = hmac.new(lua.KEY.encode(), ('ouf-mcp-delegation-v1.' + proof).encode(), hashlib.sha256)
         return proof + '.' + encode(mac.digest())
 
-    def exchange(self, name, *, body=None, answer=None, bearer=True, certificate=True, cases=CASES):
+    def state(self, answer):
+        """Read the state of a practice like MCP, on the ordinary route."""
+        route, body = self.routes[STATE], review_request('review-read')
+        self.issuer.documents[route['plugins']['proxy-rewrite']['uri']] = answer
+        now, scope = int(time.time()), body['CapabilityID']
+        claims = dict(iss=self.issuer_url, aud=self.audience, iat=now, exp=now + 120, sub='service-mcp', scope=scope,
+                      azp=route['labels']['ouf-mcp-workload'], ouf_actor_type='SERVICE', tenant_id='tenant-a')
+        q = dict(method='POST', scope=scope)
+        identity = body['Identity']
+        identity.update(PrincipalID='operator', TenantID='tenant-a', ActorType='HUMAN', ServicePrincipalID='mcp',
+                        AuthenticationContextRef='session')
+        headers = {'Host': 'exchange.invalid', 'Content-Type': 'application/json',
+                   'Authorization': 'Bearer ' + jwt.encode(claims, self.signer, 'RS256', {'kid': 'fixture'}),
+                   'X-OUF-Delegation': self.delegation(q, claims, now), 'X-Correlation-ID': body['CorrelationID'],
+                   'Idempotency-Key': body['IdempotencyKey'], 'X-Tool-Attempt-ID': body['AttemptID']}
+        return self.send('POST', route['uri'], wire(body), headers, 'mcp')
+
+    def send(self, method, path, raw, headers, role=None):
+        context = ssl.create_default_context(cafile=self.ca.path)
+        context.verify_flags |= ssl.VERIFY_X509_STRICT  # The default since Python 3.13.
+        if role:
+            context.load_cert_chain(*self.roles[role])
+        with socket.create_connection(self.address, 10) as plain:
+            with context.wrap_socket(plain, server_hostname='exchange.invalid') as secure:
+                connection = HTTPSConnection('exchange.invalid')
+                connection.sock = secure
+                secure.settimeout(40)
+                connection.request(method, path, raw or None, headers)
+                reply = connection.getresponse()
+                return reply.status, reply.read()
+
+    def exchange(self, name, *, body=None, answer=None, bearer=True, certificate=True, cases=CASES, response=None):
         """Send the vector's request like its real client. Return the reply and what the service received."""
-        q, s = cases[name]['request'], cases[name]['response']
+        q, s = cases[name]['request'], response or cases[name]['response']
         role = ROLES[ROUTES[name]['from']]
         body = q['body'] if body is None else body
         raw = wire(body) if body is not None else b''
@@ -296,20 +337,10 @@ class Bench:
                 headers['X-OUF-Delegation'] = self.delegation(q, claims, now)
         payload = s['body'] if answer is None else answer
         self.service.answer = s['status'], s['headers'], wire(payload) if payload is not None else b''
-        context = ssl.create_default_context(cafile=self.ca.path)
-        context.verify_flags |= ssl.VERIFY_X509_STRICT  # The default since Python 3.13.
-        if certificate:
-            context.load_cert_chain(*self.roles[role])
         before = len(self.service.calls)
-        with socket.create_connection(self.address, 10) as plain:
-            with context.wrap_socket(plain, server_hostname='exchange.invalid') as secure:
-                connection = HTTPSConnection('exchange.invalid')
-                connection.sock = secure
-                secure.settimeout(40)
-                path = q['path'] + ('?' + urlencode(q['query']) if 'query' in q else '')
-                connection.request(q['method'], path, raw or None, headers)
-                reply = connection.getresponse()
-                return reply.status, reply.read(), self.service.calls[before:]
+        path = q['path'] + ('?' + urlencode(q['query']) if 'query' in q else '')
+        reply = self.send(q['method'], path, raw, headers, role if certificate else None)
+        return *reply, self.service.calls[before:]
 
 
 @pytest.fixture(scope='module')
@@ -397,3 +428,15 @@ def test_missing_client_certificate_waits(bench):
         for name in ('VERIFY', 'PIN_CSV', 'READY_VERIFY'):
             assert bench.exchange(name) == (503, b'', []), name
     assert bench.service.accepted == before
+
+
+def test_refusals_and_state_of_a_practice(bench):
+    bench.service.context = bench.good
+    with bench.apisix() as logs:
+        for name, refusal in REFUSALS.items():
+            status, body, calls = bench.exchange('PROPOSE', cases=V3, response=refusal)
+            assert (status, body and json.loads(body), len(calls)) == (*crossing(refusal), 1), name
+        for name, rows in ROWS.items():
+            state = dict(state='IN_REVIEW', rowCount=rows['rows'], heldRows=rows['held'], rowOutcome=rows)
+            assert bench.state(state) == (200, json.dumps(state).encode()), name
+        assert 'failed to call' not in logs() and 'runtime error' not in logs()

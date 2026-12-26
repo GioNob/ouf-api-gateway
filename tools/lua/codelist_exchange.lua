@@ -617,16 +617,17 @@ local function received(limit)
     local parts, held = {}, 0
     while held <= limit do
         local part, failure = response.body_reader(limit+1-held)
-        if failure then return end
+        if failure then return nil,failure end
         if not part or #part == 0 then return table.concat(parts) end
         held = held+#part
         parts[#parts+1] = part
     end
 end
 -- The person's agent must read why it was refused, or it waits for nothing. One form for every refusal of the owner:
--- a code, one blocked step and the link to the card of this same practice. All of it is rebuilt here. A member out
--- of form stays behind and leaves the code alone. Without a code nothing crosses, as with an abstention that does
--- not hold its own form.
+-- a code, one blocked step, the link to the card of this same practice and the counts of its rows. All of it is
+-- rebuilt here. A member out of form stays behind and leaves the rest. Without a code nothing crosses. An abstention
+-- has its own form, checked below.
+local row_outcome = json.decode(__ROW_OUTCOME__)
 local function refusal(body)
     local b = body and document(body)
     local code, step = b and b.code, b and b.next
@@ -651,13 +652,25 @@ local function refusal(body)
             out.reviewUrl = link
         end
     end
+    if b.rowOutcome and matches(row_outcome,b.rowOutcome) then out.rowOutcome = b.rowOutcome end
+    -- Under a small budget the counts give way first, then all but the code.
     local answer = canonical(out)
+    if #answer > room then answer = canonical(out,'rowOutcome') end
     return #answer <= room and answer or canonical({code=code})
 end
-if role == 'mcp' and status >= 400 and not abstain and response.body_reader and not h['Content-Encoding']
+if role == 'mcp' and status >= 400 and response.body_reader and not h['Content-Encoding']
     and includes({'application/json','application/problem+json'},h['Content-Type']) then
-    local answer = refusal(received(65536))
+    local body, failure = received(math.max(room,65536))
+    local answer = refusal(body)
     if answer then return reply(includes(policy.permanent,status) and status or 409,answer) end
+    if abstain then
+        if not body then return reply(failure and 504 or 413) end
+        response.body_reader = function()
+            local whole = body
+            body = nil
+            return whole
+        end
+    end
 end
 -- Without its reason a wrong proposal looks like a fault between services, and the caller waits for nothing.
 -- Only the code of a verification crosses, rebuilt here. Any other text from the owner stays behind.
@@ -773,10 +786,6 @@ local ok, valid = pcall(function()
 end)
 -- BEGIN CODELIST_V2
 if not ok or not valid then
--- BEGIN CODELIST_V3
-    local answer = abstain and refusal(body)
-    if answer then return reply(status,answer) end
--- END CODELIST_V3
     if oversized then return reply(413) end
     return reply(matched and not invalid_summary and invalid_status or malformed_status)
 end

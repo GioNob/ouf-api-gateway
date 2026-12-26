@@ -237,6 +237,66 @@ def test_a_small_budget_keeps_the_code(triple):
     assert answer == (400, b'{"code":"KEY_INCOMPLETE"}')
 
 
+ROWS = json.loads((PACKAGE.with_name('ouf.csv-row-outcome.v1') / 'examples.json').read_bytes())
+
+
+# Written by the real controller of Onboarding, one for each way it refuses a proposal.
+REFUSALS = json.loads((Path(__file__).parent / 'fixtures/onboarding-refusals.json').read_bytes())
+
+
+def crossing(refusal):
+    """What reaches the agent: a wait has no body, a refusal keeps only the members of the closed form."""
+    status, body = refusal['status'], refusal['body']
+    if status in (401, 403, 404) or status >= 500 or body['code'] == 'CODELIST_ABSTAIN':
+        return status, b''
+    return status, {k: v for k, v in body.items() if k in ('code', 'next', 'reviewUrl', 'rowOutcome')}
+
+
+@pytest.mark.parametrize('cause', REFUSALS)
+def test_what_onboarding_really_answers(triple, cause):
+    refusal = REFUSALS[cause]
+    status, body = old.invoke(triple, 'PROPOSE', cases=CASES, response=refusal)[:2]
+    assert (status, body and json.loads(body)) == crossing(refusal)
+
+
+def with_rows(rows, code='KEY_UNIQUENESS_OR_MINIMALITY'):
+    return blocked(code, rowOutcome=rows)
+
+
+@pytest.mark.parametrize('example', ROWS)
+def test_the_counts_of_the_rows_cross_whole(triple, example):
+    for name in ('PROPOSE', 'PROPOSE_MIXED'):
+        for code in ('KEY_UNIQUENESS_OR_MINIMALITY', 'KEY_INCOMPLETE', 'CSV_ALL_ROWS_QUARANTINED'):
+            body = with_rows(ROWS[example], code)
+            assert refused(triple, name, body) == (422, body)
+
+
+@pytest.mark.parametrize('path,value', [
+    (('contract',), 'ouf.csv-row-outcome.v2'), (('rows',), -1), (('rows',), '5'), (('rows',), 2147483648),
+    (('cells',), ['private']), (('questionCount',), None), (('reasons', 0, 'code'), 'OTHER'),
+    (('reasons', 0, 'row'), 7), (('questions', 0, 'text'), 'private'), (('questions', 0, 'key'), []),
+    (('questions', 0, 'answeredIn'), 'MAIL'), (('questions', 0, 'yes', 'effect'), 'DELETE'),
+    (('questions',), {}), (('questions',), 'nine')])
+def test_counts_out_of_contract_stay_behind(triple, path, value):
+    rows = deepcopy(ROWS['otherKey'])
+    target = rows
+    for step in path[:-1]:
+        target = target[step]
+    target[path[-1]] = rows['questions'] * 9 if value == 'nine' else value
+    assert refused(triple, 'PROPOSE', with_rows(rows)) == (422, blocked('KEY_UNIQUENESS_OR_MINIMALITY'))
+
+
+def test_the_counts_give_way_before_the_reason(triple):
+    request = deepcopy(CASES['PROPOSE']['request'])
+    body = with_rows(ROWS['otherKey'])
+    reason = blocked('KEY_UNIQUENESS_OR_MINIMALITY')
+    for budget, seen in ((4096, body), (500, reason), (60, {'code': 'KEY_UNIQUENESS_OR_MINIMALITY'})):
+        request['body']['MaxResultBytes'] = budget
+        status, answer = old.invoke(triple, 'PROPOSE', cases=CASES, request=request, response=dict(
+            status=422, headers={'Content-Type': 'application/json'}, body=body))[:2]
+        assert (status, json.loads(answer)) == (422, seen)
+
+
 def test_other_services_still_say_only_the_code_of_a_verification(triple):
     for name in ('CATALOG', 'FIRST_LOT', 'PIN_CSV', 'CHECK_I'):
         assert refused(triple, name, blocked('GROUP_MISSING')) == (422, b'')

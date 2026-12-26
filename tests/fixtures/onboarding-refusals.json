@@ -1,0 +1,401 @@
+{
+ "chiave": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "KEY_UNIQUENESS_OR_MINIMALITY",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "KEY_UNIQUENESS_OR_MINIMALITY",
+    "userMessage": "Con la chiave «quartiere» entrano 1 righe su 5. Con «codice» ne entrerebbero 5. Chiedi alla persona quale delle due è assegnata a ogni riga dalla fonte. Se la chiave è giusta, presenta di nuovo la stessa proposta: le altre righe restano in quarantena.",
+    "actor": "AGENT",
+    "alternatives": []
+   },
+   "rowOutcome": {
+    "contract": "ouf.csv-row-outcome.v1",
+    "rows": 5,
+    "entered": 1,
+    "held": 4,
+    "identicalCopies": 0,
+    "notRecords": 0,
+    "excluded": 0,
+    "reasons": [
+     {
+      "code": "KEY_REPEATED",
+      "count": 4
+     }
+    ],
+    "questionCount": 1,
+    "questions": [
+     {
+      "code": "KEY_UNIQUENESS_OR_MINIMALITY",
+      "answeredIn": "CHAT",
+      "key": [
+       "quartiere"
+      ],
+      "alternative": "codice",
+      "rows": 4,
+      "groups": 2,
+      "confirmed": null,
+      "yes": {
+       "effect": "SAME_PROPOSAL",
+       "entered": 1
+      },
+      "no": {
+       "effect": "ALTERNATIVE_KEY",
+       "entered": 5
+      }
+     }
+    ]
+   }
+  }
+ },
+ "collegato": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "KEY_INCOMPLETE",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "KEY_INCOMPLETE",
+    "userMessage": "In 2 righe manca il codice di un elemento collegato. Se quell’elemento può mancare davvero, rendi facoltativa la sua chiave: così entrano anche quelle righe. Se è obbligatorio, presenta di nuovo la stessa proposta: restano in quarantena.",
+    "actor": "AGENT",
+    "alternatives": []
+   },
+   "rowOutcome": {
+    "contract": "ouf.csv-row-outcome.v1",
+    "rows": 4,
+    "entered": 2,
+    "held": 2,
+    "identicalCopies": 0,
+    "notRecords": 0,
+    "excluded": 0,
+    "reasons": [
+     {
+      "code": "NODE_KEY_MISSING",
+      "count": 2
+     }
+    ],
+    "questionCount": 1,
+    "questions": [
+     {
+      "code": "KEY_INCOMPLETE",
+      "answeredIn": "CHAT",
+      "key": [
+       "via"
+      ],
+      "alternative": null,
+      "rows": 2,
+      "groups": 0,
+      "confirmed": null,
+      "yes": {
+       "effect": "OPTIONAL_KEY",
+       "entered": 4
+      },
+      "no": {
+       "effect": "SAME_PROPOSAL",
+       "entered": 2
+      }
+     }
+    ]
+   }
+  }
+ },
+ "nessuna-riga": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "reviewUrl": "https://127.0.0.1/trusted-human/onboarding/?practice=10000000-0000-4000-8000-000000000001",
+   "rowOutcome": {
+    "contract": "ouf.csv-row-outcome.v1",
+    "rows": 4,
+    "entered": 0,
+    "held": 4,
+    "identicalCopies": 0,
+    "notRecords": 0,
+    "excluded": 0,
+    "reasons": [
+     {
+      "code": "KEY_REPEATED",
+      "count": 4
+     }
+    ],
+    "questionCount": 1,
+    "questions": [
+     {
+      "code": "IDENTICAL_ROWS",
+      "answeredIn": "PAGE",
+      "key": [
+       "codice"
+      ],
+      "alternative": null,
+      "rows": 4,
+      "groups": 2,
+      "confirmed": false,
+      "yes": {
+       "effect": "ONE_ROW_PER_GROUP",
+       "entered": 2
+      },
+      "no": {
+       "effect": "ALL_HELD",
+       "entered": 0
+      }
+     }
+    ]
+   },
+   "code": "CSV_ALL_ROWS_QUARANTINED",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "CSV_ALL_ROWS_QUARANTINED",
+    "userMessage": "Nessuna riga di questo file può entrare così com'è. La pagina mostra le righe e il motivo di ciascuna. C'è anche una domanda: con la risposta una parte può entrare.",
+    "actor": "HUMAN",
+    "alternatives": []
+   }
+  }
+ },
+ "chiave-da-correggere": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "KEY_UNIQUENESS_OR_MINIMALITY",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "KEY_UNIQUENESS_OR_MINIMALITY",
+    "userMessage": "Occorre rivedere come si raggruppano e si distinguono le righe. Il file e le tue scelte sono conservati. L’agente deve correggere la proposta e presentarla di nuovo.",
+    "actor": "AGENT",
+    "alternatives": []
+   }
+  }
+ },
+ "significati": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "LEAF_COVERAGE",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "LEAF_COVERAGE",
+    "userMessage": "Occorre rivedere il significato o la trasformazione di alcune colonne. Il file e le tue scelte sono conservati. L’agente deve correggere la proposta e presentarla di nuovo.",
+    "actor": "AGENT",
+    "alternatives": []
+   }
+  }
+ },
+ "prova-superata": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "SEM_ASSESS_BINDING_STALE",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "SEM_ASSESS_BINDING_STALE",
+    "userMessage": "La prova che lega i significati alle colonne è superata. Ripeti la verifica delle colonne con semantic.discovery.assess sul pin corrente, poi presenta la stessa proposta in una nuova revisione. Non attendere e non cambiare le scelte della persona.",
+    "actor": "AGENT",
+    "alternatives": []
+   }
+  }
+ },
+ "vocabolario-senza-riepilogo": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "CODELIST_ABSTAIN",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "CODELIST_ABSTAIN",
+    "userMessage": "Occorre rivedere il significato o la trasformazione di alcune colonne. Il file e le tue scelte sono conservati. L’agente deve correggere la proposta e presentarla di nuovo.",
+    "actor": "AGENT",
+    "alternatives": []
+   }
+  }
+ },
+ "argomenti": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "ROW_ARGUMENTS",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "ROW_ARGUMENTS",
+    "userMessage": "Controlla lo stato prima di proseguire.",
+    "actor": "OPERATOR",
+    "alternatives": []
+   }
+  }
+ },
+ "testo-libero": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "ROW_INVALID",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "ROW_INVALID",
+    "userMessage": "Controlla lo stato prima di proseguire.",
+    "actor": "OPERATOR",
+    "alternatives": []
+   }
+  }
+ },
+ "prove-lettori": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "CSV_READER_LIMIT",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "CSV_READER_LIMIT",
+    "userMessage": "Verifica la versione delle prove, la copertura e la lettura scelta prima di ripresentare il piano.",
+    "actor": "AGENT",
+    "alternatives": []
+   }
+  }
+ },
+ "rifare-verifica": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "CODELIST_REVERIFY_REQUIRED",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "CODELIST_REVERIFY_REQUIRED",
+    "userMessage": "Rivedi la proposta e richiedi una nuova verifica sui dati disponibili.",
+    "actor": "AGENT",
+    "alternatives": []
+   }
+  }
+ },
+ "vocabolario-non-verificato": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "CSV_VOCABULARY_UNVERIFIED",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "CSV_VOCABULARY_UNVERIFIED",
+    "userMessage": "Il vocabolario non è ancora verificato. Mantieni il valore originale della colonna.",
+    "actor": "AGENT",
+    "alternatives": []
+   }
+  }
+ },
+ "conflitto": {
+  "status": 409,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "CSV_CONFLICT",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "CSV_CONFLICT",
+    "userMessage": "Controlla lo stato prima di proseguire.",
+    "actor": "OPERATOR",
+    "alternatives": []
+   }
+  }
+ },
+ "troppo-grande": {
+  "status": 413,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "ROW_SIZE",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "ROW_SIZE",
+    "userMessage": "Controlla lo stato prima di proseguire.",
+    "actor": "OPERATOR",
+    "alternatives": []
+   }
+  }
+ },
+ "servizio-assente": {
+  "status": 503,
+  "headers": {
+   "Content-Type": "application/json",
+   "Retry-After": "15"
+  },
+  "body": {
+   "retryable": true,
+   "retryAfter": 15,
+   "code": "CSV_SERVICE_WAIT",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "POLL",
+    "reasonCode": "CSV_SERVICE_WAIT",
+    "userMessage": "In attesa di un servizio. La proposta è conservata e riprende da sola."
+   }
+  }
+ },
+ "negato": {
+  "status": 403,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "ROW_DENIED",
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "reasonCode": "ROW_DENIED",
+    "userMessage": "Controlla lo stato prima di proseguire.",
+    "actor": "OPERATOR",
+    "alternatives": []
+   }
+  }
+ },
+ "database": {
+  "status": 503,
+  "headers": {
+   "Content-Type": "application/problem+json"
+  },
+  "body": {
+   "title": "ONB_PERSISTENCE_FAILURE",
+   "status": 503,
+   "detail": "The onboarding persistence operation failed",
+   "instance": "/api/internal/v2/onboarding/row-model/propose",
+   "code": "ONB_PERSISTENCE_FAILURE",
+   "correlationId": "3eeac1d5-f01b-4587-86f2-3c5a442bbe7e"
+  }
+ }
+}
