@@ -38,7 +38,7 @@ With v2 private exchange, three additional POSTs bring the complete [matrix](../
 
 ## Qualification and handoff
 
-The canonical SHA-256 values for deployment are `53704edf5e6cbcfb128292c97d190319b1eadd2c8e6f1235bc69a3bc7f0eb44a` for the exchange matrix and `45869aeb15c8f0a10316111693a0c29bc137b66d836653664f00ef9f2c9ecde3` for [open-data.json](../tests/fixtures/open-data.json). The latter is also pinned by file bytes.
+The canonical SHA-256 values for deployment are `48460bbf05efaa2f89b14a0f5e748b798601f51b0a5288d2c09c9e5dc99ffc65` for the exchange matrix and `45869aeb15c8f0a10316111693a0c29bc137b66d836653664f00ef9f2c9ecde3` for [open-data.json](../tests/fixtures/open-data.json). The latter is also pinned by file bytes.
 
 Run the following in the coordinator environment. The last gate needs a dedicated Linux Docker host with loopback host networking, the APISIX 3.18 image and free local ports. Its owner and signed token are synthetic.
 
