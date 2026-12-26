@@ -865,7 +865,7 @@ def test_real_apisix_oidc_delegation_and_execute():
                     csv_calls.append((body, self.headers.get('X-OUF-UDP-Search-Receipt')))
                     if selector['sourceId'] != 'prisma-liste':
                         return self.reply(b'', 404)
-                    return self.reply(dict(publicationRef=selector['publicationRef'], count=2, state='VISIBLE',
+                    return self.reply(dict(publicationRef=selector['publicationRef'], count=2, heldRows=0, state='VISIBLE',
                                            lotId='81d46c54-3483-5302-8db4-eb0a2c2e0346', sequenceNo=1,
                                            visibleHash='sha256:' + 'b'*64))
                 self.reply({'receipt':self.headers.get('X-OUF-UDP-Search-Receipt'),'body':body.decode(),'authorization':self.headers.get('Authorization'),'delegation':self.headers.get('X-OUF-Delegation')})
@@ -1733,7 +1733,7 @@ def test_real_apisix_oidc_delegation_and_execute():
                             assert not answer
                         else:
                             assert set(json.loads(answer)) == {'publicationRef', 'lotId', 'sequenceNo',
-                                                               'visibleHash', 'count', 'state'}
+                                                               'visibleHash', 'count', 'heldRows', 'state'}
             for bad_args in ({'type':'*'},{'type':'ouf:Asset','pageSize':101},{'type':'ouf:Asset','sql':'select *'}):
                 code,raw=post(search_path,search_request(bad_args),token('SERVICE'),search_proof)
                 assert code in (400,403),(code,raw)
