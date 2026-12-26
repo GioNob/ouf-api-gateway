@@ -9,7 +9,7 @@ import pytest
 from jsonschema import Draft7Validator, FormatChecker
 
 from tests import test_row_model_gateway as gw, test_row_model_v2_gateway as v2
-from tests.release_bundle_fixture import before_request_alignment, canonical_json
+from tests.release_bundle_fixture import before_request_alignment, canonical_json, historical_ths_bundle
 from tests.test_dispatch_schema_contract import wave2_dispatch_cases
 from tests.test_execute_delegation import Denied, Engine, KEY, envelope, human, proof, workload
 from tools.analysis_batch_mandate import DISCOVERY_BINDING_HEADER
@@ -1066,7 +1066,7 @@ def typed_routes(tmp_path_factory):
     args = ('1' * 40, '.github/workflows/ci.yml', '11')
     gw.generate(directory, *args, include_analysis_batch_start=True, include_row_model=True,
                 include_row_model_v2=True, csv_reader_proofs=True)
-    manifest = json.loads((directory / 'manifest.json').read_bytes())
+    manifest = json.loads(historical_ths_bundle(directory)['manifest.json'])
     frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
     for key in ('resourcesSha256', 'retiredSha256', 'bundleSha256'):
         assert manifest[key] == frozen['bundles']['enabled'][key]
@@ -1076,7 +1076,7 @@ def typed_routes(tmp_path_factory):
 def test_reader_disabled_bytes(tmp_path):
     gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
                 include_row_model=True, include_row_model_v2=True, csv_reader_proofs=False)
-    raw = (tmp_path / 'bundle.json').read_bytes()
+    raw = historical_ths_bundle(tmp_path)['bundle.json']
     # CSV baseline from 93f9f1e, before the D-187 opt-in, plus the held rows in the search receipt (D-202).
     assert digest(raw) == 'b1f4dd2bfc058072eb4211f7b41f23de7ff0815cd559c40ce8e8d827509c80f5'
 
@@ -1307,7 +1307,7 @@ def test_reader_drain(tmp_path, typed_routes):
     gw.generate(tmp_path, *base, include_analysis_batch_start=True, include_row_model=True,
                 include_row_model_v2=True, csv_reader_drain=True)
     frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
-    assert digest((tmp_path / 'bundle.json').read_bytes()) == frozen['bundles']['drain']['bundleSha256']
+    assert digest(historical_ths_bundle(tmp_path)['bundle.json']) == frozen['bundles']['drain']['bundleSha256']
     drain = gw.resolve_routes(tmp_path, base, v2=True, exchange=False)
     assert {key for key in drain if drain[key] != typed_routes[key]} == {'row-model-create'}
     _, cap, args, _ = PRIVATE_CSV_CASES[0]

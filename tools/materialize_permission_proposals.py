@@ -30,6 +30,10 @@ def materialize(runtime,oidc_secret_ref,delegation_key_env,owner_key_env):
     # Human surface uses the owner's OIDC session and CSRF, never MCP receipts.
     for suffix,uris,methods in [('page',['/trusted-human/authorization/','/trusted-human/authorization/permissions.js','/trusted-human/authorization/permissions.css'],['GET']),('api',['/trusted-human/authorization/api/proposals/*'],['GET','POST']),('login',['/oauth2/authorization/ouf-ths','/login/oauth2/code/ouf-ths'],['GET'])]:
         result['routes'].append({'id':'authorization-ths-'+suffix,'uris':uris,'methods':methods,'plugins':{'client-control':{'max_body_size':65536},'serverless-pre-function':{'phase':'rewrite','functions':["return function() local h=ngx.req.get_headers(0); for k,_ in pairs(h) do if k:lower():sub(1,6)=='x-ouf-' or k:lower()=='authorization' then ngx.req.clear_header(k) end end end"]}},'upstream':{'type':'roundrobin','nodes':{'ouf-onboarding:8080':1},'retries':0,'timeout':{'connect':3,'send':3,'read':10}}})
+        if suffix == 'api':
+            result['routes'][-1]['plugins']['serverless-pre-function']['functions'].append("""return function()
+    if ngx.var.request_method == 'GET' and ngx.var.request_uri:find('?', 1, true) then return ngx.exit(400) end
+end""")
     result['authorizationOwnerKeyEnv']=owner_key_env
     return result
 if __name__=='__main__':

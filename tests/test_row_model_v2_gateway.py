@@ -10,6 +10,7 @@ import pytest
 
 from tests import test_execute_delegation as lua
 from tests import test_row_model_gateway as gw
+from tests.release_bundle_fixture import historical_ths_bundle
 from tests.test_onboarding_review import request as review_request
 from tools.mcp_dispatch_contract import MANIFEST
 
@@ -882,5 +883,5 @@ def test_reader_vectors():
 def test_reader_disabled_bundle(tmp_path):
     gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
                 include_row_model=True, include_row_model_v2=True)
-    assert sha256((tmp_path / 'bundle.json').read_bytes()).hexdigest() == (
+    assert sha256(historical_ths_bundle(tmp_path)['bundle.json']).hexdigest() == (
         'b1f4dd2bfc058072eb4211f7b41f23de7ff0815cd559c40ce8e8d827509c80f5')

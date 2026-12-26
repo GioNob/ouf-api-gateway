@@ -11,6 +11,7 @@ from tests import test_codelist_dual as v2
 from tests import test_codelist_exchange as old
 from tests import test_codelist_ordinary as ordinary
 from tests import test_row_model_gateway as gw
+from tests.release_bundle_fixture import historical_ths_bundle
 from tests.test_codelist_dual import dual, legacy
 from tests.test_execute_delegation import Denied
 
@@ -109,7 +110,7 @@ def test_previous_bundles(tmp_path):
     ):
         gw.generate(tmp_path, *v2.ARGS, include_analysis_batch_start=True, include_row_model=True,
                     include_row_model_v2=True, include_row_model_exchange=True, codelist_v2=enabled)
-        assert hashlib.sha256((tmp_path / 'bundle.json').read_bytes()).hexdigest() == expected
+        assert hashlib.sha256(historical_ths_bundle(tmp_path)['bundle.json']).hexdigest() == expected
 
 
 def test_receipt_counts_with_valid_digest(triple):

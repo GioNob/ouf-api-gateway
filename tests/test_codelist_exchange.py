@@ -11,6 +11,8 @@ from urllib.parse import urlencode
 
 import pytest
 
+from tests.release_bundle_fixture import historical_ths_bundle
+
 from tests import test_execute_delegation as lua
 from tests import test_row_model_gateway as gw
 
@@ -38,7 +40,7 @@ def test_release_fingerprints(tmp_path):
         gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
                     include_row_model=True, include_row_model_v2=True, include_row_model_exchange=enabled)
         raw = (tmp_path / 'bundle.json').read_bytes()
-        manifest = json.loads((tmp_path / 'manifest.json').read_bytes())
+        manifest = json.loads(historical_ths_bundle(tmp_path)['manifest.json'])
         assert (manifest['resourcesSha256'], manifest['bundleSha256']) == INTEGRATED[enabled]
         assert manifest['retiredSha256'] == pins['exchange' if enabled else 'disabled']['retiredSha256']
         assert (b'ouf.codelist-exchange.v1' in raw) == enabled

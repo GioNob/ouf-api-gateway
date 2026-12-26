@@ -14,6 +14,7 @@ import yaml
 from jsonschema import Draft7Validator
 from lupa import LuaRuntime
 
+from tests.release_bundle_fixture import historical_ths_bundle
 from tests.test_published_data import PAGE, bundle
 from tools.gateway_release_bundle import installation
 from tools.release_family_open_data import PUBLIC_ID, TEXTS, nginx_configuration, public_route
@@ -34,7 +35,8 @@ from pathlib import Path
 from tools.gateway_release_bundle import generate
 generate(Path('baseline'), '1' * 40, '.github/workflows/ci.yml', '246', **%r)
 """ % options], cwd=tmp_path, check=True)
-    assert bundle(**options) == {p.name: p.read_bytes() for p in (tmp_path / 'baseline').iterdir()}
+    previous = {p.name: p.read_bytes() for p in (tmp_path / 'baseline').iterdir()}
+    assert historical_ths_bundle(bundle(**options)) == previous
 
 
 def test_switch_and_unchanged_routes():
@@ -107,7 +109,8 @@ def test_session_and_human_preview():
         assert route['upstream'] == original['upstream']
         assert route['plugins']['client-control'] == original['plugins']['client-control']
         guard = route['plugins']['serverless-pre-function']['functions']
-        assert guard[:-1] == original['plugins']['serverless-pre-function']['functions']
+        inherited = original['plugins']['serverless-pre-function']['functions']
+        assert guard[:-1] == (inherited[:-2] + inherited[-1:] if method == 'GET' else inherited)
         lua = LuaRuntime()
         lua.execute("ngx={var={},req={get_method=function() return method end},exit=function(code) return code end}")
         lua.globals().method = method
@@ -116,6 +119,20 @@ def test_session_and_human_preview():
         var.request_uri = var.uri + ('?practice=example' if method == 'GET' else '')
         screen = lua.execute(guard[-1])
         assert screen() is None
+        if method == 'GET':
+            var.request_uri += '&refresh=true'
+            assert screen() is None
+            var.request_uri = var.uri + '/extra?practice=example&refresh=true'
+            assert screen() == 400
+            for query in ('', '?', '?practice=', '?practice=&refresh=true', '?refresh=true', '?refresh=true&practice=x',
+                          '?practice=x&practice=y', '?practice=x&refresh=true&refresh=true',
+                          '?practice=x&refresh=', '?practice=x&refresh=1', '?practice=x&refresh=%74rue',
+                          '?practice=x&refresh=true%23fragment', '?practice=x&refresh=false', '?practice=x&refresh=True', '?practice=x&other=y',
+                          '?practice=x%23fragment', '?practice=x%26refresh%3Dtrue', '?practice=x%2523',
+                          '?practice=x#fragment', '?practice=x;refresh=true', '?practice=x&refresh=true&'):
+                var.request_uri = var.uri + query
+                assert screen() == 400, query
+            var.request_uri = var.uri + '?practice=example'
         var.request_uri += '&practice=second' if method == 'GET' else '?'
         assert screen() == 400
         assert 'proxy-rewrite' not in route['plugins']

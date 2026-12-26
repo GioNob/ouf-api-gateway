@@ -8,6 +8,7 @@ import pytest
 from ops.apisix import deploy_internal_m2m_routes as bulk, deploy_managed_file_ths
 from ops.apisix import deploy_trusted_human_authorization as admin_api
 from ops.apisix import deploy_trusted_human_onboarding as onboarding, repair_managed_file_picker_login
+from tests.release_bundle_fixture import before_ths_queries
 from tests.release_bundle_fixture import (
     BASELINE_3D69CB4_IDS, THS_PAGES_IDS, canonical_json, ci_profile, inventory_after_60u, load_release_routes, sha256,
 )
@@ -116,6 +117,7 @@ def test_portable_family_contract(artifact):
     assert [r['id'] for r in family] == sorted(THS_PAGES_IDS)
     # The ten 60f bodies keep their digest; 60f-b only adds the two admin write routes.
     first = [r for r in family if r['id'] not in ADMIN_WRITE_IDS]
+    first = [dict(r, body=before_ths_queries(r['id'], r['body'])) for r in first]
     assert sha256(canonical_json(first)) == '1262543e68a5e866b18cd81b3b228059918787f81c109652ece842a9d4d7a33d'
     routes = by_id(resolved(artifact, fixture_profile()))
     check_conflicts(routes, routes, [])
@@ -277,8 +279,8 @@ def test_forwarded_session_and_human_headers(artifact, key):
                'X-OUF-Principal-ID': 'untrusted'}
     engine = Engine(human(), headers, {'expectedVersion': 7})
     original = engine.body
-    pre, = plugins['serverless-pre-function']['functions']
-    engine.lua.execute(pre.encode())(None, None)
+    for pre in plugins['serverless-pre-function']['functions']:
+        engine.lua.execute(pre.encode())(None, None)
     assert engine.body == original and 'proxy-rewrite' not in plugins
     assert b'x-ouf-principal-id' not in engine.headers
     assert (b'authorization' not in engine.headers) == browser

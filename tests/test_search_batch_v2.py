@@ -10,6 +10,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from tests import test_csv_discovery_gateway as csv
+from tests.release_bundle_fixture import historical_ths_bundle
 from tests.test_semantic_search_release import send, Denied, dispatch_body
 from tools import analysis_batch_protocol as protocol
 from tools.apisix_request_schema import apisix_dialect
@@ -38,8 +39,8 @@ def test_disabled_bytes(tmp_path, profile, expected):
     options = dict(CSV, include_row_model_exchange=True, codelist_v2=profile == 2,
                    codelist_v3=profile == 3) if profile else {}
     generate(tmp_path, *ARGS, **options)
-    files = sorted(tmp_path.iterdir(), key=lambda p: p.name)  # Paths sort differently on Windows.
-    assert hashlib.sha256(b''.join(p.read_bytes() for p in files)).hexdigest() == expected
+    files = historical_ths_bundle(tmp_path)
+    assert hashlib.sha256(b''.join(files[name] for name in sorted(files))).hexdigest() == expected
 
 
 @pytest.fixture(scope='module')

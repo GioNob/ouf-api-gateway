@@ -8,6 +8,7 @@ from jsonschema import Draft7Validator
 from lupa import LuaRuntime
 
 from tools.gateway_release_bundle import generate
+from tests.release_bundle_fixture import historical_ths_bundle
 from tests.test_ths_page_route_contract import covers
 
 PAGE = '/trusted-human/published-data/'
@@ -23,7 +24,7 @@ def bundle(**options):
 class PublishedDataTest(unittest.TestCase):
     def test_disabled(self):
         baseline = bundle()
-        self.assertEqual({name: hashlib.sha256(data).hexdigest() for name, data in baseline.items()}, {
+        self.assertEqual({name: hashlib.sha256(data).hexdigest() for name, data in historical_ths_bundle(baseline).items()}, {
             'bundle.json': '9a4bd518ec23ed4bea322b087ba838cd13465cc6dcca22203a6378620d37e61c',
             'manifest.json': '311cea72959af4103b4bb728973af8158e7716e8fddc1973812342971079a76d',
             'SHA256SUMS': '749b6705cfefa2cc2d08292e5c94e8525876ad0ae813871fdb3d5df80d5cd922',
@@ -95,7 +96,7 @@ class PublishedDataTest(unittest.TestCase):
         lua = LuaRuntime()
         lua.execute("""
             headers={Authorization='a',['X-OUF-Actor']='b',Cookie='c'}
-            ngx={var={},exit=function(code) return code end,
+            ngx={var={uri='/trusted-human/published-data/'},exit=function(code) return code end,
                  req={get_headers=function() return headers end,
                       clear_header=function(k) headers[k]=nil end}}
         """)

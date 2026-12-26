@@ -50,11 +50,24 @@ def published_pages(template, *, open_data=False):
             route['plugins']['serverless-pre-function']['functions'].append("""return function()
     local raw = ngx.var.request_uri
     if ngx.req.get_method() == 'GET' then
-        if raw:match('^([^?]+)%?practice=[^&;#?]+$') ~= ngx.var.uri then return ngx.exit(400) end
+        local path, query = raw:match('^([^?]+)%?(.+)$')
+        if path ~= ngx.var.uri or not (query:match('^practice=[%w._~-]+$')
+            or query:match('^practice=[%w._~-]+&refresh=true$')) then return ngx.exit(400) end
     elseif raw ~= ngx.var.uri then return ngx.exit(400) end
 end""")
             route['plugins']['response-rewrite'] = {'headers': {'set': {'Cache-Control': 'no-store'}}}
             yield route
+    page['plugins']['serverless-pre-function']['functions'].insert(-1, """return function()
+    local api = ngx.var.uri:match('^/trusted%-human/published%-data/api/(.+)$')
+    if not api then return end
+    local query = ngx.var.request_uri:match('^[^?]+%?(.*)$')
+    if api == 'publications' and not query then return end
+    if query and query:match('^practice=[%w._~-]+$') and (api == 'rows' or api == 'visibility') then return end
+    if api == 'rows' and query and (query:match('^practice=[%w._~-]+&groupCursor=[%w._~-]+$')
+        or query:match('^practice=[%w._~-]+&cursor=[^&;#?]+$')
+        or query:match('^practice=[%w._~-]+&cursor=[%w._~-]+&version=2$')) then return end
+    return ngx.exit(400)
+end""")
     yield protect(page, 'serverless-post-function', 1024)
     yield protect(commands, 'serverless-post-function', 262144)
 

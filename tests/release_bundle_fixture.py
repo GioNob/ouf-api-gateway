@@ -10,8 +10,50 @@ import yaml
 from tests.public_mcp_fixture import public_mcp_profile
 
 
+def before_ths_queries(route_id, body):
+    """Undo only fingerprinted GET guards for byte comparisons with frozen releases."""
+    if route_id not in {
+        'authorization-ths-api', 'trusted-human-ingestion-run-recovery', 'trusted-human-managed-file-picker',
+        'trusted-human-onboarding-review', 'trusted-human-semantic-review', 'trusted-human-resolution-review',
+        'trusted-human-published-data', 'trusted-human-published-data-post',
+    }:
+        return body
+    restored = copy.deepcopy(body)
+    hooks = restored['plugins']['serverless-pre-function']['functions']
+    if route_id == 'authorization-ths-api':
+        assert sha256(hooks.pop().encode()) == '2ced3dff19cb94f96f816dbba84f112221582217921ddcc44a43f0d87a09c8bc'
+    else:
+        index, = (i for i, hook in enumerate(hooks) if sha256(hook.encode()) ==
+                  '17138a754a3ad2003f1ef9e7cd11d278c1180d05be23d2a576a575e24b295219')
+        hooks[index] = hooks[index].split('\n', 1)[0] + 'end'
+        if route_id == 'trusted-human-published-data':
+            assert sha256(hooks.pop(-2).encode()) == '59989fc69cff81ab00435652339cd3e0e663d541089e221f90bfbb3ec8c6b314'
+    return restored
+
+
+def historical_ths_bundle(files):
+    """Check current integrity before reconstructing the earlier bundle and its manifest."""
+    if isinstance(files, Path):
+        files = {p.name: p.read_bytes() for p in files.iterdir()}
+    bundle, manifest = (json.loads(files[name]) for name in ('bundle.json', 'manifest.json'))
+
+    def serialize():
+        manifest['resourcesSha256'] = bundle['resourcesSha256'] = sha256(canonical_json(bundle['resources']))
+        payload = canonical_json(bundle)
+        manifest['bundleSha256'] = sha256(payload)
+        metadata = canonical_json(manifest)
+        sums = f'{sha256(payload)}  bundle.json\n{sha256(metadata)}  manifest.json\n'.encode()
+        return {'bundle.json': payload, 'manifest.json': metadata, 'SHA256SUMS': sums}
+
+    assert serialize() == files
+    for row in bundle['resources']:
+        row['body'] = before_ths_queries(row['id'], row['body'])
+    return serialize()
+
+
 def pre_request_alignment(route_id, body):
     """Remove only task 145 additions when verifying the historical bundle hashes."""
+    body = before_ths_queries(route_id, body)
     if route_id == 'row-model-get':
         restored = copy.deepcopy(body)
         functions = restored['plugins'].get('serverless-post-function', {}).get('functions')

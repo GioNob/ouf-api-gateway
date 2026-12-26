@@ -1,11 +1,13 @@
 """Check browser requests against APISIX documents generated entirely offline."""
 import json
 import os
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin
 
 import pytest
+from lupa import LuaRuntime
 
 from ops.apisix.deploy_managed_file_ths import select, select_login
 from tools.apply_installation_projection import apply_projection
@@ -120,3 +122,88 @@ def test_assets_match_onboarding_html(surface):
     assets.close()
     for actual, expected in ((assets.scripts, spec["scripts"]), (assets.stylesheets, spec["stylesheets"])):
         assert [urljoin(spec["page"], url) for url in actual] == [urljoin(spec["page"], url) for url in expected]
+
+
+@pytest.mark.parametrize("surface,path", [
+    (name, path) for name, spec in CONTRACT["surfaces"].items() for path in spec["api"]["GET"]
+])
+def test_api_queries(routes, surface, path):
+    spec = CONTRACT["surfaces"][surface]
+    assert set(spec["getQueries"]) == set(spec["api"]["GET"])
+    uri = urljoin(spec["page"], re.sub(r"\{\w+\}", "sample", path))
+    route, = (r for r in routes if covers(r, "GET", uri))
+    lua = LuaRuntime()
+    lua.execute("""
+        ngx={var={request_method='GET'}, exit=function(code) return code end,
+             req={get_headers=function() return {} end, get_method=function() return 'GET' end}}
+    """)
+    var = lua.globals().ngx.var
+    var.uri = uri
+    guards = [lua.execute(source) for source in route["plugins"]["serverless-pre-function"]["functions"]]
+
+    def check(target, expected):
+        var.request_uri = target
+        for guard in guards:
+            result = guard()
+            if result is not None:
+                break
+        assert result == expected, target
+
+    valid = {q.format(value="item-1", cursor="next_1", number=2) for q in spec["getQueries"][path]}
+    invalid = {"", "unknown=x", "refresh=true", "practice=item-1&refresh=false",
+               "practice=item-1&cursor=next_1&version=1", "practice=item-1&cursor=next_1&groupCursor=item-1",
+               "from=abc", "line=abc", "list=item-1&page=abc"}
+    for query in valid:
+        check(uri + ("?" + query if query else ""), None)
+        if query:
+            parts = query.split("&")
+            invalid.update([query + "&extra=1", query + "&", "&".join(reversed(parts))])
+            for i, part in enumerate(parts):
+                invalid.add(query + "&" + part)
+                invalid.add("&".join(parts[:i] + parts[i+1:]))
+                invalid.add("&".join(parts[:i] + [part.split("=")[0] + "="] + parts[i+1:]))
+    check(uri + "?", 400)
+    for query in invalid - valid:
+        check(uri + ("?" + query if query else ""), 400)
+
+
+def test_query_builders_match_onboarding_scripts():
+    """Track the owner expressions that supply query strings to fetch, including the conditional branches."""
+    checkout = os.environ.get("OUF_ONBOARDING_CHECKOUT")
+    if not checkout:
+        pytest.skip("Set OUF_ONBOARDING_CHECKOUT to compare owner JavaScript")
+    root = Path(checkout) / "src/main/resources/ths"
+
+    def script(name):
+        return re.sub(r"\s+", "", (root / name).read_text(encoding="utf-8"))
+
+    published = CONTRACT["surfaces"]["published-data"]["getQueries"]
+    source = script("open-data.js")
+    assert "constendpoint='api/open-data';" in source
+    assert "newURLSearchParams(force?{practice,refresh:'true'}:{practice});" in source
+    assert "ThsSession.fetch(endpoint+(action?'/'+action:'?'+query)," in source
+    assert "refresh(false,true)" in source and "request(null,null,force)" in source
+    assert published["api/open-data"] == ["practice={value}", "practice={value}&refresh=true"]
+
+    source = script("published-data.js")
+    assert ["practice,groupCursor:next", "practice"] == re.findall(r"constquery=newURLSearchParams\(\{([^}]+)\}\);", source)
+    assert source.count("ThsSession.fetch('api/rows?'+query,") == 2
+    assert "if(cursor)query.set('cursor',cursor);if(cursor&&linkedPage)query.set('version','2');" in source
+    first = "practice={value}"
+    cursor = first + "&cursor={cursor}"
+    assert published["api/rows"] == [first, cursor, cursor + "&version=2", first + "&groupCursor={value}"]
+    assert "constendpoint='api/visibility'" in source
+    assert "fetch(practice?endpoint+'?'+newURLSearchParams({practice}):'api/publications'," in source
+    assert published["api/visibility"] == ["practice={value}"] and published["api/publications"] == [""]
+
+    source = script("workflow-review.js")
+    workflow = CONTRACT["surfaces"]["onboarding"]["getQueries"]
+    assert "/values?from=$" in source and workflow["api/{challengeId}/values"] == ["from={number}"]
+    assert "askRows(view.source+'?line='+value)" in source and "askRows(view.source)" in source
+    for path in ("api/{challengeId}/rows", "api/practices/{practiceId}/rows"):
+        assert workflow[path] == ["", "line={number}"]
+
+    source = script("codelist-doubts.js")
+    assert "send('api/page'+query,{},render)" in source and "load(location.search)" in source
+    assert "load('?'+newURLSearchParams({list:current.listId,page:current.page+1}))" in source
+    assert CONTRACT["surfaces"]["codelist-doubts"]["getQueries"]["api/page"] == ["", "list={value}&page={number}"]

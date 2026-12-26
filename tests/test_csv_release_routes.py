@@ -10,6 +10,7 @@ from jsonschema import Draft7Validator
 
 from tests import test_csv_discovery_gateway as draft, test_csv_execution_gateway as lots
 from tests import test_row_model_gateway as gw
+from tests.release_bundle_fixture import historical_ths_bundle
 from tests.test_execute_delegation import Denied, Engine, human, proof, workload
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -240,7 +241,7 @@ def test_without_csv_access_unchanged(tmp_path):
 
     gw.generate(tmp_path, '1' * 40, '.github/workflows/ci.yml', '152')
     # Unmodified 19fa9bf, identical source and workflow metadata.
-    assert {p.name: sha256(p.read_bytes()).hexdigest() for p in tmp_path.iterdir()} == {
+    assert {name: sha256(data).hexdigest() for name, data in historical_ths_bundle(tmp_path).items()} == {
         'bundle.json': '9a4bd518ec23ed4bea322b087ba838cd13465cc6dcca22203a6378620d37e61c',
         'manifest.json': '1a9099130be06e1f0883e80fff8704254ee9035b173966281a4692e326d2ca8e',
         'SHA256SUMS': 'c37be63747a50644a851517b98cbaef1497b6b44bfb1598f818568522e4c843f',

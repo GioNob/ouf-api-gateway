@@ -65,6 +65,12 @@ def page_routes(template):
         del page['uri']
         page.update(methods=[method], uris=[PAGE + suffix for suffix in suffixes])
         page['upstream']['timeout'] = {'connect': 3, 'send': 3, 'read': 30}
+        if method == 'GET':
+            page['plugins']['serverless-pre-function']['functions'].append("""return function()
+    if ngx.var.uri ~= '/trusted-human/codelist-doubts/api/page' then return end
+    local query = ngx.var.request_uri:match('^[^?]+%?(.*)$')
+    if query and not query:match('^list=[%w._~-]+&page=%d+$') then return ngx.exit(400) end
+end""")
         yield named(route_id, protect(page, 'serverless-post-function', limit), capability)
 
 
