@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
+import re
 import socket
 import subprocess
 import threading
@@ -12,7 +13,7 @@ import pytest
 import yaml
 
 from tests.test_row_model_gateway import release_routes
-from tools.release_family_open_data import PUBLIC_ID, QUOTA, SERVICE, nginx_configuration
+from tools.release_family_open_data import PUBLIC_ID, QUOTA, SERVICE, TEXTS, nginx_configuration
 
 pytestmark = pytest.mark.skipif(os.environ.get('OUF_APISIX_LIVE_TEST') != '1', reason='requires Docker APISIX')
 HOST = '127.0.0.1'
@@ -75,7 +76,7 @@ class Owner(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def gateway(tmp_path, tmp_path_factory, *, count=100, duration=60):
+def gateway(tmp_path, tmp_path_factory, *, count=100, duration=60, downloads=1, server=''):
     with ThreadingHTTPServer((HOST, 0), Owner) as owner:
         owner.status, owner.calls = 200, []
         owner.resume, owner.aborted = threading.Event(), threading.Event()
@@ -83,12 +84,12 @@ def gateway(tmp_path, tmp_path_factory, *, count=100, duration=60):
             sock.bind((HOST, 0))
             port = sock.getsockname()[1]
         overrides = {QUOTA + 'count': count, QUOTA + 'maxDurationSeconds': str(duration),
-                     QUOTA + 'downloadsPerAddress': '1', QUOTA + 'downloadsTotal': '2',
+                     QUOTA + 'downloadsPerAddress': str(downloads), QUOTA + 'downloadsTotal': '2',
                      'services.bindings.' + SERVICE: HOST, 'services.ports.' + SERVICE: owner.server_port}
         route = release_routes(tmp_path_factory, False, False, batch=False, open_data=True,
                                overrides=overrides)[PUBLIC_ID]
         nginx = nginx_configuration([HOST + '/32'])
-        nginx.update(worker_processes=2)
+        nginx.update(worker_processes=2, http_server_configuration_snippet=server)
         config = {
             'apisix': {'node_listen': [{'ip': HOST, 'port': port}], 'enable_admin': False,
                        'enable_control': False, 'ssl': {'enable': False}, 'dns_resolver': [HOST]},
@@ -172,20 +173,22 @@ def test_http(tmp_path, tmp_path_factory):
         for query in ('?', '?a=1'):
             assert request(port, FILE + query)[0] == 400
         assert request(port, FILE, body=b'x')[0] in (400, 413)
+        status, headers, _ = request(port, FILE, body=b'xx')
+        assert (status, headers.get('x-content-type-options')) == (413, 'nosniff')
         assert len(owner.calls) == before
         assert request(port, FILE)[0] == 200
         owner.status = 410
-        assert request(port, FILE)[::2] == (410, b'Gone')
+        assert request(port, FILE)[::2] == (410, TEXTS[410].encode())
         status, headers, data = request(port, '/opendata/example')
         assert (status, data) == (410, b'private owner diagnostic') and "script-src 'none'" in headers['content-security-policy']
         assert not headers.keys() & {'set-cookie', 'x-ouf-principal-id', 'location'}
         owner.status = 503
         status, headers, data = request(port, FILE)
-        assert (status, headers['retry-after'], data) == (503, '27', b'Unavailable')
+        assert (status, headers['retry-after'], data) == (503, '27', TEXTS[503].encode())
         owner.shutdown()
         owner.server_close()
         status, headers, data = request(port, FILE)
-        assert (status, data) == (503, b'Unavailable') and int(headers['retry-after']) > 0
+        assert (status, data) == (503, TEXTS[503].encode()) and int(headers['retry-after']) > 0
 
 
 def rss(container):
@@ -232,3 +235,60 @@ def test_trusted_proxy_quota_and_deadline(tmp_path, tmp_path_factory):
         assert request(port, FILE, source='192.0.2.21')[0] == 200
         status, headers, _ = request(port, '/opendata/pending/dati.csv', source='192.0.2.22')
         assert status == 503 and int(headers['retry-after']) > 0
+
+
+def container_logs(container):
+    done = subprocess.run(['docker', 'logs', container], capture_output=True, text=True, timeout=30, check=True)
+    return done.stdout + done.stderr
+
+
+def test_access_log_unchanged(tmp_path, tmp_path_factory):
+    with gateway(tmp_path, tmp_path_factory) as (port, _, container):
+        assert request(port, FILE, source='192.0.2.31')[0] == 200
+        assert request(port, '/other/path', source='192.0.2.32')[0] == 404
+        time.sleep(4)  # APISIX flushes the buffered log every three seconds
+        lines = container_logs(container).splitlines()
+        for path, source, status in (FILE, '192.0.2.31', 200), ('/other/path', '192.0.2.32', 404):
+            line, = [item for item in lines if f'"GET {path} HTTP/1.1"' in item and item.startswith(source)]
+            # The default format of APISIX, untouched.
+            assert re.match(rf'{re.escape(source)} - - \[[^]]+\] \S+ "GET {path} HTTP/1.1" {status} ', line)
+
+
+# Same client: the /64 of IPv6, the whole address of IPv4, whatever the spelling.
+SAME = [['2001:db8:1:2::1', '2001:DB8:1:2:0:0:0:1', '2001:0db8:0001:0002:ffff:ffff:ffff:ffff', '2001:db8:1:2:a::'],
+        ['198.51.100.7', '::ffff:198.51.100.7', '::ffff:c633:6407', '0:0:0:0:0:FFFF:198.51.100.7'],
+        ['2001:db8:1:3::1', '2001:db8:1:3::2', '2001:db8:1:3::3', '2001:db8:1:3::4'],
+        ['198.51.100.8', '::ffff:198.51.100.8', '198.51.100.8', '::ffff:c633:6408']]
+
+
+def test_client_networks(tmp_path, tmp_path_factory):
+    with gateway(tmp_path, tmp_path_factory, count=3) as (port, _, _):
+        for sources in SAME:
+            assert [request(port, FILE, source=source)[0] for source in sources] == [200, 200, 200, 429]
+        status, headers, data = request(port, FILE, source=SAME[0][0])
+        assert (status, data) == (429, TEXTS[429].encode())
+        assert int(headers['retry-after']) > 0 and headers['x-content-type-options'] == 'nosniff'
+        assert headers['content-type'] == 'text/plain; charset=utf-8'
+
+
+def test_download_slots_by_network(tmp_path, tmp_path_factory):
+    with gateway(tmp_path, tmp_path_factory) as (port, _, _):
+        for (first, second, *_), other in (SAME[0], '2001:db8:1:3::1'), (SAME[1], '198.51.100.8'):
+            with connection(port, BIG, source=first) as held:
+                assert held.read(1) == b'x'
+                assert request(port, FILE, source=second)[::2] == (429, TEXTS[429].encode())
+                assert request(port, FILE, source=other)[0] == 200
+            time.sleep(1)
+
+
+def test_unreadable_address(tmp_path, tmp_path_factory):
+    # A local socket has no client address. It is not a declared proxy here.
+    with gateway(tmp_path, tmp_path_factory, server='listen unix:/tmp/ouf-test.sock;') as (_, owner, container):
+        owner.calls.clear()
+        script = ("local s = ngx.socket.tcp(); assert(s:connect('unix:/tmp/ouf-test.sock')); "
+                  f"s:send('GET {FILE} HTTP/1.1\\r\\nHost: {HOST}\\r\\nConnection: close\\r\\n\\r\\n'); "
+                  "io.write((s:receive('*a')))")
+        done = subprocess.run(['docker', 'exec', container, '/usr/local/openresty/bin/resty', '-e', script],
+                              capture_output=True, timeout=30, check=True)
+        assert done.stdout.startswith(b'HTTP/1.1 503 ') and done.stdout.endswith(TEXTS[503].encode())
+        assert b'Retry-After: 5' in done.stdout and not owner.calls

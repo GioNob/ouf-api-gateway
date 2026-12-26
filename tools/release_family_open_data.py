@@ -1,5 +1,6 @@
 """Anonymous downloads are a terminal APISIX access handler. No owner proxy fall-through."""
 import ipaddress
+import json
 import re
 from pathlib import Path
 
@@ -8,7 +9,17 @@ DEFAULT_STEM = 'dati'
 PUBLIC_ID = 'public-open-data'
 SERVICE = 'ouf-udp-object-resolution'
 QUOTA = 'gateway.rateLimits.openData.'
+CLIENT = 'ouf_open_data_client'
 SEGMENT = r'[a-z0-9]+(?:-[a-z0-9]+)*'
+# The only words of the door. They are for citizens and never say what failed inside.
+TEXTS = {
+    400: "Richiesta non valida. Controlla l'indirizzo.",
+    404: 'Pagina o file non trovato.',
+    410: 'Questo file è stato tolto o ritirato e non si può più scaricare.',
+    416: 'La parte di file richiesta non esiste. Scarica il file intero.',
+    429: 'Troppe richieste dal tuo indirizzo. Riprova tra poco.',
+    503: 'Servizio non disponibile in questo momento. Riprova tra poco.',
+}
 
 
 def nginx_configuration(trusted_proxies=()):
@@ -19,7 +30,7 @@ def nginx_configuration(trusted_proxies=()):
     return {
         'http_configuration_snippet': 'lua_shared_dict ouf_open_data 2m;',
         'http_server_location_configuration_snippet': 'lua_check_client_abort on;',
-        'http': {'enable_access_log': False, 'real_ip_header': 'X-Forwarded-For', 'real_ip_recursive': 'on',
+        'http': {'real_ip_header': 'X-Forwarded-For', 'real_ip_recursive': 'on',
                  'real_ip_from': [str(network) for network in networks]},
     }
 
@@ -32,15 +43,10 @@ def public_route(installation, prefix=DEFAULT_PREFIX, file_stem=DEFAULT_STEM):
         raise ValueError('invalid open data file stem')
     name = r'(?!(?:catalogo|ente|ufficio)(?:/|$))(?=[a-z0-9-]{1,80}(?:/|$))' + SEGMENT
     path = (rf'^{prefix}/(?:catalogo\.(?:ttl|rdf|jsonld)|{name}(?:/{file_stem}\.(?:csv|jsonld|ttl))?)?$')
-    stream = (Path(__file__).with_name('lua') / 'open_data.lua').read_text(encoding='utf-8')
-    # limit-count can terminate access before the streaming function runs.
-    headers = """return function(conf, ctx)
-    ngx.header['X-Content-Type-Options'] = 'nosniff'
-    if ngx.status == 429 and not ngx.header['Retry-After'] then
-        ngx.header['Retry-After'] = tostring(ctx.matched_route.value.plugins['limit-count'].time_window)
-        ngx.header['Cache-Control'] = 'no-store'
-    end
-end"""
+    client, stream = ((Path(__file__).with_name('lua') / name).read_text(encoding='utf-8')
+                      for name in ('open_data_client.lua', 'open_data.lua'))
+    texts = ', '.join(f'[{status}]={json.dumps(text, ensure_ascii=False)}' for status, text in TEXTS.items())
+    stream = stream.replace('__TEXTS__', '{' + texts + '}')
     body = {
         'name': PUBLIC_ID, 'status': 1, 'priority': 0, 'methods': ['GET', 'HEAD'],
         'host': installation('gateway.publicApiHost'), 'uri': prefix + '/*', 'vars': [['uri', '~~', path]],
@@ -53,10 +59,11 @@ end"""
             'client-control': {'max_body_size': 1},
             'limit-count': {'count': installation(QUOTA + 'count'),
                             'time_window': installation(QUOTA + 'timeWindowSeconds'),
-                            'key_type': 'var', 'key': 'remote_addr', 'policy': 'local',
+                            'key_type': 'var', 'key': CLIENT, 'policy': 'local',
                             'show_limit_quota_header': False, 'allow_degradation': False,
-                            'rejected_code': 429, 'rejected_msg': 'Too many requests'},
-            'serverless-pre-function': {'phase': 'header_filter', 'functions': [headers]},
+                            'rejected_code': 429, '_meta': {'error_response': TEXTS[429]}},
+            # Before client-control (22000) and limit-count: they can end the request.
+            'serverless-pre-function': {'phase': 'rewrite', 'functions': [client], '_meta': {'priority': 23000}},
             'serverless-post-function': {'phase': 'access', 'functions': [stream]},
         },
         'upstream': {'type': 'roundrobin', 'scheme': 'http', 'retries': 0,

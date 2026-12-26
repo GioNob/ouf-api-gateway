@@ -4,10 +4,10 @@ return function(conf, ctx)
     local allowed = {'Content-Type', 'Content-Length', 'ETag', 'Last-Modified', 'Content-Range',
                      'Accept-Ranges', 'Content-Disposition', 'Cache-Control', 'Retry-After',
                      'Access-Control-Allow-Origin'}
+    local messages = __TEXTS__
     local function reject(status, retry, range)
         if ngx.headers_sent then return ngx.exit(ngx.ERROR) end
-        local message = ({[400]='Bad request', [404]='Not found', [410]='Gone',
-                          [416]='Range not satisfiable', [429]='Too many requests'})[status] or 'Unavailable'
+        local message = messages[status]
         for _, name in ipairs(allowed) do
             if name ~= 'Access-Control-Allow-Origin' then ngx.header[name] = nil end
         end
@@ -59,6 +59,10 @@ return function(conf, ctx)
         return reject(503, '5')
     end
 
+    -- Set by open_data_client.lua. Without a readable address no limit would hold.
+    local address = ctx.var.ouf_open_data_client
+    if not address then return reject(503, '5') end
+
     -- safe_add is atomic across workers and never evicts another download. Expire orphaned
     -- reservations after a worker crash. A late log hook must not delete a replacement.
     local watching = ngx.on_abort(function() ngx.exit(499) end)
@@ -87,7 +91,7 @@ return function(conf, ctx)
     plugins[#plugins+1] = {name='ouf-open-data-slots', log=release}
     plugins[#plugins+1] = held
     ctx.plugins = plugins
-    if not reserve('ip:' .. ngx.var.remote_addr .. ':', per_address) then return reject(429, '1') end
+    if not reserve('ip:' .. address .. ':', per_address) then return reject(429, '1') end
     if not reserve('total:', total) then return reject(503, '5') end
 
     local function stream()

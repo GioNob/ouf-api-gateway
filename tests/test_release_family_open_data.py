@@ -1,6 +1,7 @@
 """Release integrity, session boundaries and the actual public handler with synthetic sockets."""
 import hashlib
 import io
+import ipaddress
 import json
 from pathlib import Path
 import re
@@ -15,7 +16,7 @@ from lupa import LuaRuntime
 
 from tests.test_published_data import PAGE, bundle
 from tools.gateway_release_bundle import installation
-from tools.release_family_open_data import PUBLIC_ID, nginx_configuration, public_route
+from tools.release_family_open_data import PUBLIC_ID, TEXTS, nginx_configuration, public_route
 
 
 def test_disabled_bundle_against_512(tmp_path):
@@ -70,7 +71,7 @@ def test_projection_and_selectors():
     assert route['upstream']['retries'] == 0
     assert route['host'] == installation('gateway.publicApiHost')
     assert set(route['plugins']) == {'serverless-pre-function', 'serverless-post-function', 'limit-count', 'client-control'}
-    assert route['plugins']['limit-count']['key'] == 'remote_addr'
+    assert route['plugins']['limit-count']['key'] == 'ouf_open_data_client'
     pattern = route['vars'][0][2]
     for path in ('', 'catalogo.rdf', 'catalogo.ttl', 'catalogo.jsonld', 'a', 'a' * 80,
                  'x-2/table.ttl', '1/table.csv', 'x/table.jsonld'):
@@ -81,7 +82,9 @@ def test_projection_and_selectors():
     for prefix, stem in [('/', 'x'), ('/api/public', 'x'), ('/x*', 'x'), ('/x', '..'), ('/x', 'x/y')]:
         with pytest.raises(ValueError):
             public_route(installation, prefix, stem)
-    assert nginx_configuration()['http']['real_ip_from'] == []
+    # Nothing here may change the access log of the other routes.
+    assert nginx_configuration()['http'] == {'real_ip_header': 'X-Forwarded-For', 'real_ip_recursive': 'on',
+                                             'real_ip_from': []}
     with pytest.raises(ValueError):
         nginx_configuration(['0.0.0.0/0'])
     entries = yaml.safe_load(Path('config/runtime-catalog-v1.yaml').read_bytes())['entries']
@@ -147,7 +150,7 @@ def handler():
         function client:close() closed=true end
         require = function(name) assert(name=='resty.http') return {new=function() return client end} end
         function response.body_reader(size) return table.remove(chunks, 1) end
-        ctx={plugins={}}
+        ctx={plugins={}, var={ouf_open_data_client='peer'}}
         ngx={HTTP_OK=200, ERROR=-1, header={}, var={remote_addr='peer'}, re={find=matches},
              shared={ouf_open_data={safe_add=function() return true end, delete=function() end}},
              req={get_method=function() return 'GET' end, http_version=function() return 1.1 end,
@@ -188,13 +191,13 @@ def test_lua_stream_headers_and_errors():
         env.ngx.var.uri = env.ngx.var.request_uri = '/opendata/' + path
         env.response.status, env.response.headers['Content-Type'] = 410, media
         run()
-        assert (env.ngx.status, env.output) == (410, 'abc' if passes else 'Gone')
+        assert (env.ngx.status, env.output) == (410, 'abc' if passes else TEXTS[410])
         assert env.ngx.header['Set-Cookie'] is None
     for status in (204, 302, 401, 403, 429, 500, 599):
         env, run = handler()
         env.response.status = status
         run()
-        assert (env.ngx.status, env.ngx.header['Retry-After'], env.output) == (503, '5', 'Unavailable')
+        assert (env.ngx.status, env.ngx.header['Retry-After'], env.output) == (503, '5', TEXTS[503])
 
 
 @pytest.mark.parametrize('raw,status', [('a/dati.csv?', 400), ('a/dati.csv?q', 400), ('x/../a/dati.csv', 404),
@@ -204,3 +207,62 @@ def test_raw_target(raw, status):
     env.ngx.var.request_uri = '/opendata/' + raw
     run()
     assert env.ngx.status == status and not len(env.calls)
+
+
+def test_citizen_texts():
+    assert set(TEXTS) == {400, 404, 410, 416, 429, 503}
+    limit = public_route(installation)['body']['plugins']['limit-count']
+    assert limit['rejected_code'] == 429 and limit['_meta']['error_response'] == TEXTS[429]
+    for status, text in TEXTS.items():
+        env, run = handler()
+        env.response.status = status
+        env.ngx.var.uri = env.ngx.var.request_uri = '/opendata/a/dati.csv'
+        if status == 429:
+            env.ngx.shared.ouf_open_data.safe_add = lambda *_: (False, 'exists')
+        run()
+        assert (env.ngx.status, env.output) == (status, text)
+        assert env.ngx.header['Content-Length'] == len(text.encode())
+        assert env.ngx.header['Content-Type'] == 'text/plain; charset=utf-8'
+
+
+def client_key(address):
+    """Python reads the addresses here. The live test uses the library of the runtime."""
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    env = lua.globals()
+
+    def words(kind, text):
+        try:
+            value = int(kind(text))
+        except ValueError:
+            return False
+        if kind is ipaddress.IPv4Address:
+            return value
+        return lua.table(*(value >> shift & 0xffffffff for shift in (96, 64, 32, 0)))
+
+    parser = lua.table(parse_ipv4=lambda text: words(ipaddress.IPv4Address, text),
+                       parse_ipv6=lambda text: words(ipaddress.IPv6Address, text))
+    env.require = lambda name: parser if name == 'resty.ipmatcher' else None
+    env.ctx = lua.execute("return {plugins={'old', {}}, var={}}")
+    env.ngx = lua.table(var=lua.table(remote_addr=address), header=lua.table())
+    source, = public_route(installation)['body']['plugins']['serverless-pre-function']['functions']
+    assert lua.execute(source)(None, env.ctx) is None
+    assert len(env.ctx.plugins) == 4 and env.ctx.plugins[1] == 'old'
+    return env.ctx.var.ouf_open_data_client
+
+
+def test_client_key():
+    same = [['2001:db8:1:2::1', '2001:DB8:1:2:0:0:0:1', '2001:0db8:0001:0002:ffff::'],
+            ['198.51.100.7', '::ffff:198.51.100.7', '::ffff:c633:6407', '0:0:0:0:0:FFFF:C633:6407'],
+            ['2001:db8:1:3::1'], ['198.51.100.8'], ['::1'], ['255.255.255.255']]
+    keys = [{client_key(address) for address in group} for group in same]
+    assert all(len(group) == 1 and None not in group for group in keys)
+    assert len(set.union(*keys)) == len(same)
+    for address in ('unix:', '', 'unknown', '198.51.100', '198.51.100.7:80', '2001:db8::1::2'):
+        assert client_key(address) is None
+
+
+def test_unreadable_client_is_refused():
+    env, run = handler()
+    env.ctx.var.ouf_open_data_client = None
+    run()
+    assert (env.ngx.status, env.ngx.header['Retry-After'], len(env.calls)) == (503, '5', 0)
