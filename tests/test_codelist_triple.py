@@ -156,6 +156,92 @@ def test_the_reason_of_a_wrong_proposal_reaches_its_author(triple, name):
         assert refused[:2] == (400, b'')
 
 
+THS_HOST = '127.0.0.1'
+MEDIATED = [n for n in CASES if old.ROUTES[n]['from'] == 'M']
+
+
+def blocked(code, message='Correggi la proposta.', actor='AGENT', **more):
+    """As the Onboarding controller writes it: SourceApiNext.blocked beside the code."""
+    return {'code': code, 'next': {'contract': 'ouf.next-step.v1', 'action': 'BLOCKED', 'reasonCode': code,
+                                   'userMessage': message, 'actor': actor, 'alternatives': []}, **more}
+
+
+def refused(triple, name, body, status=422, kind='application/json', raw=None):
+    s = dict(status=status, headers={'Content-Type': kind}, body=body)
+    status, body, headers = old.invoke(triple, name, cases=CASES, response=s, owner_raw=raw)[:3]
+    if body:
+        assert headers.get(b'Content-Type', headers.get('content_type', b'application/json')) == b'application/json'
+    return status, body and json.loads(body)
+
+
+@pytest.mark.parametrize('name', MEDIATED)
+def test_every_refusal_says_its_reason(triple, name):
+    for body in (blocked('KEY_UNIQUENESS_OR_MINIMALITY', 'Con la chiave «sigla» entrano 1 righe su 4.'),
+                 blocked('NODE_KEY'), blocked('A_CODE_OF_TOMORROW', actor='OPERATOR')):
+        assert refused(triple, name, body) == (422, body)
+        assert refused(triple, name, {**body, 'message': 'private', 'rows': [{'cell': 'private'}]}) == (422, body)
+    # The other handler of the owner names the code in a problem document.
+    problem = {'type': 'about:blank', 'title': 'X', 'status': 409, 'detail': 'private', 'code': 'CSV_CONFLICT'}
+    assert refused(triple, name, problem, 409, 'application/problem+json') == (409, {'code': 'CSV_CONFLICT'})
+    for status, seen in ((400, 400), (410, 410), (412, 409), (413, 413)):
+        assert refused(triple, name, blocked('ROW_REFUSED'), status) == (seen, blocked('ROW_REFUSED'))
+    # A wait keeps no body and stays a wait.
+    for status in (401, 403, 404, 503):
+        assert refused(triple, name, blocked('ROW_DENIED'), status) == (status, b'')
+
+
+@pytest.mark.parametrize('name', MEDIATED)
+def test_a_refusal_out_of_form_stays_behind(triple, name):
+    good = blocked('GROUP_MISSING')
+    for body in ({'debug': 'private'}, {'code': 'private value'}, {'code': 'group_missing'}, {'code': 'A' * 81},
+                 {'code': ['GROUP_MISSING']}, blocked('CODELIST_ABSTAIN'), {**good, 'pad': 'x' * 2097152}):
+        status, answer = refused(triple, name, body)
+        assert (status in (413, 422), answer) == (True, b'')
+    for raw in (b'not json', b'{"code":"GROUP_MISSING","code":"OTHER"}', b'["GROUP_MISSING"]', b''):
+        assert refused(triple, name, None, raw=raw) == (422, b'')
+    assert refused(triple, name, good, kind='text/html') == (422, b'')
+    for change in ({'contract': 'other'}, {'action': 'CALL_TOOL'}, {'reasonCode': 'OTHER_CODE'}, {'actor': 'ROOT'},
+                   {'alternatives': [{'tool': 'x'}]}, {'alternatives': {}}, {'userMessage': 7}, {'userMessage': ''},
+                   {'userMessage': 'x' * 4097}):
+        assert refused(triple, name, {**good, 'next': {**good['next'], **change}}) == (422, {'code': 'GROUP_MISSING'})
+    assert refused(triple, name, {**good, 'next': {**good['next'], 'tool': 'x', 'arguments': {}}}) == (422, good)
+    text = blocked('GROUP_MISSING', 'Colonna «a\nb\x7f\x85c»')
+    assert refused(triple, name, text) == (422, blocked('GROUP_MISSING', 'Colonna «a b  c»'))
+
+
+def test_the_link_is_only_the_card_of_the_same_practice(triple):
+    practice = CASES['PROPOSE']['request']['body']['Arguments']['practiceRef']
+    page = '/trusted-human/onboarding/?practice='
+    held = blocked('CSV_ALL_ROWS_QUARANTINED', 'Nessuna riga di questo file può entrare così com\'è.', 'HUMAN')
+    for origin in ('https://' + THS_HOST, 'https://' + THS_HOST + ':59443'):
+        body = {**held, 'reviewUrl': origin + page + practice}
+        assert refused(triple, 'PROPOSE', body) == (422, body)
+    for link in ('https://other.invalid' + page + practice, 'http://' + THS_HOST + page + practice,
+                 'https://' + THS_HOST + '.other.invalid' + page + practice, 'https://' + THS_HOST + '1' + page + practice,
+                 'https://' + THS_HOST + ':443@other.invalid' + page + practice,
+                 'https://' + THS_HOST + page + '10000000-0000-4000-8000-0000000000ff',
+                 'https://' + THS_HOST + page + practice + '&x=1', 'https://' + THS_HOST + '/other?practice=' + practice,
+                 page + practice, [page + practice], None):
+        assert refused(triple, 'PROPOSE', {**held, 'reviewUrl': link}) == (422, held)
+    # A route without a practice in its request has no card to show.
+    assert refused(triple, 'OPEN', {**held, 'reviewUrl': 'https://' + THS_HOST + page + practice}) == (422, held)
+
+
+def test_a_small_budget_keeps_the_code(triple):
+    request = deepcopy(CASES['PROPOSE']['request'])
+    request['body']['MaxResultBytes'] = 200
+    body = blocked('KEY_INCOMPLETE', 'x' * 100)
+    assert len(old.wire(body)) > 200
+    answer = old.invoke(triple, 'PROPOSE', cases=CASES, request=request, response=dict(
+        status=400, headers={'Content-Type': 'application/json'}, body=body))[:2]
+    assert answer == (400, b'{"code":"KEY_INCOMPLETE"}')
+
+
+def test_other_services_still_say_only_the_code_of_a_verification(triple):
+    for name in ('CATALOG', 'FIRST_LOT', 'PIN_CSV', 'CHECK_I'):
+        assert refused(triple, name, blocked('GROUP_MISSING')) == (422, b'')
+
+
 # Written by Ingestion, and shared with UDP in csv-agreement-v3/lots.
 LOTS = Path(os.environ.get('CODELIST_LOTS', Path(__file__).parent / 'fixtures/codelist-v3-lots'))
 

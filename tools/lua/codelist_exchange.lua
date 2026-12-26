@@ -612,20 +612,60 @@ if status == 202 then
 end
 local abstain = status == 422 and policy.abstention ~= json.null
 -- BEGIN CODELIST_V3
+local room = math.min(ceiling,a and a.MaxResultBytes or ceiling)
+local function received(limit)
+    local parts, held = {}, 0
+    while held <= limit do
+        local part, failure = response.body_reader(limit+1-held)
+        if failure then return end
+        if not part or #part == 0 then return table.concat(parts) end
+        held = held+#part
+        parts[#parts+1] = part
+    end
+end
+-- The person's agent must read why it was refused, or it waits for nothing. One form for every refusal of the owner:
+-- a code, one blocked step and the link to the card of this same practice. All of it is rebuilt here. A member out
+-- of form stays behind and leaves the code alone. Without a code nothing crosses, as with an abstention that does
+-- not hold its own form.
+local function refusal(body)
+    local b = body and document(body)
+    local code, step = b and b.code, b and b.next
+    if type(code) ~= 'string' or #code < 3 or #code > 80 or not code:match('^[A-Z][A-Z0-9_]*$')
+        or code == 'CODELIST_ABSTAIN' then return end
+    local out = {code=code}
+    if type(step) == 'table' and step.contract == 'ouf.next-step.v1' and step.action == 'BLOCKED'
+        and step.reasonCode == code and includes({'AGENT','HUMAN','OPERATOR'},step.actor)
+        and array(step.alternatives) and #step.alternatives == 0
+        and matches({type='string',minLength=1,maxLength=4096},step.userMessage) then
+        -- A column name quoted in the message may hold a line break.
+        local message = step.userMessage:gsub('%c',' '):gsub('\194[\128-\159]',' ')
+        out.next = {contract=step.contract,action=step.action,reasonCode=code,actor=step.actor,
+            alternatives=step.alternatives,userMessage=message}
+    end
+    local link, practice = b.reviewUrl, a and a.Arguments and a.Arguments.practiceRef
+    if type(link) == 'string' and practice then
+        local origin = 'https://' .. labels['ouf-ths-host']
+        local card = '/trusted-human/onboarding/?practice=' .. practice
+        local port = link:sub(#origin+1,-#card-1)
+        if (port == '' or port:match('^:%d+$') and #port <= 6) and link == origin .. port .. card then
+            out.reviewUrl = link
+        end
+    end
+    local answer = canonical(out)
+    return #answer <= room and answer or canonical({code=code})
+end
+if role == 'mcp' and status >= 400 and not abstain and response.body_reader and not h['Content-Encoding']
+    and includes({'application/json','application/problem+json'},h['Content-Type']) then
+    local answer = refusal(received(65536))
+    if answer then return reply(includes(policy.permanent,status) and status or 409,answer) end
+end
 -- Without its reason a wrong proposal looks like a fault between services, and the caller waits for nothing.
 -- Only the code of a verification crosses, rebuilt here. Any other text from the owner stays behind.
 if rule.version == 3 and includes(policy.permanent,status) and not abstain and response.body_reader
     and (kind == 'verify' or kind == 'chunk' or kind == 'finalize')
     and h['Content-Type'] == 'application/problem+json' and not h['Content-Encoding'] then
-    local parts, held = {}, 0
-    while held <= 4096 do
-        local part, failure = response.body_reader(4097-held)
-        if failure then return reply(status) end
-        if not part or #part == 0 then break end
-        held = held+#part
-        parts[#parts+1] = part
-    end
-    local problem = held <= 4096 and document(table.concat(parts))
+    local raised = received(4096)
+    local problem = raised and document(raised)
     local code = type(problem) == 'table' and problem.code
     if type(code) == 'string' and #code <= 64 and code:match('^[A-Z][A-Z0-9_]*$') and problem.status == status then
         return reply(status,canonical({code=code,status=status}),{['Content-Type']='application/problem+json'})
@@ -733,6 +773,10 @@ local ok, valid = pcall(function()
 end)
 -- BEGIN CODELIST_V2
 if not ok or not valid then
+-- BEGIN CODELIST_V3
+    local answer = abstain and refusal(body)
+    if answer then return reply(status,answer) end
+-- END CODELIST_V3
     if oversized then return reply(413) end
     return reply(matched and not invalid_summary and invalid_status or malformed_status)
 end

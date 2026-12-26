@@ -333,6 +333,9 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
         if any(v['from'] == 'M' for v in variants.values()):
             template = templates['row-model-create' if name == 'OPEN' else 'row-model-pin']
             labels.update({key: template['labels'][key] for key in INSTALLATION_LABELS.values()})
+            if triple:
+                # The only host whose review link may cross in a refusal.
+                labels['ouf-ths-host'] = installation('gateway.publicApiHost')
         plugins = route['plugins']
         oidc = plugins['openid-connect']
         scopes = sorted({v['scope'] for v in variants.values()})
