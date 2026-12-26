@@ -19,7 +19,7 @@ from tools.release_family_open_data import PUBLIC_ID, nginx_configuration, publi
 
 
 def test_disabled_bundle_against_512(tmp_path):
-    base = '578c27319d56a79c87edd768f9be493df43697cf'
+    base = '777b5a0086e4a2690762fce65adec08786403152'
     if subprocess.run(['git', 'cat-file', '-e', base], capture_output=True).returncode:
         pytest.skip('512 commit unavailable in this checkout')
     exported = subprocess.check_output(['git', 'archive', '--format=zip', base, 'tools', 'ops', 'ouf-config',
