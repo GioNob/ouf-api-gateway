@@ -141,7 +141,7 @@ def handler():
     lua.execute("""
         calls, response, chunks = {}, {status=200, headers={ETag='tag', ['Set-Cookie']='private'}}, {'a','bc'}
         local client = {}
-        function client:set_timeout(t) end
+        function client:set_timeouts(connect, send, read) end
         function client:connect(options) return true end
         function client:request(req) table.insert(calls, req) return response end
         function client:close() closed=true end
@@ -182,6 +182,19 @@ def test_lua_stream_headers_and_errors():
         run()
         assert env.ngx.status == status and env.ngx.header['Retry-After'] == '17'
         assert env.ngx.header['Set-Cookie'] is None and env.output != 'abc' and len(env.chunks) == 2
+    for path, media, passes in (('a', 'text/html;charset=UTF-8', True), ('a', 'application/json', False),
+                                ('a/dati.csv', 'text/html', False)):
+        env, run = handler()
+        env.ngx.var.uri = env.ngx.var.request_uri = '/opendata/' + path
+        env.response.status, env.response.headers['Content-Type'] = 410, media
+        run()
+        assert (env.ngx.status, env.output) == (410, 'abc' if passes else 'Gone')
+        assert env.ngx.header['Set-Cookie'] is None
+    for status in (204, 302, 401, 403, 429, 500, 599):
+        env, run = handler()
+        env.response.status = status
+        run()
+        assert (env.ngx.status, env.ngx.header['Retry-After'], env.output) == (503, '5', 'Unavailable')
 
 
 @pytest.mark.parametrize('raw,status', [('a/dati.csv?', 400), ('a/dati.csv?q', 400), ('x/../a/dati.csv', 404),

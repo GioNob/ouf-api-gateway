@@ -176,6 +176,9 @@ def test_http(tmp_path, tmp_path_factory):
         assert request(port, FILE)[0] == 200
         owner.status = 410
         assert request(port, FILE)[::2] == (410, b'Gone')
+        status, headers, data = request(port, '/opendata/example')
+        assert (status, data) == (410, b'private owner diagnostic') and "script-src 'none'" in headers['content-security-policy']
+        assert not headers.keys() & {'set-cookie', 'x-ouf-principal-id', 'location'}
         owner.status = 503
         status, headers, data = request(port, FILE)
         assert (status, headers['retry-after'], data) == (503, '27', b'Unavailable')
@@ -201,9 +204,14 @@ def test_stream_and_concurrency(tmp_path, tmp_path_factory):
             assert status == 429 and int(headers['retry-after']) > 0
             with connection(port, BIG, source='192.0.2.2') as other:
                 assert other.read(1) == b'x'
-                assert request(port, FILE, source='192.0.2.3')[0] == 429
+                assert request(port, FILE, source='192.0.2.3')[0] == 503
                 owner.resume.set()
         assert owner.aborted.wait(5)
+        with connection(port, BIG, source='192.0.2.5') as stalled:
+            assert stalled.read(1) == b'x'
+            time.sleep(1)  # the Gateway is now blocked writing to a client that does not read
+        time.sleep(1)
+        assert request(port, FILE, source='192.0.2.5')[0] == 200
         with connection(port, BIG, source='192.0.2.4') as response:
             total = 0
             while data := response.read(1024 * 1024):
@@ -223,4 +231,4 @@ def test_trusted_proxy_quota_and_deadline(tmp_path, tmp_path_factory):
         assert int(headers['retry-after']) > 0
         assert request(port, FILE, source='192.0.2.21')[0] == 200
         status, headers, _ = request(port, '/opendata/pending/dati.csv', source='192.0.2.22')
-        assert status == 429 and int(headers['retry-after']) > 0
+        assert status == 503 and int(headers['retry-after']) > 0

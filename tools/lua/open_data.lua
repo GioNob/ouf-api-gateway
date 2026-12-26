@@ -63,11 +63,11 @@ return function(conf, ctx)
     -- reservations after a worker crash. A late log hook must not delete a replacement.
     local watching = ngx.on_abort(function() ngx.exit(499) end)
     if not watching then return reject(503, '5') end
-    local expires = ngx.now() + duration
-    local held = {}
-    local function release()
-        for _, key in ipairs(held) do
-            if ngx.now() < expires then slots:delete(key) end
+    -- The log hook gets its state as an argument. An aborted request loses the locals of its coroutine.
+    local held = {expires=ngx.now() + duration}
+    local function release(state)
+        for _, key in ipairs(state) do
+            if ngx.now() < state.expires then ngx.shared.ouf_open_data:delete(key) end
         end
     end
     local function reserve(prefix, limit)
@@ -85,24 +85,28 @@ return function(conf, ctx)
     local plugins = {}
     for i, item in ipairs(ctx.plugins) do plugins[i] = item end
     plugins[#plugins+1] = {name='ouf-open-data-slots', log=release}
-    plugins[#plugins+1] = {}
+    plugins[#plugins+1] = held
     ctx.plugins = plugins
-    if not reserve('ip:' .. ngx.var.remote_addr .. ':', per_address) or not reserve('total:', total) then
-        return reject(429, '1')
-    end
+    if not reserve('ip:' .. ngx.var.remote_addr .. ':', per_address) then return reject(429, '1') end
+    if not reserve('total:', total) then return reject(503, '5') end
 
     local function stream()
         local client = require('resty.http').new()
-        client:set_timeout((duration + 1) * 1000)
+        -- A silent owner must not hold a slot for the whole download time.
+        client:set_timeouts(5000, 30000, 30000)
         local node = route.upstream.nodes[1]
         local connected = client:connect({scheme=route.upstream.scheme, host=node.host, port=node.port})
         if not connected then return 503 end
         local response = client:request({method=method, path='/api/public/v1/open-data' .. suffix, headers=outgoing})
         if not response then client:close() return 503 end
         local status, headers = response.status, response.headers
-        if status ~= 200 and status ~= 206 and status ~= 304 then
+        -- The page of a withdrawn table stays readable and says so. A withdrawn file has only the fixed text.
+        local media = headers['Content-Type']
+        local withdrawn = status == 410 and not suffix:find('.', 1, true)
+            and type(media) == 'string' and media:find('^text/html') ~= nil
+        if status ~= 200 and status ~= 206 and status ~= 304 and not withdrawn then
             client:close()
-            if status < 400 or status > 599 then status = 503 end
+            if status ~= 400 and status ~= 404 and status ~= 410 and status ~= 416 then status = 503 end
             local retry = headers['Retry-After']
             if type(retry) ~= 'string' or not (retry:match('^%d+$') or ngx.parse_http_time(retry)) then
                 retry = nil
@@ -144,11 +148,11 @@ return function(conf, ctx)
     local ok, status, retry, range = ngx.thread.wait(reader, timer)
     if status == 'deadline' then
         ngx.thread.kill(reader)
-        return reject(429, '1')
+        return reject(503, '5')
     end
     ngx.thread.kill(timer)
     if ok and status == true then return ngx.exit(ngx.HTTP_OK) end
     if not ok then status, retry, range = 503, nil, nil end
-    if status == 503 or status == 429 then retry = retry or '5' end
+    if status == 503 then retry = retry or '5' end
     return reject(status, retry, range)
 end
