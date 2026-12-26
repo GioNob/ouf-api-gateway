@@ -217,13 +217,15 @@ def test_csv_original_bytes_and_human(bundle):
     raw = json.dumps(SELECTOR, indent=3).replace('prisma', r'prism\u0061').encode()
     send = search(bundle, raw=raw)
     receipt = dict(publicationRef=SCOPE['bundleRef'], lotId=LOT['lotId'], sequenceNo=1,
-                   visibleHash=digest(['visible', digest('outcome')]), count=2, state='VISIBLE')
+                   visibleHash=digest(['visible', digest('outcome')]), count=2, heldRows=8, state='VISIBLE')
     data = json.dumps(receipt).encode()
     assert send(200, data) == data
     assert search(bundle)(404, b'{"detail":"private"}') == b''
     assert search(bundle)(200, b' ' * 4097 + data) == b''
     assert search(bundle)(200, b'{"count":1,' + data[1:]) == b''
-    for change in (dict(items=[]), dict(count=0), dict(publicationRef='other'), dict(state='NO_OBJECTS')):
+    missing = {name: value for name, value in receipt.items() if name != 'heldRows'}
+    assert search(bundle)(200, json.dumps(missing).encode()) == b''
+    for change in (dict(items=[]), dict(count=0), dict(heldRows=-1), dict(heldRows=1.5), dict(heldRows='8'), dict(heldRows=None), dict(publicationRef='other'), dict(state='NO_OBJECTS')):
         assert search(bundle)(200, json.dumps(dict(receipt, **change)).encode()) == b''
     assert search(bundle, dict(type='MOD', pageSize=2))(200, b'{"items":[]}') == b'{"items":[]}'
     for options in (dict(actor='SERVICE'), dict(scope='other'), dict(args=dict(SELECTOR, type='MOD')),

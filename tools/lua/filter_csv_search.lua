@@ -17,13 +17,15 @@ return function(conf, ctx)
     if type(receipt) ~= 'table' or not unique_members(cjson, body, nil, true)
         or receipt.publicationRef ~= ctx.ouf_csv_publication or receipt.state ~= 'VISIBLE'
         or type(receipt.count) ~= 'number' or receipt.count < 1 or receipt.count > 10000
+        or type(receipt.heldRows) ~= 'number' or receipt.heldRows < 0 or receipt.heldRows % 1 ~= 0
         or type(receipt.sequenceNo) ~= 'number' or receipt.sequenceNo < 1
         or type(receipt.visibleHash) ~= 'string' or #receipt.visibleHash ~= 71
         or not receipt.visibleHash:match('^sha256:[a-f0-9]+$')
         or type(receipt.lotId) ~= 'string' or #receipt.lotId ~= 36
         or not ngx.re.find(receipt.lotId, [[^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$]], 'jo')
         then return end
-    local allowed = {publicationRef=true, lotId=true, sequenceNo=true, visibleHash=true, count=true, state=true}
+    local allowed = {publicationRef=true, lotId=true, sequenceNo=true, visibleHash=true, count=true,
+                     heldRows=true, state=true}
     for name in pairs(receipt) do if not allowed[name] then return end end
     ngx.arg[1] = body
 end

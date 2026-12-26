@@ -201,7 +201,7 @@ def test_answers_on_the_exchange(large, usual, name, rows, admitted):
 @pytest.mark.parametrize('rows,admitted', SIZES)
 def test_receipt_of_the_published_file(large, usual, rows, admitted):
     receipt = dict(publicationRef=execution.SCOPE['bundleRef'], lotId=execution.LOT['lotId'], sequenceNo=1,
-                   visibleHash=execution.digest(['visible', execution.digest('outcome')]), count=rows, state='VISIBLE')
+                   visibleHash=execution.digest(['visible', execution.digest('outcome')]), count=rows, heldRows=0, state='VISIBLE')
     data = json.dumps(receipt).encode()
     for routes, accepted in ((large, admitted), (usual, False)):
         assert execution.search(routes)(200, data) == (data if accepted else b'')
