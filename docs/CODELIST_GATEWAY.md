@@ -70,6 +70,26 @@ I pacchetti fissati e i bundle senza v3 non cambiano.
 Lo stato della pratica, con il suo `rowOutcome`, passa dalla rotta
 `managed.file/review-read`, che non modifica la risposta.
 
+### I collegamenti di una pratica pubblicata
+
+Quando i dati sono visibili, Onboarding aggiunge alla lettura della tabella
+(`POST /api/internal/v2/onboarding/row-model/read`) alcuni membri per la persona. Con v3 il
+Gateway li controlla a parte dallo schema fissato. `publishedDataUrl` è sempre presente,
+gli altri dipendono dalle funzioni accese.
+
+| Membro | Forma |
+|---|---|
+| `publishedDataUrl`, `visibilityUrl` | La pagina THS della stessa pratica della richiesta: `https://<gateway.publicApiHost>[:porta]/trusted-human/published-data/?practice=<practiceRef>` |
+| `publicColumns` | Intero da 0 |
+| `closedByOther` | Istante UTC, solo insieme a `visibilityUrl` |
+| `openData` | Esattamente `status` (`OFF`, `ACTIVE`, `HELD`, `STOPPED`), `reviewUrl` (la stessa pagina THS), `url` (indirizzo pubblico HTTPS del file o `null`), `rows` e `toDecide` interi da 0 |
+
+Se tutti rispettano la forma, il corpo passa con i byte originali. Se uno solo non la
+rispetta, restano fuori tutti insieme e la lettura prosegue: informano la persona e non
+provano nulla sulla tabella. Ogni altro membro sconosciuto dà 502 come prima.
+Il Gateway non confronta l'host di `openData.url`. Lo fa MCP con l'indirizzo pubblico
+dell'installazione.
+
 ### Verifica e ritorno al rilascio precedente
 
 1. Salvare bundle, manifesto, `SHA256SUMS`, opzioni e profilo del sito approvati.

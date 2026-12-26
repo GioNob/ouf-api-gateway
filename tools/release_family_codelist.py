@@ -87,6 +87,22 @@ def row_outcome():
     return inline({k: v for k, v in schema.items() if k in ('type', 'additionalProperties', 'required', 'properties')})
 
 
+def published_practice():
+    """The members that RowCsvPractice.row adds once the data are visible. The pinned packages know only the first."""
+    from tools.release_family_row_model import COUNTER, closed
+
+    page = {'type': 'string', 'maxLength': 400}  # codelist_exchange.lua admits a single page.
+    count = {**COUNTER, 'minimum': 0}
+    fields = closed(publishedDataUrl=page, visibilityUrl=page, publicColumns=count, closedByOther={
+        'type': 'string', 'pattern': r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z$'}, openData=closed(
+            status={'enum': ['OFF', 'ACTIVE', 'HELD', 'STOPPED']}, reviewUrl=page, rows=count, toDecide=count,
+            # The public address of the file, outside THS. MCP compares it with the one of the installation.
+            url={'type': ['string', 'null'], 'maxLength': 400, 'pattern': r'^https://[^/?#@\s]+/[^?#\s]+$'}))
+    fields['required'] = ['publishedDataUrl']
+    fields['dependentRequired'] = {'closedByOther': ['visibilityUrl']}
+    return fields
+
+
 def literal(value):
     data = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
     if ']==]' in data:
@@ -343,6 +359,7 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
             source = source.replace('__VERIFY_V2__', lua_source('codelist_verify_v2.lua', triple=triple))
         if triple:
             source = source.replace('__ROW_OUTCOME__', literal(row_outcome()))
+            source = source.replace('__PUBLISHED_PRACTICE__', literal(published_practice()))
         return source
 
     for (method, path), variants in grouped.items():

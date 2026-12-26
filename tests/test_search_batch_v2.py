@@ -32,7 +32,7 @@ def test_examples():
     'b794c931311db319b2438f63655a9ed45e774f86fbd508bab8dba7a810be633a',
     '16a3219b564564407022f938f784eac1692d755a066ec9a93f471eff398c7598',
     '199775d5ef4e665a995035ce57e1751b822b61f42d3f808fd953f26096fc7a14',
-    '1be8860dab0e808a455476f18d2ff266d431498b516b08a3810f487772aa151c',
+    '9dd957ce207970793ef70e448231c0d12ff7bffb5664cccd81dcae65370692b0',
 ]))
 def test_disabled_bytes(tmp_path, profile, expected):
     options = dict(CSV, include_row_model_exchange=True, codelist_v2=profile == 2,

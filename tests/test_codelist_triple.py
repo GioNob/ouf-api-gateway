@@ -259,6 +259,64 @@ def test_what_onboarding_really_answers(triple, cause):
     assert (status, body and json.loads(body)) == crossing(refusal)
 
 
+# What RowCsvPractice.row adds once the data are visible, taken from its real answers.
+PUBLISHED = json.loads((Path(__file__).parent / 'fixtures/onboarding-published.json').read_bytes())
+PAGE = '/trusted-human/published-data/?practice='
+
+
+def published(case):
+    """The members of one real answer, moved to the practice and to the installation of the tests."""
+    practice = CASES['SUMMARY']['request']['body']['Arguments']['practiceRef']
+    text = json.dumps(PUBLISHED['answers'][case])
+    return json.loads(text.replace(PUBLISHED['origin'], 'https://' + THS_HOST).replace(PUBLISHED['practiceRef'], practice))
+
+
+def reading(routes, more, answer=None):
+    answer = deepcopy(answer or CASES['SUMMARY']['response'])
+    answer['body'].update(more)
+    status, body = old.invoke(routes, 'SUMMARY', response=answer, cases=CASES)[:2]
+    return status, body and json.loads(body), answer['body']
+
+
+@pytest.mark.parametrize('case', PUBLISHED['answers'])
+def test_a_published_practice_reaches_the_person_whole(triple, case):
+    status, body, sent = reading(triple, published(case))
+    assert (status, body) == (200, sent)
+
+
+def altered(**changes):
+    return {**published('held'), **changes}
+
+
+def opened(**changes):
+    return altered(openData={**published('held')['openData'], **changes})
+
+
+@pytest.mark.parametrize('more', [
+    *(altered(**{name: link + PAGE + practice + tail})
+      for name in ('publishedDataUrl', 'visibilityUrl')
+      for link, practice, tail in (
+          ('https://other.invalid', published('held')['publishedDataUrl'][-36:], ''),
+          ('http://' + THS_HOST, published('held')['publishedDataUrl'][-36:], ''),
+          ('https://' + THS_HOST + ':1@other.invalid', published('held')['publishedDataUrl'][-36:], ''),
+          ('https://' + THS_HOST, '10000000-0000-4000-8000-0000000000ff', ''),
+          ('https://' + THS_HOST, published('held')['publishedDataUrl'][-36:], '&x=1'))),
+    opened(reviewUrl='https://other.invalid' + published('held')['publishedDataUrl'].split(THS_HOST)[1]),
+    opened(url='http://dati.example.org/a'), opened(url='https://u:p@dati.example.org/a'), opened(status='X'),
+    opened(rows=-1), opened(rule={}), altered(openData=None), altered(publicColumns=-1), altered(publicColumns='1'),
+    altered(closedByOther='ieri'), altered(publishedDataUrl=None),
+    {k: v for k, v in altered().items() if k != 'visibilityUrl'},
+])
+def test_a_published_member_out_of_form_never_stops_the_reading(triple, more):
+    status, body, _ = reading(triple, more)
+    assert (status, body) == (200, CASES['SUMMARY']['response']['body'])
+
+
+def test_other_members_still_close_the_reading(triple):
+    assert reading(triple, {**published('held'), 'other': 1})[:2] == (502, b'')
+    assert reading(triple, {'other': 1})[:2] == (502, b'')
+
+
 def with_rows(rows, code='KEY_UNIQUENESS_OR_MINIMALITY'):
     return blocked(code, rowOutcome=rows)
 

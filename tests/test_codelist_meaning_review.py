@@ -7,7 +7,7 @@ import pytest
 from tests import test_codelist_dual as v2
 from tests import test_codelist_exchange as old
 from tests import test_row_model_gateway as gw
-from tests.test_codelist_triple import CASES, triple
+from tests.test_codelist_triple import CASES, PUBLISHED, published, triple
 from tests.test_csv_meaning_review import VECTORS
 
 PROFILES = {'v1': old.CASES, 'v2': v2.CASES, 'v3': CASES}
@@ -137,8 +137,7 @@ def test_model_without_vocabularies(review):
     def read(answer):
         return old.invoke(review, 'SUMMARY', response=answer, cases=CASES)[:2]
 
-    url = 'https://ths.invalid/trusted-human/published-data/?practice=' + plain()['body']['practiceRef']
-    for answer in (plain(), plain('BLOCKED'), plain(publishedDataUrl=url)):
+    for answer in (plain(), plain('BLOCKED'), *(plain(**published(case)) for case in PUBLISHED['answers'])):
         assert read(answer) == (200, old.wire(answer['body']))
     model = plain()['body']['model']
     for changes in (dict(codelists=[]), dict(model=dict(model, plan={})), dict(model={})):

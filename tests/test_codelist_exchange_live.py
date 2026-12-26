@@ -33,7 +33,7 @@ from tests import test_execute_delegation as lua
 from tests import test_row_model_gateway as gw
 from tests.test_codelist_exchange import CASES, ROLES, ROUTES, digest, select, service_claims, wire
 from tests.test_codelist_dual import CASES as V2
-from tests.test_codelist_triple import CASES as V3, REFUSALS, ROWS, crossing, triple
+from tests.test_codelist_triple import CASES as V3, PUBLISHED, REFUSALS, ROWS, crossing, published, triple
 from tests.test_onboarding_review import request as review_request
 from tools.release_family_source_api import upstream_tls_configuration
 
@@ -436,6 +436,12 @@ def test_refusals_and_state_of_a_practice(bench):
         for name, refusal in REFUSALS.items():
             status, body, calls = bench.exchange('PROPOSE', cases=V3, response=refusal)
             assert (status, body and json.loads(body), len(calls)) == (*crossing(refusal), 1), name
+        for name in PUBLISHED['answers']:
+            answer = {**V3['SUMMARY']['response']['body'], **published(name)}
+            assert bench.exchange('SUMMARY', cases=V3, answer=answer)[:2] == (200, wire(answer)), name
+            wrong = {**answer, 'publishedDataUrl': 'https://other.invalid/'}
+            status, body, _ = bench.exchange('SUMMARY', cases=V3, answer=wrong)
+            assert (status, json.loads(body)) == (200, V3['SUMMARY']['response']['body']), name
         for name, rows in ROWS.items():
             state = dict(state='IN_REVIEW', rowCount=rows['rows'], heldRows=rows['held'], rowOutcome=rows)
             assert bench.state(state) == (200, json.dumps(state).encode()), name

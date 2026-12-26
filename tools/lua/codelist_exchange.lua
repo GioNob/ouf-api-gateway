@@ -628,6 +628,27 @@ end
 -- rebuilt here. A member out of form stays behind and leaves the rest. Without a code nothing crosses. An abstention
 -- has its own form, checked below.
 local row_outcome = json.decode(__ROW_OUTCOME__)
+-- Only the THS page of the practice named in this request.
+local function own_page(link,path)
+    local practice = a and a.Arguments and a.Arguments.practiceRef
+    if type(link) ~= 'string' or not practice or not labels['ouf-ths-host'] then return false end
+    local origin = 'https://' .. labels['ouf-ths-host']
+    local page = path .. '?practice=' .. practice
+    local port = link:sub(#origin+1,-#page-1)
+    return (port == '' or port:match('^:%d+$') and #port <= 6) and link == origin .. port .. page
+end
+-- What Onboarding adds to a published practice. It informs the person and proves nothing about the table, so it is
+-- checked apart: out of form it stays behind whole, and the reading goes on.
+local published = json.decode(__PUBLISHED_PRACTICE__)
+local function set_published_apart(b)
+    local fields = {}
+    for name in pairs(published.properties) do fields[name], b[name] = b[name], nil end
+    if next(fields) == nil then return true end
+    local path = '/trusted-human/published-data/'
+    return matches(published,fields) and own_page(fields.publishedDataUrl,path)
+        and (not fields.visibilityUrl or own_page(fields.visibilityUrl,path))
+        and (not fields.openData or own_page(fields.openData.reviewUrl,path))
+end
 local function refusal(body)
     local b = body and document(body)
     local code, step = b and b.code, b and b.next
@@ -643,15 +664,7 @@ local function refusal(body)
         out.next = {contract=step.contract,action=step.action,reasonCode=code,actor=step.actor,
             alternatives=step.alternatives,userMessage=message}
     end
-    local link, practice = b.reviewUrl, a and a.Arguments and a.Arguments.practiceRef
-    if type(link) == 'string' and practice then
-        local origin = 'https://' .. labels['ouf-ths-host']
-        local card = '/trusted-human/onboarding/?practice=' .. practice
-        local port = link:sub(#origin+1,-#card-1)
-        if (port == '' or port:match('^:%d+$') and #port <= 6) and link == origin .. port .. card then
-            out.reviewUrl = link
-        end
-    end
+    if own_page(b.reviewUrl,'/trusted-human/onboarding/') then out.reviewUrl = b.reviewUrl end
     if b.rowOutcome and matches(row_outcome,b.rowOutcome) then out.rowOutcome = b.rowOutcome end
     -- Under a small budget the counts give way first, then all but the code.
     local answer = canonical(out)
@@ -754,6 +767,9 @@ local ok, valid = pcall(function()
     if not b then return false end
 --]]
 -- END CODELIST_V2
+-- BEGIN CODELIST_V3
+    if kind == 'readSummary' and not set_published_apart(b) then body = canonical(b) end
+-- END CODELIST_V3
 -- BEGIN CODELIST_V2
     -- Neutral requests (selectors, recovery) may leave both profiles possible.
     -- Only a complete request/response pair in one graph can be returned.
