@@ -27,7 +27,7 @@ Keep the flags off until the owner contracts, service scopes, TLS, per-source el
 Under `/trusted-human/published-data/`, GET matches the root, `review.js`,
 `review.css`, `api/rows`, `api/visibility?practice={id}` and `api/publications`.
 A separate POST route matches only `api/visibility`, `api/visibility/decide`,
-`api/visibility/confirm` and `api/withdraw` with a 262144-byte body ceiling.
+`api/visibility/confirm`, `api/visibility/seen` and `api/withdraw` with a 262144-byte body ceiling.
 Both preserve cookies and XSRF and strip Authorization and X-OUF headers.
 Onboarding validates the command, session and XSRF and deduplicates by
 `commandId`. For the published rows read, Onboarding checks

@@ -1183,7 +1183,7 @@ def test_real_apisix_oidc_delegation_and_execute():
                     path = published_root + suffix
                     code, raw = request('GET', path, extra_headers=session)
                     assert code == 200 and json.loads(raw)['path'] == path
-                for suffix in ('api/visibility', 'api/visibility/decide', 'api/visibility/confirm', 'api/withdraw'):
+                for suffix in ('api/visibility', 'api/visibility/decide', 'api/visibility/confirm', 'api/visibility/seen', 'api/withdraw'):
                     path = published_root + suffix
                     assert request('POST', path, command, token(), extra_headers=session) == (200, command)
                     assert request('POST', path, command + b' ', extra_headers=session)[0] == 413

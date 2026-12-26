@@ -60,7 +60,7 @@
       "stylesheets": ["review.css"],
       "api": {
         "GET": ["api/rows", "api/visibility", "api/publications"],
-        "POST": ["api/visibility", "api/visibility/decide", "api/visibility/confirm", "api/withdraw"]
+        "POST": ["api/visibility", "api/visibility/decide", "api/visibility/confirm", "api/visibility/seen", "api/withdraw"]
       }
     },
     "codelist-doubts": {

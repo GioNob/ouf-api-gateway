@@ -56,7 +56,7 @@ class PublishedDataTest(unittest.TestCase):
         self.assertEqual(set(page['uris']), {PAGE + suffix for suffix in (
             '', 'review.js', 'review.css', 'api/rows', 'api/visibility', 'api/publications')})
         self.assertEqual(set(post['uris']), {PAGE + suffix for suffix in (
-            'api/visibility', 'api/visibility/decide', 'api/visibility/confirm', 'api/withdraw')})
+            'api/visibility', 'api/visibility/decide', 'api/visibility/confirm', 'api/visibility/seen', 'api/withdraw')})
         self.assertEqual(post['upstream'], page['upstream'])
         self.assertNotIn('uri', post)
         self.assertNotIn('proxy-rewrite', post['plugins'])

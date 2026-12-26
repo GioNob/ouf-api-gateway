@@ -33,7 +33,8 @@ def published_pages(template):
     commands = copy.deepcopy(page)
     commands.update(id='trusted-human-published-data-post', methods=['POST'],
                     uris=[prefix + suffix for suffix in (
-                        'api/visibility', 'api/visibility/decide', 'api/visibility/confirm', 'api/withdraw')])
+                        'api/visibility', 'api/visibility/decide', 'api/visibility/confirm', 'api/visibility/seen',
+                        'api/withdraw')])
     page['plugins']['serverless-pre-function']['functions'].append(
         "return function() if ngx.var.http_transfer_encoding or (ngx.var.content_length "
         "and ngx.var.content_length ~= '0') then return ngx.exit(413) end end")
