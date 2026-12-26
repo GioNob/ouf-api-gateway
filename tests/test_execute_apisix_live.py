@@ -1032,6 +1032,8 @@ def test_real_apisix_oidc_delegation_and_execute():
         includes_rows = any(row['id'] == 'row-model-project' for row in bundle['resources'])
         includes_v2 = options['include_row_model_v2']
         includes_exchange = options['include_row_model_exchange']
+        if includes_rows or exercise_conversation:
+            profile['gateway.sourceApi.onboardingReceiptKeyEnv'] = 'OWNER_KEY'
         row_ids = []
         if includes_rows:
             row_ids = ['row-model-' + name for name in ('project', 'read', 'propose', 'catalog', 'assess',
@@ -1066,7 +1068,6 @@ def test_real_apisix_oidc_delegation_and_execute():
             bindings_key = secrets.token_hex(32)
             profile.update({
                 'gateway.sourceApi.bindingsReceiptKeyEnv': 'SOURCE_BINDINGS_KEY',
-                'gateway.sourceApi.onboardingReceiptKeyEnv': 'OWNER_KEY',
                 'gateway.sourceApi.schemaNoticeScope': 'ingestion.schema.notice',
                 'gateway.rateLimits.sourceApiNotices.count': 12,
                 'gateway.rateLimits.sourceApiNotices.timeWindowSeconds': 60,
