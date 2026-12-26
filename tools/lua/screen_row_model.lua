@@ -57,6 +57,11 @@ if not hash or certs[require('resty.string').to_hex(hash)] ~= client then return
 local action = labels['ouf-action']
 -- BEGIN CSV
 if not text(claims.sub) or claims.sub:find('^%s*$') then return ngx.exit(403) end
+-- BEGIN CSV_VERSION
+-- Reject other workloads before allocating any comparison slot or inspecting a group.
+if action and (client ~= labels['ouf-' .. labels['ouf-caller'] .. '-workload']
+    or claims.scope ~= labels['ouf-capability']) then return ngx.exit(403) end
+-- END CSV_VERSION
 local scope = labels['ouf-table-scope']
 if labels['ouf-csv-scope'] or scope then
     local body = require('apisix.core').request.get_body(route.plugins['client-control'].max_body_size)
@@ -64,6 +69,10 @@ if labels['ouf-csv-scope'] or scope then
     local envelope = cjson.decode(body)
     if type(envelope) ~= 'table' or type(envelope.Arguments) ~= 'table' then return ngx.exit(400) end
     local args = envelope.Arguments
+-- BEGIN CSV_VERSION
+    if claims.source_id ~= nil and (type(args.destination) ~= 'table'
+        or args.destination.sourceId ~= claims.source_id) then return ngx.exit(403) end
+-- END CSV_VERSION
     if route.name == 'row-model-managed-review-prepare' and claims.source_id ~= nil
         and args.sourceId ~= claims.source_id then return ngx.exit(403) end
     if not scope and envelope.CapabilityID == labels['ouf-csv-scope'] then

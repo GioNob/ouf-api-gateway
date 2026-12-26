@@ -195,6 +195,16 @@ if kind == 'verify' and rule.version == 2 then subject = a.evidence.context end
 -- END CODELIST_V2
 -- One tenant, source and generation across request and answer. Current grants belong to the recipient.
 local source, generation = claims and claims.source_id, nil
+-- BEGIN CSV_VERSION
+if kind == 'open' then
+    local destination = a.Arguments.destination
+    if source and source ~= destination.sourceId then return reply(403) end
+    source = destination.sourceId
+elseif kind == 'check' and a.asset then
+    __VALID_ASSET__
+    if not valid_asset(a) then return reply(400) end
+end
+-- END CSV_VERSION
 local function bound(x)
     if x.tenant and x.tenant ~= claims.tenant_id then return false end
     if x.sourceId then
@@ -422,6 +432,12 @@ local function response_ok(b,status)
     end
     local src = rule.response == 'sourceWithReaders' and b.source or b
     if not bound(src) then return false end
+-- BEGIN CSV_VERSION
+    if kind == 'open' and b.state == 'CURRENT' then
+        local d = a.Arguments.destination
+        return d.mode == 'REPLACE' and b.practiceRef == d.basePracticeRef and b.publicationRef == d.basePublicationRef
+    end
+-- END CSV_VERSION
     if get then
         if not same_fields(src.unitProfileRef,a,{'profileId','profileVersion'}) then return false end
         if rule.response == 'sourceWithReaders' then
@@ -601,6 +617,26 @@ local response = client:request({method=method,path=route.uri,query=get and targ
 if not response then return reply(504) end
 local status,h = response.status,response.headers
 local after = h['Retry-After']
+-- BEGIN CSV_VERSION
+-- Preserve the owner's wait/conflict classification without forwarding free text.
+if status >= 400 and status <= 599 then
+    local code, parts, size = nil, {}, 0
+    if response.body_reader and not h['Content-Encoding'] then
+        while size <= 4096 do
+            local part, err = response.body_reader(4097-size)
+            if err then size = 4097; break end
+            if not part or #part == 0 then break end
+            size = size + #part
+            parts[#parts+1] = part
+        end
+        local failure = size <= 4096 and document(table.concat(parts))
+        if failure and matches(defs.versionFailure,failure) and not failure.instruction then
+            code = canonical(failure)
+        end
+    end
+    return reply(status,code,{['Retry-After']=after})
+end
+-- END CSV_VERSION
 -- A temporary failure stays temporary. An unusable delay is dropped, an unlisted 5xx becomes 503.
 if includes(policy.transient,status) or status >= 500 then
     return reply(includes(policy.transient,status) and status or 503,nil,{['Retry-After']=positive(after) and after or nil})

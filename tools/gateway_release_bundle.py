@@ -389,7 +389,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
              include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False,
              csv_reader_proofs=False, csv_reader_drain=False, publishedData=False, codelist_v2=False,
              codelist_v3=False, column_meaning=False, csv_meaning_review=False, codelist_doubts=False,
-             lot_bulk=False, csv_max_rows=CSV_ROWS, csv_concurrency=DEFAULT_CONCURRENCY,
+             lot_bulk=False, csv_version=False, csv_max_rows=CSV_ROWS, csv_concurrency=DEFAULT_CONCURRENCY,
              open_data=False, open_data_prefix=DEFAULT_PREFIX, open_data_file_stem=DEFAULT_STEM):
     if type(csv_concurrency) is not int or not 1 <= csv_concurrency <= 2:
         raise ValueError('csv_concurrency must be 1 or 2')
@@ -397,6 +397,14 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         raise ValueError(f'csv_max_rows must be an integer from {CSV_ROWS} to {MOST_CSV_ROWS}')
     if csv_max_rows != CSV_ROWS and not include_row_model_v2:
         raise ValueError('--csv-max-rows requires --include-row-model-v2')
+    version = None
+    if type(csv_version) is not bool:
+        raise ValueError('csv_version must be boolean')
+    if csv_version:
+        if not include_row_model_exchange:
+            raise ValueError('--csv-version requires --include-row-model-exchange')
+        from tools.csv_version import CsvVersion
+        version = CsvVersion(csv_max_rows, csv_concurrency, csv_reader_proofs, codelist_v2, codelist_v3)
     if type(lot_bulk) is not bool:
         raise ValueError('lot_bulk must be boolean')
     if lot_bulk and not include_row_model_exchange:
@@ -450,12 +458,12 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                                                   csv_meaning_review=csv_meaning_review,
                                                   csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
                                                   csv_reader_create=csv_reader_proofs, lot_state=lot_bulk,
-                                                  large=csv_max_rows != CSV_ROWS)))
+                                                  large=csv_max_rows != CSV_ROWS, version=version)))
     if include_row_model_exchange:
         from tools.release_family_codelist import exchange_routes
         resources.extend(list(exchange_routes(installation, resources, local_key=csv_local_key, dual=codelist_v2,
                                               triple=codelist_v3, meaning_review=csv_meaning_review,
-                                              large=csv_max_rows != CSV_ROWS)))
+                                              large=csv_max_rows != CSV_ROWS, version=version)))
         bind_row_model_raw(installation, resources)
         resources.append(bind_row_model_file(installation, resources))
     if lot_bulk:
@@ -475,7 +483,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     resources = ordered_resources(resources)
     verify_dispatch_arguments(resources, column_meaning=column_meaning,
                               csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
-                              csv_reader_create=csv_reader_proofs)
+                              csv_reader_create=csv_reader_proofs, version=version)
     if csv_max_rows != CSV_ROWS:
         admit_large_files(resources, csv_max_rows, csv_concurrency)
     encoded = canonical(resources)
@@ -544,6 +552,8 @@ def main():
                         help='include the THS page of the codelist doubts and the counts for MCP')
     parser.add_argument('--lot-bulk', action='store_true',
                         help='include the bulk delivery of a lot (requires --include-row-model-exchange)')
+    parser.add_argument('--csv-version', action='store_true',
+                        help='admit private CSV version commands with --include-row-model-exchange')
     parser.add_argument('--csv-max-rows', type=int, default=CSV_ROWS,
                         help=f'most rows of a CSV file, up to {MOST_CSV_ROWS}, the same as Onboarding '
                              '(above the default requires --include-row-model-v2)')
@@ -569,6 +579,8 @@ def main():
         parser.error('--codelist-v3 requires --include-row-model-exchange')
     if args.codelist_v2 and not args.include_row_model_exchange:
         parser.error('--codelist-v2 requires --include-row-model-exchange')
+    if args.csv_version and not args.include_row_model_exchange:
+        parser.error('--csv-version requires --include-row-model-exchange')
     if args.lot_bulk and not args.include_row_model_exchange:
         parser.error('--lot-bulk requires --include-row-model-exchange')
     if not CSV_ROWS <= args.csv_max_rows <= MOST_CSV_ROWS:
@@ -602,7 +614,7 @@ def main():
              publishedData=args.publishedData, codelist_doubts=args.codelist_doubts, lot_bulk=args.lot_bulk,
              open_data=args.open_data, open_data_prefix=args.open_data_prefix,
              open_data_file_stem=args.open_data_file_stem,
-             csv_max_rows=args.csv_max_rows, csv_concurrency=args.csv_concurrency)
+             csv_version=args.csv_version, csv_max_rows=args.csv_max_rows, csv_concurrency=args.csv_concurrency)
 
 
 if __name__ == '__main__':

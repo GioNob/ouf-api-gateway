@@ -262,7 +262,14 @@ if method == 'POST' and action ~= 'catalog' then
     -- Inspect identity-bearing positions only. Business data may contain homonymous fields.
 -- BEGIN CSV
     local source = claims.source_id
+-- BEGIN CSV_VERSION
+    -- All follow-ups carry only an opaque reference. UDP rebinds tenant,
+    -- source and practice on each call, including each differences page.
+    if owner and (not action:match('^csv%-version%-') or action == 'csv-version-start') then
+--[[ LEGACY
     if owner then
+--]]
+-- END CSV_VERSION
         local candidate = doc.candidate or doc
         if candidate.mapping then
             local scope = candidate.mapping.scope
@@ -537,13 +544,21 @@ if method == 'POST' and action ~= 'catalog' then
 -- END CSV_LOCAL_KEY
             local source = evidence.model.source
             if type(source.observed) ~= 'table' or asset.fileHash ~= source.observed.fileHash
+-- BEGIN CSV_VERSION
+                or asset.rows ~= source.observed.rowCount
+--[[ LEGACY
                 or #asset.rowGroups ~= #asset.rowHashes or #asset.rowHashes ~= source.observed.rowCount
+--]]
+-- END CSV_VERSION
                 then return fail(400) end
             for name, value in pairs(asset.unitProfileRef) do
                 if type(source.unitProfileRef) ~= 'table' or source.unitProfileRef[name] ~= value
                     or type(mapping.source.unitProfileRef) ~= 'table' or mapping.source.unitProfileRef[name] ~= value
                     then return fail(400) end
             end
+-- BEGIN CSV_VERSION
+            -- csv_version.lua checked both complete assets on the original wire.
+--[[ LEGACY
             if kind == 'install' then
                 local copy = doc.asset
                 if not copy or copy.fileHash ~= asset.fileHash or #copy.rowHashes ~= #asset.rowHashes
@@ -555,6 +570,8 @@ if method == 'POST' and action ~= 'catalog' then
                     if copy.rowHashes[i] ~= hash or copy.rowGroups[i] ~= asset.rowGroups[i] then return fail(400) end
                 end
             end
+--]]
+-- END CSV_VERSION
         end
 -- END CSV
         if kind == 'install' then

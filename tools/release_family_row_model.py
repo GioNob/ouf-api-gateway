@@ -7,7 +7,8 @@ from pathlib import Path
 from tools.apisix_request_schema import apisix_dialect, dispatch_validation
 from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS
-from tools.large_files import CANDIDATES
+from tools.csv_version import CHECKS, MIB, OPERATIONS
+from tools.large_files import CANDIDATES, admission
 from tools.materialize_apisix_authorization_runtime import workload_guard
 from tools.mcp_dispatch_contract import READER_PROOFS, READER_PROOFS_DEFAULT, reader_transports
 from tools.release_family_source_api import conversation_resources, lua_dispatch, lua_screen, resources as fetch_resources
@@ -588,24 +589,24 @@ def managed_arguments(legacy):
 
 
 def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False,
-              exchange=False, turns=False, visibility=False, open_data=False, families=False):
+              exchange=False, turns=False, visibility=False, open_data=False, families=False, csv_version=False):
     source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key,
                                    csv_reader_proofs=csv_reader_proofs, codelist=codelist, lot_state=lot_state,
-                                   exchange=exchange, turns=turns, families=families, open_data=open_data,
+                                   exchange=exchange, turns=turns, families=families, csv_version=csv_version, open_data=open_data,
                                    visibility=visibility or (open_data and name == 'source_api_json.lua'))
                        for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
 def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False,
-                 families=False):
+                 families=False, csv_version=False):
     files = ['delegation.lua']
     if v2:
         files.append('source_branch.lua')
     if name != 'admit_csv_lot.lua':
         files.append('source_api_json.lua')
     return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key, csv_reader_proofs=csv_reader_proofs,
-                     codelist=codelist, lot_state=lot_state, families=families)
+                     codelist=codelist, lot_state=lot_state, families=families, csv_version=csv_version)
 
 
 def workload_bindings(installation, v2, exchange):
@@ -731,7 +732,7 @@ def reader_response_guard(route):
 
 def row_model_resources(installation, resources, *, v2=False, exchange=False, csv_local_key=False,
                         csv_reader_proofs=False, csv_reader_create=False, csv_meaning_review=False,
-                        lot_state=False, large=False, visibility=False, open_data=False):
+                        lot_state=False, large=False, visibility=False, open_data=False, version=None):
     if csv_meaning_review and not v2:
         raise ValueError('--csv-meaning-review requires --include-row-model-v2')
     if (csv_reader_create and not csv_reader_proofs) or (csv_reader_proofs and not v2):
@@ -782,6 +783,19 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                 if schema is not None:
                     controls.add(action)
                     schemas[action] = schema
+        if version:
+            arguments['create'] = {'Arguments': version.create()}
+            arguments['destinations'] = {'type': 'object', 'additionalProperties': False, 'properties': {}}
+            for action, op in OPERATIONS.items():
+                caller, scope = (('ingestion', 'udp.candidate.write') if op == 'lists'
+                                 else ('onboarding', 'ouf.udp.mapping.check'))
+                extra[action] = ('POST', INTERNAL + 'udp/csv-version/' + op, UDP, caller, scope)
+                schemas[action] = version.schema(op)
+            for action in CHECKS:
+                fields = schemas[action]['properties']
+                fields['asset'] = version.schema('asset')
+                if action == 'udp-onboarding-install':
+                    fields['candidate']['properties']['asset'] = version.schema('asset')
         review, = (r['body'] for r in resources if r['id'] == 'mcp-managed-file-review-prepare')
         legacy = review['plugins']['request-validation']['body_schema']['properties']['Arguments']
         arguments['managed-review-prepare'] = managed_arguments(legacy)
@@ -790,6 +804,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
         reader_guard = source_guard('admit_row_model_service.lua', csv_reader_proofs=True)
     for action in (*arguments, *SERVICES, *extra):
         route_id = 'row-model-' + action
+        comparison = OPERATIONS.get(action)
+        versioned = version is not None and (comparison is not None or action in CHECKS)
         if action in PRIVATE_EXECUTE or route_id == MANAGED_REVIEW:
             template_id, backend, scope = PRIVATE_EXECUTE.get(
                 action, ('mcp-managed-file-review-prepare', 'ouf-onboarding', None))
@@ -824,10 +840,10 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             plugins['serverless-post-function']['functions'].insert(
                 0, lua_guard('delegation.lua', 'restore_row_model_review.lua',
                              csv_reader_proofs=(csv_reader_proofs and action == 'discovery-assess')
-                             or (csv_reader_create and action == 'create')))
+                             or (csv_reader_create and not version and action == 'create')))
         elif action in arguments:
             # Keep the existing execute envelope, workload admission and byte-exact receipt.
-            suffix = 'read' if action in ('read', 'reconcile') else 'prepare'
+            suffix = 'read' if action in ('read', 'reconcile', 'destinations') else 'prepare'
             route = copy.deepcopy(templates['mcp-source-api-' + suffix])
             plugins = route['plugins']
             schema = plugins['request-validation']['body_schema']['properties']
@@ -838,6 +854,13 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                 schema['MaxResultBytes']['maximum'] = 65536
             if action == 'reconcile':
                 route['labels']['ouf-original-scope'] = 'ouf.source.api.prepare'
+            if action == 'destinations':
+                schema['CapabilityID'] = {'const': CSV_READ}
+                schema['GatewayBindingRef'] = {'const': 'capability://' + CSV_READ}
+                plugins['openid-connect']['required_scopes'] = [CSV_READ]
+                route['labels']['ouf-table-scope'] = CSV_READ
+                route['labels']['ouf-api-scope'] = CSV_READ
+                plugins['serverless-pre-function']['functions'] = [lua_screen(CSV_READ)]
             if v2 and action == 'propose':
                 plugins['serverless-pre-function']['functions'] = [lua_screen(schema['CapabilityID']['const'], csv_proposal=True)]
                 route['labels']['ouf-csv-scope'] = CSV_PREPARE
@@ -855,7 +878,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             path = ONBOARDING + action
             plugins['serverless-post-function']['functions'] = [
                 lua_dispatch(INSTALLATION_LABELS, schema['CapabilityID']['const'], 'onboarding',
-                             schema['OperationClass']['const'], path, csv_branch=v2 and action in ('propose', 'read', 'reconcile'))]
+                             schema['OperationClass']['const'], path, csv_branch=v2 and action in ('propose', 'read', 'reconcile', 'destinations'),
+                             destinations=action == 'destinations')]
             backend = 'ouf-onboarding'
         else:
             if action in extra:
@@ -875,7 +899,12 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             plugins['openid-connect']['required_scopes'] = [scope]
             limit = 2 * 1024 * 1024
             lot_route = action in lots or action.endswith('-ingestion-decision')
-            if lot_route:
+            if comparison:
+                # The start fixes the source. UDP resolves every opaque comparisonRef under current grants.
+                route['labels']['ouf-source-profile'] = 'csv'
+                route['labels']['ouf-owner-response-limit'] = str(MIB if comparison in ('lists', 'differences') else 2 * MIB)
+                limit = 2 * MIB if comparison == 'start' else MIB
+            elif lot_route:
                 route['labels']['ouf-fetch-scope'] = installation('gateway.sourceApi.fetchScope')
                 if backend == 'ouf-onboarding':
                     route['labels']['ouf-owner-response-limit'] = str(1024 * 1024)
@@ -910,7 +939,10 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             if action in schemas:
                 plugins['request-validation'] = dispatch_validation(schemas[action], limit)
             functions = [lot_scope_guard()] if lot_route else []
-            if action == 'families':
+            if versioned:
+                functions.append(source_guard('admit_row_model_service.lua', csv_version=True,
+                                              csv_local_key=csv_local_key and not comparison, codelist=not comparison))
+            elif action == 'families':
                 functions.append(source_guard('admit_row_model_service.lua', families=True))
             elif exchange and action in ('assess', 'attest'):
                 functions.append(source_guard('admit_row_model_service.lua', codelist=True))
@@ -955,7 +987,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                                       count=installation('gateway.rateLimits.rowModel.count'),
                                       time_window=installation('gateway.rateLimits.rowModel.timeWindowSeconds'))
         pre = plugins.setdefault('serverless-pre-function', {'phase': 'rewrite', 'functions': []})
-        pre['functions'].insert(0, source_guard('screen_row_model.lua', v2=v2, families=action == 'families'))
+        pre['functions'].insert(0, source_guard('screen_row_model.lua', v2=v2, families=action == 'families',
+                                               csv_version=bool(comparison or (version and action == 'create'))))
         if (csv_reader_proofs and action == 'discovery-assess') or (csv_reader_create and action == 'create'):
             pre['functions'].insert(0, lua_guard('reader_request.lua'))
         if csv_reader_proofs and action == 'discovery-assess':
@@ -966,10 +999,22 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                         nodes=[{'host': host, 'port': installation('services.ports.' + backend), 'weight': 1}])
         if csv_reader_proofs and action in READER_PROBES:
             yield reader_probe(route, reader_guard)
+        if comparison:
+            pre['functions'].append(admission(version.concurrency, False, pool='ouf.csv.comparisons'))
         if action in schemas:
             pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua',
-                                              exchange=exchange, turns=large and route_id in CANDIDATES,
+                                              exchange=exchange, turns=bool(comparison or (large and route_id in CANDIDATES)),
                                               visibility=action == VISIBILITY, open_data=action == OPEN_DATA))
+        if versioned or (version and action in ('create', 'destinations')):
+            route['labels']['ouf-csv-version'] = 'ouf.csv-version.v1'
+        if versioned or (version and action == 'create'):
+            pre['functions'].append(version.guard(comparison or action))
+        if version and action == VISIBILITY:
+            pre['functions'].append(version.guard('close'))
+        if comparison or action == 'destinations':
+            route['labels'].setdefault('ouf-owner-response-limit', '65536')
+            plugins['limit-count']['_meta']['priority'] = -1999
+            plugins['serverless-post-function']['functions'].append(version.response_guard(comparison or action))
         if csv_reader_proofs and action in ('pin', 'source'):
             reader_response_guard(route)
         yield {'kind': 'routes', 'id': route_id, 'body': route}

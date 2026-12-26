@@ -89,13 +89,26 @@ def source_bundle_options(bundle, *, conversation, schema_change):
     assess = routes['row-model-assess']['plugins']['request-validation']['body_schema'] if v2 else {}
     check = routes['row-model-ingestion-mapping-compatibility']['plugins']['request-validation']['body_schema'] if v2 else {}
     concurrency = large_files.DEFAULT_CONCURRENCY
-    if v2 and check['properties']['asset']['properties']['rowHashes']['maxItems'] > 10_000:
+    version = 'row-model-csv-version-start' in routes
+    asset = check['properties']['asset']['properties'] if v2 else {}
+    rows = (asset['rows']['maximum'] if version else asset['rowHashes']['maxItems']) if v2 else 10_000
+    if rows > 10_000:
         admission = routes['row-model-ingestion-mapping-compatibility']['plugins']['serverless-pre-function']['functions'][0]
         if admission == large_files.admission(1, exchange=False):
             concurrency = 1
     public = routes.get('public-open-data')
     extra = dict(open_data=True, open_data_prefix=public['uri'].removesuffix('/*'),
                  open_data_file_stem=public['labels']['ouf-file-stem']) if public else {}
+    if version:
+        labels = routes['codelist-open']['labels']
+        readers = 'row-model-assess-ready' in routes
+        typed = 'readerProofsContract' in json.dumps(routes['row-model-create'])
+        extra.update(codelist_v3='ouf-contract-v2-sha256' in labels,
+                     codelist_v2='ouf-contract-v1-sha256' in labels, csv_reader_proofs=typed,
+                     csv_reader_drain=readers and not typed)
+        slots = routes['row-model-csv-version-start']['plugins']['serverless-pre-function']['functions']
+        if large_files.admission(1, False, pool='ouf.csv.comparisons') in slots:
+            concurrency = 1
     return dict(**extra, include_source_api=True, include_source_api_conversation=conversation, csv_concurrency=concurrency,
                 include_handoff_outcome_read=True, include_schema_change=schema_change,
                 include_analysis_batch_start=any(p['name'] == BATCH_START_KEY for p in bundle['placeholders']),
@@ -105,7 +118,7 @@ def source_bundle_options(bundle, *, conversation, schema_change):
                 column_meaning='ouf-schema-semantic-search-batch-v2' in routes['mcp-semantic-search-batch']['labels'],
                 publishedData='ths-published-data-read' in routes, codelist_doubts=DOUBTS_COUNT_ID in routes,
                 lot_bulk='lot-bulk-group' in routes,
-                csv_max_rows=check['properties']['asset']['properties']['rowHashes']['maxItems'] if v2 else 10_000,
+                csv_version=version, csv_max_rows=rows,
                 csv_local_key='"LOCAL_KEY"' in json.dumps(assess))
 
 
@@ -1032,6 +1045,12 @@ def test_real_apisix_oidc_delegation_and_execute():
                     row_ids.extend('row-model-' + name for name, _, _ in csv_lot_resources())
                     row_ids.extend('row-model-' + name for name, _, _ in exchange_resources(
                         visibility=options['publishedData'], open_data=options.get('open_data', False)))
+                    if options['csv_version']:
+                        from tools.csv_version import OPERATIONS
+                        from tools.release_family_row_model import READER_PROBES
+                        if options['csv_reader_proofs'] or options['csv_reader_drain']:
+                            row_ids.extend('row-model-' + name + '-ready' for name in READER_PROBES)
+                        row_ids.extend('row-model-' + name for name in ('destinations', *OPERATIONS))
                     if options.get('open_data'):
                         row_ids.append('row-model-families')
                     from tests.release_bundle_fixture import CODELIST_IDS
