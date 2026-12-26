@@ -366,6 +366,7 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
             source = source.replace('__PUBLISHED_PRACTICE__', literal(published_practice()))
         if versioned:
             source = source.replace('__VALID_ASSET__', version.asset_guard())
+            source = source.replace('__VERSION_FAILURE__', version.failures())
         return source
 
     for (method, path), variants in grouped.items():
@@ -419,8 +420,6 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
 
         def graph(defs, rows):
             names = [r[k] for r in rows for k in ('request', 'response')]
-            if version and name in ('OPEN', 'CHECK_I', 'CHECK_U'):
-                names.append('versionFailure')
             return definitions(defs, names + [first.get('abstention')], local_key)
 
         if dual:

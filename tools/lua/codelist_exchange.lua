@@ -1,7 +1,16 @@
 -- Single request under current authority. No retries, redirects or owner diagnostics.
 local policy = json.decode(__POLICY__)
 local client
+-- BEGIN CSV_VERSION
+__VERSION_FAILURE__
+-- END CSV_VERSION
 local function reply(status, body, headers)
+-- BEGIN CSV_VERSION
+    if status >= 400 and not body then
+        body = plain_failure(status)
+        if waits(status) then headers = {['Retry-After']=delay(headers and headers['Retry-After'])} end
+    end
+-- END CSV_VERSION
     if client then client:close() end
     ngx.status = status
     ngx.header['Cache-Control'] = 'no-store'
@@ -618,23 +627,26 @@ if not response then return reply(504) end
 local status,h = response.status,response.headers
 local after = h['Retry-After']
 -- BEGIN CSV_VERSION
--- Preserve the owner's wait/conflict classification without forwarding free text.
-if status >= 400 and status <= 599 then
-    local code, parts, size = nil, {}, 0
-    if response.body_reader and not h['Content-Encoding'] then
-        while size <= 4096 do
-            local part, err = response.body_reader(4097-size)
-            if err then size = 4097; break end
-            if not part or #part == 0 then break end
-            size = size + #part
-            parts[#parts+1] = part
-        end
-        local failure = size <= 4096 and document(table.concat(parts))
-        if failure and matches(defs.versionFailure,failure) and not failure.instruction then
-            code = canonical(failure)
-        end
+if status >= 400 then
+    local body = not h['Content-Encoding'] and whole(response.body_reader,65536)
+    local verdict, answer, pause = owner_failure(status,after,body)
+    if answer then return reply(verdict,answer,{['Retry-After']=pause}) end
+    local rich = false
+-- BEGIN CODELIST_V3
+    -- MCP receives the reason with its next step, rebuilt below like every other refusal of a practice.
+    rich = role == 'mcp'
+-- END CODELIST_V3
+    if not body or not rich then
+        local code = body and document(body)
+        code = code and code.code
+        if type(code) ~= 'string' or #code > 80 or not code:match('^[A-Z][A-Z0-9_]+$') then return reply(status) end
+        return reply(status,canonical({code=code,status='REJECTED'}))
     end
-    return reply(status,code,{['Retry-After']=after})
+    response.body_reader = function()
+        local once = body
+        body = nil
+        return once
+    end
 end
 -- END CSV_VERSION
 -- A temporary failure stays temporary. An unusable delay is dropped, an unlisted 5xx becomes 503.

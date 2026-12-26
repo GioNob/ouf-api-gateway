@@ -81,11 +81,44 @@ prima e dopo sulle tre uscite del generatore ha dato gli stessi byte nei
 profili base, scambio con lettori e vocabolari, e grande con chiave tecnica
 e dati pubblicati.
 
+## Attese e rifiuti
+
+Una regola sola per gli otto POST, per OPEN e CHECK sull'host dei vocabolari e per
+ogni rifiuto deciso dal Gateway. Lo stato HTTP e il corpo non si contraddicono mai.
+Il corpo è JSON con `status` e `code`.
+
+| Stato ricevuto | Che cosa legge il chiamante |
+| --- | --- |
+| 429 e ogni 5xx | Attesa, `status: WAITING`. Il codice del servizio se è un'attesa del contratto, altrimenti `RATE_LIMITED` per 429 e `SERVICE_UNAVAILABLE` per gli altri |
+| 408 | Come sopra, con stato 503. Con 408 nginx chiude il collegamento senza risposta |
+| 401, 403 e 404 senza un codice del contratto | Attesa, con stato 503. Non provano un rifiuto del titolare |
+| Ogni altro 4xx | Rifiuto, `status: REJECTED` con il codice del servizio. Se manca o non si legge, `ROW_ARGUMENTS` per 400, `UDP_LOT_TOO_LARGE` per 413, `CSV_BLOCKED` per gli altri |
+| Risposta 200 fuori contratto, servizio irraggiungibile, tempo scaduto | Attesa, con 502 o 504 |
+
+* Ogni attesa ha `Retry-After` in secondi, intero positivo fino a nove cifre. Se
+  manca o non si legge vale 5. Per la quota del Gateway vale la sua finestra.
+* Un 503 con `REJECTED` è un'attesa e un 409 con `WAITING` è un rifiuto. Lo stato HTTP
+  prevale, a differenza di quanto scrive il contratto al capitolo 7.
+* `CSV_RENAME` e `CSV_KEY_CHANGE` arrivano con l'istruzione scritta dal Gateway. Nessun
+  altro testo del servizio passa. Il corpo di un guasto si legge fino a 4.096 byte sui
+  canali del confronto e fino a 65.536 su OPEN e CHECK.
+* Un confronto concluso (`STALE`, `EXPIRED`, `BLOCKED`) passa intero su un 4xx, solo con
+  il riferimento della richiesta.
+* OPEN conserva il motivo con il passo successivo descritto in
+  [CODELIST_GATEWAY.md](CODELIST_GATEWAY.md). CHECK trasmette anche i codici fuori dal
+  contratto delle versioni, senza altri dati.
+* I rifiuti di schema, dimensione, identità, autorizzazione, quota e posti escono dallo
+  stesso filtro, agganciato a `client-control`, il primo plugin che può rifiutare. Un
+  rifiuto locale usa `CSV_AUTHORITY` per 401 e 403. Il filtro non tocca le risposte
+  dei servizi arrivate dal proxy, né i rifiuti locali che hanno già un codice.
+
 ## Guasti e limiti della verifica
 
-* Il Gateway effettua una sola chiamata. Le prove verificano 409, 429, 503,
-  `Retry-After`, rifiuto di pagine discordanti, diagnostica chiusa, duplicati,
-  chiavi non autorizzate e documenti troppo grandi. Un 409 non apre una pratica.
+* Il Gateway effettua una sola chiamata. Le prove verificano la tabella qui sopra
+  caso per caso, il rifiuto di pagine discordanti, i duplicati, le chiavi non
+  autorizzate e i documenti troppo grandi. Un 409 non apre una pratica.
+  `tests/test_csv_version_live.py` ripete la tabella dentro l'immagine APISIX, con
+  quota, posti occupati, corpo troppo grande e identità errata.
 * Gli invii condividono uno o due posti per worker secondo `--csv-concurrency`.
   La prova satura il confronto, verifica il 503 dopo cinque secondi, il rilascio
   una sola volta nella fase log e l'indipendenza dei posti di CHECK, chiusure,

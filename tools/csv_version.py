@@ -9,6 +9,9 @@ SCHEMA = Path(__file__).resolve().parents[1] / 'contracts/ouf.csv-version.v1/ouf
 DIGEST = '330bd69dc813a55cdad7688ebbc0f486282a7725d35f0ad8b4ae8767d0ba6d98'
 OPERATIONS = {'csv-version-' + op: op for op in ('start', 'group', 'resume', 'finish', 'lookup', 'differences', 'lists')}
 CHECKS = ('ingestion-mapping-compatibility', 'udp-mapping-compatibility', 'udp-onboarding-install')
+ROUTES = {'codelist-open', 'codelist-check-i', 'codelist-check-u',
+          *('row-model-' + action for action in (*OPERATIONS, *CHECKS, 'create', 'destinations',
+                                                 'udp-onboarding-visibility'))}
 MIB = 1024 * 1024
 
 
@@ -69,7 +72,18 @@ class CsvVersion:
         defs['open']['properties']['Arguments'] = self.create(profiles)
         defs['opened'] = {'oneOf': [defs['opened'], self.schema('current')]}
         defs['asset'] = self.schema('asset')
-        defs['versionFailure'] = self.schema('failure')
+
+    def failures(self):
+        from tools.release_family_codelist import literal
+        return (lua_source('csv_version_failure.lua')
+                + lua_source('csv_version_owner_failure.lua').replace('__FAILURE__', literal(self.schema('failure'))))
+
+    def close_failures(self, resources):
+        """Close the refusals of every route that carries a version. client-control is the first plugin that refuses."""
+        guard = lua_source('csv_version_refusals.lua').replace('__FAILURES__', lua_source('csv_version_failure.lua'))
+        for resource in resources:
+            if resource['kind'] == 'routes' and resource['id'] in ROUTES:
+                resource['body']['plugins']['client-control'].setdefault('_meta', {})['pre_function'] = guard
 
     def asset_guard(self):
         return lua_source('csv_version_asset.lua').replace('__ROW_LIMIT__', str(self.rows))
@@ -87,9 +101,9 @@ class CsvVersion:
         else:
             answer = {'oneOf': [{'$ref': '#/$defs/result'}, {'$ref': '#/$defs/progress'}]}
         defs['answer'] = answer
-        names = ['answer', 'failure'] + ([] if op == 'destinations' else ['result'])
+        names = ['answer'] + ([] if op == 'destinations' else ['result'])
         guard = document_guard(defs, names, True, 'csv_version_response.lua', turns=True)
-        return guard.replace('__OP__', op)
+        return guard.replace('__OP__', op).replace('__VERSION_FAILURE__', self.failures())
 
     def guard(self, op):
         from tools.release_family_codelist import document_guard

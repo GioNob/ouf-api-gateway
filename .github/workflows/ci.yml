@@ -304,6 +304,10 @@ jobs:
         env:
           OUF_APISIX_LIVE_TEST: '1'
         run: python3 -m pytest -q tests/test_codelist_exchange_live.py
+      - name: Waits and refusals of a published list version through APISIX
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+        run: python3 -m pytest -q tests/test_csv_version_live.py
       - name: Bulk delivery of a lot through APISIX without buffering
         env:
           OUF_APISIX_LIVE_TEST: '1'

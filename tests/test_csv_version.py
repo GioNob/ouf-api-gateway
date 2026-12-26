@@ -140,16 +140,18 @@ def test_check_install(routes, case):
             check_install(routes, bad)
 
 
-def answer(engine, script, body, status=200, expected=None, delay=None):
+def ask(engine, script, body=b'', status=200, delay=None, *, broken=None, sent=1):
+    """Run the last hook against a synthetic owner. Return the status, the bytes and the delay given to the caller."""
     import io
     calls, output, logs = [], [], []
     raw = body if isinstance(body, bytes) else large.proofs.exchange.wire(body)
     lua = engine.lua
     ngx = lua.globals()[b'ngx']
+    ngx[b'header'] = lua.table()
     ngx[b'log'] = lambda *args: logs.append(args)
     ngx[b'print'] = output.append
-    ngx[b'send_headers'] = lambda: None
-    h = {b'Content-Type': b'application/json', b'Content-Length': str(len(raw)).encode(), b'Retry-After': delay}
+    h = {b'Content-Type': b'application/json', b'Content-Length': str(len(raw)).encode(),
+         b'Retry-After': delay and delay.encode()}
 
     def request(_, outbound):
         calls.append(outbound)
@@ -160,21 +162,185 @@ def answer(engine, script, body, status=200, expected=None, delay=None):
             assert headers[b'Authorization'] == engine.headers[b'authorization']
         else:
             assert headers[b'X-OUF-Source-Api-Receipt'] and not headers[b'Authorization']
+        if broken == 'answer':
+            return None
         return lua.table_from({b'status': status, b'body_reader': io.BytesIO(raw).read, b'headers': lua.table_from(h)})
 
-    client = lua.table_from({b'connect': lambda _, opts: opts[b'ssl_verify'], b'request': request,
+    client = lua.table_from({b'connect': lambda _, opts: (None, broken.encode()) if broken in ('timeout', 'refused')
+                             else opts[b'ssl_verify'], b'request': request,
                              b'set_timeouts': lambda *_: None, b'close': lambda *_: None})
     engine.modules[b'resty.http'] = lua.table_from({b'new': lambda: client})
-    with pytest.raises(Denied, match=str(expected or status)):
+    with pytest.raises(Denied) as ended:
         lua.execute(script.encode())(None, engine.request_context)
-    assert not logs and len(calls) == 1
-    assert ngx[b'header'][b'Cache-Control'] == b'no-store'
-    if delay:
-        assert ngx[b'header'][b'Retry-After'] == delay
+    assert not logs and len(calls) == sent and len(output) == 1
+    header = ngx[b'header']
+    assert (header[b'Cache-Control'], header[b'Content-Type']) == (b'no-store', b'application/json')
+    return ended.value.args[0], output[0], header[b'Retry-After']
+
+
+def answer(engine, script, body, status=200, expected=None, delay=None):
+    """An answer that crosses unchanged, or one that becomes a wait."""
+    got = ask(engine, script, body, status, delay)
     if expected is None:
-        assert output == [raw]
+        raw = body if isinstance(body, bytes) else large.proofs.exchange.wire(body)
+        assert got == (status, raw, delay and delay.encode())
     else:
-        assert not output
+        assert got == (expected, UNAVAILABLE, b'5')
+
+
+UNAVAILABLE = b'{"code":"SERVICE_UNAVAILABLE","status":"WAITING"}'
+LIMITED = b'{"code":"RATE_LIMITED","status":"WAITING"}'
+BLOCKED = b'{"code":"CSV_BLOCKED","status":"REJECTED"}'
+RENAME = dict(status='REJECTED', code='CSV_RENAME', instruction='Conferma quale colonna ha cambiato nome')
+KEY = dict(status='REJECTED', code='CSV_KEY_CHANGE', instruction='Ripristina la chiave e i ruoli precedenti. '
+           'Se hai un altro elenco, crealo come elenco distinto')
+CHANGED = dict(status='REJECTED', code='CSV_BASE_CHANGED')
+WAITING = dict(status='WAITING', code='CSV_SERVICE_WAIT')
+compact = large.proofs.exchange.wire
+# What the owner says, and what its caller reads: status, bytes, delay.
+FAILURES = [
+    (503, CHANGED, '7', (503, UNAVAILABLE, b'7')), (429, CHANGED, '7', (429, LIMITED, b'7')),
+    (500, dict(CHANGED, status='WAITING'), None, (500, UNAVAILABLE, b'5')),
+    (503, WAITING, '567', (503, compact(WAITING), b'567')), (408, b'', None, (503, UNAVAILABLE, b'5')),
+    (429, dict(status='WAITING', code='RATE_LIMITED'), '30', (429, LIMITED, b'30')),
+    *((status, body, wrong, (status, known, b'5')) for status, body, known in (
+        (503, WAITING, compact(WAITING)), (504, b'', UNAVAILABLE), (429, b'x', LIMITED))
+      for wrong in (None, '0', '-1', '1.5', 'domani', '9' * 10, '5, 6')),
+    (409, WAITING, '7', (409, BLOCKED, None)), (422, WAITING, None, (422, BLOCKED, None)),
+    (409, CHANGED, '7', (409, compact(CHANGED), None)),
+    *((status, dict(told, instruction='Testo del servizio.'), None, (status, compact(told), None))
+      for status in (409, 422) for told in (RENAME, KEY)),
+    *((status, body, None, (status, BLOCKED, None)) for status in (409, 410, 422) for body in (
+        b'', b'{', b'[]', dict(CHANGED, extra=1), dict(status='REJECTED', code='private'),
+        compact(CHANGED).ljust(100_000))),
+    (400, b'', None, (400, b'{"code":"ROW_ARGUMENTS","status":"REJECTED"}', None)),
+    (413, b'', None, (413, b'{"code":"UDP_LOT_TOO_LARGE","status":"REJECTED"}', None)),
+    (403, dict(status='REJECTED', code='CSV_AUTHORITY'), None,
+     (403, b'{"code":"CSV_AUTHORITY","status":"REJECTED"}', None)),
+    # Identity, permissions or a service still starting: no verdict, so the work waits.
+    *((status, body, None, (503, UNAVAILABLE, b'5')) for status in (401, 403, 404) for body in (b'', b'{}')),
+]
+
+
+@pytest.mark.parametrize('op', ['finish', 'lists', 'destinations'])
+def test_failures(routes, op):
+    from tests import test_csv_discovery_gateway as draft
+    if op == 'destinations':
+        route = deepcopy(routes['row-model-destinations'])
+        script = route['plugins']['serverless-post-function']['functions'].pop()
+        sent = draft.delegated(route, draft.CSV_READ, {}, source=None, scope=draft.CSV_READ + ' ' + draft.REVIEW)
+    else:
+        route = routes['row-model-csv-version-' + op]
+        script = route['plugins']['serverless-post-function']['functions'][-1]
+        sent = send(route, REPLACE[op], role='ingestion' if op == 'lists' else 'onboarding')
+    for status, body, delay, expected in FAILURES:
+        assert ask(sent, script, body, status, delay) == expected, (status, body)
+    assert ask(sent, script, compact(CHANGED).ljust(4097), 409) == (409, BLOCKED, None)
+    assert ask(sent, script, broken='timeout', sent=0) == (504, UNAVAILABLE, b'5')
+    assert ask(sent, script, broken='refused', sent=0) == (502, UNAVAILABLE, b'5')
+    assert ask(sent, script, broken='answer') == (504, UNAVAILABLE, b'5')
+    # A comparison that has ended keeps its own form, but never on a temporary status.
+    ended = dict(comparisonRef=REPLACE['finish']['comparisonRef'], state='STALE', code='CSV_BASE_CHANGED')
+    assert ask(sent, script, ended, 409) == (409, BLOCKED if op == 'destinations' else compact(ended), None)
+    assert ask(sent, script, ended, 503) == (503, UNAVAILABLE, b'5')
+    assert ask(sent, script, dict(ended, comparisonRef=gw.uid()), 409) == (409, BLOCKED, None)
+
+
+@pytest.mark.parametrize('name', ['OPEN', 'CHECK_I', 'CHECK_U'])
+def test_exchange_failures(routes, name):
+    """The routes shared with the vocabularies follow the same rule. OPEN keeps the reasons of a practice."""
+    from tests.test_codelist_triple import REFUSALS, crossing
+    door = routes, large.triple.CASES
+    case = versioned_exchange(name)
+
+    def owner(status, body, delay, **options):
+        headers = {'Content-Type': 'application/json', **({'Retry-After': delay} if delay else {})}
+        raw = body if isinstance(body, bytes) else compact(body)
+        got = large.proofs.exchange.invoke(door[0], name, request=case['request'], cases=door[1], owner_raw=raw,
+                                           response=dict(status=status, headers=headers, body=None), **options)
+        assert len(got[3]) == (0 if options.get('refused') else 1)
+        return got[0], got[1], got[2].get(b'Retry-After')
+
+    assert owner(200, case['response']['body'], None)[0] == 200
+    for status, body, delay, expected in FAILURES:
+        if body == dict(CHANGED, extra=1):
+            continue  # Here a readable code is enough.
+        assert owner(status, body, delay) == expected, (status, body)
+    assert owner(409, dict(code='UDP_STORE_FULL', detail='privato'), None) == (
+        409, b'{"code":"UDP_STORE_FULL"}' if name == 'OPEN' else b'{"code":"UDP_STORE_FULL","status":"REJECTED"}', None)
+    assert owner(409, dict(code='privato'), None) == (409, BLOCKED, None)
+    assert owner(302, b'', None) == (409, BLOCKED, None)
+    assert owner(200, b'{}', None) == (502, UNAVAILABLE, b'5')
+    assert owner(200, b'', None, outage=True) == (504, UNAVAILABLE, b'5')
+    assert owner(200, b'', None, refused='timeout') == (504, UNAVAILABLE, b'5')
+    if name == 'OPEN':
+        for cause, refusal in REFUSALS.items():
+            status, body, delay = owner(refusal['status'], refusal['body'], None)
+            if refusal['status'] in (401, 403, 404) or refusal['status'] >= 500:
+                assert json.loads(body)['status'] == 'WAITING' and status >= 500 and delay == b'5', cause
+            elif refusal['body']['code'] == 'CODELIST_ABSTAIN':
+                assert (status, body) == (refusal['status'], BLOCKED)  # An abstention answers a proposal, never OPEN.
+            else:
+                told = {k: v for k, v in crossing(refusal)[1].items() if k != 'reviewUrl'}  # OPEN names no practice.
+                assert (status, json.loads(body)) == (refusal['status'], told), cause
+
+
+def refusals(route, status, *chunks, upstream=None, headers=()):
+    """What leaves APISIX when a guard or a plugin ends the request. Run the hook of client-control, then its two filters."""
+    from tests.test_execute_delegation import Engine
+    engine = Engine(workload())
+    lua = engine.lua
+    ngx = lua.globals()[b'ngx']
+    ctx = engine.modules[b'cjson.safe'][b'decode'](gw.wire(dict(matched_route=dict(value=route))))
+    ctx[b'plugins'] = lua.table(b'first', b'second')
+    decode = engine.modules[b'cjson.safe'][b'decode']
+
+    def safe(raw):
+        try:
+            return decode(raw)
+        except ValueError:
+            return None
+
+    engine.modules[b'cjson.safe'][b'decode'] = safe
+    lua.execute(route['plugins']['client-control']['_meta']['pre_function'].encode())(None, ctx)
+    assert list(ctx[b'plugins'].values())[:2] == [b'first', b'second']
+    hook = ctx[b'plugins'][3]
+    ngx[b'status'], ngx[b'header'] = status, lua.table_from({k.encode(): v.encode() for k, v in headers})
+    ngx[b'var'][b'upstream_status'] = upstream
+    hook[b'header_filter'](None, ctx)
+    out = []
+    for i, chunk in enumerate([*chunks, None]):
+        ngx[b'arg'] = lua.table_from({1: chunk, 2: i == len(chunks)})
+        hook[b'body_filter'](None, ctx)
+        out.append(ngx[b'arg'][1] or b'')
+    return b''.join(out), ngx[b'header'][b'Retry-After'], ngx[b'header'][b'Content-Type']
+
+
+def test_local_refusals(routes):
+    """Every route with a version, whatever refuses before its owner is called."""
+    from tools.csv_version import ROUTES
+    page = b'<html>400 Bad Request</html>'
+    covered = {name for name, route in routes.items()
+               if 'ouf-csv-version-refusals' in json.dumps(route['plugins'])}
+    assert covered == ROUTES
+    for name in ROUTES:
+        route = routes[name]
+        window = str(route['plugins']['limit-count']['time_window']).encode()
+        json_type = b'application/json'
+        for status, code in ((400, b'ROW_ARGUMENTS'), (401, b'CSV_AUTHORITY'), (403, b'CSV_AUTHORITY'),
+                             (409, b'CSV_BLOCKED'), (413, b'UDP_LOT_TOO_LARGE'), (422, b'CSV_BLOCKED')):
+            told = b'{"code":"' + code + b'","status":"REJECTED"}'
+            for chunks in ((), (page,), (page[:9], page[9:]), (b'{"error_msg":"x"}',), (b'{"code":1}',)):
+                assert refusals(route, status, *chunks) == (told, None, json_type)
+        assert refusals(route, 429, b'{"error_msg":"SOURCE_RATE_LIMITED"}') == (LIMITED, window, json_type)
+        assert refusals(route, 503, page) == (UNAVAILABLE, b'5', json_type)
+        for wrong in ('0', 'domani'):
+            assert refusals(route, 503, page, headers=[('Retry-After', wrong)])[1] == b'5'
+        assert refusals(route, 503, page, headers=[('Retry-After', '40')])[1] == b'40'
+        # A refusal that already has a code crosses whole, like an answer of the owner or a success.
+        assert refusals(route, 422, b'{"code":"A",', b'"next":{}}')[0] == b'{"code":"A","next":{}}'
+        assert refusals(route, 409, page, upstream=b'409') == (page, None, None)
+        assert refusals(route, 200, page) == (page, None, None)
 
 
 def test_replies(routes):
@@ -187,10 +353,6 @@ def test_replies(routes):
         answer(sent, script, dict(doc, keyHash='private'), expected=502)
         if op != 'start':
             answer(sent, script, dict(doc, comparisonRef=gw.uid()), expected=502)
-        answer(sent, script, dict(status='REJECTED', code='CSV_BASE_CHANGED'), status=409)
-        answer(sent, script, dict(status='WAITING', code='CSV_SERVICE_WAIT'), status=503, delay=b'567')
-        answer(sent, script, dict(status='WAITING', code='RATE_LIMITED'), status=429, delay=b'30')
-        answer(sent, script, dict(status='REJECTED', code='private'), status=409, expected=409)
 
 
 def test_integrity(routes):
@@ -335,44 +497,43 @@ def test_technical_key(routes):
             send(route, rehash(altered), claims=claims)
 
 
+def versioned_exchange(name):
+    case = deepcopy(large.triple.CASES[name])
+    if name == 'OPEN':
+        body = case['request']['body']
+        d = REPLACE['create']['destination']
+        body['Arguments'].update(destination=d, extensions=['ouf.codelist.v3'], sourceCurrent=True)
+        body['RequestHash'] = large.ordinary.digest(body['Arguments'])[7:]
+        case['response']['body'] = dict(state='CURRENT', sourceId=d['sourceId'], practiceRef=d['basePracticeRef'],
+                                        publicationRef=d['basePublicationRef'], sequenceNo=1)
+        return case
+    source = NEW['start']['sourceId']
+    doc = versioned(json.loads(json.dumps(case['request']['body']).replace('prisma-csv', source)))
+    case['request']['body'] = doc = rehash(doc)
+    response = case['response']['body']
+    response['bundleHash'] = doc['mapping']['bundleHash']
+    if name == 'CHECK_I':
+        response['attestationRef'] = 'ingestion:' + large.ordinary.digest(doc)[7:]
+    return case
+
+
 def test_vocabulary(routes):
     cases = large.triple.CASES
+    arguments = b'{"code":"ROW_ARGUMENTS","status":"REJECTED"}'
     for name in ('CHECK_I', 'CHECK_U'):
-        case = deepcopy(cases[name])
-        previous = case['request']['body']
-        source = NEW['start']['sourceId']
-        doc = versioned(json.loads(json.dumps(previous).replace('prisma-csv', source)))
-        case['request']['body'] = doc = rehash(doc)
-        response = case['response']['body']
-        response['bundleHash'] = doc['mapping']['bundleHash']
-        if name == 'CHECK_I':
-            response['attestationRef'] = 'ingestion:' + large.ordinary.digest(doc)[7:]
+        case = versioned_exchange(name)
+        doc = case['request']['body']
         assert large.proofs.ask((routes, cases), name, case)[0] == 200
         route = routes['row-model-' + large.ordinary.CHECKS[int(name == 'CHECK_U')]]
         send(route, doc, claims=dict(tenant_id=doc['mapping']['scope']['tenant']))
         doc['asset']['rowGroups'] = ['leak']
-        assert large.proofs.ask((routes, cases), name, case)[0] == 400
-    case = deepcopy(cases['OPEN'])
-    body = case['request']['body']
-    args = body['Arguments']
-    d = REPLACE['create']['destination']
-    args.update(destination=d, extensions=['ouf.codelist.v3'], sourceCurrent=True)
-    body['RequestHash'] = large.ordinary.digest(args)[7:]
-    case['response']['body'] = dict(state='CURRENT', sourceId=d['sourceId'], practiceRef=d['basePracticeRef'],
-                                    publicationRef=d['basePublicationRef'], sequenceNo=1)
+        assert large.proofs.ask((routes, cases), name, case)[:2] == (400, arguments)
+    case = versioned_exchange('OPEN')
     assert large.proofs.ask((routes, cases), 'OPEN', case)[0] == 200
-    for status, failure in ((409, dict(status='REJECTED', code='CSV_BASE_CHANGED')),
-                            (503, dict(status='WAITING', code='CSV_SERVICE_WAIT'))):
-        case['response'].update(status=status, body=failure)
-        if status == 503:
-            case['response']['headers']['Retry-After'] = '40'
-        code, raw, headers, calls, _ = large.proofs.ask((routes, cases), 'OPEN', case)
-        assert code == status and json.loads(raw) == failure and len(calls) == 1
-        if status == 503:
-            assert headers[b'Retry-After'] == b'40'
-    del args['destination']
-    body['RequestHash'] = large.ordinary.digest(args)[7:]
-    assert large.proofs.ask((routes, cases), 'OPEN', case)[0] == 400
+    body = case['request']['body']
+    del body['Arguments']['destination']
+    body['RequestHash'] = large.ordinary.digest(body['Arguments'])[7:]
+    assert large.proofs.ask((routes, cases), 'OPEN', case)[:2] == (400, arguments)
 
 
 def test_switch():

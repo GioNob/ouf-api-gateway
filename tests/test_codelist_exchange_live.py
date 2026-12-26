@@ -108,6 +108,8 @@ class Service(ThreadingHTTPServer):
 
     def __init__(self, bind, context):
         self.context, self.accepted, self.calls, self.answer = context, 0, [], None
+        self.free = threading.Event()  # Cleared, it holds every answer.
+        self.free.set()
         super().__init__((bind, 0), Recipient)
 
     def finish_request(self, request, address):
@@ -125,6 +127,7 @@ class Recipient(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get('Content-Length') or 0))
         self.server.calls.append(dict(method=self.command, path=self.path, headers=dict(self.headers.items()),
                                       body=body, peer=self.connection.getpeercert(True)))
+        self.server.free.wait(30)
         status, headers, payload = self.server.answer
         self.send_response(status)
         for name, value in headers.items():
@@ -167,7 +170,7 @@ def bind_address():
 
 
 class Bench:
-    def __init__(self, folder, routes):
+    def __init__(self, folder, routes, ordinary=()):
         self.folder = folder
         self.ca = Authority(folder, 'ca')
         self.other = Authority(folder, 'other-ca')
@@ -185,6 +188,8 @@ class Bench:
         self.routes = deepcopy({k: r for k, r in routes.items() if r.get('host') == 'exchange.invalid'
                                 and r['labels'].get('ouf-mediation') in
                                 ('ouf.codelist-exchange.v1', 'ouf.codelist-exchange.v2', 'ouf.codelist-exchange.v3')})
+        for name in ordinary:  # Services that ask for no client certificate, on the only listener of this bench.
+            self.routes[name] = dict(deepcopy(routes[name]), host='exchange.invalid')
         self.keys = {}
         for route in self.routes.values():
             if 'ouf-owner-key-env' in route['labels']:
@@ -316,6 +321,7 @@ class Bench:
                 secure.settimeout(40)
                 connection.request(method, path, raw or None, headers)
                 reply = connection.getresponse()
+                self.headers = reply.headers
                 return reply.status, reply.read()
 
     def exchange(self, name, *, body=None, answer=None, bearer=True, certificate=True, cases=CASES, response=None):

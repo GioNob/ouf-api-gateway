@@ -486,6 +486,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                               csv_reader_create=csv_reader_proofs, version=version)
     if csv_max_rows != CSV_ROWS:
         admit_large_files(resources, csv_max_rows, csv_concurrency)
+    if version:
+        version.close_failures(resources)
     encoded = canonical(resources)
     if b'bundle-input-' in encoded or b'BUNDLE_INPUT_' in encoded or b'installation://' in encoded:
         raise ValueError('unconverted installation input')
