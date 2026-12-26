@@ -274,13 +274,14 @@ def test_watermark_and_snapshot_queries_follow_the_closed_templates(env):
     env.call({'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'WATERMARK',
               'changedSince': '2026-11-24T22:05:00.123456789Z', 'afterId': 'E 0/1?à'})
     env.call({'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'WATERMARK', 'cursor': 'abc.def'})
-    env.call({'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'SNAPSHOT', 'page': 'p-1', 'limit': 1000})
+    env.call({'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'SNAPSHOT', 'cursor': 'p-1', 'limit': 1000,
+              'fields': ['Città', 'ID']})
     env.call({'resource': 'ITEMS', 'collection': 'edicole'})
     assert [r['path'] for r in env.vertical.requests] == [
         '/collections/edicole/items?mode=WATERMARK&changedSince=2026-11-24T22%3A05%3A00.123456789Z'
         '&afterId=E%200%2F1%3F%C3%A0',
         '/collections/edicole/items?mode=WATERMARK&cursor=abc.def',
-        '/collections/edicole/items?mode=SNAPSHOT&limit=1000&page=p-1',
+        '/collections/edicole/items?mode=SNAPSHOT&limit=1000&cursor=p-1&fields=Citt%C3%A0%2CID',
         '/collections/edicole/items',
     ]
 
@@ -329,8 +330,6 @@ SSRF_VECTORS = [
     ('watermark no position', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'WATERMARK'}),
     ('bad changedSince', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'WATERMARK',
                           'changedSince': '24/11/2026'}),
-    ('cursor in snapshot', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'SNAPSHOT', 'cursor': 'a'}),
-    ('page in cursor', items_parameters(page='p')),
     ('position without mode', {'resource': 'ITEMS', 'collection': 'edicole', 'cursor': 'a'}),
     ('null mode', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': None}),
     ('limit zero', items_parameters(limit=0)),
