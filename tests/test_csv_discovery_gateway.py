@@ -1077,8 +1077,8 @@ def test_reader_disabled_bytes(tmp_path):
     gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
                 include_row_model=True, include_row_model_v2=True, csv_reader_proofs=False)
     raw = (tmp_path / 'bundle.json').read_bytes()
-    # CSV baseline from 93f9f1e, before the D-187 opt-in.
-    assert digest(raw) == '80768379edc13f6bfe38dab0e3c09724f30805b75735655d6075e9d181d31052'
+    # CSV baseline from 93f9f1e, before the D-187 opt-in, plus the held rows in the search receipt (D-202).
+    assert digest(raw) == 'b1f4dd2bfc058072eb4211f7b41f23de7ff0815cd559c40ce8e8d827509c80f5'
 
 
 @pytest.mark.parametrize('caller', ['mcp', 'semantic'])
