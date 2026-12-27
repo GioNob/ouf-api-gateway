@@ -105,12 +105,12 @@
     "authority": "Onboarding",
     "sha256": {
       "ouf.codelist-exchange.v3/CONTRATTO.md": "6ff8044ba4325eff83439cb9e3c6c543b1d7885998212b1618b9ade59beebedf",
-      "ouf.codelist-exchange.v3/exchange.schema.json": "97aadfb518ef861e5fbf5c1cb59c46ee9ee1853622f2a7d481f87e92cafe0967",
-      "ouf.codelist-exchange.v3/manifest.json": "24b0c82942a375938815f17475a2a6f2832eb67a691d62c87839d86de6992b00",
+      "ouf.codelist-exchange.v3/exchange.schema.json": "411c395dabc9cc590a094de74159d70b725c5079d20b46893addd560e078bc3b",
+      "ouf.codelist-exchange.v3/manifest.json": "8dfe15a079c5c7427935812b6816dce853a717578b28ec4987299099c43ca78a",
       "ouf.codelist-exchange.v3/native-vectors.json": "75969c21f3f8d23aa1719da8fee2aa94717b1927167d218187d8170eafae0c71",
       "ouf.codelist-exchange.v3/routes.json": "31019651f1fb05824c02e5fc012ba587e09dbba0411a1d9acaa7661d6ad7d55c",
       "ouf.codelist-exchange.v3/vectors.json": "69dfae83996a90b5d977d43c34a8c8925e4a3a396b4a7e6f69e22339d6bcc222",
-      "ouf.codelist-exchange.v3/verify.mjs": "d5c63ff4824aba24e84bef6b9d476c77187d6ae825155c4f9578450d516d52d1"
+      "ouf.codelist-exchange.v3/verify.mjs": "71da6b1554f64022183dd244a8414219f254d0aa5a7b2c331dc19f4ea353f46f"
     }
   },
   "ouf.csv-reader-proofs.v1": {

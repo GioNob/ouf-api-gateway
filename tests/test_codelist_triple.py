@@ -290,6 +290,16 @@ def altered(**changes):
     return {**published('held'), **changes}
 
 
+@pytest.mark.parametrize('ordinals', [[0, 1023], [], list(range(1024))], ids=['edges', 'empty', 'full'])
+def test_v3_public_column_ordinals(triple, ordinals):
+    status, body, sent = reading(triple, altered(publicColumns=len(ordinals), publicColumnOrdinals=ordinals))
+    assert (status, body) == (200, sent)
+
+
+def test_v3_fractional_ordinal_fails_document_validation(triple):
+    assert reading(triple, altered(publicColumns=2, publicColumnOrdinals=[0, 1.5]))[:2] == (502, b'')
+
+
 def test_v3_publication_time_with_offset(triple):
     status, body, sent = reading(triple, altered(publicColumns=0, closedByOther='2026-12-26T10:12:06+01:00'))
     assert (status, body) == (200, sent)
@@ -310,6 +320,9 @@ def opened(**changes):
           ('https://' + THS_HOST, published('held')['publishedDataUrl'][-36:], '&x=1'))),
     {**opened(rule={}), 'publicColumns': -1}, altered(publicColumns=-1), altered(publicColumns='1'),
     altered(closedByOther='ieri'), altered(publishedDataUrl=None),
+    *(altered(publicColumns=2, publicColumnOrdinals=value)
+      for value in ([0, 0], [-1, 1], [0, 1024], [0, '1'], [False, 1], None, {})),
+    {k: v for k, v in altered(publicColumnOrdinals=[0]).items() if k != 'publicColumns'},
     {k: v for k, v in altered().items() if k != 'visibilityUrl'},
 ])
 def test_a_published_member_out_of_form_never_stops_the_reading(triple, more):

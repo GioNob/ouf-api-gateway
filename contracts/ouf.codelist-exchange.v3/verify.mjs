@@ -621,6 +621,13 @@ assert.deepEqual(callback.model,{...model,result:omit(model.result,'approval')})
 assert.deepEqual(omit(callbackReceipt,'next'),assessReceipt);
 assert.equal(assessReceipt.version,assess.expectedVersion+1);
 assert.equal(assessReceipt.receiptRef,response('SUMMARY').verifiedReceiptRef);
+const publishedSummary = {...response('SUMMARY'),publicColumns:2,publicColumnOrdinals:[0,1023]};
+assert(matches(schema.$defs.chat,publishedSummary));
+assert(matches(schema.$defs.chat,{...publishedSummary,publicColumns:0,publicColumnOrdinals:[]}));
+assert(matches(schema.$defs.chat,omit(publishedSummary,'publicColumnOrdinals')));
+assert(!matches(schema.$defs.chat,omit(publishedSummary,'publicColumns')));
+for (const publicColumnOrdinals of [[0,0],[-1,1],[0,1024],[0,'1'],[0,1.5],null])
+  assert(!matches(schema.$defs.chat,{...publishedSummary,publicColumnOrdinals}));
 assert.equal(assessReceipt.state,model.result.status);
 for (const k of ['tenant','sourceId','bundleRef']) {
   assert.equal(install[k],mapping.scope[k]);

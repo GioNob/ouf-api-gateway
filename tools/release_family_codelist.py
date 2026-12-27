@@ -103,9 +103,9 @@ def published_practice(v3):
     internet['required'] = ['status', 'reviewUrl', 'url', 'rows']
     summary = v3['chat']['oneOf'][1]['properties']
     fields = closed(**{name: summary[name] for name in
-                       ('publishedDataUrl', 'visibilityUrl', 'publicColumns', 'closedByOther')}, openData=internet)
+                       ('publishedDataUrl', 'visibilityUrl', 'publicColumns', 'publicColumnOrdinals', 'closedByOther')}, openData=internet)
     fields['required'] = ['publishedDataUrl']
-    fields['dependentRequired'] = {'closedByOther': ['visibilityUrl']}
+    fields['dependentRequired'] = {**v3['chat']['oneOf'][1]['dependentRequired'], 'closedByOther': ['visibilityUrl']}
     return fields
 
 

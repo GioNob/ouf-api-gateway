@@ -59,8 +59,9 @@ def test_original_release_fingerprints(tmp_path):
     with zipfile.ZipFile(io.BytesIO(archive)) as files:
         files.extractall(tmp_path)
     for name in ('release_family_codelist.py', 'csv_lua.py', 'large_files.py', 'apisix_request_schema.py',
-                 'mcp_dispatch_contract.py'):
+                 'mcp_dispatch_contract.py', 'shared_contracts.py'):
         (tmp_path / 'tools' / name).write_bytes((ROOT / 'tools' / name).read_bytes())
+    (tmp_path / 'config/shared-contracts.json').write_bytes((ROOT / 'config/shared-contracts.json').read_bytes())
     for path in (ROOT / 'tools/lua').glob('codelist*.lua'):
         (tmp_path / 'tools/lua' / path.name).write_bytes(path.read_bytes())
     subprocess.run([sys.executable, '-c', """

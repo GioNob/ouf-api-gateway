@@ -8208,6 +8208,12 @@
               "maxItems": 1024
             },
             "publicColumns": {"type":"integer","minimum":0},
+            "publicColumnOrdinals": {
+              "type": "array",
+              "items": {"type":"integer","minimum":0,"maximum":1023},
+              "uniqueItems": true,
+              "maxItems": 1024
+            },
             "closedByOther": {"type":"string","format":"date-time"},
             "visibilityUrl": {
               "type": "string",
@@ -8219,7 +8225,8 @@
               "maxLength": 400,
               "pattern": "^https://[^/?#@\\s]+/trusted-human/published-data/\\?practice=[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
             }
-          }
+          },
+          "dependentRequired": {"publicColumnOrdinals":["publicColumns"]}
         }
       ]
     },
