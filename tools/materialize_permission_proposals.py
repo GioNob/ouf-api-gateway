@@ -28,11 +28,37 @@ def materialize(runtime,oidc_secret_ref,delegation_key_env,owner_key_env):
         route['upstream']['nodes']={'ouf-onboarding:8080':1}
         result['routes'].append(route)
     # Human surface uses the owner's OIDC session and CSRF, never MCP receipts.
-    for suffix,uris,methods in [('page',['/trusted-human/authorization/','/trusted-human/authorization/permissions.js','/trusted-human/authorization/permissions.css'],['GET']),('api',['/trusted-human/authorization/api/proposals/*'],['GET','POST']),('login',['/oauth2/authorization/ouf-ths','/login/oauth2/code/ouf-ths'],['GET'])]:
+    for suffix,uris,methods in [
+        ('logout',['/trusted-human/authorization/logout'],['POST']),
+        ('page',['/trusted-human/authorization/','/trusted-human/authorization/permissions.js','/trusted-human/authorization/permissions.css'],['GET']),
+        ('api',['/trusted-human/authorization/api/proposals/*'],['GET','POST']),
+        ('login',['/oauth2/authorization/ouf-ths','/login/oauth2/code/ouf-ths'],['GET']),
+    ]:
         result['routes'].append({'id':'authorization-ths-'+suffix,'uris':uris,'methods':methods,'plugins':{'client-control':{'max_body_size':65536},'serverless-pre-function':{'phase':'rewrite','functions':["return function() local h=ngx.req.get_headers(0); for k,_ in pairs(h) do if k:lower():sub(1,6)=='x-ouf-' or k:lower()=='authorization' then ngx.req.clear_header(k) end end end"]}},'upstream':{'type':'roundrobin','nodes':{'ouf-onboarding:8080':1},'retries':0,'timeout':{'connect':3,'send':3,'read':10}}})
-        if suffix == 'api':
-            result['routes'][-1]['plugins']['serverless-pre-function']['functions'].append("""return function()
-    if ngx.var.request_method == 'GET' and ngx.var.request_uri:find('?', 1, true) then return ngx.exit(400) end
+        hooks = result['routes'][-1]['plugins']['serverless-pre-function']['functions']
+        if suffix in ('api', 'logout'):
+            hooks.append("""return function()
+    if ngx.var.request_uri ~= ngx.var.uri then return ngx.exit(400) end
+    if ngx.var.request_method == 'GET' or ngx.var.uri == '/trusted-human/authorization/logout' then
+        if ngx.var.http_transfer_encoding or tonumber(ngx.var.content_length or 0) ~= 0 then return ngx.exit(400) end
+        return
+    end
+    local action = ngx.var.uri:match('/proposals/[^/]+/(%a+)$')
+    if action ~= 'reject' and action ~= 'confirm' then return ngx.exit(400) end
+    local core = require('apisix.core')
+    local body = core.request.get_body(65536)
+    if not body then return ngx.exit(413) end
+    local value = require('cjson.safe').decode(body)
+    local fields = {expectedHash={type='string'}}
+    local position = {type='integer', minimum=1, maximum=32}
+    if action == 'reject' then
+        fields.feedback = {type='object', additionalProperties=false, required={'entry','comment'},
+            properties={entry=position, comment={type='string', minLength=1, maxLength=1000}}}
+    else
+        fields.shownEntries = position
+    end
+    if type(value) ~= 'table' or not core.schema.check({type='object', additionalProperties=false,
+        required={'expectedHash'}, properties=fields}, value) then return ngx.exit(400) end
 end""")
     result['authorizationOwnerKeyEnv']=owner_key_env
     return result

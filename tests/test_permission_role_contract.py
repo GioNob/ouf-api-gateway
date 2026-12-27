@@ -23,6 +23,16 @@ def role_change():
                     'subjectId': 'human-a', 'validFrom': '2026-09-20T00:00:00Z',
                     'validUntil': '2027-09-20T00:00:00Z'}]}}
 
+def csv_policy(count=1):
+    entries = []
+    for index in range(count):
+        key = 'grant-' + str(index)
+        grant = dict(grantId=key, capabilityId='ouf.read.' + str(index), servicePrincipalId='onboarding',
+                     tenantId='ente', validFrom='2027-01-01T00:00:00Z', validUntil='2028-01-01T00:00:00Z')
+        entries.append(dict(operation='UPSERT', grantId=key, grant=grant, reason='Read rows'))
+    return dict(operation='INSTALL_CSV_POLICY', reason='Install CSV', entries=entries)
+
+
 def cases():
     values = [(READ, {'subjectId': 'human-a', 'limit': 100}, True),
               (READ, {'view': 'GRANTS', 'subjectId': 'human-a', 'limit': 100}, True),
@@ -51,6 +61,12 @@ def cases():
         if kind == 'nested_unknown': a['superadmin'] = True
         values.append((PROPOSE, bad, False))
     values.append((PROPOSE, {'operation': 'PUBLISH', 'reason': 'forbidden'}, False))
+    for count in (0, 1, 32, 33):
+        values.append((PROPOSE, csv_policy(count), 1 <= count <= 32))
+    for entry in (role_change(), csv_policy(), dict(operation='REVOKE', grantId='a', reason='remove'),
+                  dict(csv_policy()['entries'][0], comment='untrusted')):
+        values.append((PROPOSE, dict(csv_policy(), entries=[entry]), entry == role_change()))
+    values.append((PROPOSE, dict(csv_policy(), feedback={'entry': 1, 'comment': 'untrusted'}), False))
     return values
 
 def dispatch(capability, arguments):

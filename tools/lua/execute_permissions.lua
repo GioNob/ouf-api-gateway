@@ -22,8 +22,7 @@ for _, key in ipairs({'principal','tenant','acr','client','scope'}) do
 end
 local roles = role_header(p.roles)
 if roles == nil then return fail(403) end
-ngx.req.read_body()
-local body = ngx.req.get_body_data()
+local body = require('apisix.core').request.get_body(65536)
 if not body or #body > 65536 then return fail(413) end
 local e = cjson.decode(body)
 -- request-validation enforces the closed permission envelope before this function.

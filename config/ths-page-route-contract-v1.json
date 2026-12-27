@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "onboardingRevision": "76bed19de46648d1bb42317d3c53ff191e7dae9f",
+  "onboardingRevision": "070ec9dd90365ad8c4bb99ecbee1a455a17bf261",
   "oidc": {
     "GET": ["/oauth2/authorization/ouf-ths", "/login/oauth2/code/ouf-ths"]
   },
@@ -15,7 +15,7 @@
       },
       "api": {
         "GET": ["api/proposals/{proposalId}"],
-        "POST": ["api/proposals/{proposalId}/confirm", "api/proposals/{proposalId}/reject"]
+        "POST": ["api/proposals/{proposalId}/confirm", "api/proposals/{proposalId}/reject", "logout"]
       }
     },
     "managed-files": {

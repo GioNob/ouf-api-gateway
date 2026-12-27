@@ -53,7 +53,7 @@ def test_train_predecessor_and_dedicated_dispatch():
     """GW-60m-b-01/02. Pin the 97 existing train resources and verify the dedicated wire policy."""
     from tools.gateway_release_bundle import ordered_resources, placeholder_names, release_resources
     rows = ordered_resources(release_resources())
-    predecessor = [r for r in rows if r['id'] not in DEDICATED_IDS]
+    predecessor = [r for r in rows if r['id'] not in DEDICATED_IDS and r['id'] != 'authorization-ths-logout']
     assert len(predecessor) == 97
     # Baseline 5fcb9b7 plus the extraction/upload, review batch and discovery changes through f0ed442.
     restored = pre_geopackage_resources(predecessor)
@@ -330,7 +330,7 @@ def test_export_plan_recursive_review_and_exact_restore(artifact, monkeypatch):
     desired = resolved(artifact, profile)
     # The 60d before-images cover only the twelve adopted IDs. New selectors have no before-image.
     monkeypatch.setattr('tools.plan_read_operations_mcp.ROUTES', {k: v for k, v in ROUTES.items() if k not in DEDICATED_IDS})
-    desired = [r for r in desired if r['id'] not in DEDICATED_IDS]
+    desired = [r for r in desired if r['id'] not in DEDICATED_IDS and r['id'] != 'authorization-ths-logout']
     rows = [normalize_export(r, profile) for r in raw]
     changes = adoption_plan(desired, inventory(rows))
     assert Counter(c.action for c in changes) == {'update': 12}

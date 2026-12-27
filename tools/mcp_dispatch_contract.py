@@ -130,12 +130,32 @@ def search_batch_contract(*, csv, column_meaning=False):
     return batch
 
 
+def install_csv_policy(single):
+    """Onboarding InstallCsvPolicy / CsvPolicyEntry. The original change cannot recurse."""
+    service = {'type': 'object', 'required': ['servicePrincipalId'], 'properties': {
+        'servicePrincipalId': {'type': 'string', 'minLength': 1},
+        'constraints': {'properties': {'externalRoleRef': {'type': 'null'}}},
+    }}
+    entry = {'allOf': [single, {'oneOf': [
+        {'properties': {'operation': {'const': 'REPLACE_ROLES'}}},
+        {'required': ['grant'], 'properties': {'operation': {'const': 'UPSERT'}, 'grant': service}},
+    ]}]}
+    return {'type': 'object', 'additionalProperties': False, 'required': ['operation', 'reason', 'entries'],
+            'properties': {'operation': {'const': 'INSTALL_CSV_POLICY'},
+                           'reason': {'type': 'string', 'minLength': 1, 'maxLength': 1000},
+                           'entries': {'type': 'array', 'minItems': 1, 'maxItems': 32,
+                                       'uniqueItems': True, 'items': entry}}}
+
+
 def owner_request_schema(capability, schema):
     """Project the 34901b0 additions onto the installed owner contracts.
 
     Keep the historical snapshots intact. Use Draft 7 clauses for dependencies
     because APISIX does not enforce dependentRequired.
     """
+    if capability == 'authorization.permissions.propose':
+        single = {'$ref': '#/$defs/singleChange'}
+        return {'$defs': {'singleChange': schema}, 'oneOf': [single, install_csv_policy(single)]}
     if capability not in (DISCOVERY_SCOPE, 'ouf.ingestion.status', 'urban.object.search'):
         return schema
     fields = schema['properties'].copy()

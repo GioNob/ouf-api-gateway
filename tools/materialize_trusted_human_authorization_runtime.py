@@ -11,6 +11,9 @@ import copy
 import json
 from pathlib import Path
 
+from tools.materialize_trusted_human_onboarding_runtime import human_guard
+from tools.mcp_dispatch_contract import capability_contracts, install_csv_policy
+from tools.apisix_request_schema import inline_dispatch_schema
 from tools.oidc_availability import oidc_options
 from tools.materialize_apisix_runtime import (
     MaterializationError,
@@ -35,6 +38,40 @@ TRUSTED_HEADERS = [
     "X-OUF-Token-Audience",
     "X-OUF-Granted-Scopes",
 ]
+
+
+def authorization_guard():
+    # Keep the existing 5 MiB policy API. Only the proposal collection accepts this envelope.
+    single = capability_contracts()['authorization.permissions.propose']['inputSchema']['$defs']['singleChange']
+    schema = inline_dispatch_schema({'type': 'object', 'additionalProperties': False,
+                                     'required': ['Arguments'], 'properties': {'Arguments': install_csv_policy(single)}})
+    return """local human = %s
+local cjson = require('cjson.safe')
+local schema = cjson.decode([==[%s]==])
+return function(conf, ctx)
+    human(conf, ctx)
+    local base = '/api/trusted-human/v1/authorization/permission-proposals'
+    local path = ngx.var.uri
+    if path:sub(1, #base) ~= base then return end
+    if ngx.var.request_uri ~= path then return ngx.exit(400) end
+    local method = ngx.var.request_method
+    if method == 'GET' then
+        if not ngx.re.find(path:sub(#base + 1), '^/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$', 'ijo')
+            or ngx.var.http_transfer_encoding or tonumber(ngx.var.content_length or 0) ~= 0 then return ngx.exit(400) end
+        return
+    end
+    if method ~= 'POST' or path ~= base then return ngx.exit(405) end
+    local headers = ngx.req.get_headers(0)
+    local key = headers['idempotency-key']
+    if type(key) ~= 'string' or #key > 128 or not key:match('^[%%w_.:-]+$') then return ngx.exit(400) end
+    local media = headers['content-type']
+    if type(media) ~= 'string' or media:lower():match('^[^;]+') ~= 'application/json' then return ngx.exit(415) end
+    local core = require('apisix.core')
+    local body = core.request.get_body(65536)
+    if not body or #body > 65536 then return ngx.exit(413) end
+    local value = cjson.decode(body)
+    if type(value) ~= 'table' or not core.schema.check(schema, value) then return ngx.exit(400) end
+end""" % (human_guard().removeprefix('return '), json.dumps(schema, separators=(',', ':')))
 
 
 def _validate(route):
@@ -85,6 +122,7 @@ def materialize(runtime, oidc_secret_ref):
     if {tuple(r.get("methods") or []) for r in bindings} != {(m,) for m in METHODS}:
         raise MaterializationError("trusted HUMAN Authorization requires GET/POST/PUT/DELETE")
 
+    guard = authorization_guard()
     routes = []
     for route in sorted(bindings, key=lambda r: METHODS.index(r["methods"][0])):
         _validate(route)
@@ -97,6 +135,7 @@ def materialize(runtime, oidc_secret_ref):
                 "phase": "rewrite",
                 "functions": [trusted_pre_function(TRUSTED_HEADERS)],
             },
+            "serverless-post-function": {"phase": "access", "functions": [guard]},
             "openid-connect": {
                 **oidc_options(),
                 "client_id": audience,

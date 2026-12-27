@@ -742,6 +742,17 @@ def test_real_apisix_oidc_delegation_and_execute():
     key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
     jwk=json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()));jwk.update(kid='fixture',use='sig',alg='RS256')
     from tests.test_csv_meaning_review import PAGE, OWNER, VECTORS
+    from tests.test_permission_role_contract import csv_policy
+    admin_path = '/api/trusted-human/v1/authorization/permission-proposals'
+    proposal_id = '11111111-2222-4333-8444-555555555555'
+    card = '/trusted-human/authorization/api/proposals/' + proposal_id
+    logout = '/trusted-human/authorization/logout'
+    feedback = dict(entry=32, comment='<untrusted> & "review"')
+    receipt_body = dict(proposalId=proposal_id, revision=1, state='REJECTED',
+                        reviewOutcome='CHANGES_REQUESTED', feedback=feedback, constraintWarnings=[],
+                        expiresAt='2027-01-01T10:15:00Z', approvalPath='https://example.invalid' + card)
+    wait_headers = {'Retry-After': '15', 'X-OUF-Permission-Wait': 'true', 'X-OUF-Startup': 'waiting',
+                    'X-OUF-Review-Actor': 'human-a', 'ETag': '"1"'}
     published_root = '/trusted-human/published-data/'
     published_ids = {'trusted-human-published-data', 'trusted-human-published-data-post', 'ths-published-data-read'}
     review_path = PAGE.removesuffix('/meanings')
@@ -798,6 +809,12 @@ def test_real_apisix_oidc_delegation_and_execute():
 
     class Fixture(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == admin_path + '/' + proposal_id:
+                return self.reply(receipt_body)
+            if self.path == card:
+                review = dict(entryCount=32, proposedHash='one', entries=csv_policy(32)['entries'])
+                return self.reply(dict(card=review, csrfHeader='X-CSRF-TOKEN', csrfToken='demo'),
+                                  headers={'X-OUF-Review-Actor': 'human-a', 'ETag': '"1"'})
             if reply_onboarding_owner(self, b''): return
             if self.path in ('/discovery', '/jwks'):
                 iam.calls += 1
@@ -842,6 +859,21 @@ def test_real_apisix_oidc_delegation_and_execute():
             else:self.send_error(404)
         def do_POST(self):
             body=self.rfile.read(int(self.headers.get('Content-Length','0')))
+            if self.path == admin_path:
+                if not self.headers.get('Authorization') or self.headers.get('Idempotency-Key') != 'idem':
+                    return self.reply({}, 422)
+                if self.headers.get('X-Test-Wait'):
+                    return self.reply({}, 503, headers=wait_headers)
+                return self.reply(body)
+            if self.path in (logout, card + '/reject', card + '/confirm'):
+                if (self.headers.get('Cookie') != 'session=demo' or self.headers.get('X-CSRF-TOKEN') != 'demo'
+                        or self.headers.get('Authorization') or self.headers.get('X-OUF-Unknown')):
+                    return self.reply({}, 403)
+                if self.path == logout:
+                    return self.reply(b'', 204)
+                if self.headers.get('If-Match') != '"1"':
+                    return self.reply({}, 412)
+                return self.reply(body)
             if self.path.startswith(published_root):
                 if (self.headers.get('Cookie') != 'session=demo' or self.headers.get('X-XSRF-TOKEN') != 'demo'
                         or self.headers.get('Authorization') or self.headers.get('X-OUF-Unknown')):
@@ -939,6 +971,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             elif self.path.startswith((DOUBTS_OWNER, DOUBTS_PAGE)):
                 self.reply({'headers': {k.lower(): v for k, v in self.headers.items()}, 'wire': body.decode()})
             elif self.path.startswith('/api/internal/v1/authorization/permissions/'):
+                if self.headers.get('X-Test-Feedback'):
+                    return self.reply(receipt_body)
                 self.reply({'receipt':self.headers.get('X-OUF-Authorization-Receipt'),'body':body.decode(),'authorization':self.headers.get('Authorization')})
             elif self.path=='/api/udp/v1/objects/search':
                 if 'canonicalType' in json.loads(body):
@@ -954,9 +988,15 @@ def test_real_apisix_oidc_delegation_and_execute():
         def r2b(self):
             self.reply({'path': self.path, 'bearerPresent': bool(self.headers.get('Authorization')),
                         'headers': {k.lower(): v for k, v in self.headers.items() if k.lower().startswith('x-ouf-')}})
-        def reply(self,value,status=200):
+        def reply(self, value, status=200, *, headers=None):
             data = value if isinstance(value, bytes) else json.dumps(value).encode()
-            self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+            self.send_response(status)
+            for name, item in (headers or {}).items():
+                self.send_header(name, item)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
         def human_run(self):
             human_run_calls.append((self.command, self.path))
             self.reply({'authorization': self.headers.get('Authorization'),
@@ -981,6 +1021,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             headers['Host'] = profile['gateway.sourceApi.internalHost']
         if bearer:headers['Authorization']='Bearer '+bearer
         headers.update(extra_headers or {})
+        if headers.get('Idempotency-Key') is None:
+            headers.pop('Idempotency-Key', None)
         if proof:headers['X-OUF-Delegation']=proof
         data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
         req=urllib.request.Request(f'http://127.0.0.1:{port}'+path,data=data,headers=headers,method=method)
@@ -1186,14 +1228,17 @@ def test_real_apisix_oidc_delegation_and_execute():
                                                           + [r['id'] for r in doubts])
         wave2_dispatch = wave2_dispatch_cases(release)
         legacy_metadata, = (r for r in doc['routes'] if r.get('uri') == '/.well-known/oauth-protected-resource')
-        doc['routes'] = [r for r in doc['routes'] if r['id'] not in ONBOARDING_IDS and r['id'] not in PUBLIC_IDS]
+        permission_ids = {'authorization-ths-api', 'authorization-ths-logout',
+                          'trusted-human-authorization-post', 'trusted-human-authorization-get'}
+        doc['routes'] = [r for r in doc['routes'] if r['id'] not in ONBOARDING_IDS
+                         and r['id'] not in PUBLIC_IDS and r['id'] not in permission_ids]
         doc['routes'].append(dict(legacy_metadata, id='fixture-legacy-metadata', uri=LEGACY_METADATA_PROBE))
         if bundle_dir or options['column_meaning']:
             doc['routes'].extend(release)
         else:
             doc['routes'].extend(route for route in release if route['id'] in READ_OPERATIONS_IDS or route.get('uri') in wave2_dispatch
                                  or route['id'] == RECOVERY_PAGE_ID or route['id'] in RUN_ROUTES
-                                 or route['id'] in access_routes or route['id'] in published_ids
+                                 or route['id'] in access_routes or route['id'] in permission_ids or route['id'] in published_ids
                                  or route['id'] in R2B_ROUTE_IDS or route['id'] in ONBOARDING_IDS
                                  or route['id'] == HANDOFF_OUTCOME_ID or route['id'] in conversation_ids
                                  or route['id'] in DOUBT_IDS
@@ -1610,6 +1655,34 @@ def test_real_apisix_oidc_delegation_and_execute():
             for body,bearer,p in cases:
                 code,raw=post(path,body,bearer,p);assert code in (400,401,403),(code,raw)
             assert len(calls)==1
+            admin_scope = 'authorization.policy.admin'
+            personal = token(scope=admin_scope)
+            prepared = {'Arguments': csv_policy(32)}
+            assert post(admin_path, prepared, personal) == (200, json.dumps(prepared).encode())
+            assert post(admin_path, prepared, token('SERVICE', scope=admin_scope))[0] == 403
+            assert post(admin_path, prepared, token())[0] in (401, 403)
+            assert request('POST', admin_path, prepared, personal, extra_headers={'Idempotency-Key': None})[0] == 400
+            assert post(admin_path, dict(prepared, comment='outside'), personal)[0] == 400
+            assert post(admin_path, {'Arguments': csv_policy(33)}, personal)[0] == 400
+            assert post(admin_path, b' ' * 65537, personal)[0] == 413
+            code, _, headers = request('POST', admin_path, prepared, personal, with_headers=True,
+                                       extra_headers={'X-Test-Wait': '1'})
+            assert code == 503 and all(headers.get(k) == v for k, v in wait_headers.items())
+            code, raw = request('GET', admin_path + '/' + proposal_id, bearer=personal)
+            assert code == 200 and json.loads(raw) == receipt_body
+            assert request('GET', admin_path + '/bad', bearer=personal)[0] == 400
+            session = {'Cookie': 'session=demo', 'X-CSRF-TOKEN': 'demo', 'If-Match': '"1"'}
+            code, raw, headers = request('GET', card, extra_headers=session, with_headers=True)
+            assert code == 200 and headers['X-OUF-Review-Actor'] == 'human-a' and headers['ETag'] == '"1"'
+            assert json.loads(raw)['card']['entries'] == prepared['Arguments']['entries']
+            reject = dict(expectedHash='one', feedback=feedback)
+            for action, decision in [('reject', reject), ('confirm', dict(expectedHash='one', shownEntries=32))]:
+                code, raw = request('POST', card + '/' + action, decision, extra_headers=session)
+                assert code == 200 and json.loads(raw) == decision
+            assert request('POST', card + '/confirm', reject, extra_headers=session)[0] == 400
+            assert request('GET', logout, extra_headers=session)[0] in (404, 405)
+            assert request('POST', logout, extra_headers={'Cookie': 'session=demo'})[0] == 403
+            assert request('POST', logout, extra_headers=session)[0] == 204
             from tests.test_permission_proposals import request as permission_request
             cap='authorization.permissions.propose'
             code,raw=post('/mcp',{},token(scope='mcp.connect '+cap,externalRoleRefs=['ente:staff']))
@@ -1640,11 +1713,20 @@ def test_real_apisix_oidc_delegation_and_execute():
                 body = dispatch(capability, arguments)
                 code, raw = post('/internal/capabilities/v1/execute/authorization/'+mode,
                                  body, token('SERVICE'), proofs[capability])
-                assert code == (200 if allowed else 400), (arguments, code, raw)
+                assert code == (200 if allowed else 400), (capability, code)
                 if allowed:
                     forwarded = json.loads(raw)
                     assert json.loads(forwarded['body'])['Arguments'] == arguments
                     assert forwarded['authorization'] is None
+            status_cap = 'authorization.proposal.read'
+            code, raw = post('/mcp', {}, token(scope='mcp.connect ' + status_cap))
+            assert code == 200
+            status_body = dispatch(status_cap, {'proposalId': proposal_id})
+            status_body['OperationClass'] = 'READ'
+            code, raw = request('POST', '/internal/capabilities/v1/execute/authorization/status',
+                                status_body, token('SERVICE'), json.loads(raw)['proof'],
+                                extra_headers={'X-Test-Feedback': '1'})
+            assert code == 200 and json.loads(raw) == receipt_body
             # Six fixed operational routes: retained context only to aggregate
             # MCP, then a second governed workload hop to a producer.
             from tools.materialize_operational_execute import CAPABILITIES

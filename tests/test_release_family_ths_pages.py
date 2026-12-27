@@ -4,6 +4,7 @@ import json
 import sys
 
 import pytest
+from jsonschema import Draft7Validator
 
 from ops.apisix import deploy_internal_m2m_routes as bulk, deploy_managed_file_ths
 from ops.apisix import deploy_trusted_human_authorization as admin_api
@@ -19,6 +20,8 @@ from tools.gateway_release_bundle import ROOT, generate
 from tools.plan_semantic_search import Change, changed_paths, inventory_routes
 
 ADMIN_NAMESPACE = '/api/trusted-human/v1/authorization/*'
+PROPOSALS = ADMIN_NAMESPACE[:-1] + 'permission-proposals'
+PROPOSAL = PROPOSALS + '/11111111-2222-4333-8444-555555555555'
 ADMIN_WRITE_IDS = ('trusted-human-authorization-put', 'trusted-human-authorization-delete')
 
 
@@ -117,7 +120,7 @@ def test_portable_family_contract(artifact):
     family = [r for r in resources if r['id'] in THS_PAGES_IDS]
     assert [r['id'] for r in family] == sorted(THS_PAGES_IDS)
     # The ten 60f bodies keep their digest; 60f-b only adds the two admin write routes.
-    first = [r for r in family if r['id'] not in ADMIN_WRITE_IDS]
+    first = [r for r in family if r['id'] not in (*ADMIN_WRITE_IDS, 'authorization-ths-logout')]
     first = [dict(r, body=before_ths_queries(r['id'], r['body'])) for r in first]
     assert sha256(canonical_json(first)) == '1262543e68a5e866b18cd81b3b228059918787f81c109652ece842a9d4d7a33d'
     routes = by_id(resolved(artifact, fixture_profile()))
@@ -125,10 +128,99 @@ def test_portable_family_contract(artifact):
     assert set(ADMIN_WRITE_IDS) <= routes.keys()
 
 
+def test_d213_permission_inventory(tmp_path):
+    generate(tmp_path, '1' * 40, '.github/workflows/ci.yml', '769',
+             include_analysis_batch_start=True, include_row_model_v2=True, include_row_model_exchange=True,
+             csv_local_key=True, csv_reader_proofs=True, publishedData=True, codelist_v2=True,
+             codelist_v3=True, column_meaning=True, csv_meaning_review=True, codelist_doubts=True,
+             lot_bulk=True, open_data=True)
+    resources = json.loads((tmp_path / 'bundle.json').read_bytes())['resources']
+    routes = {r['id']: r['body'] for r in resources if r['kind'] == 'routes'}
+    assert len(routes) == len(resources) == 210
+    logout = routes['authorization-ths-logout']
+    assert logout['methods'] == ['POST'] and logout['uris'] == ['/trusted-human/authorization/logout']
+    assert not {'host', 'hosts'} & logout.keys()
+    assert logout['upstream'] == routes['authorization-ths-api']['upstream']
+
+
+def test_permission_selectors(artifact):
+    from fnmatch import fnmatchcase
+    routes = resolved(artifact, fixture_profile())
+    for path, method in ((PROPOSALS, 'POST'), (PROPOSAL, 'GET')):
+        route, = (r for r in routes if method in r['methods'] and
+                  any(fnmatchcase(path, uri) for uri in r.get('uris', [r.get('uri', '')])))
+        assert route['id'] == 'trusted-human-authorization-' + method.lower()
+        oidc = route['plugins']['openid-connect']
+        assert oidc['bearer_only'] and oidc['required_scopes'] == ['authorization.policy.admin']
+        assert 'response-rewrite' not in route['plugins']
+
+
+def test_permission_guard(artifact):
+    from tests.test_permission_role_contract import csv_policy
+    routes = by_id(resolved(artifact, fixture_profile()))
+    headers = {'Content-Type': 'application/json', 'Idempotency-Key': 'stable-1'}
+
+    def send(method, path, body, request_headers=headers):
+        browser = path.startswith('/trusted-human/')
+        key = 'authorization-ths-api' if browser else 'trusted-human-authorization-' + method.lower()
+        plugins = routes[key]['plugins']
+        engine = Engine(human(), request_headers, body, uri=path)
+        variables = engine.lua.globals()[b'ngx'][b'var']
+        variables[b'request_method'] = method.encode()
+        variables[b'request_uri'] = path.encode()
+        encode = engine.modules[b'cjson.safe'][b'encode']
+
+        def check(schema, value):
+            # Lua table literals have no cjson array metatable.
+            def array(obj):
+                if obj and all(k.isdigit() for k in obj):
+                    return [obj[str(i)] for i in range(1, len(obj)+1)]
+                return obj
+            return Draft7Validator(json.loads(encode(schema), object_hook=array)).is_valid(json.loads(encode(value)))
+
+        engine.modules[b'apisix.core'][b'schema'] = engine.lua.table_from({b'check': check})
+        original = engine.body
+        for phase in ('serverless-pre-function', 'serverless-post-function'):
+            for hook in plugins.get(phase, {}).get('functions', []):
+                engine.lua.execute(hook.encode())(None, None)
+        assert engine.body == original
+        if not browser:
+            assert engine.headers[b'authorization'].startswith(b'Bearer ')
+            assert engine.headers[b'idempotency-key'] == b'stable-1'
+
+    proposal = {'Arguments': csv_policy(32)}
+    send('POST', PROPOSALS, proposal)
+    send('GET', PROPOSAL, None)
+    for invalid in ({}, {'Idempotency-Key': 'x' * 129}, {'Idempotency-Key': 'bad key'}):
+        with pytest.raises(Denied, match='400'):
+            send('POST', PROPOSALS, proposal, invalid)
+    for body in (dict(proposal, comment='outside'), {'Arguments': csv_policy(33)}, {'Arguments': {}}):
+        with pytest.raises(Denied, match='400'):
+            send('POST', PROPOSALS, body)
+    with pytest.raises(Denied, match='413'):
+        send('POST', PROPOSALS, {'Arguments': 'x' * 65536})
+    with pytest.raises(Denied, match='400'):
+        send('GET', PROPOSALS + '/not-a-uuid', None)
+    with pytest.raises(Denied, match='405'):
+        send('PUT', PROPOSALS, proposal)
+
+    path = '/trusted-human/authorization/api/proposals/' + PROPOSAL.rsplit('/', 1)[1]
+    decision = {'expectedHash': 'one'}
+    feedback = dict(entry=32, comment='<untrusted>')
+    send('POST', path + '/reject', dict(decision, feedback=feedback))
+    send('POST', path + '/confirm', dict(decision, shownEntries=32))
+    with pytest.raises(Denied, match='400'):
+        send('POST', path + '/confirm', dict(decision, feedback=feedback))
+    for bad in (dict(feedback, entry=0), dict(feedback, entry=33), dict(feedback, extra=True),
+                dict(feedback, comment='x' * 1001)):
+        with pytest.raises(Denied, match='400'):
+            send('POST', path + '/reject', dict(decision, feedback=bad))
+
+
 def test_literal_collision_in_any_uri_or_governed_route(artifact):
     """GW-60f-03. Rehearse 51h for multiple URIs, wildcard literals and optional selectors."""
     routes = by_id(resolved(artifact, fixture_profile()))
-    for key in ('authorization-ths-login', 'authorization-ths-page', 'authorization-ths-api',
+    for key in ('authorization-ths-login', 'authorization-ths-page', 'authorization-ths-api', 'authorization-ths-logout',
                 'trusted-human-onboarding-review', 'trusted-human-resolution-review'):
         source = routes[key]
         for path in source.get('uris', [source.get('uri')]):
@@ -168,7 +260,7 @@ def test_exact_return_and_replay(artifact):
 
 
 @pytest.mark.parametrize('ids,family_export', [
-    pytest.param(tuple(key for key in THS_PAGES_IDS if key not in ADMIN_WRITE_IDS), 'live-routes-60f.json', id='60f'),
+    pytest.param(tuple(key for key in THS_PAGES_IDS if key not in (*ADMIN_WRITE_IDS, 'authorization-ths-logout')), 'live-routes-60f.json', id='60f'),
     pytest.param(ADMIN_WRITE_IDS, None, id='60f-b'),
 ])
 def test_export_parity_plan_and_exact_return(artifact, ids, family_export):
@@ -218,7 +310,10 @@ def test_export_parity_plan_and_exact_return(artifact, ids, family_export):
                 assert oidc[field] == '<redatto>'
                 oidc[field] = governed_oidc[field]
             expected['labels']['ouf-installation-revision'] = profile['revision']
-        assert list(changed_paths(expected, before_oidc_availability(desired[key]))) == [], key
+        current = before_oidc_availability(desired[key])
+        if key.startswith('trusted-human-authorization-') or key == 'authorization-ths-api':
+            current = before_ths_queries(key, desired[key])
+        assert list(changed_paths(expected, current)) == [], key
     exercise_return(desired, live, ids)
 
 
@@ -279,6 +374,10 @@ def test_forwarded_session_and_human_headers(artifact, key):
     headers = {'Cookie': 'session=demo', 'X-CSRF-TOKEN': 'demo', 'If-Match': '"7"',
                'X-OUF-Principal-ID': 'untrusted'}
     engine = Engine(human(), headers, {'expectedVersion': 7})
+    if key in ('authorization-ths-api', 'authorization-ths-logout'):
+        variables = engine.lua.globals()[b'ngx'][b'var']
+        variables[b'uri'] = variables[b'request_uri'] = route['uris'][0].encode()
+        variables[b'request_method'] = route['methods'][0].encode()
     original = engine.body
     for pre in plugins['serverless-pre-function']['functions']:
         engine.lua.execute(pre.encode())(None, None)

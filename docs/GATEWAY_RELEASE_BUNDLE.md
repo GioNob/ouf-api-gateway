@@ -123,6 +123,15 @@ materializzatore, il bearer verso Onboarding e la quota `thsAuthorization` di GE
 I PET `GW-60f-b-01`, `GW-60f-b-02` e `GW-60f-b-03` verificano rispettivamente i corpi
 generati, la parità e il ritorno sull’inventario completo, e il rifiuto delle scritture legacy.
 
+### Permessi CSV e uscita THS
+
+Il profilo D-213 comprende 210 rotte. La sola aggiunta ?
+`authorization-ths-logout`, POST esatto su `/trusted-human/authorization/logout`,
+senza vincolo host, verso `ouf-onboarding` con sessione THS e CSRF.
+La preparazione e la lettura delle proposte usano il namespace amministrativo
+GET e POST esistente. Il [contratto dei permessi](PERMISSION_PROPOSALS_DEPLOYMENT.md#single-csv-policy-review)
+descrive i limiti e la conferma separata.
+
 ### Lotto di revisione semantica (DN-L2-2, 59j)
 
 Il compilatore applica per ultime le due dichiarazioni di

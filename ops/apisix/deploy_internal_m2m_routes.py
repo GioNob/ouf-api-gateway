@@ -18,7 +18,7 @@ BUNDLE_OWNED = {'mcp-managed-file-review-prepare', 'mcp-semantic-discovery-reque
                 'public-mcp-endpoint', 'public-mcp-oauth-protected-resource',
                 'trusted-human-onboarding-review', 'trusted-human-semantic-review', 'trusted-human-managed-file-picker',
                 'trusted-human-onboarding-approvals-get', 'trusted-human-onboarding-approvals-post',
-                'authorization-ths-login', 'authorization-ths-page', 'authorization-ths-api',
+                'authorization-ths-login', 'authorization-ths-page', 'authorization-ths-api', 'authorization-ths-logout',
                 'trusted-human-authorization-get', 'trusted-human-authorization-post',
                 'trusted-human-authorization-put', 'trusted-human-authorization-delete',
                 'trusted-human-managed-file-actions-post', 'trusted-human-managed-file-preview-get',

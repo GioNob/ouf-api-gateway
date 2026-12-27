@@ -13,7 +13,7 @@ from tools.materialize_trusted_human_onboarding_runtime import (
 
 PAGE_IDS = (
     'trusted-human-onboarding-review', 'trusted-human-semantic-review',
-    'authorization-ths-login', 'authorization-ths-page', 'authorization-ths-api',
+    'authorization-ths-login', 'authorization-ths-page', 'authorization-ths-api', 'authorization-ths-logout',
 )
 APPROVAL_IDS = ('trusted-human-onboarding-approvals-get', 'trusted-human-onboarding-approvals-post')
 ADMIN_IDS = ('trusted-human-authorization-get', 'trusted-human-authorization-post')

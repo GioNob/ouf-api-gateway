@@ -92,7 +92,7 @@ def test_materializer_closed_routes_schemas_and_no_automatic_retry():
     doc = materialize(runtime(), '$ENV://OIDC_SECRET', 'DELEGATION_KEY', 'SEMANTIC_OWNER_KEY', 'AUTHORIZATION_OWNER_KEY')
     routes = [r for r in doc['routes'] if '/execute/semantic/' in r.get('uri', '')]
     assert len(routes) == 4
-    assert len([r for r in doc['routes'] if r['id'].startswith('authorization-ths-')]) == 3
+    assert len([r for r in doc['routes'] if r['id'].startswith('authorization-ths-')]) == 4
     assert len([r for r in doc['routes'] if '/execute/authorization/' in r.get('uri', '')]) == 3
     with pytest.raises(ValueError, match='preserve THS'):
         materialize(runtime(), '$ENV://OIDC_SECRET', 'DELEGATION_KEY', 'SEMANTIC_OWNER_KEY')

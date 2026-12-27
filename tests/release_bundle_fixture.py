@@ -46,6 +46,19 @@ if not hash or certs[require('resty.string').to_hex(hash)]""")
 
 def before_ths_queries(route_id, body):
     """Undo fingerprinted additions for byte comparisons with frozen releases."""
+    if route_id.startswith('trusted-human-authorization-') and 'serverless-post-function' in body['plugins']:
+        from tools.materialize_trusted_human_authorization_runtime import authorization_guard
+        body = copy.deepcopy(body)
+        assert body['plugins'].pop('serverless-post-function') == {'phase': 'access', 'functions': [authorization_guard()]}
+    if route_id.startswith('mcp-permissions-'):
+        body = copy.deepcopy(body)
+        plugins = body['plugins']
+        if route_id == 'mcp-permissions-propose':
+            fields = plugins['request-validation']['body_schema']['properties']
+            fields['Arguments'] = fields['Arguments']['$defs']['singleChange']
+        hooks = plugins['serverless-post-function']['functions']
+        hooks[0] = hooks[0].replace("local body = require('apisix.core').request.get_body(65536)",
+                                    "ngx.req.read_body()\nlocal body = ngx.req.get_body_data()")
     body = before_oidc_availability(body)
     for phase in ('serverless-pre-function', 'serverless-post-function'):
         hooks = body.get('plugins', {}).get(phase, {}).get('functions', [])
@@ -62,7 +75,7 @@ def before_ths_queries(route_id, body):
     restored = copy.deepcopy(body)
     hooks = restored['plugins']['serverless-pre-function']['functions']
     if route_id == 'authorization-ths-api':
-        assert sha256(hooks.pop().encode()) == '2ced3dff19cb94f96f816dbba84f112221582217921ddcc44a43f0d87a09c8bc'
+        assert sha256(hooks.pop().encode()) == 'fa4df3d08a47cb62f648edbbcd55e656405d35b50a9af8116cba7284fa666507'
     else:
         index, = (i for i, hook in enumerate(hooks) if sha256(hook.encode()) ==
                   '17138a754a3ad2003f1ef9e7cd11d278c1180d05be23d2a576a575e24b295219')
@@ -87,6 +100,7 @@ def historical_ths_bundle(files):
         return {'bundle.json': payload, 'manifest.json': metadata, 'SHA256SUMS': sums}
 
     assert serialize() == files
+    bundle['resources'] = [r for r in bundle['resources'] if r['id'] != 'authorization-ths-logout']
     for row in bundle['resources']:
         row['body'] = before_ths_queries(row['id'], row['body'])
     return serialize()
@@ -139,7 +153,8 @@ def pre_request_alignment(route_id, body):
 
 
 def before_request_alignment(resources):
-    return [dict(row, body=pre_request_alignment(row['id'], row['body'])) for row in resources]
+    return [dict(row, body=pre_request_alignment(row['id'], row['body']))
+            for row in resources if row['id'] != 'authorization-ths-logout']
 
 
 def pre_geopackage_route(route_id, body):
@@ -339,7 +354,7 @@ READ_KEYS = {'gateway.ingestionReadOwnerKeyEnv': 'OWNER_KEY', 'gateway.udpReadOw
 THS_PAGES_IDS = (
     'trusted-human-onboarding-review', 'trusted-human-semantic-review', 'trusted-human-managed-file-picker',
     'trusted-human-onboarding-approvals-get', 'trusted-human-onboarding-approvals-post',
-    'authorization-ths-login', 'authorization-ths-page', 'authorization-ths-api',
+    'authorization-ths-login', 'authorization-ths-page', 'authorization-ths-api', 'authorization-ths-logout',
     'trusted-human-authorization-get', 'trusted-human-authorization-post',
     'trusted-human-authorization-put', 'trusted-human-authorization-delete',
 )
