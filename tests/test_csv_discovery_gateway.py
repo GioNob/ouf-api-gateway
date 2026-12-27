@@ -9,7 +9,7 @@ import pytest
 from jsonschema import Draft7Validator, FormatChecker
 
 from tests import test_row_model_gateway as gw, test_row_model_v2_gateway as v2
-from tests.release_bundle_fixture import before_request_alignment, canonical_json, historical_ths_bundle
+from tests.release_bundle_fixture import before_csv_policy, before_request_alignment, canonical_json, historical_ths_bundle
 from tests.test_dispatch_schema_contract import wave2_dispatch_cases
 from tests.test_execute_delegation import Denied, Engine, KEY, envelope, human, proof, workload
 from tools.analysis_batch_mandate import DISCOVERY_BINDING_HEADER
@@ -1549,4 +1549,7 @@ def test_reader_frozen_inputs(typed_routes):
     for path, expected in frozen['vectors'].items():
         assert digest((root / path).read_bytes()) == expected, path
     for path, expected in frozen['authorityInputsLF'].items():
-        assert digest((root / path).read_bytes().replace(b'\r\n', b'\n')) == expected, path
+        source = (root / path).read_bytes().replace(b'\r\n', b'\n')
+        if path == 'tools/mcp_dispatch_contract.py':
+            source = before_csv_policy(source)
+        assert digest(source) == expected, path

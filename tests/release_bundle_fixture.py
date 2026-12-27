@@ -56,9 +56,10 @@ def before_ths_queries(route_id, body):
         if route_id == 'mcp-permissions-propose':
             fields = plugins['request-validation']['body_schema']['properties']
             fields['Arguments'] = fields['Arguments']['$defs']['singleChange']
-        hooks = plugins['serverless-post-function']['functions']
-        hooks[0] = hooks[0].replace("local body = require('apisix.core').request.get_body(65536)",
-                                    "ngx.req.read_body()\nlocal body = ngx.req.get_body_data()")
+        if 'serverless-post-function' in plugins:  # Added during materialization.
+            hooks = plugins['serverless-post-function']['functions']
+            hooks[0] = hooks[0].replace("local body = require('apisix.core').request.get_body(65536)",
+                                        "ngx.req.read_body()\nlocal body = ngx.req.get_body_data()")
     body = before_oidc_availability(body)
     for phase in ('serverless-pre-function', 'serverless-post-function'):
         hooks = body.get('plugins', {}).get(phase, {}).get('functions', [])
@@ -85,6 +86,69 @@ def before_ths_queries(route_id, body):
     return restored
 
 
+def before_csv_policy(source):
+    """Remove only the two task 769 additions from the frozen compiler input."""
+    for start, end, expected in (
+        (b'def install_csv_policy', b'def owner_request_schema',
+         '2499619220cc7ce9d71d18c8d8c49d44838e3c0345ba30f7ebee78517fd95c36'),
+        (b"    if capability == 'authorization.permissions.propose':", b'    if capability not in (DISCOVERY_SCOPE',
+         '3060e5645f255c5985e0ffe3676515d1cbdc06f18f98cd7b62716b27cebfc10f'),
+    ):
+        left = source.index(start)
+        right = source.index(end, left)
+        assert sha256(source[left:right]) == expected
+        source = source[:left] + source[right:]
+    return source
+
+
+def before_response_alignment(hook, *, codelist):
+    """Reverse only the task 777 error handling for frozen bundles."""
+    if codelist:
+        start = hook.index('    -- A broken member')
+        summary = hook[start:hook.index('    -- A valid pin', start)]
+        assert sha256(summary.encode()) == 'b5b47a4b9e6b8270b602f7e4fb4f57770dead5a3df07fc0043b408338686d117'
+        changes = (
+            ("""    if not body and (status >= 500 or status == 408 or status == 425 or status == 429) then
+        ngx.header['Retry-After'] = '5'
+    end
+""", ''),
+            ('local invalid_summary, summary_ordinal = false, nil', 'local invalid_summary = false'),
+            ("""        for i,s in ipairs(b.codelistSummaries) do
+            if not counts(s) or seen[s.field] then summary_ordinal = i - 1; return false end""",
+             """        for _,s in ipairs(b.codelistSummaries) do
+            if not counts(s) or seen[s.field] then return false end"""),
+            ('-- Only classify an incompatible document after the entire body has arrived.',
+             '-- A malformed 200 from a v2 service is a wait at the caller, not a drift verdict.'),
+            ("length ~= '0' and not positive(length)", 'not positive(length)'),
+            (summary, ''),
+            ("""    local failure = matched and not invalid_summary and invalid_status or malformed_status
+    if failure == 502 then
+        ctx.ouf_response_invalid = true
+        return reply(502,canonical({code='CODELIST_RESPONSE_INVALID',summaryOrdinal=summary_ordinal}))
+    end
+    return reply(failure)""", '    return reply(matched and not invalid_summary and invalid_status or malformed_status)'),
+        )
+    else:
+        changes = (
+            ("local function unavailable()\n    ngx.header['Retry-After'] = '5'", "local function unavailable()"),
+            ("""    if status == 408 or status == 425 or status == 429 or status >= 500 then
+        local after = h['Retry-After']
+        ngx.header['Retry-After'] = type(after) == 'string' and after:match('^[1-9]%d*$') or '5'
+    end""", "    ngx.header['Retry-After'] = h['Retry-After']"),
+            ("""local length = h['Content-Length']
+if status ~= 200 or length == '0' then return reply(502, '{"code":"INVALID_OWNER_EVIDENCE"}') end
+if not response.body_reader then return unavailable() end""",
+             """if status ~= 200 or not response.body_reader then return reply(502, '{"code":"INVALID_OWNER_EVIDENCE"}') end
+local length = h['Content-Length']"""),
+            ("if size ~= tonumber(length) then return unavailable() end",
+             "if size ~= tonumber(length) then return size_error() end"),
+        )
+    for current, previous in changes:
+        assert hook.count(current) == 1
+        hook = hook.replace(current, previous)
+    return hook
+
+
 def historical_ths_bundle(files):
     """Check current integrity before reconstructing the earlier bundle and its manifest."""
     if isinstance(files, Path):
@@ -103,6 +167,12 @@ def historical_ths_bundle(files):
     bundle['resources'] = [r for r in bundle['resources'] if r['id'] != 'authorization-ths-logout']
     for row in bundle['resources']:
         row['body'] = before_ths_queries(row['id'], row['body'])
+        labels = row['body'].get('labels', {})
+        hooks = row['body'].get('plugins', {}).get('serverless-post-function', {}).get('functions', [])
+        if row['id'].startswith('codelist-') and 'ouf-contract-v1-sha256' in labels:
+            hooks[-1] = before_response_alignment(hooks[-1], codelist=True)
+        elif labels.get('ouf-action') in ('pin', 'source') and hooks and 'INVALID_OWNER_EVIDENCE' in hooks[-1]:
+            hooks[-1] = before_response_alignment(hooks[-1], codelist=False)
     return serialize()
 
 
@@ -191,7 +261,8 @@ def pre_geopackage_route(route_id, body):
 
 
 def pre_geopackage_resources(resources):
-    return [dict(row, body=pre_geopackage_route(row['id'], row['body'])) for row in resources]
+    return [dict(row, body=pre_geopackage_route(row['id'], row['body']))
+            for row in resources if row['id'] != 'authorization-ths-logout']
 
 
 # Closed inventory of release 3d69cb4, independent of future families.

@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from tests.release_bundle_fixture import before_tls_identity, historical_ths_bundle
+from tests.release_bundle_fixture import before_csv_policy, before_tls_identity, historical_ths_bundle
 
 from tests import test_execute_delegation as lua
 from tests import test_row_model_gateway as gw
@@ -70,7 +70,10 @@ def test_original_release_fingerprints(tmp_path):
         files.extractall(tmp_path)
     for name in ('release_family_codelist.py', 'csv_lua.py', 'large_files.py', 'apisix_request_schema.py',
                  'mcp_dispatch_contract.py', 'shared_contracts.py'):
-        (tmp_path / 'tools' / name).write_bytes((ROOT / 'tools' / name).read_bytes())
+        source = (ROOT / 'tools' / name).read_bytes()
+        if name == 'mcp_dispatch_contract.py':
+            source = before_csv_policy(source.replace(b'\r\n', b'\n'))
+        (tmp_path / 'tools' / name).write_bytes(source)
     (tmp_path / 'config/shared-contracts.json').write_bytes((ROOT / 'config/shared-contracts.json').read_bytes())
     for path in (ROOT / 'tools/lua').glob('codelist*.lua'):
         (tmp_path / 'tools/lua' / path.name).write_bytes(path.read_bytes())
