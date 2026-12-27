@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import random
 from copy import deepcopy
 from pathlib import Path
 
@@ -64,6 +65,24 @@ def test_postgres_reader_pin_profiles(triple):
     v2.check_postgres_reader_pin_profiles(triple, (old.CASES, v2.CASES, CASES))
 
 
+def test_summary_ordinal(triple):
+    rng = random.Random(775)
+    for field in rng.sample(['rows', 'distinct', 'status', 'missing'], 4):
+        answer = deepcopy(CASES['SUMMARY']['response'])
+        summaries = answer['body']['codelistSummaries']
+        summaries.extend(dict(deepcopy(summaries[0]), field=f'c{n}') for n in range(3))
+        assert old.invoke(triple, 'SUMMARY', cases=CASES, response=answer)[0] == 200
+        i = rng.randrange(len(summaries))
+        if field == 'missing':
+            summaries[i]['rows'].update(total=4, positive=3, missing=1)
+            summaries[i]['distinct'].update(total=3, positive=1, missing=2)
+        else:
+            del summaries[i][field]
+        status, body, headers, *_ = old.invoke(triple, 'SUMMARY', cases=CASES, response=answer)
+        assert status == 502 and not headers.get(b'Retry-After')
+        assert json.loads(body) == dict(code='CODELIST_RESPONSE_INVALID', summaryOrdinal=i)
+
+
 def test_opt_in(tmp_path):
     with pytest.raises(ValueError, match='exchange'):
         gw.generate(tmp_path, *v2.ARGS, include_row_model_v2=True, codelist_v3=True)
@@ -88,19 +107,19 @@ def test_frequencies(triple, category):
         previous = counts[category]
         counts['total'] -= previous
         counts[category] = 0
-        assert submit() == (502, b'')
+        assert submit() == (502, old.INVALID_SUMMARY)
         counts[category] = previous
         counts['total'] += previous
     summary['distinct'][category] = 3
     summary['distinct']['total'] += 2
-    assert submit() == (502, b'')
+    assert submit() == (502, old.INVALID_SUMMARY)
 
 
 @pytest.mark.parametrize('name', ['VERIFY', 'VERIFY_PAGE', 'CHECK_I', 'CATALOG', 'MANIFEST_U', 'PAGE_I', 'FIRST_LOT'])
 def test_cross_profile(triple, name):
     for request, response in ((CASES, v2.CASES), (v2.CASES, CASES)):
         status, body, _, calls, _ = old.invoke(triple, name, cases=request, response=response[name]['response'])
-        assert (status, body, len(calls)) == (502, b'', 1)
+        assert (status, body, len(calls)) == (502, old.INVALID, 1)
 
 
 def test_previous_bundles(tmp_path):
@@ -120,7 +139,7 @@ def test_receipt_counts_with_valid_digest(triple):
     answer['content']['rows']['total'] += 1
     answer['digest'] = case['request']['body']['digest'] = old.digest(answer['content'])
     assert old.invoke(triple, name, cases=CASES, request=case['request'],
-                      response=case['response'])[:2] == (502, b'')
+                      response=case['response'])[:2] == (502, old.INVALID)
 
 
 def test_omitted_dependency_equals_null(triple):
@@ -297,7 +316,7 @@ def test_v3_public_column_ordinals(triple, ordinals):
 
 
 def test_v3_fractional_ordinal_fails_document_validation(triple):
-    assert reading(triple, altered(publicColumns=2, publicColumnOrdinals=[0, 1.5]))[:2] == (502, b'')
+    assert reading(triple, altered(publicColumns=2, publicColumnOrdinals=[0, 1.5]))[:2] == (502, {'code': 'CODELIST_RESPONSE_INVALID'})
 
 
 def test_v3_publication_time_with_offset(triple):
@@ -350,8 +369,8 @@ def test_the_reasons_of_the_rows_outside_cross_when_the_owner_knows_them(triple,
 
 
 def test_other_members_still_close_the_reading(triple):
-    assert reading(triple, {**published('held'), 'other': 1})[:2] == (502, b'')
-    assert reading(triple, {'other': 1})[:2] == (502, b'')
+    assert reading(triple, {**published('held'), 'other': 1})[:2] == (502, {'code': 'CODELIST_RESPONSE_INVALID'})
+    assert reading(triple, {'other': 1})[:2] == (502, {'code': 'CODELIST_RESPONSE_INVALID'})
 
 
 def with_rows(rows, code='KEY_UNIQUENESS_OR_MINIMALITY'):

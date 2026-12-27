@@ -1,6 +1,8 @@
--- One rule for every failure of a version channel. 408, 425, 429 and any 5xx are a wait and say when to come back.
+-- A locally rejected complete document is final even when its HTTP status is 502.
 -- Any other 4xx is a refusal and has a code. The HTTP status and the body never contradict each other.
-local function waits(status) return status == 408 or status == 425 or status == 429 or status >= 500 end
+local function waits(status) return status == 408 or status == 425 or status == 429
+    or status >= 500 and not (status == 502 and ctx.ouf_response_invalid)
+end
 local function delay(value, usual)
     return type(value) == 'string' and #value <= 9 and value:match('^[1-9]%d*$') or usual or '5'
 end

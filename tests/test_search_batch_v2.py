@@ -3,11 +3,12 @@ import base64
 import hashlib
 import json
 import os
+import random
 from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 
 from tests import test_csv_discovery_gateway as csv
 from tests.release_bundle_fixture import historical_ths_bundle
@@ -71,6 +72,7 @@ def schema(route):
 
 def invoke(route, args, raw, expected, limit=262144, status=200):
     body = dict(dispatch_body(schema(route), args), MaxResultBytes=limit)
+    Draft202012Validator(schema(route)).validate(body)
     calls = []
 
     def setup(engine):
@@ -127,16 +129,23 @@ BAD_COUNTS = [
     (READERS + 'INTEGER_V1.validCount', 1), (READERS + 'DATE_ISO_V1.invalidCount', 99),
     (READERS + 'INTEGER_V1.leadingZeroCount', 1),
 ]
-BAD_RESULT = [
+BAD_RESULT_SCHEMA = [
     ('contract', 'unknown'), ('ruleVersion', 'other'), ('extra', 1), ('results.0.state', 'NONE'),
     ('results.0.state', 'INCOMPLETE'), ('results.0.hits', []), ('results.1.hits', {}),
-    ('results.0.hits', RESPONSE['results'][0]['hits']*2), ('results.0.intentId', 'c3'),
-    ('results', RESPONSE['results'][::-1]), ('results', RESPONSE['results'][:1]),
-    ('publicationSetId', 'abcdef12-1234-4234-8234-123456789abc'),
-    (HIT+'path', ['urn:different']), (HIT+'score', 13001), (HIT+'label', 'x'*91),
+    (HIT+'score', 13001), (HIT+'label', 'x'*91),
     (HIT+'reader', 'OTHER'), (HIT+'sampleValues', []), (HIT+'reasons', ['OTHER']),
     (HIT+'reasons', ['CLASS_LABEL']*2), (HIT+'path', ['urn:a', 'urn:a', RESPONSE['results'][0]['hits'][0]['semanticId']]),
 ]
+
+
+# These pass the schema and fail only against the request or the other hits.
+BAD_BINDING = [
+    ('results.0.hits', RESPONSE['results'][0]['hits']*2), ('results.0.intentId', 'c3'),
+    ('results', RESPONSE['results'][::-1]), ('results', RESPONSE['results'][:1]),
+    ('publicationSetId', 'abcdef12-1234-4234-8234-123456789abc'),
+    (HIT+'path', ['urn:different']),
+]
+BAD_RESULT = BAD_RESULT_SCHEMA + BAD_BINDING
 
 
 def test_gate_and_dispatch(tmp_path, route):
@@ -160,6 +169,32 @@ def test_gate_and_dispatch(tmp_path, route):
             assert not validator.is_valid(dispatch_body(schema(route), args)), key
         else:
             invoke(route, args, b'', 400)
+
+
+def generated_requests():
+    rng = random.Random(775)
+    for i in rng.sample(range(len(REQUEST['intents'])), len(REQUEST['intents'])):
+        yield changed(REQUEST, f'intents.{i}.extra', True)
+
+
+def test_generated_requests(route):
+    for args in generated_requests():
+        with pytest.raises(ValidationError):
+            invoke(route, args, json.dumps(RESPONSE).encode(), 200)
+
+
+def test_generated_results(route):
+    for doc in generated_results():
+        invoke(route, REQUEST, json.dumps(doc).encode(), 502)
+
+
+def generated_results():
+    rng = random.Random(775)
+    for i in range(len(RESPONSE['results'])):
+        for key in rng.sample(['state', 'intentId', 'hits'], 3):
+            doc = deepcopy(RESPONSE)
+            del doc['results'][i][key]
+            yield doc
 
 
 def test_results(route):
@@ -248,9 +283,13 @@ def test_apisix_batch_schemas(tmp_path, route):
     cases = [('request', dispatch_body(schema(route), args), True, 'ok') for args in (REQUEST, csv.BATCH)]
     cases.extend(('request', dispatch_body(schema(route), changed(REQUEST, k, v)), False, k)
                  for k, v in BAD_SCHEMA)
+    cases.extend(('request', dispatch_body(schema(route), args), False, i)
+                 for i, args in enumerate(generated_requests()))
     cases.append(('response', RESPONSE, True, 'ok'))
-    cases.extend(('response', changed(RESPONSE, k, v), False, k) for k, v in BAD_RESULT
-                 if not Draft202012Validator(output).is_valid(changed(RESPONSE, k, v))
-                 and not isinstance(v, dict))
+    cases.extend(('response', doc, False, i) for i, doc in enumerate(generated_results()))
+    # Empty Lua tables need the array metatable check in the access hook.
+    cases.extend(('response', changed(RESPONSE, k, v), False, k) for k, v in BAD_RESULT_SCHEMA
+                 if not isinstance(v, dict))
+    cases.extend(('response', changed(RESPONSE, k, v), True, k) for k, v in BAD_BINDING)
     for (_, _, expected, key), (_, verdict, error) in zip(cases, evaluate(tmp_path, schemas, cases), strict=True):
         assert (verdict == '1') == expected, (key, error)

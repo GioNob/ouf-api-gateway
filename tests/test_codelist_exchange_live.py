@@ -31,7 +31,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from tests import test_execute_delegation as lua
 from tests import test_row_model_gateway as gw
-from tests.test_codelist_exchange import CASES, ROLES, ROUTES, digest, select, service_claims, wire
+from tests.test_codelist_exchange import CASES, INVALID, INVALID_SUMMARY, ROLES, ROUTES, digest, select, service_claims, wire
 from tests.test_codelist_dual import CASES as V2
 from tests.test_codelist_triple import CASES as V3, PUBLISHED, REFUSALS, ROWS, crossing, published, triple
 from tests.test_onboarding_review import request as review_request
@@ -397,14 +397,14 @@ def test_exchange_through_apisix(bench):
             answer = dict(preflightHash=digest(pre))
             status, body, calls = bench.exchange('PREFLIGHT', cases=cases, body=pre, answer=answer)
             assert (status, body, len(calls)) == (200, wire(answer), 1)
-            assert bench.exchange('VERIFY', cases=cases, answer=CASES['VERIFY']['response']['body'])[:2] == (502, b'')
+            assert bench.exchange('VERIFY', cases=cases, answer=CASES['VERIFY']['response']['body'])[:2] == (502, INVALID)
             assert bench.exchange('PAGE_I', cases=cases, body=dict(cases['PAGE_I']['request']['body'], ordinal=65536)) == (
                 400, b'', [])
 
         summary = deepcopy(V3['SUMMARY']['response']['body'])
         summary['codelistSummaries'][0]['rows']['doubt'] += 1
-        assert bench.exchange('SUMMARY', cases=V3, answer=summary)[:2] == (502, b'')
-        assert bench.exchange('VERIFY', cases=V3, answer=V2['VERIFY']['response']['body'])[:2] == (502, b'')
+        assert bench.exchange('SUMMARY', cases=V3, answer=summary)[:2] == (502, INVALID_SUMMARY)
+        assert bench.exchange('VERIFY', cases=V3, answer=V2['VERIFY']['response']['body'])[:2] == (502, INVALID)
 
         # Repairable certificates wait. Only another identity is refused. None receives the request.
         refused = {

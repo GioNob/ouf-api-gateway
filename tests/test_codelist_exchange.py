@@ -17,6 +17,16 @@ from tests import test_execute_delegation as lua
 from tests import test_row_model_gateway as gw
 
 ROOT = Path(__file__).resolve().parents[1]
+INVALID = b'{"code":"CODELIST_RESPONSE_INVALID"}'
+INVALID_SUMMARY = b'{"code":"CODELIST_RESPONSE_INVALID","summaryOrdinal":0}'
+
+
+def rejected(status, body):
+    if status == 502:
+        return body in (INVALID, INVALID_SUMMARY)
+    return status >= 400 and not body
+
+
 PACKAGE = ROOT / 'contracts/ouf.codelist-exchange.v1'
 ROUTES = json.loads((PACKAGE / 'routes.json').read_bytes())['routes']
 CASES = json.loads((PACKAGE / 'vectors.json').read_bytes())
@@ -383,7 +393,7 @@ def test_mutations(routes, name):
             if name.endswith('_MIXED'):
                 assert not reader_context_matches(routes, name, json.loads(body))
             continue
-        assert status >= 400 and not body, (name, path, status)
+        assert rejected(status, body), (name, path, status)
         if name == 'PIN_CHAT_MIXED' and path in (
                 '/request/query/profileVersion', '/request/query/practiceRef', '/request/query without group'):
             # Valid selectors, but the returned pin cannot answer this query.

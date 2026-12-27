@@ -14,6 +14,11 @@ local function reply(status, body, headers)
     if client then client:close() end
     ngx.status = status
     ngx.header['Cache-Control'] = 'no-store'
+-- BEGIN CODELIST_V2
+    if not body and (status >= 500 or status == 408 or status == 425 or status == 429) then
+        ngx.header['Retry-After'] = '5'
+    end
+-- END CODELIST_V2
     for k,v in pairs(headers or {}) do ngx.header[k] = v end
 -- BEGIN CODELIST_V3
     if body and not (headers and headers['Content-Type']) then ngx.header.content_type = 'application/json' end
@@ -268,7 +273,7 @@ local function same_fields(left,right,keys)
     return true
 end
 -- BEGIN CODELIST_V2
-local invalid_summary = false
+local invalid_summary, summary_ordinal = false, nil
 -- END CODELIST_V2
 local function counts(s)
 -- BEGIN CODELIST_V2
@@ -573,8 +578,14 @@ local function response_ok(b,status)
             and b.version == a.Arguments.expectedVersion + (b.state == 'VERIFYING' and 1 or 2)
     elseif b.codelistSummaries then
         local seen = {}
+-- BEGIN CODELIST_V2
+        for i,s in ipairs(b.codelistSummaries) do
+            if not counts(s) or seen[s.field] then summary_ordinal = i - 1; return false end
+--[[ LEGACY
         for _,s in ipairs(b.codelistSummaries) do
             if not counts(s) or seen[s.field] then return false end
+--]]
+-- END CODELIST_V2
             seen[s.field] = true
         end
         return b.analysisId == a.Arguments.batchId
@@ -764,7 +775,7 @@ if status ~= 200 and not abstain then return reply(409) end
 local length = h['Content-Length']
 -- BEGIN CODELIST_V2
 local maximum = math.min(ceiling,a and a.MaxResultBytes or ceiling)
--- A malformed 200 from a v2 service is a wait at the caller, not a drift verdict.
+-- Only classify an incompatible document after the entire body has arrived.
 -- BEGIN CODELIST_V3
 local invalid_status = abstain and 422 or rule.version >= 2 and 502 or 409
 --[[ LEGACY
@@ -787,7 +798,7 @@ local maximum = math.min(rule.limit,a and a.MaxResultBytes or rule.limit)
 if length and positive(length) and tonumber(length) > maximum then return reply(413) end
 if h['Content-Encoding'] or h['Content-Type'] ~= 'application/json' or not response.body_reader
 -- BEGIN CODELIST_V2
-    or length and (not positive(length) or h['Transfer-Encoding']) then return reply(malformed_status) end
+    or length and (length ~= '0' and not positive(length) or h['Transfer-Encoding']) then return reply(malformed_status) end
 --[[ LEGACY
     or length and (not positive(length) or h['Transfer-Encoding']) then return reply(abstain and 422 or 409) end
 --]]
@@ -842,6 +853,18 @@ local ok, valid = pcall(function()
             elseif response_ok(b,status) then return true end
         end
     end
+    -- A broken member can prevent the enclosing schema from matching at all.
+    if not matched and kind == 'readSummary' and array(b.codelistSummaries) then
+        for i,s in ipairs(b.codelistSummaries) do
+            local known = false
+            for _,r in ipairs(rules) do
+                defs = graphs[r.version]
+                local schema = defs['#/$defs/summary']
+                if schema and matches(schema,s) then known = true; break end
+            end
+            if not known then summary_ordinal = i - 1; break end
+        end
+    end
     -- A valid pin for another selector on this route proves drift.
     if get and not matched and not abstain then
         for _,r in ipairs(policy.rules) do
@@ -863,7 +886,12 @@ end)
 -- BEGIN CODELIST_V2
 if not ok or not valid then
     if oversized then return reply(413) end
-    return reply(matched and not invalid_summary and invalid_status or malformed_status)
+    local failure = matched and not invalid_summary and invalid_status or malformed_status
+    if failure == 502 then
+        ctx.ouf_response_invalid = true
+        return reply(502,canonical({code='CODELIST_RESPONSE_INVALID',summaryOrdinal=summary_ordinal}))
+    end
+    return reply(failure)
 end
 --[[ LEGACY
 if not ok or not valid then return reply(abstain and 422 or 409) end

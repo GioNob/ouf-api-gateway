@@ -1,6 +1,7 @@
 """Columns with a few unreadable cells: proofs v3 on the ordinary and the exchange door, with the generated Lua."""
 import json
 import os
+import random
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
@@ -92,6 +93,20 @@ def test_responses(typed_routes, action, caller, document):
         for other in others:
             for places in ((mark,), (inside,), (mark, inside)):
                 answer(italian.declared(document(proof), other, *places), 502)
+
+
+def generated_proofs():
+    rng = random.Random(775)
+    for i in rng.sample(range(len(TRANSPORT['columns'])), 3):
+        proof = deepcopy(TRANSPORT)
+        del proof['columns'][i]['ordinal']
+        yield proof
+
+
+def test_generated_proofs(typed_routes):
+    serve, _ = reader_server(typed_routes, 'source', 'mcp')
+    for proof in generated_proofs():
+        serve(italian.exchange.wire(italian.source_document(proof)), 502)
 
 
 def test_compact_pin(typed_routes):
@@ -244,6 +259,7 @@ def test_apisix_validator(tmp_path, typed_routes, route):
     schemas['search'] = search.schema(route)
     cases = []
     for action, document in (('pin', italian.pin_document), ('source', italian.source_document)):
+        cases.extend((action, document(proof), False, i) for i, proof in enumerate(generated_proofs()))
         cases.extend((action, document(proof_of(vector)), True, vector['id']) for vector in VECTORS)
         cases.extend((action, document(proof), accepted, f'negative {number}')
                      for number, proof, accepted in NEGATIVES)
@@ -267,7 +283,7 @@ def test_exchange(door, name):
     for number, proof, accepted in NEGATIVES:
         case = italian.restated(original, proof['contract'], dict(proof, **bound))
         status, body, *_ = italian.ask(door, name, case)
-        assert (status == 200) == accepted == bool(body), number
+        assert (status == 200 and body) if accepted else italian.exchange.rejected(status, body), number
     # The declared version and the proof are the same on this door too.
     mark = italian.MARKS['pin' if name.startswith('PIN') else 'source']
     for version, other in ((V3, V1), (V3, V2), (V2, V3)):
@@ -277,7 +293,7 @@ def test_exchange(door, name):
             if 'typedColumns' in body:
                 body['typedColumns']['proofHash'] = italian.exchange.digest(body['readerProofs'])
             status, answer, *_ = italian.ask(door, name, bad)
-            assert status >= 400 and not answer, (version, other, places)
+            assert italian.exchange.rejected(status, answer), (version, other, places)
 
 
 def test_search_pin(door):
@@ -294,4 +310,4 @@ def test_search_pin(door):
 def test_exchange_without_the_release_option(tmp_path, name):
     door = italian.exchange_release(tmp_path, codelist_v3=True), italian.triple.CASES
     status, body, *_ = italian.ask(door, name, italian.restated(italian.triple.CASES[name], V3))
-    assert status >= 400 and not body
+    assert italian.exchange.rejected(status, body)

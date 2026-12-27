@@ -1060,17 +1060,26 @@ PROOFS = v2.ROOT.with_name('ouf.csv-reader-proofs.v1')
 VECTOR = json.loads((PROOFS / '01.json').read_bytes())
 
 
-@pytest.fixture(scope='module')
-def typed_routes(tmp_path_factory):
+def typed_bundle(tmp_path_factory):
     directory = tmp_path_factory.mktemp('typed')
     args = ('1' * 40, '.github/workflows/ci.yml', '11')
     gw.generate(directory, *args, include_analysis_batch_start=True, include_row_model=True,
                 include_row_model_v2=True, csv_reader_proofs=True)
+    return directory, args
+
+
+@pytest.fixture(scope='module')
+def typed_routes(tmp_path_factory):
+    directory, args = typed_bundle(tmp_path_factory)
+    return gw.resolve_routes(directory, args, v2=True, exchange=False)
+
+
+def test_reader_enabled_bytes(tmp_path_factory):
+    directory, _ = typed_bundle(tmp_path_factory)
     manifest = json.loads(historical_ths_bundle(directory)['manifest.json'])
     frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
     for key in ('resourcesSha256', 'retiredSha256', 'bundleSha256'):
         assert manifest[key] == frozen['bundles']['enabled'][key]
-    return gw.resolve_routes(directory, args, v2=True, exchange=False)
 
 
 def test_reader_disabled_bytes(tmp_path):

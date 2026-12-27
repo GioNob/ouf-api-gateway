@@ -587,6 +587,9 @@ def reader_server(typed_routes, action, caller, *, search=False):
         if expected == 200:
             assert output == [raw]
         else:
+            if expected == 502 and status == 200:
+                assert json.loads(output[0]) == {'code': 'INVALID_OWNER_EVIDENCE'}
+                assert not ngx[b'header'][b'Retry-After']
             assert set(json.loads(output[0])) == {'code'} and b'0012' not in output[0]
 
     return serve, ngx
@@ -632,10 +635,15 @@ def test_reader_response_limit(typed_routes, action, caller, limit, version):
             serve(draft.wire(bad), 502)
         serve(raw.replace(b'"ordinal":0', b'"ordinal":0.0'), 502)
         serve(raw.replace(b'"readerProofs":{', b'"readerProofs":{' + b' '*262144), 502)
-    for length in (limit+1, None, 'invalid', len(raw)-1, len(raw)+1):
+    serve(b'', 502)
+    serve(raw[:-1], 503, **{'Content-Length': str(len(raw))})
+    assert ngx[b'header'][b'Retry-After'] == b'5'
+    for length in (limit+1, None, 'invalid', len(raw)-1):
         serve(raw, 413, **{'Content-Length': str(length) if length else None})
     for header in ('Content-Encoding', 'Transfer-Encoding'):
         serve(raw, 413, **{header: 'gzip'})
+    serve(b'{}', 502, status=502)
+    assert ngx[b'header'][b'Retry-After'] == b'5'
     serve(b'0012', 429, status=429, **{'Retry-After': '3600'})
     assert ngx[b'header'][b'Retry-After'] == b'3600'
 

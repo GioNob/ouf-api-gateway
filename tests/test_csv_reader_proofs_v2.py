@@ -377,7 +377,7 @@ def test_exchange_versions(door, name):
         status, body, *_ = ask(door, name, case)
         assert (status, body) == (case['response']['status'], exchange.wire(case['response']['body']))
     status, body, *_ = ask(door, name, restated(original, UNKNOWN))
-    assert status >= 400 and not body
+    assert exchange.rejected(status, body)
 
 
 def test_exchange_proposal_keeps_its_revision(door):
@@ -409,7 +409,7 @@ def test_exchange_refusals(door, name):
     for column in broken_columns(date['transportColumn']):
         case = restated(original, proof=dict(v1, contract=V2, rowCount=len(date['cells']), columns=[column]))
         status, body, *_ = ask(door, name, case)
-        assert status >= 400 and not body, column
+        assert exchange.rejected(status, body), column
     mark = MARKS['pin' if name.startswith('PIN') else 'source']
     for case, other in ((original, V2), (restated(original), V1)):
         for places in ((mark,), (('readerProofs',),), (mark, ('readerProofs',))):
@@ -418,7 +418,7 @@ def test_exchange_refusals(door, name):
             if 'typedColumns' in body:
                 body['typedColumns']['proofHash'] = exchange.digest(body['readerProofs'])
             status, answer, *_ = ask(door, name, bad)
-            assert status >= 400 and not answer, places
+            assert exchange.rejected(status, answer), places
 
 
 def test_search_pin_with_dates(door):
@@ -437,4 +437,4 @@ def test_exchange_without_the_release_option(tmp_path, name):
     door = routes, triple.CASES
     assert ask(door, name, triple.CASES[name])[0] == triple.CASES[name]['response']['status']
     status, body, *_ = ask(door, name, restated(triple.CASES[name]))
-    assert status >= 400 and not body
+    assert exchange.rejected(status, body)

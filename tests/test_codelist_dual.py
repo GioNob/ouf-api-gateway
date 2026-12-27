@@ -1,5 +1,6 @@
 """Run both owner packages on one resolved release."""
 import json
+import random
 from copy import deepcopy
 from functools import partial
 
@@ -75,7 +76,7 @@ def check_rejections(dual, legacy, name, cases):
             assert old.invoke(legacy, name, request=v['request'], response=v['response'])[:2] == (status, body)
             assert status == 200
             continue
-        assert status >= 400 and not body, (name, change['path'], status)
+        assert old.rejected(status, body), (name, change['path'], status)
         if change['path'].startswith('/request/') and not older:
             assert not calls, (name, change['path'])
 
@@ -293,8 +294,10 @@ def test_temporary_failures_do_not_replay(dual, name):
         failure = dict(status=status, headers={'Retry-After': '14400'}, body={'diagnostic': 'private'})
         code, body, headers, calls, _ = invoke(dual, name, response=failure)
         assert (code, body, len(calls), headers.get(b'Retry-After')) == (status, b'', 1, b'14400')
+    unavailable = dict(status=503, headers={}, body=None)
+    assert invoke(dual, name, response=unavailable)[2].get(b'Retry-After') == b'5'
     for malformed in (b'{', b'{}', b''):
-        assert invoke(dual, name, owner_raw=malformed)[:2] == (502, b'')
+        assert invoke(dual, name, owner_raw=malformed)[:2] == (502, old.INVALID)
     truncated = deepcopy(CASES[name]['response'])
     truncated['headers']['Content-Length'] = '8'
     assert invoke(dual, name, response=truncated, owner_raw=b'{')[:2] == (504, b'')
@@ -304,7 +307,7 @@ def test_temporary_failures_do_not_replay(dual, name):
 
 def test_neutral_response(dual):
     name = 'PIN_CSV_MIXED'
-    assert invoke(dual, name, owner_raw=b'{}')[:2] == (502, b'')
+    assert invoke(dual, name, owner_raw=b'{}')[:2] == (502, old.INVALID)
     answer = deepcopy(CASES[name]['response'])
     answer['body']['typedColumns']['proofHash'] = old.digest('drift')
     assert invoke(dual, name, response=answer)[:2] == (409, b'')
@@ -331,7 +334,7 @@ def check_search_pin_without_scope(dual, cases):
             answer['body']['typedColumns'][key] = value
         else:
             answer['body']['readerProofs'][key] = value
-        assert call_profile(dual, name, request=q, response=answer)[:2] == (502 if value is None else 409, b''), key
+        assert call_profile(dual, name, request=q, response=answer)[:2] == ((502, old.INVALID) if value is None else (409, b'')), key
     # A scoped request never falls back to an answer without proofs.
     answer = deepcopy(cases[name]['response'])
     del answer['body']['typedColumns'], answer['body']['readerProofs']
@@ -346,7 +349,7 @@ def test_summary_can_carry_the_published_page(dual):
         response = deepcopy(CASES['SUMMARY']['response'])
         response['body']['publishedDataUrl'] = link
         status, body, *_ = invoke(dual, 'SUMMARY', response=response)
-        assert (status, bool(body)) == ((200, True) if ok else (502, False)), link
+        assert (status, body) == ((200, old.wire(response['body'])) if ok else (502, old.INVALID))
 
 
 @pytest.mark.parametrize('rows,distinct', [(1, 2), (3, 0), (0, 1)])
@@ -355,7 +358,7 @@ def test_summary_counts(dual, rows, distinct):
     s = answer['body']['codelistSummaries'][0]
     s['rows'].update(total=4, matched=rows, unmatched=4 - rows)
     s['distinct'].update(total=2, matched=distinct, unmatched=2 - distinct)
-    assert invoke(dual, 'SUMMARY', response=answer)[:2] == (502, b'')
+    assert invoke(dual, 'SUMMARY', response=answer)[:2] == (502, old.INVALID_SUMMARY)
 
 
 @pytest.mark.parametrize('category', ['ambiguous', 'conflicting', 'outOfPeriod'])
@@ -372,7 +375,7 @@ def test_unit_frequencies(dual, category):
     args = dict(request=case['request'], response=case['response'])
     assert invoke(dual, name, **args)[0] == 200
     s['rows'][category] = 2
-    assert invoke(dual, name, **args)[:2] == (502, b'')
+    assert invoke(dual, name, **args)[:2] == (502, old.INVALID)
 
 
 @pytest.mark.parametrize('field,limit', [('route', 256), ('meaning', 256), ('explanation', 512)])
@@ -384,7 +387,8 @@ def test_summary_free_text(dual, field, limit):
         assert invoke(dual, 'SUMMARY', response=answer)[:2] == (200, old.wire(answer['body']))
     for text in ('', 'x' * (limit + 1), 'a\nb', 'a\x00b', 'a\x7fb', 'a\x85b'):
         s[field] = text
-        assert invoke(dual, 'SUMMARY', response=answer)[:2] == (502, b''), repr(text)
+        status, body = invoke(dual, 'SUMMARY', response=answer)[:2]
+        assert status == 502 and body in (old.INVALID, old.INVALID_SUMMARY)
 
 
 def test_segments_and_tuples(dual):
@@ -407,6 +411,22 @@ def test_segments_and_tuples(dual):
     duplicate['input'].reverse()
     duplicate['frequency'] += 1
     assert segment([observations[0], duplicate])[0::3] == (400, [])
+
+
+def check_missing_ordinal(routes, cases, request, response):
+    broken = deepcopy(response)
+    proof = broken['body']['readerProofs']
+    column = random.Random(775).choice(proof['columns'])
+    del column['ordinal']
+    broken['body']['typedColumns']['proofHash'] = old.digest(proof)
+    status, body, headers, *_ = old.invoke(routes, 'PIN_CSV_MIXED', request=request, response=broken, cases=cases)
+    assert (status, body, headers.get(b'Retry-After')) == (502, old.INVALID, None)
+
+
+def test_missing_ordinal(dual):
+    for cases in (old.CASES, CASES):
+        case = cases['PIN_CSV_MIXED']
+        check_missing_ordinal(dual, cases, case['request'], case['response'])
 
 
 def test_postgres_reader_pin_profiles(dual):
@@ -440,9 +460,10 @@ def check_postgres_reader_pin_profiles(dual, matrices):
             q['query'][key] = pin['unitProfileRef'][key]
         s['body'].update(readerProofs=proofs, typedColumns=pin['typedColumns'],
                          **{k: pin[k] for k in ('profileHash', 'fileHash', 'unitProfileRef')})
-        assert old.invoke(dual, name, request=q, owner_raw=b'{}', cases=cases)[:2] == (502, b'')
+        assert old.invoke(dual, name, request=q, owner_raw=b'{}', cases=cases)[:2] == (502, old.INVALID)
         status, *_ = old.invoke(dual, name, request=q, response=s, cases=cases)
         assert status == 200
+        check_missing_ordinal(dual, cases, q, s)
         s['body']['typedColumns'] = dict(pin['typedColumns'], proofHash=old.digest('drift'))
         status, body, *_ = old.invoke(dual, name, request=q, response=s, cases=cases)
         assert status == 409 and not body

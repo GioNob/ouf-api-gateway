@@ -1,5 +1,6 @@
 """Run the generated route guards on the private CSV version messages."""
 import json
+import random
 from copy import deepcopy
 from pathlib import Path
 
@@ -100,10 +101,14 @@ def test_destinations(routes):
     item = {'name': 'Elenco', 'destination': REPLACE['create']['destination'],
             'visibleSince': '2026-01-11T00:00:00Z', 'visibleRows': 0}
     answer(sent, response, [item])
-    answer(sent, response, [dict(item, visibleRows=100000)])
+    for rows in (100000, 100001, 2**53 - 1):
+        answer(sent, response, [dict(item, visibleRows=rows)])
+    rng = random.Random(775)
+    for rows in rng.sample(range(100002, 200001), 4):
+        answer(sent, response, [item, dict(item, visibleRows=rows)])
     for field in item:
         answer(sent, response, [{k: v for k, v in item.items() if k != field}], expected=502)
-    for rows in (-1, 100001, 1.5, True, '1', None):
+    for rows in (-1, 2**53, 1.5, True, '1', None):
         answer(sent, response, [item, dict(item, visibleRows=rows)], expected=502)
     for since in (None, '2026-01-11', '2026-01-11T00:00:00.1Z', '2026-01-11T00:00:00+00:00'):
         answer(sent, response, [dict(item, visibleSince=since)], expected=502)
@@ -175,6 +180,8 @@ def ask(engine, script, body=b'', status=200, delay=None, *, broken=None, sent=1
             assert headers[b'Authorization'] == engine.headers[b'authorization']
         else:
             assert headers[b'X-OUF-Source-Api-Receipt'] and not headers[b'Authorization']
+        if broken == 'short':
+            h[b'Content-Length'] = str(len(raw) + 1).encode()
         if broken == 'answer':
             return None
         return lua.table_from({b'status': status, b'body_reader': io.BytesIO(raw).read, b'headers': lua.table_from(h)})
@@ -196,15 +203,16 @@ def ask(engine, script, body=b'', status=200, delay=None, *, broken=None, sent=1
 
 
 def answer(engine, script, body, status=200, expected=None, delay=None):
-    """An answer that crosses unchanged, or one that becomes a wait."""
+    """An answer that crosses unchanged or is rejected as incompatible."""
     got = ask(engine, script, body, status, delay)
     if expected is None:
         raw = body if isinstance(body, bytes) else large.proofs.exchange.wire(body)
         assert got == (status, raw, delay and delay.encode())
     else:
-        assert got == (expected, UNAVAILABLE, b'5')
+        assert got == (expected, INVALID, None)
 
 
+INVALID = b'{"code":"CSV_VERSION_RESPONSE_INVALID","status":"REJECTED"}'
 UNAVAILABLE = b'{"code":"SERVICE_UNAVAILABLE","status":"WAITING"}'
 LIMITED = b'{"code":"RATE_LIMITED","status":"WAITING"}'
 BLOCKED = b'{"code":"CSV_BLOCKED","status":"REJECTED"}'
@@ -253,6 +261,8 @@ def test_failures(routes, op):
     for status, body, delay, expected in FAILURES:
         assert ask(sent, script, body, status, delay) == expected, (status, body)
     assert ask(sent, script, compact(CHANGED).ljust(4097), 409) == (409, BLOCKED, None)
+    assert ask(sent, script, b'{', broken='short') == (502, UNAVAILABLE, b'5')
+    assert ask(sent, script, b'{') == (502, INVALID, None)
     assert ask(sent, script, broken='timeout', sent=0) == (504, UNAVAILABLE, b'5')
     assert ask(sent, script, broken='refused', sent=0) == (502, UNAVAILABLE, b'5')
     assert ask(sent, script, broken='answer') == (504, UNAVAILABLE, b'5')
@@ -290,7 +300,7 @@ def test_exchange_failures(routes, name):
         409, b'{"code":"UDP_STORE_FULL"}' if name == 'OPEN' else b'{"code":"UDP_STORE_FULL","status":"REJECTED"}', None)
     assert owner(409, dict(code='privato'), None) == (409, BLOCKED, None)
     assert owner(302, b'', None) == (409, BLOCKED, None)
-    assert owner(200, b'{}', None) == (502, UNAVAILABLE, b'5')
+    assert owner(200, b'{}', None) == (502, b'{"code":"CODELIST_RESPONSE_INVALID"}', None)
     assert owner(200, b'', None, outage=True) == (504, UNAVAILABLE, b'5')
     assert owner(200, b'', None, refused='timeout') == (504, UNAVAILABLE, b'5')
     if name == 'OPEN':
@@ -305,7 +315,7 @@ def test_exchange_failures(routes, name):
                 assert (status, json.loads(body)) == (refusal['status'], told), cause
 
 
-def refusals(route, status, *chunks, upstream=None, headers=()):
+def refusals(route, status, *chunks, upstream=None, headers=(), invalid=False):
     """What leaves APISIX when a guard or a plugin ends the request. Run the hook of client-control, then its two filters."""
     from tests.test_execute_delegation import Engine
     engine = Engine(workload())
@@ -327,6 +337,7 @@ def refusals(route, status, *chunks, upstream=None, headers=()):
     hook = ctx[b'plugins'][3]
     ngx[b'status'], ngx[b'header'] = status, lua.table_from({k.encode(): v.encode() for k, v in headers})
     ngx[b'var'][b'upstream_status'] = upstream
+    ctx[b'ouf_response_invalid'] = invalid
     hook[b'header_filter'](None, ctx)
     out = []
     for i, chunk in enumerate([*chunks, None]):
@@ -353,6 +364,8 @@ def test_local_refusals(routes):
             for chunks in ((), (page,), (page[:9], page[9:]), (b'{"error_msg":"x"}',), (b'{"code":1}',)):
                 assert refusals(route, status, *chunks) == (told, None, json_type)
         assert refusals(route, 429, b'{"error_msg":"SOURCE_RATE_LIMITED"}') == (LIMITED, window, json_type)
+        assert refusals(route, 502, INVALID, invalid=True) == (INVALID, None, json_type)
+        assert refusals(route, 502, page) == (UNAVAILABLE, b'5', json_type)
         assert refusals(route, 503, page) == (UNAVAILABLE, b'5', json_type)
         for wrong in ('0', 'domani'):
             assert refusals(route, 503, page, headers=[('Retry-After', wrong)])[1] == b'5'
@@ -666,7 +679,7 @@ def test_ambiguous_node_and_paged_lists(routes):
     page.update(lastRow=999, itemsHash=digest(page['items']))
     print('bytes listGroup', len(wire(page)))
     answer(sent, script, page)
-    answer(sent, script, wire(page).ljust(large.MIB+1), expected=502)
+    assert ask(sent, script, wire(page).ljust(large.MIB+1)) == (502, UNAVAILABLE, b'5')
     page['items'][0]['group'] = 'another'
     answer(sent, script, page, expected=502)
 

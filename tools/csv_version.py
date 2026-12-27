@@ -99,7 +99,7 @@ class CsvVersion:
                                    'destination': self.schema('destination')['oneOf'][1],
                                    'visibleSince': {'type': 'string',
                                                     'pattern': r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$'},
-                                   'visibleRows': {'type': 'integer', 'minimum': 0, 'maximum': self.rows}}}
+                                   'visibleRows': self.schema('counter')}}
             answer = {'type': 'array', 'items': item}
         elif op in ('differences', 'lists'):
             answer = defs['page' if op == 'differences' else 'listGroup']

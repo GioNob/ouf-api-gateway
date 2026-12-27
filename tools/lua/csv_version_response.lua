@@ -6,6 +6,7 @@ local input = search and ctx.ouf_source_api_envelope or ctx.ouf_row_document
 local limit = tonumber(route.labels['ouf-owner-response-limit'])
 __VERSION_FAILURE__
 local client
+ctx.ouf_response_invalid = nil
 local function reply(status, body, pause)
     if client then client:close() end
     ngx.status = status
@@ -62,26 +63,30 @@ if status ~= 200 or not readable or length and (fields['Transfer-Encoding'] or t
     or not length:match('^%d+$') or tonumber(length) > limit) then return reply(502) end
 local raw, size = whole(response.body_reader, limit)
 if not raw or length and size ~= tonumber(length) then return reply(502) end
+local function invalid()
+    ctx.ouf_response_invalid = true
+    return reply(502, '{"code":"CSV_VERSION_RESPONSE_INVALID","status":"REJECTED"}')
+end
 if search then
     -- CsvVersionDestinations.list returns an array. Keep only the closed selector and display name.
-    if not ngx.re.find(raw, [[\A.*\z]], 'jsu') then return reply(502) end
+    if not ngx.re.find(raw, [[\A.*\z]], 'jsu') then return invalid() end
     local items = json.decode(raw)
     if type(items) ~= 'table' or not array(items) or not unique_members(json,raw,nil,true)
-        or not matches(defs.answer,items) then return reply(502) end
+        or not matches(defs.answer,items) then return invalid() end
     return reply(200,raw)
 end
 local doc = document(raw)
 if not doc or not matches(defs.answer,doc) or doc.code
     or input.comparisonRef and input.comparisonRef ~= doc.comparisonRef
-    or input.comparisonHash and input.comparisonHash ~= doc.comparisonHash then return reply(502) end
+    or input.comparisonHash and input.comparisonHash ~= doc.comparisonHash then return invalid() end
 if op == 'lists' then
     if input.groupNo ~= doc.groupNo or doc.lastRow ~= doc.firstRow + #doc.items - 1
-        or hash(doc.items) ~= doc.itemsHash then return reply(502) end
+        or hash(doc.items) ~= doc.itemsHash then return invalid() end
     for i, item in ipairs(doc.items) do
-        if item.ordinal ~= doc.firstRow + i - 1 then return reply(502) end
+        if item.ordinal ~= doc.firstRow + i - 1 then return invalid() end
     end
 elseif op == 'differences' then
     if input.offset ~= doc.offset or #doc.items > input.limit or doc.nextOffset ~= json.null
-        and (#doc.items == 0 or doc.nextOffset ~= doc.offset + #doc.items) then return reply(502) end
-elseif doc.state == 'RECEIVING' and size > 1048576 then return reply(502) end
+        and (#doc.items == 0 or doc.nextOffset ~= doc.offset + #doc.items) then return invalid() end
+elseif doc.state == 'RECEIVING' and size > 1048576 then return invalid() end
 return reply(200,raw)

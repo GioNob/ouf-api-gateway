@@ -9,9 +9,10 @@ import jwt
 import pytest
 
 from tests import test_large_files as large
+from tests.test_codelist_exchange import INVALID as INVALID_CODELIST
 from tests.test_codelist_exchange_live import SERVICE, Bench, der, pytestmark, wire
 from tests.test_codelist_triple import CASES
-from tests.test_csv_version import BLOCKED, FAILURES, LIMITED, REPLACE, UNAVAILABLE, versioned_exchange
+from tests.test_csv_version import BLOCKED, FAILURES, INVALID, LIMITED, REPLACE, UNAVAILABLE, versioned_exchange
 
 FINISH, GROUP, DIFFERENCES = ('row-model-csv-version-' + op for op in ('finish', 'group', 'differences'))
 ARGUMENTS = b'{"code":"ROW_ARGUMENTS","status":"REJECTED"}'
@@ -60,6 +61,8 @@ def test_failures_through_apisix(bench):
         owner(200, REPLACE['result'], None)
         assert ask(bench, FINISH, finish) == (200, wire(REPLACE['result']), None)
         assert bench.service.calls[-1]['peer'] == der(bench.gateway[0])
+        owner(200, dict(REPLACE['result'], extra=True), None)
+        assert ask(bench, FINISH, finish) == (502, INVALID, None)
         for status, body, delay, expected in FAILURES:
             owner(status, body, delay)
             assert ask(bench, FINISH, finish) == text(expected), (status, body)
@@ -92,6 +95,7 @@ def test_failures_through_apisix(bench):
                 return got[0], got[1], bench.headers['Retry-After'], len(got[2])
 
             assert exchange(200, case['response']['body'])[0] == 200
+            assert exchange(200, {}) == (502, INVALID_CODELIST, None, 1)
             assert exchange(503, dict(status='REJECTED', code='CSV_BASE_CHANGED')) == (503, UNAVAILABLE, '5', 1)
             assert exchange(409, dict(status='WAITING', code='CSV_SERVICE_WAIT'), {'Retry-After': '9'}) == (
                 409, BLOCKED, None, 1)

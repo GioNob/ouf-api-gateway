@@ -69,6 +69,7 @@ local function reply(status, body)
     return ngx.exit(status)
 end
 local function unavailable()
+    ngx.header['Retry-After'] = '5'
     return reply(503, '{"code":"SOURCE_UNAVAILABLE"}')
 end
 local function size_error()
@@ -89,11 +90,15 @@ local response = client:request({method='GET', path=ngx.var.request_uri,
 if not response then return unavailable() end
 local h, status = response.headers, response.status
 if status >= 400 and status <= 599 then
-    ngx.header['Retry-After'] = h['Retry-After']
+    if status == 408 or status == 425 or status == 429 or status >= 500 then
+        local after = h['Retry-After']
+        ngx.header['Retry-After'] = type(after) == 'string' and after:match('^[1-9]%d*$') or '5'
+    end
     return reply(status, '{"code":"OWNER_REQUEST_FAILED"}')
 end
-if status ~= 200 or not response.body_reader then return reply(502, '{"code":"INVALID_OWNER_EVIDENCE"}') end
 local length = h['Content-Length']
+if status ~= 200 or length == '0' then return reply(502, '{"code":"INVALID_OWNER_EVIDENCE"}') end
+if not response.body_reader then return unavailable() end
 if type(length) ~= 'string' or not length:match('^[1-9]%d*$') or tonumber(length) > limit
     or h['Content-Encoding'] or h['Transfer-Encoding'] then return size_error() end
 local chunks, size = {}, 0
@@ -105,7 +110,7 @@ while true do
     if size > tonumber(length) then return size_error() end
     chunks[#chunks+1] = chunk
 end
-if size ~= tonumber(length) then return size_error() end
+if size ~= tonumber(length) then return unavailable() end
 local raw = table.concat(chunks)
 local ok, accepted = pcall(valid, raw)
 if not ok or not accepted then return reply(502, '{"code":"INVALID_OWNER_EVIDENCE"}') end
