@@ -8,6 +8,7 @@ import pytest
 from ops.apisix import deploy_internal_m2m_routes as bulk, deploy_managed_file_ths
 from ops.apisix import deploy_trusted_human_authorization as admin_api
 from ops.apisix import deploy_trusted_human_onboarding as onboarding, repair_managed_file_picker_login
+from tests.release_bundle_fixture import before_oidc_availability
 from tests.release_bundle_fixture import before_ths_queries
 from tests.release_bundle_fixture import (
     BASELINE_3D69CB4_IDS, THS_PAGES_IDS, canonical_json, ci_profile, inventory_after_60u, load_release_routes, sha256,
@@ -217,7 +218,7 @@ def test_export_parity_plan_and_exact_return(artifact, ids, family_export):
                 assert oidc[field] == '<redatto>'
                 oidc[field] = governed_oidc[field]
             expected['labels']['ouf-installation-revision'] = profile['revision']
-        assert list(changed_paths(expected, desired[key])) == [], key
+        assert list(changed_paths(expected, before_oidc_availability(desired[key]))) == [], key
     exercise_return(desired, live, ids)
 
 

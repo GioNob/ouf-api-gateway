@@ -279,6 +279,11 @@ jobs:
             echo "APISIX cold start $run/3"
             python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute || exit $?
           done
+      - name: IAM outage and key rotation through APISIX
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+          OUF_OIDC_AVAILABILITY_TEST: '1'
+        run: python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
       - name: D-110 schema change routes through APISIX
         env:
           OUF_APISIX_LIVE_TEST: '1'

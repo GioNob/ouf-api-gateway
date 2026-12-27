@@ -5,6 +5,8 @@ import json
 import re
 from pathlib import Path
 
+from tools.oidc_availability import oidc_options
+
 
 class MaterializationError(RuntimeError):
     pass
@@ -192,6 +194,7 @@ def materialize_route(route,installation,oidc_secret_ref,streaming_runtime=False
         "client-control":{"max_body_size":int(policy.get("maxRequestBytes",5242880))},
         "serverless-pre-function":{"phase":"rewrite","functions":[strip_headers]},
         "openid-connect":{
+            **oidc_options(),
             "client_id":audience,
             "client_secret":oidc_secret_ref,
             "discovery":issuer+"/.well-known/openid-configuration",

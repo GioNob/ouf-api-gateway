@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.preview_adoption_fixture import PREVIEW, assert_preview_adoption, public_preview_pair
+from tests.release_bundle_fixture import before_oidc_availability
 from tests.release_bundle_fixture import (
     BASELINE_3D69CB4_IDS, ONBOARDING_IDS, canonical_json, ci_profile, load_release_routes, sha256,
 )
@@ -151,7 +152,7 @@ def assert_reviewed_changes(old, target, reference, profile):
             validation['rejected_msg'] = 'INVALID_TOOL_ARGUMENTS'
             validation['body_schema']['properties']['Arguments'] = expected_wire(ONBOARDING_DISPATCH[route_id])
     # On failure show paths only, including inside schema branches. Never print private bodies.
-    assert list(changed_paths(expected, target)) == []
+    assert list(changed_paths(expected, before_oidc_availability(target))) == []
 
 
 def exercise_export(directory, rows):

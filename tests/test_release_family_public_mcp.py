@@ -11,6 +11,7 @@ from ops.apisix import deploy_internal_m2m_routes, deploy_status_execute
 from tests.public_mcp_fixture import BASELINE_3D69CB4_IDS
 from tests.test_execute_delegation import Denied, Engine, INSTALL, execute, human
 from tests.test_value_type_schemas import matched_route_context
+from tests.release_bundle_fixture import before_oidc_availability
 from tests.release_bundle_fixture import (
     REMOVED_BY_60U, canonical_json, ci_profile, inventory_after_60u, load_release_routes, sha256,
 )
@@ -198,7 +199,7 @@ def test_adoption_and_return(artifact, source):
         else:
             actual = new['plugins']['mocking']['response_example'].encode()
             assert actual == old['plugins']['mocking']['response_example'].encode()
-        assert set(changed_paths(comparable, new)) == paths
+        assert set(changed_paths(comparable, before_oidc_availability(new))) == paths
     assert [c.action for c in plan] == ['update', 'update']
     # Keep Admin-owned timestamps outside PUT bodies, as in the executor.
 

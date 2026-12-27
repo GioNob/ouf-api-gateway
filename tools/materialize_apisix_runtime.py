@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+if __package__:
+    from tools.oidc_availability import oidc_options
+else:
+    from oidc_availability import oidc_options
+
 import argparse
 import json
 import re
@@ -166,6 +171,7 @@ def materialize_mcp_route(route, installation, oidc_secret_ref):
             "functions": [trusted_pre_function(sorted(set(stripped)))],
         },
         "openid-connect": {
+            **oidc_options(),
             "client_id": audience,
             "client_secret": oidc_secret_ref,
             "discovery": issuer + "/.well-known/openid-configuration",

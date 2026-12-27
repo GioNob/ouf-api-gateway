@@ -567,6 +567,64 @@ def check_r2b_mixed_window(request, token, installation, *, exchange=False):
         assert 0 <= float(quota['X-RateLimit-Reset']) <= 60
 
 
+def check_iam_availability(request, token, iam, installation):
+    """The fixture clock advances only the key snapshot, never JWT validation."""
+    service = token('SERVICE', azp=installation['ingestionServiceIdentity'], scope='ouf.semantic.read')
+    human = token()
+    clock = 100
+
+    def check(bearer, expected, internal=False):
+        method, path, body = ('GET', R2B_GET, None) if internal else ('POST', '/mcp', {})
+        status, _, headers = request(method, path, body, bearer, with_headers=True,
+                                     extra_headers={'X-Fixture-Now': str(clock)})
+        assert status in (expected if isinstance(expected, tuple) else (expected,)), (path, status)
+        if status == 401:
+            assert headers.get('WWW-Authenticate', '').startswith('Bearer')
+        if expected == 503:
+            assert headers.get('Retry-After') == '5' and 'WWW-Authenticate' not in headers
+
+    iam.failed = '/discovery'
+    check(None, 401)
+    check(human, 503)
+    iam.failed = '/jwks'
+    check(service, 503, True)
+    iam.failed = None
+    check(service, 200, True)
+    check(human, 200)
+    iam.failed = '/jwks'
+    check(token(exp=1), 401)
+    check(token(iss='wrong'), 401)
+    check(token(aud='wrong'), (401, 403))
+    head, payload, signature = human.split('.')
+    check('.'.join([head, payload, ('B' if signature[0] == 'A' else 'A') + signature[1:]]), 401)
+    check(token(scope='wrong'), 403)
+    count = iam.calls
+    for i in range(20):
+        check(token(kid='unknown-' + str(i)), 503)
+    assert iam.calls == count + 2
+    clock = 999
+    check(human, 200)
+    clock = 1000
+    check(human, 503)
+    check(service, 503, True)
+    iam.failed = None
+    check(human, 200)
+    check(token(kid='missing'), 401)
+    iam.kid = 'rotated'
+    clock += 900
+    check(human, 401)
+    rotated = token(kid='rotated')
+    check(rotated, 200)
+    # Republish different RSA material under the same kid. Even the exact
+    # previously verified token must now fail signature verification.
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from jwt.algorithms import RSAAlgorithm
+    replacement = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    iam.jwk = json.loads(RSAAlgorithm.to_jwk(replacement.public_key()))
+    clock += 900
+    check(rotated, 401)
+
+
 def wait_for_protected_routes(post, probes, timeout=60):
     """Wait for each required route to enforce OIDC before testing dispatch."""
     deadline = time.monotonic() + timeout
@@ -735,16 +793,26 @@ def test_real_apisix_oidc_delegation_and_execute():
     dispatch_bodies = {}
     upload_calls = []
     xlsx_media_type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    exercise_iam = os.environ.get('OUF_OIDC_AVAILABILITY_TEST') == '1'
+    iam = SimpleNamespace(failed=None, calls=0, kid='fixture', jwk=jwk)
+
     class Fixture(BaseHTTPRequestHandler):
         def do_GET(self):
             if reply_onboarding_owner(self, b''): return
+            if self.path in ('/discovery', '/jwks'):
+                iam.calls += 1
+                if self.path == iam.failed:
+                    self.send_response(503)
+                    self.send_header('Retry-After', 'broken')
+                    self.end_headers()
+                    return
             if self.path=='/discovery':
                 self.reply({'issuer':issuer,'jwks_uri':f'http://127.0.0.1:{server.server_port}/jwks','token_endpoint':issuer+'/token','authorization_endpoint':issuer+'/auth','id_token_signing_alg_values_supported':['RS256']})
             elif self.path.startswith(published_root):
                 self.reply({'path': self.path})
             elif self.path == review_path:
                 self.reply(dict(meaningReview=review_doc))
-            elif self.path=='/jwks': self.reply({'keys':[jwk]})
+            elif self.path=='/jwks': self.reply({'keys':[dict(iam.jwk, kid=iam.kid)]})
             elif self.path.split('?')[0] == NOTICE_READ_PATH:
                 source_calls.append((self.path, b'', {key.lower(): value for key, value in self.headers.items()}))
                 bearer = self.headers['Authorization'].split()[1]
@@ -895,10 +963,10 @@ def test_real_apisix_oidc_delegation_and_execute():
                         'oufHeaders': [name for name in self.headers if name.lower().startswith('x-ouf-')]})
         def log_message(self,*args):pass
     with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
-    def token(actor='HUMAN',**updates):
+    def token(actor='HUMAN', *, kid='fixture', **updates):
         now=int(time.time());c=dict(iss=issuer,aud=aud,iat=now,exp=now+300,sub='human-a',tenant_id='tenant-a',acr='1',azp='chatgpt',scope='mcp.connect operations.status.read',ouf_actor_type=actor)
         if actor=='SERVICE':c.update(azp=workload,sub='service',scope='authorization.bundle.read')
-        c.update(updates);return jwt.encode(c,key,algorithm='RS256',headers={'kid':'fixture'})
+        c.update(updates);return jwt.encode(c,key,algorithm='RS256',headers={'kid':kid})
     def request(method,path,body=None,bearer=None,proof=None,*,with_headers=False,extra_headers=None):
         headers={'Content-Type':'application/json','X-Correlation-ID':'corr','Idempotency-Key':'idem','X-Tool-Attempt-ID':envelope()['AttemptID'],'X-OUF-External-Role-Refs':'ouf:forged-admin', 'X-OUF-Unknown':'forged'}
         if path.endswith('/managed.file/handoff-issue') and body and 'IdempotencyKey' in body:
@@ -1175,6 +1243,12 @@ def test_real_apisix_oidc_delegation_and_execute():
         Path(folder,'config.yaml').write_text(yaml.safe_dump(config))
         retired = bundle['retired']
         assert {e['id'] for e in retired}.isdisjoint(r.get('id') for r in doc['routes'])
+        if exercise_iam:
+            for route in doc['routes']:
+                if route.get('uri') in ('/mcp', R2B_GET):
+                    meta = route['plugins']['openid-connect']['_meta']
+                    meta['pre_function'] = meta['pre_function'].replace(
+                        'ngx.now()', '(tonumber(ngx.var.http_x_fixture_now) or ngx.now())')
         Path(folder,'apisix.yaml').write_text(yaml.safe_dump({'routes':doc['routes']})+'\n#END\n')
         container_id = subprocess.check_output([
             'docker', 'run', '-d', '--network', 'host', '-e', 'OIDC_SECRET=fixture-only',
@@ -1193,6 +1267,9 @@ def test_real_apisix_oidc_delegation_and_execute():
         try:
             wait_for_protected_routes(post, probes)
             assert_no_route_errors(container_id)
+            if exercise_iam:
+                check_iam_availability(request, token, iam, installation)
+                return
             status_call = dict(jsonrpc='2.0', id=1, method='tools/call',
                                params=dict(name='ouf.system.status', arguments={}))
             assert request('POST', '/mcp', status_call)[0] == 401

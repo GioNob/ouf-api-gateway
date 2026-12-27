@@ -11,6 +11,7 @@ import pytest
 from jsonschema import Draft7Validator
 
 from tests.preview_adoption_fixture import PREVIEW, assert_preview_adoption, public_preview_pair
+from tests.release_bundle_fixture import before_oidc_availability
 from tests.release_bundle_fixture import BASELINE_51M_IDS, READ_OPERATIONS_IDS, ci_profile, load_release_routes
 from tests.release_bundle_fixture import pre_geopackage_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
@@ -318,7 +319,7 @@ def review_change(change):
     host, port = address.rsplit(':', 1)
     expected['upstream']['nodes'] = [{'host': host, 'port': int(port), 'weight': old['upstream']['nodes'][address]}]
     # A failure reports paths only, never installation data.
-    assert list(changed_paths(expected, new)) == [], key
+    assert list(changed_paths(expected, before_oidc_availability(new))) == [], key
 
 
 @pytest.mark.skipif(not EXPORT.exists(), reason='private sanitized APISIX handoff required')

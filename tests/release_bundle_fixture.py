@@ -10,8 +10,22 @@ import yaml
 from tests.public_mcp_fixture import public_mcp_profile
 
 
+def before_oidc_availability(body):
+    """Reconstruct frozen predecessors only after checking the exact OIDC delta."""
+    if 'openid-connect' not in body.get('plugins', {}):
+        return body
+    restored = copy.deepcopy(body)
+    oidc = restored['plugins']['openid-connect']
+    assert oidc.pop('jwk_expires_in') == 900
+    hook = oidc['_meta'].pop('pre_function')
+    assert sha256(hook.encode()) == '0bc636a60980dd01fefff128737fbdbace586aaadabe21bed63a8b798d282837'
+    assert oidc.pop('_meta') == {}
+    return restored
+
+
 def before_ths_queries(route_id, body):
-    """Undo only fingerprinted GET guards for byte comparisons with frozen releases."""
+    """Undo fingerprinted additions for byte comparisons with frozen releases."""
+    body = before_oidc_availability(body)
     if route_id not in {
         'authorization-ths-api', 'trusted-human-ingestion-run-recovery', 'trusted-human-managed-file-picker',
         'trusted-human-onboarding-review', 'trusted-human-semantic-review', 'trusted-human-resolution-review',

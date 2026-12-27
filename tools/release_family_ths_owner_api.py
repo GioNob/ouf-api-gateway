@@ -1,6 +1,7 @@
 """Release the owner-facing HUMAN APIs from RouteBindings and installed recovery contracts."""
 from copy import deepcopy
 
+from tools.oidc_availability import oidc_options
 from tools.materialize_r4a_identity_preflight import materialize as preflight
 from tools.published_data import CAPABILITY, REQUEST_BYTES, protect
 
@@ -54,6 +55,7 @@ def recovery_resources(installation):
                 'limit-count': {'count': installation(quota + 'count'), 'rejected_code': 429,
                                 'time_window': installation(quota + 'timeWindowSeconds')},
                 'openid-connect': {
+                    **oidc_options(),
                     'bearer_only': True, 'unauth_action': 'deny', 'use_jwks': True, 'ssl_verify': True,
                     'claim_validator': {'audience': {'required': True, 'match_with_client_id': True}},
                     'client_id': installation('gateway.requiredAudience'),

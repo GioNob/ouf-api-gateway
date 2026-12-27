@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 
+from tools.oidc_availability import oidc_options
 from tools.apisix_request_schema import dispatch_validation, inline_dispatch_schema
 from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS
@@ -77,6 +78,7 @@ def resources(installation):
         'plugins': {
             'client-control': {'max_body_size': MAX_REQUEST_BYTES},
             'openid-connect': {
+                **oidc_options(),
                 'bearer_only': True, 'unauth_action': 'deny', 'use_jwks': True, 'ssl_verify': True,
                 'set_access_token_header': False, 'set_id_token_header': False, 'set_userinfo_header': False,
                 'client_id': installation('gateway.requiredAudience'),

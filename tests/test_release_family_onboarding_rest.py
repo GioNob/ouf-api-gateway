@@ -8,6 +8,7 @@ import pytest
 
 from ops.apisix import deploy_internal_m2m_routes as bulk
 from ops.apisix import deploy_trusted_human_installation as legacy_installation
+from tests.release_bundle_fixture import before_oidc_availability
 from tests.release_bundle_fixture import (
     BASE_3D69CB4, BASE_5ED88C8, ONBOARDING_IDS, ONBOARDING_REST_IDS, READ_OPERATIONS_IDS, SEMANTIC_MCP_IDS,
     THS_OWNER_IDS, THS_PAGES_IDS, THS_RECOVERY_IDS, canonical_json, sha256,
@@ -105,7 +106,7 @@ def test_export_parity_plan_and_return(artifact):
             masked = expected['plugins']['openid-connect'][field] == '<redatto>'
             assert masked, (key, field)
             expected['plugins']['openid-connect'][field] = governed_oidc[field]
-        assert list(changed_paths(expected, desired[key])) == [], key
+        assert list(changed_paths(expected, before_oidc_availability(desired[key]))) == [], key
     check_round_trip(desired, live)
 
 
