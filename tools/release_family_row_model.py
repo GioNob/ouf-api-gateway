@@ -7,7 +7,7 @@ from pathlib import Path
 from tools.apisix_request_schema import apisix_dialect, dispatch_validation
 from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS
-from tools.csv_version import CHECKS, MIB, OPERATIONS
+from tools.csv_version import CHECKS, DIGEST as CSV_VERSION_SHA256, MIB, OPERATIONS
 from tools.large_files import CANDIDATES, admission
 from tools.materialize_apisix_authorization_runtime import workload_guard
 from tools.mcp_dispatch_contract import READER_PROOFS, READER_PROOFS_DEFAULT, reader_transports
@@ -1007,6 +1007,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                                               visibility=action == VISIBILITY, open_data=action == OPEN_DATA))
         if versioned or (version and action in ('create', 'destinations')):
             route['labels']['ouf-csv-version'] = 'ouf.csv-version.v1'
+            route['labels']['ouf-csv-version-sha256'] = CSV_VERSION_SHA256
         if versioned or (version and action == 'create'):
             pre['functions'].append(version.guard(comparison or action))
         if version and action == VISIBILITY:

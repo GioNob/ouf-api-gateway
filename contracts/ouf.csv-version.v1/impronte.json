@@ -1,0 +1,15 @@
+{
+  "01-new.json": "sha256:5b21e7c1f25c7a6405852ca0542feb0786a7c3cbc7fbabfad45d79e15ff0adfa",
+  "02-corrected.json": "sha256:f2aab96e6a2085b247d23696030ec8238d9003a556af5c71ec6defeca6be1237",
+  "03-kept.json": "sha256:cbdc854f5454fa26cb3914a8ce6a7dd3735b5b82bcff6e34321b846381cc2246",
+  "04-linked.json": "sha256:bd6962e5a70c102a93559eae26ecee498c68550c89ce93982f09472120cdfa18",
+  "05-renamed.json": "sha256:3cbef550ae8c2d0cebde77a579bfceb2c7a732f5878df8070cbea3fd03c518ea",
+  "CONTRATTO.md": "sha256:04d356acc9a608fa77321785b06c802d6540bb2528bd490f811672eb5e3ebfc5",
+  "consumers.mjs": "sha256:559e0d2cff9263787685a6ec403472a3a887ae4ded75aec79f44d82e13761d10",
+  "negativi.json": "sha256:db45d08e1df2a8fa3ae82e3a9234dde4324937fa1b4ef4e35b2376d5b87f1e04",
+  "ouf.csv-version.v1.schema.json": "sha256:d232845b217e5afad83bc7afc5de598354497610cb449bf9d7f940660c9e23ca",
+  "protocol.mjs": "sha256:1efbf4731a4ecbbeb83b5f04ff95b7913f63ff6cb6feec6271d16fda24b04041",
+  "vectors.mjs": "sha256:0e27bb2a1af8fccd00575fb488c20675833aea2d0c4b9f18a93688af04fae258",
+  "verify.mjs": "sha256:7e8fb80141fd420359305d85d4611279933b4d4308fffe0c3260a09d4e0528bb",
+  "wire.mjs": "sha256:c1630fc2fb6cc60f641f2476b30d2f74ae98866b46f0508b90110a35203094a8"
+}

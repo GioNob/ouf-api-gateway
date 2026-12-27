@@ -290,6 +290,11 @@ def altered(**changes):
     return {**published('held'), **changes}
 
 
+def test_v3_publication_time_with_offset(triple):
+    status, body, sent = reading(triple, altered(publicColumns=0, closedByOther='2026-12-26T10:12:06+01:00'))
+    assert (status, body) == (200, sent)
+
+
 def opened(**changes):
     return altered(openData={**published('held')['openData'], **changes})
 

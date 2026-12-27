@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from tools.csv_lua import lua_source
+from tools.shared_contracts import expected
 from tools.delegation_functions import INSTALLATION_LABELS
 from tools.large_files import CANDIDATES
 from tools.mcp_dispatch_contract import READER_PROOFS_DEFAULT, reader_transports
@@ -12,14 +13,14 @@ from tools.release_family_source_api import ADAPTER, resources as fetch_resource
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'contracts/ouf.codelist-exchange.v1'
-MANIFEST = 'da4d8704c46e654e672a374adfec8951e4d3a9564f8d7960ab66325b33681a03'
+MANIFEST = expected(PACKAGE / 'manifest.json')
 PACKAGE_V2 = PACKAGE.with_name('ouf.codelist-exchange.v2')
-MANIFEST_V2 = '8747645d8d3826927cb0b4d9d4c16bdc95e9ed72268ba4aa51d09bb8e351cea2'
+MANIFEST_V2 = expected(PACKAGE_V2 / 'manifest.json')
 PACKAGE_V3 = PACKAGE.with_name('ouf.codelist-exchange.v3')
-MANIFEST_V3 = '608bd97fcffbdccb7f63725e79d9675bcf2d3082ea6e0cd58f46b231e329a681'
+MANIFEST_V3 = expected(PACKAGE_V3 / 'manifest.json')
 # Counts and questions about the rows of a file, as Onboarding publishes them. Unchanged copy.
 ROW_OUTCOME = PACKAGE.with_name('ouf.csv-row-outcome.v1') / 'ouf.csv-row-outcome.v1.schema.json'
-ROW_OUTCOME_SHA256 = '354e7b73db9fe2d73c945cb44f8468b86373b57096ab532ea1d519175c368d88'
+ROW_OUTCOME_SHA256 = expected(ROW_OUTCOME)
 ROLES = dict(M='mcp', S='semantic', O='onboarding', I='ingestion', U='udp')
 SERVICES = dict(S='ouf-semantic-registry', O='ouf-onboarding', I='ouf-ingestion-runtime',
                 U='ouf-udp-object-resolution', SOURCE=ADAPTER)
@@ -87,8 +88,8 @@ def row_outcome():
     return inline({k: v for k, v in schema.items() if k in ('type', 'additionalProperties', 'required', 'properties')})
 
 
-def published_practice():
-    """The members that RowCsvPractice.row adds once the data are visible. The pinned packages know only the first."""
+def published_practice(v3):
+    """The members that RowCsvPractice.row adds once the data are visible. Keep the THS link and open data checks local."""
     from tools.release_family_row_model import COUNTER, closed
 
     page = {'type': 'string', 'maxLength': 400}  # codelist_exchange.lua admits a single page.
@@ -100,8 +101,9 @@ def published_practice():
         # The public address of the file, outside THS. MCP compares it with the one of the installation.
         url={'type': ['string', 'null'], 'maxLength': 400, 'pattern': r'^https://[^/?#@\s]+/[^?#\s]+$'})
     internet['required'] = ['status', 'reviewUrl', 'url', 'rows']
-    fields = closed(publishedDataUrl=page, visibilityUrl=page, publicColumns=count, closedByOther={
-        'type': 'string', 'pattern': r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z$'}, openData=internet)
+    summary = v3['chat']['oneOf'][1]['properties']
+    fields = closed(**{name: summary[name] for name in
+                       ('publishedDataUrl', 'visibilityUrl', 'publicColumns', 'closedByOther')}, openData=internet)
     fields['required'] = ['publishedDataUrl']
     fields['dependentRequired'] = {'closedByOther': ['visibilityUrl']}
     return fields
@@ -367,7 +369,7 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
             source = source.replace('__VERIFY_V2__', lua_source('codelist_verify_v2.lua', triple=triple))
         if triple:
             source = source.replace('__ROW_OUTCOME__', literal(row_outcome()))
-            source = source.replace('__PUBLISHED_PRACTICE__', literal(published_practice()))
+            source = source.replace('__PUBLISHED_PRACTICE__', literal(published_practice(additional[-1])))
         if versioned:
             source = source.replace('__VALID_ASSET__', version.asset_guard())
             source = source.replace('__VERSION_FAILURE__', version.failures())

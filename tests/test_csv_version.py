@@ -10,11 +10,9 @@ from tests import test_row_model_gateway as gw
 from tests.test_execute_delegation import Denied, workload
 
 
-def vector(name):
-    return json.loads((Path(__file__).with_name('fixtures') / ('version-' + name + '.json')).read_bytes())
-
-
-NEW, REPLACE = vector('01-new'), vector('02-corrected')
+PACKAGE = Path(__file__).resolve().parents[1] / 'contracts/ouf.csv-version.v1'
+EXAMPLES = [json.loads(path.read_bytes()) for path in sorted(PACKAGE.glob('0*.json'))]
+NEW, REPLACE, KEPT, LINKED, RENAMED = EXAMPLES
 OPS = ('start', 'group', 'resume', 'finish', 'lookup', 'differences', 'lists')
 
 
@@ -41,9 +39,11 @@ def test_private(routes, op):
     role = 'ingestion' if op == 'lists' else 'onboarding'
     assert route['uri'] == '/api/internal/v1/udp/csv-version/' + op
     assert route['methods'] == ['POST']
+    pins = json.loads((PACKAGE / 'impronte.json').read_bytes())
+    assert 'sha256:' + route['labels']['ouf-csv-version-sha256'] == pins['ouf.csv-version.v1.schema.json']
     assert route['plugins']['openid-connect']['required_scopes'] == [
         'udp.candidate.write' if op == 'lists' else 'ouf.udp.mapping.check']
-    for case in NEW, REPLACE:
+    for case in EXAMPLES:
         doc = case['groups'][0] if op == 'group' else case[op]
         sent = send(route, doc, role=role)
         assert json.loads(sent.body) == doc
@@ -353,12 +353,13 @@ def test_local_refusals(routes):
         assert refusals(route, 200, page) == (page, None, None)
 
 
-def test_replies(routes):
+@pytest.mark.parametrize('case', EXAMPLES)
+def test_replies(routes, case):
     for op, key in [('start', 'progress'), ('finish', 'result'), ('differences', 'pages'), ('lists', 'listGroup')]:
         route = routes['row-model-csv-version-' + op]
         script = route['plugins']['serverless-post-function']['functions'][-1]
-        sent = send(route, REPLACE[op], role='ingestion' if op == 'lists' else 'onboarding')
-        doc = REPLACE[key][0] if key == 'pages' else REPLACE[key]
+        sent = send(route, case[op], role='ingestion' if op == 'lists' else 'onboarding')
+        doc = case[key][0] if key == 'pages' else case[key]
         answer(sent, script, doc)
         answer(sent, script, dict(doc, keyHash='private'), expected=502)
         if op != 'start':
@@ -597,9 +598,18 @@ def test_vocabulary(routes):
     assert large.proofs.ask((routes, cases), 'OPEN', case)[:2] == (400, arguments)
 
 
+def test_lua_requires_explicit_boolean():
+    from tools.csv_lua import lua_source
+    with pytest.raises(ValueError, match='csv_version'):
+        lua_source('execute_source_api.lua', csv_version='false')
+
+
 def test_switch():
     options = dict(large.OPTIONS, csv_max_rows=100000)
     assert large.bundle(**options) == large.bundle(**options, csv_version=False)
+    off = large.resources(**options)
+    assert 'row-model-destinations' not in off
+    assert not any(name.startswith('row-model-csv-version-') for name in off)
     with pytest.raises(ValueError):
         large.bundle(csv_version=True)
     with pytest.raises(ValueError):
@@ -611,7 +621,7 @@ def test_switch():
 
 
 def test_close(routes):
-    doc = vector('close')
+    doc = json.loads((Path(__file__).parent / 'fixtures/version-close.json').read_bytes())
     route = routes['row-model-udp-onboarding-visibility']
     token = dict(workload(), tenant_id='test', azp=route['labels']['ouf-onboarding-workload'],
                  scope=route['labels']['ouf-capability'])

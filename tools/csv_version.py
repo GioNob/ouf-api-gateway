@@ -4,9 +4,10 @@ import json
 from pathlib import Path
 
 from tools.csv_lua import lua_source
+from tools.shared_contracts import expected
 
 SCHEMA = Path(__file__).resolve().parents[1] / 'contracts/ouf.csv-version.v1/ouf.csv-version.v1.schema.json'
-DIGEST = 'd232845b217e5afad83bc7afc5de598354497610cb449bf9d7f940660c9e23ca'
+DIGEST = expected(SCHEMA)
 OPERATIONS = {'csv-version-' + op: op for op in ('start', 'group', 'resume', 'finish', 'lookup', 'differences', 'lists')}
 CHECKS = ('ingestion-mapping-compatibility', 'udp-mapping-compatibility', 'udp-onboarding-install')
 ROUTES = {'codelist-open', 'codelist-check-i', 'codelist-check-u',

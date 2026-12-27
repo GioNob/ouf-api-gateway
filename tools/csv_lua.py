@@ -31,6 +31,8 @@ def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_read
                codelist=False, dual=False, triple=False,
                meaning_review=False, reader_versions=False, lot_state=False, exchange=False,
                turns=False, visibility=False, open_data=False, families=False, csv_version=False):
+    if type(csv_version) is not bool:
+        raise ValueError('csv_version must be boolean')
     source = (Path(__file__).with_name('lua') / name).read_text(encoding='utf-8')
     source = _select(name, source, 'CSV_VERSION', csv_version)
     source = _select(name, source, 'TURNS', turns)

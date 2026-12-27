@@ -180,8 +180,10 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
-      - name: Verify the Onboarding exchange package before building private routes
+      - name: Verify shared contracts before building private routes
         run: |
+          python -m tools.shared_contracts
+          node contracts/ouf.csv-version.v1/verify.mjs
           node contracts/ouf.codelist-exchange.v1/verify.mjs
           node contracts/ouf.codelist-exchange.v2/verify.mjs
           node contracts/ouf.codelist-exchange.v3/verify.mjs
