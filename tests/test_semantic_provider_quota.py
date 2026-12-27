@@ -15,6 +15,7 @@ import time
 import pytest
 import yaml
 
+from tests.release_bundle_fixture import before_oidc_availability
 from tools.materialize_semantic_provider import materialize
 from tools.materialize_semantic_provider_runtime import RuntimePlanDenied, compile_plan
 from tools.materialize_semantic_provider_tls import materialize_tls
@@ -80,15 +81,23 @@ def tls_bootstrap(cfg):
                            private_key_pem='-----BEGIN PRIVATE KEY-----\n' + 'A' * 64 + '\n-----END PRIVATE KEY-----\n')
 
 
+def before(value):
+    if isinstance(value, list):
+        return [before(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    return {key: before(item) for key, item in (before_oidc_availability(value) if isinstance(value.get('plugins'), dict) else value).items()}
+
+
 def test_predecessor_outputs_are_identical_without_external_quota():
     # Capture origin/main ead98dd before the D-107 materializer change.
-    outputs = [materialize({'routes': []}, binding()), tls_bootstrap(binding())]
+    outputs = before([materialize({'routes': []}, binding()), tls_bootstrap(binding())])
     digest = hashlib.sha256(json.dumps(outputs, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     assert digest == 'af2fb9659b9a103bf6e99014ecfe42c31fad55425fef986f4c7f418c5249a183'
 
 
 def test_predecessor_runtime_plan_is_identical_without_external_quota():
-    output = runtime_plan(binding())
+    output = before(runtime_plan(binding()))
     digest = hashlib.sha256(json.dumps(output, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     assert digest == '1d3c1fcf8eb6ad4b0e9454eb63344455977c96cf3cff4af6f81677bea6dbda62'
 

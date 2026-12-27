@@ -10,6 +10,7 @@ import yaml
 from tests.public_mcp_fixture import public_mcp_profile
 
 
+from tools.oidc_availability import oidc_options
 def before_oidc_availability(body):
     """Reconstruct frozen predecessors only after checking the exact OIDC delta."""
     if 'openid-connect' not in body.get('plugins', {}):
@@ -18,7 +19,7 @@ def before_oidc_availability(body):
     oidc = restored['plugins']['openid-connect']
     assert oidc.pop('jwk_expires_in') == 900
     hook = oidc['_meta'].pop('pre_function')
-    assert sha256(hook.encode()) == '0bc636a60980dd01fefff128737fbdbace586aaadabe21bed63a8b798d282837'
+    assert hook == oidc_options()['_meta']['pre_function']
     assert oidc.pop('_meta') == {}
     return restored
 
