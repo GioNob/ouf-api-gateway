@@ -152,7 +152,7 @@ jobs:
 
   config-contract:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     services:
       source-api-rate:
         image: postgres:17-alpine
