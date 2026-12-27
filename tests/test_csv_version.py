@@ -150,7 +150,10 @@ def test_check_install(routes, case):
             check_install(routes, bad)
 
 
-def ask(engine, script, body=b'', status=200, delay=None, *, broken=None, sent=1):
+IDENTITY = {b'OUF_CODELIST_CLIENT_CERT': b'certificate', b'OUF_CODELIST_CLIENT_KEY': b'key'}
+
+
+def ask(engine, script, body=b'', status=200, delay=None, *, broken=None, sent=1, identity=IDENTITY):
     """Run the last hook against a synthetic owner. Return the status, the bytes and the delay given to the caller."""
     import io
     calls, output, logs = [], [], []
@@ -176,8 +179,12 @@ def ask(engine, script, body=b'', status=200, delay=None, *, broken=None, sent=1
             return None
         return lua.table_from({b'status': status, b'body_reader': io.BytesIO(raw).read, b'headers': lua.table_from(h)})
 
-    client = lua.table_from({b'connect': lambda _, opts: (None, broken.encode()) if broken in ('timeout', 'refused')
-                             else opts[b'ssl_verify'], b'request': request,
+    def connect(_, opts):
+        assert (opts[b'ssl_cert'], opts[b'ssl_key']) == tuple(IDENTITY.values())
+        return (None, broken.encode()) if broken in ('timeout', 'refused') else opts[b'ssl_verify']
+
+    lua.globals()[b'os'][b'getenv'] = identity.get
+    client = lua.table_from({b'connect': connect, b'request': request,
                              b'set_timeouts': lambda *_: None, b'close': lambda *_: None})
     engine.modules[b'resty.http'] = lua.table_from({b'new': lambda: client})
     with pytest.raises(Denied) as ended:
@@ -249,6 +256,9 @@ def test_failures(routes, op):
     assert ask(sent, script, broken='timeout', sent=0) == (504, UNAVAILABLE, b'5')
     assert ask(sent, script, broken='refused', sent=0) == (502, UNAVAILABLE, b'5')
     assert ask(sent, script, broken='answer') == (504, UNAVAILABLE, b'5')
+    for name in IDENTITY:  # Our own certificate is being installed or renewed.
+        assert ask(sent, script, sent=0, identity={k: v for k, v in IDENTITY.items() if k != name}) == (
+            503, UNAVAILABLE, b'5')
     # A comparison that has ended keeps its own form, but never on a temporary status.
     ended = dict(comparisonRef=REPLACE['finish']['comparisonRef'], state='STALE', code='CSV_BASE_CHANGED')
     assert ask(sent, script, ended, 409) == (409, BLOCKED if op == 'destinations' else compact(ended), None)

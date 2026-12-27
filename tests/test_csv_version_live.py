@@ -9,7 +9,7 @@ import jwt
 import pytest
 
 from tests import test_large_files as large
-from tests.test_codelist_exchange_live import SERVICE, Bench, pytestmark, wire
+from tests.test_codelist_exchange_live import SERVICE, Bench, der, pytestmark, wire
 from tests.test_codelist_triple import CASES
 from tests.test_csv_version import BLOCKED, FAILURES, LIMITED, REPLACE, UNAVAILABLE, versioned_exchange
 
@@ -25,6 +25,9 @@ def bench(tmp_path_factory):
     bench.routes[DIFFERENCES]['plugins']['limit-count'].update(count=1, time_window=47)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(*bench.ca.issue(SERVICE))
+    # The owner reads the certificate of the Gateway and refuses its absence with CSV_AUTHORITY.
+    context.load_verify_locations(bench.ca.path)
+    context.verify_mode = ssl.CERT_OPTIONAL
     bench.service.context = context
     yield bench
     bench.close()
@@ -56,6 +59,7 @@ def test_failures_through_apisix(bench):
     with bench.apisix() as logs:
         owner(200, REPLACE['result'], None)
         assert ask(bench, FINISH, finish) == (200, wire(REPLACE['result']), None)
+        assert bench.service.calls[-1]['peer'] == der(bench.gateway[0])
         for status, body, delay, expected in FAILURES:
             owner(status, body, delay)
             assert ask(bench, FINISH, finish) == text(expected), (status, body)

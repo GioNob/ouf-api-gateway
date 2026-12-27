@@ -21,13 +21,16 @@ if search then
         or next(request.Arguments) then return reply(400) end
     limit = math.min(limit, input.MaxResultBytes)
 end
+-- The owner admits only the certificate of this Gateway. While it is being installed or renewed the work waits.
+local pem, key = os.getenv('OUF_CODELIST_CLIENT_CERT'), os.getenv('OUF_CODELIST_CLIENT_KEY')
+if not pem or not key then return reply(503) end
 client = require('resty.http').new()
 local upstream = route.upstream
 local node, timeout = upstream.nodes[1], upstream.timeout
 if not client or #upstream.nodes ~= 1 or upstream.scheme ~= 'https' then return reply(503) end
 client:set_timeouts(timeout.connect*1000, timeout.send*1000, timeout.read*1000)
 local connected, reason = client:connect({scheme='https', host=node.host, port=node.port,
-    ssl_verify=true, ssl_server_name=node.host})
+    ssl_verify=true, ssl_server_name=node.host, ssl_cert=pem, ssl_key=key})
 if not connected then return reply(reason == 'timeout' and 504 or 502) end
 local h = ngx.req.get_headers(0)
 local headers = {Accept='application/json', ['Content-Type']='application/json'}
