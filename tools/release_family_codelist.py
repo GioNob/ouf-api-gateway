@@ -361,7 +361,7 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
         source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=dual, triple=triple, turns=turns,
                                       meaning_review=meaning_review, reader_versions=readers,
                                       csv_version=versioned) for name in (
-            'delegation.lua', 'source_api_json.lua', 'codelist_schema.lua', 'codelist_exchange.lua'))
+            'delegation.lua', 'source_api_json.lua', 'codelist_schema.lua', 'tls_identity.lua', 'codelist_exchange.lua'))
         if meaning_review:
             source = source.replace('__MEANING_OFFERS__', lua_source('meaning_offers.lua'))
         if dual:

@@ -191,7 +191,7 @@ class Peers:
         stream = io.BytesIO(header + b'\r\n' + data)
         out = io.BytesIO()
         cert = b'fixture'
-        conn = SimpleNamespace(makefile=lambda *_: stream, sendall=out.write, getpeercert=lambda **_: cert)
+        conn = SimpleNamespace(makefile=lambda *_: stream, sendall=out.write, getpeercert=lambda binary_form=False: cert if binary_form else {})
         server = SimpleNamespace(api=self.api, pins={digest(cert): 'mcp'} if pinned else {}, data=BoundedSemaphore())
         Handler(conn, ('fixture', 0), server)
         head, raw = out.getvalue().split(b'\r\n\r\n')

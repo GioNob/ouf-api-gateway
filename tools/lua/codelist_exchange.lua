@@ -31,11 +31,10 @@ if err or method ~= route.methods[1] or headers.expect or headers['transfer-enco
     or headers['content-encoding'] then return reply(400) end
 for _,v in pairs(headers) do if type(v) ~= 'string' then return reply(400) end end
 local head, get = method == 'HEAD', method == 'GET'
-local ssl = require('ngx.ssl')
 if ngx.var.ouf_source_api_tls_verified ~= '1' or ngx.var.ssl_client_verify ~= 'SUCCESS'
     or not ngx.var.ssl_client_raw_cert then return reply(403) end
-local der = ssl.cert_pem_to_der(ngx.var.ssl_client_raw_cert)
-if not der then return reply(403) end
+local identity = tls_identity(ngx.var.ssl_client_raw_cert)
+if not identity then return reply(403) end
 local pins, ids = {}, {}
 for _,role in ipairs({'semantic','onboarding','ingestion','udp','mcp','authorization'}) do
     local id, pin = labels['ouf-'..role..'-workload'], labels['ouf-'..role..'-cert']
@@ -43,7 +42,7 @@ for _,role in ipairs({'semantic','onboarding','ingestion','udp','mcp','authoriza
         or pin:find('[^0-9a-f]') or pins[pin] then return reply(403) end
     pins[pin], ids[id] = role, true
 end
-local role = pins[digest(der)]
+local role = pins[identity]
 if not role then return reply(403) end
 local claims, scope
 local oidc = route.plugins['openid-connect']
@@ -604,10 +603,10 @@ if policy.native then
         or type(node.port) ~= 'number' or node.port < 1 or node.port > 65535 then return reply(403) end
 end
 local pem, key = os.getenv('OUF_CODELIST_CLIENT_CERT'), os.getenv('OUF_CODELIST_CLIENT_KEY')
-local leaf = pem and ssl.cert_pem_to_der(pem)
+local leaf = pem and tls_identity(pem)
 -- Our own certificate is being installed or renewed. Never a verdict on the request.
 if not leaf or not key then return reply(503) end
-if kind == 'preflight' and a.gatewayCertificateSha256 ~= 'sha256:'..digest(leaf) then return reply(409) end
+if kind == 'preflight' and a.gatewayCertificateSha256 ~= 'sha256:'..leaf then return reply(409) end
 client = require('resty.http').new()
 if not client then return reply(503) end
 client:set_timeouts(timeout.connect*1000,timeout.send*1000,timeout.read*1000)

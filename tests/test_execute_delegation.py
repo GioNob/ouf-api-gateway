@@ -59,6 +59,8 @@ class Engine:
         self.headers[b'authorization']=b'Bearer e30.'+raw+b'.test'
         self.body=json.dumps(body if body is not None else envelope()).encode()
         self.modules={}
+        self.modules[b'resty.openssl.x509'] = self.lua.eval(
+            b'({new=function() return {get_subject_alt_name=function() return nil end} end})')
         self.modules[b'apisix.core'] = self.lua.table_from({
             b'request': self.lua.table_from({b'get_body': lambda limit: self.body if len(self.body) <= limit else None})
         })

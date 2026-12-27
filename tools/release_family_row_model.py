@@ -605,6 +605,8 @@ def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False,
         files.append('source_branch.lua')
     if name != 'admit_csv_lot.lua':
         files.append('source_api_json.lua')
+    if name == 'screen_row_model.lua':
+        files.append('tls_identity.lua')
     return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key, csv_reader_proofs=csv_reader_proofs,
                      codelist=codelist, lot_state=lot_state, families=families, csv_version=csv_version)
 

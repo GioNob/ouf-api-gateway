@@ -2,6 +2,7 @@
 import argparse
 import http.client
 import logging
+import re
 import socket
 import ssl
 import threading
@@ -102,7 +103,7 @@ class HTTPS:
                     safe['Retry-After'] = retry
                 return response.status, data, safe
         except ssl.SSLError as exc:
-            raise Denied(502 if tls_failure else 503, tls_failure or failure) from exc
+            raise Denied(503, tls_failure or failure) from exc
         except (OSError, http.client.HTTPException) as exc:
             raise Denied(503, failure) from exc
         finally:
@@ -181,6 +182,21 @@ class Authorization(HTTPS):
                 and (action != 'admit' or view['version'] == payload['expectedVersion']),
                 502, AUTHORIZATION_INVALID)
         return view
+
+
+def tls_identity(connection):
+    """ouf.tls-identity.v1 on the leaf authenticated by the listener's TLS context."""
+    der = connection.getpeercert(binary_form=True)
+    if not der:
+        return None
+    names = connection.getpeercert().get('subjectAltName', ())
+    uris = [value for kind, value in names if kind == 'URI' and value.startswith('spiffe://')]
+    if not uris:
+        return digest(der)
+    if len(uris) != 1 or not re.fullmatch(
+            r'spiffe://[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?/ouf/[a-z0-9][a-z0-9-]{0,62}', uris[0]):
+        return None
+    return digest(uris[0].encode('ascii'))
 
 
 def tls_context(config, *, server):
@@ -277,8 +293,7 @@ class Handler(BaseHTTPRequestHandler):
         if action is None:
             self.reply(404)
             return
-        certificate = self.connection.getpeercert(binary_form=True)
-        peer = self.server.pins.get(digest(certificate)) if certificate else None
+        peer = self.server.pins.get(tls_identity(self.connection))
         if peer is None or (peer != 'mcp' and action != 'revoke'):
             self.run_action(action, b'', peer, None)
             return

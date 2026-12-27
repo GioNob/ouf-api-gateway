@@ -59,7 +59,7 @@ class Authority:
         self.path.write_bytes(self.cert.public_bytes(serialization.Encoding.PEM))
 
     @staticmethod
-    def sign(name, public, issuer, *, ca=False, days=(-1, 1)):
+    def sign(name, public, issuer, *, ca=False, days=(-1, 1), uris=()):
         now = datetime.now(timezone.utc)
         subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
         builder = x509.CertificateBuilder(subject if issuer.name == name else issuer.cert.subject, subject, public,
@@ -73,7 +73,8 @@ class Authority:
         builder = builder.add_extension(
             x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer.key.public_key()), False)
         if not ca:
-            builder = builder.add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), False)
+            builder = builder.add_extension(x509.SubjectAlternativeName(
+                [x509.DNSName(name), *(x509.UniformResourceIdentifier(u) for u in uris)]), False)
             builder = builder.add_extension(x509.ExtendedKeyUsage(
                 [ExtendedKeyUsageOID.SERVER_AUTH, ExtendedKeyUsageOID.CLIENT_AUTH]), False)
         return builder.sign(issuer.key, hashes.SHA256())
@@ -426,6 +427,30 @@ def test_exchange_through_apisix(bench):
         service.context = bench.good
         assert bench.exchange('VERIFY')[0] == 200
         assert 'failed to call' not in logs() and 'runtime error' not in logs()
+
+
+def test_renewal_with_saved_preflight(bench, monkeypatch):
+    role = ROLES[ROUTES['PREFLIGHT']['from']]
+    caller = 'spiffe://site.test/ouf/' + role
+    gateway = 'spiffe://site.test/ouf/gateway'
+    for route in bench.routes.values():
+        label = f'ouf-{role}-cert'
+        if label in route['labels']:
+            monkeypatch.setitem(route['labels'], label, hashlib.sha256(caller.encode()).hexdigest())
+    saved = dict(CASES['PREFLIGHT']['request']['body'],
+                 gatewayCertificateSha256='sha256:' + hashlib.sha256(gateway.encode()).hexdigest())
+    answer = dict(CASES['PREFLIGHT']['response']['body'], preflightHash=digest(saved))
+    for _ in range(2):
+        monkeypatch.setattr(bench, 'gateway', bench.ca.issue('gateway.invalid', uris=[gateway]))
+        with bench.apisix():
+            for uris in ([caller], [caller], [caller + '-other'], [caller.replace('site.', 'other.')],
+                         [caller, caller], [caller + '/']):
+                monkeypatch.setitem(bench.roles, role, bench.ca.issue(role + '.invalid', uris=uris))
+                status, _, calls = bench.exchange('PREFLIGHT', body=saved, answer=answer)
+                if uris == [caller]:
+                    assert status == 200 and calls[0]['peer'] == der(bench.gateway[0])
+                else:
+                    assert (status, calls) == (403, [])
 
 
 def test_missing_client_certificate_waits(bench):

@@ -1403,7 +1403,7 @@ def test_reader_worker_framing(offset):
     handler.headers['Content-Type'] = 'application/json'
     if offset is not None:
         handler.headers['Content-Length'] = str(len(raw) + offset)
-    handler.connection = SimpleNamespace(getpeercert=lambda **kw: b'peer')
+    handler.connection = SimpleNamespace(getpeercert=lambda binary_form=False: b'peer' if binary_form else {})
     handler.server = SimpleNamespace(data=None, pins={digest(b'peer'): 'mcp'},
                                      api=SimpleNamespace(config=SimpleNamespace(csv_reader_proofs=True)))
     handler.rfile = BytesIO(raw)

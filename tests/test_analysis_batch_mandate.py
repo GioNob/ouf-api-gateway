@@ -274,18 +274,23 @@ class TLSFixture:
         self.ca = directory / 'ca.pem'
         self.ca.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
         self.profiles, self.pins = {}, {}
-        for role in ('server', 'mcp', 'human', 'foreign', 'gateway'):
+        for role in ('server', 'mcp', 'mcp-renewed', 'human', 'foreign', 'gateway'):
             private = Ed25519PrivateKey.generate()
             subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, role)])
+            names = [x509.IPAddress(ip_address(self.address[0]))]
+            if role in ('mcp', 'mcp-renewed'):
+                names.append(x509.UniformResourceIdentifier('spiffe://site.test/ouf/mcp'))
             cert = (certificate(subject, private.public_key())
-                    .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ip_address(self.address[0]))]), False)
+                    .add_extension(x509.SubjectAlternativeName(names), False)
                     .sign(ca_key, None))
             cert_file, key_file = directory / (role + '-cert.pem'), directory / (role + '-key.pem')
             cert_file.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
             key_file.write_bytes(private.private_bytes(serialization.Encoding.PEM,
                                                        serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
             self.profiles[role] = dict(caFile=str(self.ca), certFile=str(cert_file), keyFile=str(key_file))
-            if role in ('human', 'mcp', 'gateway'):
+            if role == 'mcp':
+                self.pins[digest(b'spiffe://site.test/ouf/mcp')] = role
+            elif role in ('human', 'gateway'):
                 self.pins[digest(cert.public_bytes(serialization.Encoding.DER))] = role
 
     def server(self, api):
@@ -504,6 +509,12 @@ class BatchMandatePET(unittest.TestCase):
     def events(self, name):
         with closing(sqlite3.connect(self.directory / (name + '.db'))) as db:
             return [parse(event) for event, in db.execute('select event from analysis_batch_audit_v1 order by sequence')]
+
+    def test_renewed_mcp_reads_active_mandate(self):
+        view = self.active()
+        request = {k: view[k] for k in ('mandateRef', 'generation', 'mandateBinding')}
+        status, current = self.call(1, 'read', request, role='mcp-renewed')
+        self.assertEqual((status, current['state']), (200, 'ACTIVE'))
 
     def test_issue_attests_human_and_replays_after_lost_response_and_restart(self):
         plan = self.plan()

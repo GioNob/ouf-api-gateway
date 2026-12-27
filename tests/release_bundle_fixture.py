@@ -24,9 +24,35 @@ def before_oidc_availability(body):
     return restored
 
 
+def before_tls_identity(source):
+    """Only for the byte comparisons against releases with DER pins."""
+    if 'local function tls_identity(' not in source:
+        return source
+    from tools.csv_lua import lua_source
+    helper = lua_source('tls_identity.lua') + '\n'
+    assert source.count(helper) == 1
+    source = source.replace(helper, '')
+    if 'pins[identity]' in source:
+        return (source.replace('if ngx.var.ouf_source_api_tls_verified', "local ssl = require('ngx.ssl')\nif ngx.var.ouf_source_api_tls_verified")
+                .replace('local identity = tls_identity(', 'local der = ssl.cert_pem_to_der(')
+                .replace('if not identity then', 'if not der then').replace('pins[identity]', 'pins[digest(der)]')
+                .replace('tls_identity(pem)', 'ssl.cert_pem_to_der(pem)').replace('..leaf then', '..digest(leaf) then'))
+    return source.replace("""local identity = tls_identity(ngx.var.ssl_client_raw_cert)
+if not identity or certs[identity]""", """local der = require('ngx.ssl').cert_pem_to_der(ngx.var.ssl_client_raw_cert)
+local digest = der and require('resty.openssl.digest').new('sha256')
+local hash = digest and digest:final(der)
+if not hash or certs[require('resty.string').to_hex(hash)]""")
+
+
 def before_ths_queries(route_id, body):
     """Undo fingerprinted additions for byte comparisons with frozen releases."""
     body = before_oidc_availability(body)
+    for phase in ('serverless-pre-function', 'serverless-post-function'):
+        hooks = body.get('plugins', {}).get(phase, {}).get('functions', [])
+        for i, hook in enumerate(hooks):
+            if 'local function tls_identity(' in hook:
+                body = copy.deepcopy(body)
+                body['plugins'][phase]['functions'][i] = before_tls_identity(hook)
     if route_id not in {
         'authorization-ths-api', 'trusted-human-ingestion-run-recovery', 'trusted-human-managed-file-picker',
         'trusted-human-onboarding-review', 'trusted-human-semantic-review', 'trusted-human-resolution-review',

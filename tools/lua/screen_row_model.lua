@@ -50,10 +50,8 @@ if ngx.var.ssl_client_verify ~= 'SUCCESS' or not ngx.var.ssl_client_raw_cert
     or (claims.azp ~= nil and claims.azp ~= client) or (claims.client_id ~= nil and claims.client_id ~= client)
     or (raw and client ~= labels['ouf-ingestion-workload'])
     or (not labels['ouf-caller'] and client ~= labels['ouf-mcp-workload']) then return ngx.exit(403) end
-local der = require('ngx.ssl').cert_pem_to_der(ngx.var.ssl_client_raw_cert)
-local digest = der and require('resty.openssl.digest').new('sha256')
-local hash = digest and digest:final(der)
-if not hash or certs[require('resty.string').to_hex(hash)] ~= client then return ngx.exit(403) end
+local identity = tls_identity(ngx.var.ssl_client_raw_cert)
+if not identity or certs[identity] ~= client then return ngx.exit(403) end
 local action = labels['ouf-action']
 -- BEGIN CSV
 if not text(claims.sub) or claims.sub:find('^%s*$') then return ngx.exit(403) end

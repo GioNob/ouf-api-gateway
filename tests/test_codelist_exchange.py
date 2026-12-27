@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from tests.release_bundle_fixture import historical_ths_bundle
+from tests.release_bundle_fixture import before_tls_identity, historical_ths_bundle
 
 from tests import test_execute_delegation as lua
 from tests import test_row_model_gateway as gw
@@ -64,6 +64,11 @@ def test_original_release_fingerprints(tmp_path):
     (tmp_path / 'config/shared-contracts.json').write_bytes((ROOT / 'config/shared-contracts.json').read_bytes())
     for path in (ROOT / 'tools/lua').glob('codelist*.lua'):
         (tmp_path / 'tools/lua' / path.name).write_bytes(path.read_bytes())
+    from tools.csv_lua import lua_source
+    exchange = tmp_path / 'tools/lua/codelist_exchange.lua'
+    exchange.write_text(before_tls_identity(lua_source('tls_identity.lua') + '\n' + exchange.read_text()))
+    compiler = tmp_path / 'tools/release_family_codelist.py'
+    compiler.write_text(compiler.read_text().replace("'tls_identity.lua', ", ''))
     subprocess.run([sys.executable, '-c', """
 from pathlib import Path
 from tools.gateway_release_bundle import generate
