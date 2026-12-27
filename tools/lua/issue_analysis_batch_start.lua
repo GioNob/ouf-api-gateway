@@ -30,6 +30,11 @@ if a.unitProfileRef ~= nil then
         allowed.assetId, allowed.profileId, allowed.schemaHash = true, true, true
         allowed.descriptions, allowed.rowClass = true, true
         allowed.tableDiscoveryVersion = true
+-- BEGIN CSV_VERSION
+        if ref.unitRef == 'table:0' and a.tableDiscoveryVersion == 1 then
+            allowed.csvChoice, allowed.destination = true, true
+        end
+-- END CSV_VERSION
     end
     for k in pairs(a) do
         if not allowed[k] then return fail(400) end
@@ -56,6 +61,22 @@ if a.unitProfileRef ~= nil then
             or (a.profileId ~= nil and a.profileId ~= ref.profileId)
             or (a.schemaHash ~= nil and a.schemaHash ~= ref.schemaHash:sub(8)) then return fail(400) end
         if a.rowClass ~= nil and not plan_text(a.rowClass) then return fail(400) end
+-- BEGIN CSV_VERSION
+        -- The answer to «update this list or open another». MCP checks that it is the one it offered.
+        if a.csvChoice ~= nil and (a.destination ~= nil or type(a.csvChoice) ~= 'string'
+            or #a.csvChoice ~= 64 or a.csvChoice:find('[^0-9a-f]')) then return fail(400) end
+        if a.destination ~= nil then
+            local d = a.destination
+            local fields = {mode=true, sourceId=true, basePracticeRef=true, basePublicationRef=true}
+            if type(d) ~= 'table' then return fail(400) end
+            for k in pairs(d) do
+                if not fields[k] then return fail(400) end
+            end
+            if d.mode ~= 'REPLACE' or not text(d.sourceId) or not d.sourceId:match('^csv%-' .. uuid:sub(2))
+                or not text(d.basePracticeRef) or not d.basePracticeRef:match(uuid)
+                or not text(d.basePublicationRef) or #d.basePublicationRef > 512 or d.basePublicationRef:find('%s') then return fail(400) end
+        end
+-- END CSV_VERSION
         if a.descriptions ~= nil then
             if type(a.descriptions) ~= 'table' or getmetatable(a.descriptions) == wire.array_mt then
                 return fail(400)

@@ -97,7 +97,7 @@ def placeholder_type(name):
 
 def release_resources(*, include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
                       include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, publishedData=False,
-                      column_meaning=False, csv_meaning_review=False, open_data=False):
+                      column_meaning=False, csv_meaning_review=False, open_data=False, csv_version=False):
     if type(csv_meaning_review) is not bool:
         raise ValueError('csv_meaning_review must be boolean')
     if csv_meaning_review and not include_row_model_v2:
@@ -207,7 +207,7 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
         resources.append(recovery_resource(installation, bindings, resources))
     resources.extend(public_mcp_resources(managed, runtime['x-ouf-installation'], installation, route_resource,
                                           include_analysis_batch_start=include_analysis_batch_start,
-                                          analysis_batch_contract=analysis_batch_contract,
+                                          analysis_batch_contract=analysis_batch_contract, csv_version=csv_version,
                                           include_row_model=include_row_model, include_row_model_v2=include_row_model_v2))
     return resources
 
@@ -442,7 +442,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                                   include_row_model=include_row_model, include_row_model_v2=include_row_model_v2,
                                   include_row_model_exchange=include_row_model_exchange, publishedData=publishedData,
                                   column_meaning=column_meaning, csv_meaning_review=csv_meaning_review,
-                                  open_data=open_data)
+                                  open_data=open_data, csv_version=csv_version)
     if include_source_api or include_source_api_conversation or include_schema_change:
         fetch, = source_api_resources(installation)
         if include_row_model_exchange:

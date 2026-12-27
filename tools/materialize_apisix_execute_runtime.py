@@ -18,7 +18,8 @@ BATCH_START_KEY_LABEL = 'ouf-analysis-start-key-env'
 
 
 def enable_analysis_batch_start(ingress, installation, start_key_env, delegation_key_env, *, use_route_labels=False,
-                                row_model=False, row_model_v2=False, analysis_batch_contract=INSTALLATION_V2):
+                                row_model=False, row_model_v2=False, analysis_batch_contract=INSTALLATION_V2,
+                                csv_version=False):
     if analysis_batch_contract not in INSTALLATIONS:
         raise ValueError('unknown analysis batch contract')
     if (not re.fullmatch(r'[A-Z][A-Z0-9_]{0,127}', start_key_env) or start_key_env == delegation_key_env
@@ -63,7 +64,7 @@ def enable_analysis_batch_start(ingress, installation, start_key_env, delegation
         'local ROW_MODEL = ' + ('true' if row_model is True else 'false'),
         lua_source('source_api_json.lua'),
         lua_source('issue_analysis_batch_start.lua', csv=row_model and row_model_v2,
-                   batch_v3=analysis_batch_contract == INSTALLATION_V3), 'end',
+                   batch_v3=analysis_batch_contract == INSTALLATION_V3, csv_version=csv_version), 'end',
     )))
 
 

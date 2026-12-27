@@ -8,7 +8,7 @@ import pytest
 
 from tests import test_large_files as large
 from tests import test_row_model_gateway as gw
-from tests.test_execute_delegation import Denied, workload
+from tests.test_execute_delegation import Denied, human, workload
 
 
 PACKAGE = Path(__file__).resolve().parents[1] / 'contracts/ouf.csv-version.v1'
@@ -32,6 +32,44 @@ def send(route, doc, *, role='onboarding', claims=None, **options):
         route = deepcopy(route)
         route['plugins']['serverless-post-function']['functions'].pop()  # run separately with a synthetic owner
     return gw.mediate(route, token, doc, {}, **options)
+
+
+CHOICE = 'c' * 64
+DESTINATION = dict(mode='REPLACE', sourceId='csv-' + gw.uid(), basePracticeRef=gw.uid(), basePublicationRef='sha256:' + 'b' * 64)
+
+
+def plan_start(routes, *, unit='table:0', **choice):
+    profile = dict(profileId=gw.uid(), profileVersion=1, unitRef=unit, schemaHash='sha256:' + 'a' * 64)
+    plan = dict(mode='BATCH_V1', unitProfileRef=profile, assetId=gw.uid(), commandKey=gw.uid(),
+                tableDiscoveryVersion=1, **choice)
+    claims = dict(human(), scope='ouf.managed-source.preview ouf.semantic.discovery', auth_time=970, tenant_id='test')
+    return gw.sign({True: routes}, plan, claims=claims)
+
+
+@pytest.mark.parametrize('choice', [{}, dict(csvChoice=CHOICE), dict(destination=DESTINATION)])
+def test_the_answer_on_the_list_enters(routes, choice):
+    assert plan_start(routes, **choice)
+
+
+@pytest.mark.parametrize('choice', [
+    dict(csvChoice=CHOICE, destination=DESTINATION), dict(csvChoice='C' * 64), dict(csvChoice='c' * 63),
+    dict(csvChoice=1), dict(destination='REPLACE'), dict(destination=dict(DESTINATION, mode='NEW')),
+    dict(destination=dict(DESTINATION, extra=True)), dict(destination=dict(DESTINATION, sourceId='suap')),
+    dict(destination=dict(DESTINATION, basePublicationRef='a b')),
+    dict(destination={k: v for k, v in DESTINATION.items() if k != 'basePracticeRef'}),
+    dict(csvChoice=CHOICE, unit='sheet:0'),
+])
+def test_a_malformed_answer_on_the_list_is_refused(routes, choice):
+    with pytest.raises(Denied):
+        plan_start(routes, **choice)
+
+
+def test_the_answer_on_the_list_needs_its_switch(tmp_path_factory):
+    plain = large.resolved(tmp_path_factory, csv_version=False, csv_max_rows=100000, publishedData=True, csv_local_key=True)
+    assert plan_start(plain)
+    for choice in (dict(csvChoice=CHOICE), dict(destination=DESTINATION)):
+        with pytest.raises(Denied):
+            plan_start(plain, **choice)
 
 
 @pytest.mark.parametrize('op', OPS)
