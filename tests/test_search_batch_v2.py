@@ -98,7 +98,9 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
             return table(status=status, headers=lua.table(), body_reader=lambda n: next(chunks))
 
         engine.modules[b'apisix.core'][b'schema'] = table(check=check)
-        lua.globals()[b'os'][b'getenv'] = {b'OUF_CODELIST_CLIENT_CERT': b'cert', b'OUF_CODELIST_CLIENT_KEY': b'key'}.get
+        getenv = lua.globals()[b'os'][b'getenv']
+        client_env = {b'OUF_CODELIST_CLIENT_CERT': b'cert', b'OUF_CODELIST_CLIENT_KEY': b'key'}
+        lua.globals()[b'os'][b'getenv'] = lambda name: client_env.get(name) or getenv(name)
         connections = []
 
         def connect(_, opts):

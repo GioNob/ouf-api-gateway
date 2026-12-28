@@ -50,6 +50,23 @@ local hash = digest and digest:final(der)
 if not hash or certs[require('resty.string').to_hex(hash)]""")
 
 
+def before_outbound_tls(route_id, hook):
+    """Undo only the verified connection changes from tasks 815 and 847."""
+    if route_id == 'mcp-generic-recovery':
+        start = hook.index('local options = {scheme=upstream.scheme')
+        end = hook.index('    return unavailable()\nend\nlocal response', start)
+        assert sha256(hook[start:end].encode()) == '8be434212f6aa37a9b164d50a60e5a5e95459da73840d10c77b5b7eac4da46f7'
+        previous = 'if not client:connect({scheme=upstream.scheme, host=node.host, port=node.port, ssl_verify=true}) then\n'
+    else:
+        assert route_id in ('row-model-pin', 'row-model-source')
+        start = hook.index('do\n    local reply = unavailable')
+        end = hook.index('local headers = ngx.req', start)
+        assert sha256(hook[start:end].encode()) == '09bb3e5cb3d513000191db937a61704f165c0a42166f8d947c33f754c93bc370'
+        previous = ("if not client:connect({scheme='https', host=node.host, port=node.port, ssl_verify=true}) then\n"
+                    "    return unavailable()\nend\n")
+    return hook[:start] + previous + hook[end:]
+
+
 def before_ths_queries(route_id, body):
     """Undo fingerprinted additions for byte comparisons with frozen releases."""
     if route_id.startswith('trusted-human-authorization-') and 'serverless-post-function' in body['plugins']:
@@ -70,12 +87,9 @@ def before_ths_queries(route_id, body):
     for phase in ('serverless-pre-function', 'serverless-post-function'):
         hooks = body.get('plugins', {}).get(phase, {}).get('functions', [])
         for i, hook in enumerate(hooks):
-            if route_id == 'mcp-generic-recovery' or 'INVALID_OWNER_EVIDENCE' in hook:
-                option = 'ssl_verify=true, ssl_server_name=node.host}'
-                if option in hook:
-                    assert hook.count(option) == 1
-                    body = copy.deepcopy(body)
-                    body['plugins'][phase]['functions'][i] = hook.replace(option, 'ssl_verify=true}')
+            if 'local reply = unavailable' in hook and 'INVALID_OWNER_EVIDENCE' in hook:
+                body = copy.deepcopy(body)
+                body['plugins'][phase]['functions'][i] = before_outbound_tls(route_id, hook)
             if 'local function tls_identity(' in hook:
                 body = copy.deepcopy(body)
                 body['plugins'][phase]['functions'][i] = before_tls_identity(hook)
