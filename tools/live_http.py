@@ -6,9 +6,11 @@ import socket
 import ssl
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from multiprocessing import active_children
 from pathlib import Path
 
 from tools.live_catalog import Service, check, reply
+from tools.live_cache import ReadManager
 from tools.semantic_provider_relay import request_deadline
 
 CERTIFICATE = '/tls/server.pem'
@@ -46,6 +48,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(400)
         if self.command == 'GET' and self.path in ('/live', '/ready'):
             if self.path == '/ready':
+                self.server.reads.sweep()
                 with self.server.gate.transaction() as db:
                     db.execute('SELECT catalog FROM pause LIMIT 1')
             return self.respond(reply(200, {'status': 'OK'}))
@@ -65,21 +68,37 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(entries):
+    # Linux abstract AF_UNIX, authenticated by a fresh process key. No TCP,
+    # pathname, writable cache mount or persistent coordination state.
+    with ReadManager(address='\0ouf-' + os.urandom(16).hex()) as manager:
+        listen(Service(entries, '/state/admission.db', reads=manager.reads()))
+
+
+def listen(service):
     from socketserver import ForkingMixIn, TCPServer
 
-    service = Service(entries, '/state/admission.db')
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(CERTIFICATE, '/tls/server.key')
     context.load_verify_locations('/tls/gateway-ca.pem')
     context.verify_mode = ssl.CERT_OPTIONAL  # Only health may omit a verified peer.
+    context.options |= ssl.OP_NO_TICKET
+    context.num_tickets = 0
 
     class Server(ForkingMixIn, HTTPServer):
-        max_children = 32
+        max_children = 28  # child + manager thread per connection, pids-limit 64
         request_queue_size = 128
         server_bind = TCPServer.server_bind
         gate = service.gate
+        reads = service.reads
         handle = service.handle
+
+        def service_actions(self):
+            super().service_actions()
+            # HTTP workers are os.fork children. Only the coordinator is a
+            # multiprocessing child. Let the fence start a fresh generation.
+            if not active_children():
+                raise RuntimeError('CATALOG_COORDINATOR_UNAVAILABLE')
 
         def finish_request(self, request, client_address):
             request.settimeout(5)

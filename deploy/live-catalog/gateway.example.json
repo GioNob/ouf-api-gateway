@@ -1,0 +1,18 @@
+{
+  "liveCatalog": {
+    "installation": "lab",
+    "issuer": "https://issuer.example",
+    "audience": "southbound",
+    "workload": "semantic",
+    "scope": "catalog.read",
+    "tenants": ["lab"],
+    "oidcSecretRef": "$ENV://CATALOG_OIDC",
+    "tlsName": "egress.example",
+    "peerAddress": "192.0.2.11",
+    "trustedCertificateFile": "/catalog/trust.pem",
+    "clientCertificateFile": "/catalog/client.pem",
+    "clientKeyFile": "/catalog/client.key",
+    "rateLimitFile": "/catalog/quota.json",
+    "rateLimitStateDirectory": "/quota"
+  }
+}

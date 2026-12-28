@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, urlencode
 
 from tools import live_catalog as live
 from tools import live_http
+from tools.live_cache import Reads
 from tools import semantic_provider_relay as relay
 from tools.semantic_provider_boundary import validate_search_form
 
@@ -95,7 +96,7 @@ class Live(unittest.TestCase):
         self.open()
 
     def open(self):
-        self.app = live.Service(self.entries, self.db, clock=lambda: self.now)
+        self.app = live.Service(self.entries, self.db, clock=lambda: self.now, reads=Reads(lambda: self.now))
 
     def post(self, query=None, name='one'):
         return self.app.handle('POST', '/catalogs/' + name + '/search', form(query or self.query))
@@ -132,6 +133,8 @@ class Live(unittest.TestCase):
         self.assertEqual(self.post(name='two').status, 403)
         self.assertEqual(self.post(second).status, 403)
         self.assertEqual(self.post(second, name='two').status, 200)
+        self.assertEqual(self.post(second, name='two').status, 200)
+        self.now += Reads.TTL
         self.assertEqual(self.post(second, name='two').status, 429)
         self.assertEqual(self.post().status, 200)
 
@@ -209,6 +212,7 @@ class Live(unittest.TestCase):
 
     def test_rebinding_and_mixed_answers(self):
         self.assertEqual(self.post().status, 200)
+        self.now += Reads.TTL
         for answers in [[PRIVATE], [GLOBAL, PRIVATE]]:
             self.wire.addresses = answers
             self.assertEqual(self.post().status, 424)
@@ -290,7 +294,79 @@ class Live(unittest.TestCase):
         self.assertEqual(self.post().status, 200)
 
     @patch.object(relay, 'request_deadline', return_value=nullcontext())
-    def test_hundred_simultaneous(self, deadline):
+    def test_hundred_identical(self, deadline):
+        start = threading.Barrier(100, timeout=15)
+        flying = threading.Event()
+        release = threading.Event()
+        def block(*args, **kwargs):
+            flying.set()
+            release.wait(10)
+            return self.wire
+        self.wrap.side_effect = block
+        def call(_):
+            start.wait()
+            return self.post()
+        with ThreadPoolExecutor(100) as pool:
+            futures = [pool.submit(call, n) for n in range(100)]
+            try:
+                self.assertTrue(flying.wait(5))
+                self.assertFalse(any(f.done() for f in futures))
+            finally:
+                release.set()
+        for f in futures:
+            self.assertEqual((f.result().status, f.result().body), (200, JSON))
+        self.assertEqual(len(self.wire.resolved), 1)
+        self.assertEqual(self.post().status, 200)
+        self.assertEqual(len(self.wire.resolved), 1)
+        self.now += Reads.TTL
+        self.assertEqual(self.post().status, 200)
+        self.assertEqual(len(self.wire.resolved), 2)
+        self.assertNotIn(b'Address', self.db.read_bytes())
+
+    def test_expired_flight_and_error_sharing(self):
+        reads = Reads(lambda: self.now)
+        for expired in (False, True):
+            owner, _ = reads.acquire('read', 5)
+            future = reads.pending['read'][2]
+            waiting = threading.Event()
+            get = future.result
+            def joined(timeout):
+                waiting.set()
+                return get(timeout)
+            with patch.object(future, 'result', joined), ThreadPoolExecutor(1) as pool:
+                waiter = pool.submit(reads.acquire, 'read', 5)
+                self.assertTrue(waiting.wait(2))
+                error = live.paused(503, 90)
+                if expired:
+                    self.now += 6
+                    reads.sweep()
+                self.assertEqual(reads.finish('read', owner, error), not expired)
+                self.assertEqual(waiter.result(), (None, None if expired else error))
+                self.assertFalse(reads.cache)
+
+    def test_bounds_and_stale_worker(self):
+        reads = Reads(lambda: self.now)
+        reads.MAX_ENTRIES = 2
+        reads.MAX_BYTES = 5
+        def publish(k, data):
+            owner, _ = reads.acquire(k, 1)
+            self.assertIsNotNone(owner)
+            self.assertTrue(reads.finish(k, owner, live.Reply(200, data, {})))
+        publish('a', b'a')
+        publish('b', b'b')
+        publish('c', b'c')
+        self.assertEqual(list(reads.cache), ['b', 'c'])
+        publish('d', b'12345')
+        self.assertEqual(list(reads.cache), ['d'])
+        old, _ = reads.acquire('a', 1)
+        self.now += 2
+        current, _ = reads.acquire('a', 1)
+        self.assertFalse(reads.finish('a', old, live.Reply(200, b'x', {})))
+        self.assertTrue(reads.finish('a', current, live.paused(503, 60)))
+        self.assertNotIn('a', reads.cache)
+
+    @patch.object(relay, 'request_deadline', return_value=nullcontext())
+    def test_hundred_different(self, deadline):
         start = threading.Barrier(100, timeout=20)
         release = threading.Event()
         successes = []
@@ -299,9 +375,11 @@ class Live(unittest.TestCase):
             release.wait(25)
             return self.wire
         self.wrap.side_effect = block
-        def call(_):
+        def call(i):
+            word = 'Term' + chr(97 + i // 26) + chr(97 + i % 26) + 'z'
+            query = self.query.replace('Address', word).replace('address', word.lower())
             start.wait()
-            return self.post().status
+            return self.post(query).status
         with ThreadPoolExecutor(100) as pool:
             from concurrent.futures import as_completed
             futures = [pool.submit(call, n) for n in range(100)]
@@ -372,7 +450,7 @@ time.sleep(30)
         forbidden.extend([defaults['queryPath'], defaults['name']])
         for path in [*ROOT.glob('tools/live_*.py'), ROOT / 'tools/semantic_provider_relay.py',
                      ROOT / 'tools/semantic_provider_boundary.py', ROOT / 'deploy/live-catalog/Dockerfile',
-                     ROOT / 'deploy/live-catalog/compose.yaml']:
+                     ROOT / 'deploy/live-catalog/Dockerfile.dockerignore']:
             code = path.read_text(encoding='utf8').lower().replace('application/sparql-results+json', '')
             for word in forbidden:
                 self.assertNotIn(word.lower(), code, path.name)

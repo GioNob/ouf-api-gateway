@@ -2,6 +2,7 @@
 !tools/
 tools/*
 !tools/live_catalog.py
+!tools/live_cache.py
 !tools/live_gate.py
 !tools/live_http.py
 !tools/live_sparql.py

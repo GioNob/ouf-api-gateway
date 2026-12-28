@@ -1,11 +1,13 @@
 """Catalog directory and request dispatch. Only configured profiles can send."""
 from dataclasses import dataclass
+import hashlib
 import json
 import re
 import time
 from urllib.parse import urlsplit
 
 from tools import live_sparql, semantic_provider_relay as relay
+from tools.live_cache import Reads
 from tools.live_gate import Gate
 from tools.semantic_provider_boundary import ProviderRequestDenied
 from tools.southbound_security import SouthboundDenied
@@ -82,12 +84,13 @@ def paused(status, seconds):
 
 
 class Service:
-    def __init__(self, entries, db, clock=time.time):
+    def __init__(self, entries, db, clock=time.time, *, reads=None):
         check(isinstance(entries, list) and 1 <= len(entries) <= 16)
         catalogs = [Catalog(entry) for entry in entries]
         self.catalogs = {c.id: c for c in catalogs}
         check(len(self.catalogs) == len(entries) and sum(c.concurrency for c in catalogs) <= 24)
         self.gate = Gate(db, clock)
+        self.reads = reads if reads is not None else Reads()
 
     def handle(self, method, target, body):
         if method == 'GET' and target == '/catalogs' and not body:
@@ -106,6 +109,21 @@ class Service:
             send = catalog.profile.prepare(operation, catalog.binding, body)
         except ProviderRequestDenied:
             return reply(403, {'error': 'REQUEST_REJECTED'})
+        key = (catalog.id, operation, hashlib.sha256(body).digest())
+        owner, shared = self.reads.acquire(key, catalog.binding.timeout_seconds + 4)
+        if owner is None:
+            return shared or paused(503, 1)
+        result = None
+        try:
+            result = self._send(catalog, send)
+            result = Reply(result.status, result.body, {
+                **result.headers, 'X-OUF-Catalog': catalog.id,
+                'X-OUF-Authority': catalog.public['authority']})
+        finally:
+            published = self.reads.finish(key, owner, result)
+        return result if published else reply(424, {'error': 'EXPIRED_REQUEST'})
+
+    def _send(self, catalog, send):
         token, status, wait = self.gate.enter(catalog)
         if not token:
             return paused(status, wait)
@@ -134,8 +152,7 @@ class Service:
             return paused(status, wait)
         if status != 200:
             return reply(status, {'error': 'PROVIDER_REJECTED'})
-        headers = {'Content-Type': result.media_type, 'X-OUF-Catalog': catalog.id,
-                   'X-OUF-Authority': catalog.public['authority']}
+        headers = {'Content-Type': result.media_type}
         if result.rdf_scope:
             headers['X-OUF-RDF-Scope'] = result.rdf_scope
         return Reply(200, result.body, headers)

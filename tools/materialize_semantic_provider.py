@@ -58,7 +58,27 @@ def verify_route_uniqueness(existing, provider_routes):
                 raise ValueError('provider binding already exists; reconcile before installation')
 
 
+LUA = Path(__file__).with_name('lua')
+
+
+def bearer_plugin(binding, secret_ref):
+    return {
+        **oidc_options(),
+        'client_id': binding.audience, 'client_secret': secret_ref,
+        'discovery': binding.issuer.rstrip('/')+'/.well-known/openid-configuration',
+        'bearer_only': True, 'unauth_action': 'deny', 'use_jwks': True, 'ssl_verify': True,
+        'required_scopes': [binding.scope],
+        'claim_validator': {'audience': {'required': True, 'match_with_client_id': True}},
+        'set_access_token_header': False, 'set_id_token_header': False, 'set_userinfo_header': False}
+
+
 def materialize(existing, config):
+    if config == {}:
+        return copy.deepcopy(existing)
+    if isinstance(config, dict) and 'liveCatalog' in config:
+        from tools.materialize_live_catalog import catalog_plan
+        return catalog_plan(existing, config)
+
     required = {'installation', 'issuer', 'audience', 'workload', 'scope', 'tenants',
                 'searchPath', 'fetchPath', 'searchRouteId', 'fetchRouteId',
                 'receiptKeyEnvironment', 'oidcSecretRef', 'upstream', 'tlsProfile', 'maxRequestBytes'}
@@ -157,7 +177,7 @@ def materialize(existing, config):
         'apisixSSLTrustedCertificate': tls['trustedCertificateFile'],
         'nginxHTTPConfigurationSnippet': 'proxy_ssl_verify on;\nproxy_ssl_verify_depth '+str(tls['verifyDepth'])+';',
         'installed': False}
-    template = (Path(__file__).parent/'lua/admit_semantic_provider.lua').read_text()
+    template = (LUA/'admit_semantic_workload.lua').read_text() + (LUA/'admit_semantic_provider.lua').read_text()
     if 'rateLimitFile' in config:
         quota_template = (Path(__file__).parent/'lua/limit_semantic_provider.lua').read_text(encoding='utf-8')
     constants = {'INSTALLATION': binding.installation, 'ISSUER': binding.issuer, 'AUDIENCE': binding.audience,
@@ -189,14 +209,7 @@ def materialize(existing, config):
             'labels': {'ouf-managed': 'true', 'ouf-installation': binding.installation, 'ouf-mediation': 'semantic-provider-transport-v1'},
             'plugins': {'client-control': {'max_body_size': max_bytes}, **rate_plugins,
                 'serverless-pre-function': {'phase': 'rewrite', 'functions': [strip]},
-                'openid-connect': {
-                    **oidc_options(),
-                    'client_id': binding.audience, 'client_secret': config['oidcSecretRef'],
-                    'discovery': binding.issuer.rstrip('/')+'/.well-known/openid-configuration',
-                    'bearer_only': True, 'unauth_action': 'deny', 'use_jwks': True, 'ssl_verify': True,
-                    'required_scopes': [binding.scope],
-                    'claim_validator': {'audience': {'required': True, 'match_with_client_id': True}},
-                    'set_access_token_header': False, 'set_id_token_header': False, 'set_userinfo_header': False},
+                'openid-connect': bearer_plugin(binding, config['oidcSecretRef']),
                 'serverless-post-function': {'phase': 'access', 'functions': functions}},
             'upstream': {**copy.deepcopy(upstream), 'retries': 0}})
     return result

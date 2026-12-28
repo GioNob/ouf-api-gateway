@@ -32,7 +32,7 @@ Un'operazione interroga una sola voce. Per la prima voce basta configurare i per
 | `GET /catalogs/{id}/fetch?uri={iri_codificato}` con mTLS | `text/turtle` e `X-OUF-RDF-Scope: OUTGOING_ASSERTED_SUBJECT_TRIPLES`. |
 | `GET /live`, `GET /ready` su TLS | Processo vivo, rispettivamente processo con archivio locale disponibile. Nessun contatto con i cataloghi. |
 
-Ogni risposta di ricerca o lettura identifica l'intero insieme di risultati mediante `X-OUF-Catalog` e `X-OUF-Authority`. Non si mescolano fonti. Semantic dovrà associare questi dati a ogni candidato prima di aggregare e verificare la corrispondenza con la voce richiesta. L'ordine non attribuisce autorevolezza.
+Ogni risposta riuscita di ricerca o lettura identifica l'intero insieme di risultati mediante `X-OUF-Catalog` e `X-OUF-Authority`. Non si mescolano fonti. Semantic dovrà associare questi dati a ogni candidato prima di aggregare e verificare la corrispondenza con la voce richiesta. L'ordine non attribuisce autorevolezza.
 
 Ricerca con `application/x-www-form-urlencoded; charset=UTF-8`, solo `query` e `format=application%2Fsparql-results%2Bjson`. Lettura senza corpo, solo `uri`. Il relay genera una CONSTRUCT per soggetto sullo stesso endpoint, senza dereferenziare IRI, import o rimandi. Solo POST verso il catalogo. Il parser RDF e il controllo dei candidati in Semantic restano necessari.
 
@@ -77,14 +77,60 @@ Un nuovo dialetto entra in un modulo accanto a `tools/live_sparql.py` registrato
 
 - Richiesta malformata 400, termine o ambito vietato 403, rotta ignota 404. Redirect, certificato non valido, indirizzo vietato, risposta non valida o eccessiva danno 424 senza riprova automatica. Gli errori 400/422 del catalogo restano distinti per la variante portabile di Semantic.
 - 5xx, timeout e DNS assente danno 503. Quota, saturazione o 429 danno 429. Esempio di risposta con `Retry-After: 15` e `{"error":"RETRY_LATER","retryAfterSeconds":15,"message":"Riprova tra 15 secondi"}`.
-- Una sola chiamata fisica per richiesta ammessa. Pausa della sola voce per 5/15/60/300/900 secondi più jitter fino al 20%, rispettando anche `Retry-After` in secondi o data HTTP. Alla scadenza passa una sola nuova richiesta di prova. Il successo riapre. Nessuna coda o ripetizione autonoma. Budget durevole della singola operazione, cancellazione e recupero governato restano al proprietario Semantic.
+- Al massimo una chiamata fisica per gruppo di richieste identiche ammesse. Pausa della sola voce per 5/15/60/300/900 secondi più jitter fino al 20%, rispettando anche `Retry-After` in secondi o data HTTP. Alla scadenza passa una sola nuova richiesta di prova. Il successo riapre. Nessuna coda o ripetizione autonoma. Budget durevole della singola operazione, cancellazione e recupero governato restano al proprietario Semantic.
 - Un solo container e volume locale persistente `/state` per il registro SQLite delle ammissioni e pause. Conserva ID, scadenze, contatori e stato, nessun contenuto. Le transazioni terminano prima dell'I/O. Le occupazioni interrotte scadono dopo timeout più due secondi, senza azzerare la quota. Un esito interrotto prima del commit non permette di conoscere un eventuale nuovo Retry-After. Non replicare il processo su più volumi e non cambiare ID per aggirare le pause.
 
-## Installazione separata
+## Installazione separata e proprietario unico
 
-Usare [Dockerfile](../deploy/live-catalog/Dockerfile) con contesto radice e [compose.yaml](../deploy/live-catalog/compose.yaml). Base fissata al digest già usato nel repository. L'installazione fornisce `CATALOG_IMAGE` senza tag, `CATALOG_DIGEST` della build approvata, `CATALOG_GATEWAY_NETWORK` e `CATALOG_EGRESS_NETWORK`. Nessuna porta pubblicata. Root in sola lettura, UID/GID 10001, zero capability, riavvio ordinario. Montare in sola lettura `/tls/server.pem`, `/tls/server.key`, `/tls/gateway-ca.pem` con CA emittente riservata al solo Gateway. Montare separatamente solo i file CA e credenziale eventualmente referenziati. Il volume dati deve essere scrivibile dall'UID del servizio.
+Costruire [l'immagine della porta](../deploy/live-catalog/Dockerfile) dalla radice. Il solo proprietario di rete, container e avvio è `tools/ontopia_egress/fence.py` di ouf-deploy, secondo `docs/CATALOG_EGRESS_NETWORK.md`. Nessun servizio Compose parallelo. L'installatore deve validare anche il profilo applicativo con `Catalog` prima di sostituire la configurazione corrente. Il solo `plan` del recinto non verifica l'intera grammatica.
 
-L'apply valida prima l'intero file, mantiene l'ultima configurazione valida in caso di errore, allinea firewall e rotta dedicata, poi ricrea il container sullo stesso volume e digest. Lo script di apply, la rotta effettiva, l'emissione dei certificati e il firewall sono integrazioni di installazione, non incluse nel programma. Consentire solo ingresso Gateway sulla porta TLS 8443, DNS autorizzato e destinazioni approvate con scadenza sicura. Nessuna uscita diretta da Semantic. Il relay ricontrolla tutte le risposte DNS a ogni invio, connette il socket numerico e verifica TLS sul nome originale.
+- Un container `ouf-ontopia-egress`, immagine locale immutabile, UID/GID 10001, root in sola lettura, nessuna capability, 64 PID, 1 GiB, tmpfs su `/tmp`. Una sola rete esclusiva `ouf-catalog` sul bridge `br-ouf-cat`, nessuna porta pubblicata.
+- Bind in sola lettura da `/opt/ouf-catalog-egress/catalogs.json` a `/config/catalogs.json`, da `/etc/ouf-catalog-egress/tls` a `/tls`, singoli file CA e credenziale referenziati sotto `/etc/ouf-catalog-egress` ai percorsi dichiarati. In modalità locale anche `/opt/ouf-catalog-egress/hosts` su `/etc/hosts`. Solo l'host risolve le destinazioni in questa modalità. Bind persistente scrivibile da 10001 da `/var/lib/ouf-catalog-egress` a `/state`.
+- `--restart=no`. Il timer del recinto verifica le protezioni prima dello start anche dopo un arresto brusco. Escludere la porta dai riavvii generali. Su un Gateway in un altro bridge il sito deve fornire un inoltro TCP privato sull'host, riservato al Gateway e senza terminazione TLS, verso la porta 8443 del container corrente. Aggiornare la destinazione dopo ogni ricreazione. Non collegare il Gateway al bridge esclusivo. Verificare recinto, listener e rotta separatamente. Un guasto qui non condiziona l'avvio di Docker, la copia locale o il resto di OUF.
+
+### Generare la rotta
+
+Usare [il binding di esempio](../deploy/live-catalog/gateway.example.json) per un piano dati APISIX 3.18 southbound dedicato, con una replica. Il file è separato da quello del recinto. `{}` omette la funzione, lascia invariate le rotte e non richiede TLS. Una sezione `liveCatalog` presente ma incompleta è un errore.
+
+```sh
+python3 -B -m tools.materialize_semantic_provider_runtime --configuration deploy/live-catalog/gateway.example.json
+```
+
+Per l'avvio usare `materialize_semantic_provider_tls.materialize_tls` con lo stesso binding, il trasporto TLS privato e la coppia del listener già verificata. Proteggere le risorse restituite che contengono la chiave. Applicare insieme runtime e risorse. L'installatore fornisce `peerAddress` privato raggiungibile tramite l'host, `tlsName` identico a quello della porta, trust PEM per IAM e server della porta, coppia client e riferimento OIDC. Montare le cartelle in sola lettura. Disabilitare swap e dump per questi processi, mantenere `/dev/shm` in RAM. Nessun log di accesso, corpo, URI o tracing sul percorso, inclusi eventuali intermediari. Usare misure aggregate e sonde prive di termini.
+
+Una sola rotta copre elenco, ricerca e lettura per tutti gli ID. Il plugin OIDC verifica firma, issuer, audience e scope. La fase access verifica anche servizio, workload Semantic, tenant e validità temporale. Usa il contatore persistente D-107 prima dell'invio. Ricostruisce solo Host, tipo e lunghezza, usa un nuovo collegamento mTLS per richiesta e restituisce corpo, stato, media type, attesa e provenienza. Nessuna delega o identità viaggia verso la porta. L'attestazione firmata di origine dei 429 per Semantic resta un'integrazione separata.
+
+### Limiti e condivisione
+
+Per una prima qualifica con cento chiamanti propongo **300 richieste al Gateway in 60 secondi**. Copre cento coppie ricerca/lettura e lascia spazio per elenco e picchi. Vale complessivamente anche per le risposte condivise. Pubblicare `{"count":300,"timeWindowSeconds":60}` in `rateLimitFile`. Predisporre una sola volta `window` con `0 0` e un a capo nella directory persistente `rateLimitStateDirectory`, scrivibile dal worker. Mantenerla ai riavvii. Il contatore usa finestre fisse, una sola replica e un worker. Misurare latenza del disco e saturazione prima di aumentare il carico.
+
+Per ogni fonte partire da **al massimo 3 invii simultanei e 30 in 60 secondi mobili**, ridotti ai limiti autorizzati dal gestore e alla quota residua dopo altri usi. Senza limiti qualificati lasciare disattivata la fonte. Ripartire le quote condivise fra ID che insistono sullo stesso contratto. Il limite OUF in ingresso non autorizza più traffico esterno. Le riformulazioni di D-101 restano a carico di Semantic.
+
+Dopo mTLS e grammatica, il coordinatore in RAM condivide per generazione, ID, operazione e SHA-256 dei byte della richiesta. Solo il primo invio prenota quota e concorrenza SQLite. Gli altri attendono al massimo il timeout della voce più quattro secondi, senza transazioni aperte. Gli errori raggiungono solo i partecipanti in attesa. I successi restano riutilizzabili 15 secondi, fino a 128 risposte e 16 MiB di corpi complessivi, con espulsione delle più vecchie. Le letture già riuscite possono quindi rimanere visibili durante una pausa per il TTL residuo. Un riavvio azzera la cache e conserva le pause e le ammissioni. La scadenza del proprietario impedisce la pubblicazione tardiva. Il listener usa al massimo 28 figli e un backlog di 128. Cento richieste diverse possono riuscire in più ondate se si liberano posti. Non c'è coda durevole nella porta.
+
+### Certificati D-216
+
+In ouf-deploy usare la distinta `access.certificates`, `tools/cert_autorenew/table.py`, `issue.py` e `ouf-certificati`. Mantenere separati i ruoli e le chiavi emittenti. Per ciascuna foglia dichiarare nome, UID, catena, percorso nella generazione, EKU, unità di ricarica, client di prova e impatto limitato al catalogo dal vivo. Identità stabile `spiffe://<installazione>/ouf/<ruolo>`.
+
+| Ruolo proposto | Uso e pubblicazione | Ricarica e prova |
+|---|---|---|
+| `catalog-port` | server, SAN DNS `tlsName`, UID 10001, `server.pem` e `server.key` nella directory esposta a `/tls` insieme a `gateway-ca.pem` | Riavvio della sola porta sotto controllo del recinto. Verifica da Gateway con SNI, foglia corrente e `GET /catalogs` |
+| `catalog-gateway-client` | client, emittente riservata solo a questo ruolo, `client.pem` e `client.key` leggibili solo dal worker | Rilettura per chiamata. Provare la nuova identità e il rifiuto di un client estraneo |
+| `catalog-gateway` | server del listener dedicato, SAN del Gateway privato | Rigenerare la risorsa SSL e ricaricare il solo piano dati dedicato. Sonda da Semantic |
+
+Verificare con `ouf-certificati spiega <ruolo>`, poi `ouf-certificati rinnova --riga <ruolo> --iniziale` su destinazioni vuote. Dopo la pubblicazione in attesa di prova (75), abilitare `ouf-certificati.timer` e chiamare `ouf-certificati controlla`. I default interni sono 90 giorni con anticipo di 30, regolabili in `certificate-settings.json`. Pubblicare le coppie per generazione, verificare catena, identità, uso e prova fresca, tornare solo a una coppia ancora valida. A scadenza il nuovo handshake fallisce anche per un risultato in cache. Segnalare un solo incidente della funzione opzionale e riaprirla dopo rinnovo verificato.
+
+**Integrazione di sito necessaria.** La tabella attuale considera una catena diversa dalla CA interna come esterna e la sorveglia soltanto. Per emettere automaticamente il client con CA esclusiva occorre aggiungere quell'emittente al gestore unico, con la sua custodia, e predisporre proiezione delle directory, unità e sonde specifiche. Non montare la CA generale come `gateway-ca.pem`. Fino a questa integrazione il rinnovo automatico completo è un prerequisito aperto per l'attivazione.
+
+### Prova isolata Linux
+
+Servono Docker locale rootful, Python 3.11+ con PyYAML, PyJWT e cryptography, `/dev/shm` disponibile, immagine APISIX 3.18, immagine della porta costruita da questo checkout e Python 3.13 già locali. Eseguire dalla radice, sostituendo i tre riferimenti con quelli locali.
+
+```sh
+python3 -B tests/integration/live_catalog.py --gateway apache/apisix:3.18.0-debian --relay ouf-live-catalog:928 --python python:3.13-slim
+```
+
+Il banco usa un bridge interno TEST-NET, CA e issuer effimeri, nessuna porta pubblicata. Avvia il listener e il trasporto dell'immagine, ammettendo solo nel lanciatore di prova due indirizzi di documentazione /32 altrimenti respinti. La terza voce usa un altro nome TLS sul secondo simulatore. Conta gli invii e verifica anche assenza di token, workload errato, pause, quota, arresto brusco e scadenza delle due foglie mTLS. Budget di 48 secondi più pulizia per ID. Non esercita nftables, il timer, la mediazione dell'host, il gestore D-216 o i riavvii macchina richiesti da D-231.
 
 ## Lavoro successivo in Semantic
 
