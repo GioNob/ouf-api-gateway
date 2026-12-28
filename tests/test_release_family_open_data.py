@@ -162,7 +162,11 @@ def handler():
         calls, response, chunks = {}, {status=200, headers={ETag='tag', ['Set-Cookie']='private'}}, {'a','bc'}
         local client = {}
         function client:set_timeouts(connect, send, read) end
-        function client:connect(options) return true end
+        function client:connect(options)
+            assert(not connection)
+            connection = options
+            return not refused
+        end
         function client:request(req) table.insert(calls, req) return response end
         function client:close() closed=true end
         require = function(name) assert(name=='resty.http') return {new=function() return client end} end
@@ -186,6 +190,18 @@ def handler():
     run = lua.execute(route['plugins']['serverless-post-function']['functions'][0])
     env.ngx.var.uri = env.ngx.var.request_uri = '/opendata/a/dati.csv'
     return env, lambda: run(None, env.ctx)
+
+
+def test_verified_https():
+    env, run = handler()
+    upstream = env.ctx.matched_route.value.upstream
+    upstream.scheme = 'https'
+    upstream.nodes[1].host = 'owner.invalid'
+    env.refused = True
+    run()
+    assert env.connection.scheme == 'https' and env.connection.ssl_verify
+    assert env.connection.ssl_server_name == env.connection.host == 'owner.invalid'
+    assert env.ngx.status == 503 and not len(env.calls)
 
 
 def test_lua_stream_headers_and_errors():

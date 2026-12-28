@@ -23,8 +23,7 @@ if search then
     limit = math.min(limit, input.MaxResultBytes)
 end
 -- The owner admits only the certificate of this Gateway. While it is being installed or renewed the work waits.
-local pem, key = os.getenv('OUF_CODELIST_CLIENT_CERT'), os.getenv('OUF_CODELIST_CLIENT_KEY')
-if not pem or not key then return reply(503) end
+__GATEWAY_CLIENT__
 client = require('resty.http').new()
 local upstream = route.upstream
 local node, timeout = upstream.nodes[1], upstream.timeout

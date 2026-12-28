@@ -79,7 +79,8 @@ def test_original_release_fingerprints(tmp_path):
         (tmp_path / 'tools/lua' / path.name).write_bytes(path.read_bytes())
     from tools.csv_lua import lua_source
     exchange = tmp_path / 'tools/lua/codelist_exchange.lua'
-    exchange.write_text(before_tls_identity(lua_source('tls_identity.lua') + '\n' + exchange.read_text()))
+    exchange.write_text(before_tls_identity(lua_source('tls_identity.lua') + '\n' + exchange.read_text().replace(
+        '__GATEWAY_CLIENT__', lua_source('codelist_client.lua').rstrip())))
     compiler = tmp_path / 'tools/release_family_codelist.py'
     compiler.write_text(compiler.read_text().replace("'tls_identity.lua', ", ''))
     subprocess.run([sys.executable, '-c', """
@@ -191,7 +192,7 @@ def preserve_nulls(engine):
 
 def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, certificate=None, token=None,
            delegated=True, owner_raw=None, registry=None, mtls=True, outage=False, refused=None,
-           pem=(b'gateway', b'private'), cases=CASES):
+           pem=(b'gateway', b'private'), cases=CASES, mounted=None):
     q = request or cases[name]['request']
     s = response or cases[name]['response']
     route = select(routes, q)
@@ -232,6 +233,12 @@ def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, cer
     env[b'owner_key'] = gw.OWNER_KEY.encode()
     env[b'native'] = wire(bindings)
     env[b'client_cert'], env[b'client_key'] = pem
+    def open_pem(path, mode):
+        assert mode == b'rb'
+        if mounted and path in mounted:
+            return engine.lua.table_from({b'read': lambda _, n: mounted[path][:n], b'close': lambda _: None})
+
+    env[b'io'][b'open'] = open_pem
     engine.lua.execute(b"""os.getenv=function(k)
         if k=='OUF_CODELIST_NATIVE_BINDINGS' then return native end
         if k=='OUF_CODELIST_CLIENT_CERT' then return client_cert end
@@ -706,6 +713,18 @@ def test_only_another_server_identity_is_a_refusal(routes, reason, status):
     for name in ('VERIFY', 'PAGE_I', 'READY_VERIFY'):
         code, body, _, calls, connections = invoke(routes, name, refused=reason)
         assert code == status and not body and not calls and connections[0][b'ssl_verify'] is True
+
+
+def test_mounted_identity(routes):
+    files = {b'/lab/gateway.pem': b'gateway', b'/lab/gateway.key': b'private'}
+    def call(pem=(None, None)):
+        return invoke(routes, 'PREFLIGHT', pem=pem, mounted=files)
+    connection, = call()[-1]
+    assert (connection[b'ssl_cert'], connection[b'ssl_key']) == (b'gateway', b'private')
+    assert call((None, b'private'))[0] == 503
+    files[b'/lab/gateway.pem'] = b'renewed'
+    assert call()[0] == 409
+    assert call((b'gateway', b'private'))[-1][0][b'ssl_cert'] == b'gateway'
 
 
 def test_missing_or_unreadable_client_certificate_waits(routes):

@@ -99,7 +99,8 @@ return function(conf, ctx)
         -- A silent owner must not hold a slot for the whole download time.
         client:set_timeouts(5000, 30000, 30000)
         local node = route.upstream.nodes[1]
-        local connected = client:connect({scheme=route.upstream.scheme, host=node.host, port=node.port})
+        local connected = client:connect({scheme=route.upstream.scheme, host=node.host, port=node.port,
+            ssl_verify=true, ssl_server_name=node.host})
         if not connected then return 503 end
         local response = client:request({method=method, path='/api/public/v1/open-data' .. suffix, headers=outgoing})
         if not response then client:close() return 503 end

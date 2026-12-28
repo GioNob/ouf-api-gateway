@@ -49,6 +49,8 @@ def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_read
     source = _select(name, source, 'READER_PROOFS', csv_reader_proofs)
     source = _select(name, source, 'CSV_LOCAL_KEY', csv_local_key)
     source = _select(name, _select(name, source, 'CSV', csv), 'M8', batch_v3)
+    if '__GATEWAY_CLIENT__' in source:
+        source = source.replace('__GATEWAY_CLIENT__', lua_source('codelist_client.lua').rstrip())
     if '__READER_COUNTS__' in source:
         source = source.replace('__READER_COUNTS__', (Path(__file__).with_name('lua') / 'reader_proofs.lua')
                                 .read_text(encoding='utf-8').rstrip())

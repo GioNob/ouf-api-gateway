@@ -225,6 +225,7 @@ def ask(engine, script, body=b'', status=200, delay=None, *, broken=None, sent=1
         return lua.table_from({b'status': status, b'body_reader': io.BytesIO(raw).read, b'headers': lua.table_from(h)})
 
     def connect(_, opts):
+        assert opts[b'ssl_server_name'] == opts[b'host']
         assert (opts[b'ssl_cert'], opts[b'ssl_key']) == tuple(IDENTITY.values())
         return (None, broken.encode()) if broken in ('timeout', 'refused') else opts[b'ssl_verify']
 
@@ -304,6 +305,12 @@ def test_failures(routes, op):
     assert ask(sent, script, broken='timeout', sent=0) == (504, UNAVAILABLE, b'5')
     assert ask(sent, script, broken='refused', sent=0) == (502, UNAVAILABLE, b'5')
     assert ask(sent, script, broken='answer') == (504, UNAVAILABLE, b'5')
+    files = {b'/lab/gateway.pem': b'certificate', b'/lab/gateway.key': b'key'}
+    sent.lua.globals()[b'io'][b'open'] = lambda path, mode: sent.lua.table_from({
+        b'read': lambda _, n: files[path][:n], b'close': lambda _: None})
+    assert ask(sent, script, broken='timeout', sent=0, identity={}) == (504, UNAVAILABLE, b'5')
+    files[b'/lab/gateway.key'] = b''
+    assert ask(sent, script, sent=0, identity={}) == (503, UNAVAILABLE, b'5')
     for name in IDENTITY:  # Our own certificate is being installed or renewed.
         assert ask(sent, script, sent=0, identity={k: v for k, v in IDENTITY.items() if k != name}) == (
             503, UNAVAILABLE, b'5')

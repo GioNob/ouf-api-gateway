@@ -47,7 +47,7 @@ local function invalid()
 end
 if not client or not node or #upstream.nodes ~= 1 then return unavailable() end
 client:set_timeouts(timeout.connect * 1000, timeout.send * 1000, timeout.read * 1000)
-if not client:connect({scheme=upstream.scheme, host=node.host, port=node.port, ssl_verify=true}) then
+if not client:connect({scheme=upstream.scheme, host=node.host, port=node.port, ssl_verify=true, ssl_server_name=node.host}) then
     return unavailable()
 end
 local response = client:request({

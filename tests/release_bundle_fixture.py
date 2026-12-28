@@ -29,6 +29,12 @@ def before_tls_identity(source):
     if 'local function tls_identity(' not in source:
         return source
     from tools.csv_lua import lua_source
+    if 'OUF_CODELIST_CLIENT_CERT' in source:
+        client = lua_source('codelist_client.lua').rstrip()
+        assert source.count(client) == 1
+        source = (source.replace(client, client.splitlines()[0])
+                  .replace('local leaf = tls_identity(pem)', 'local leaf = pem and tls_identity(pem)')
+                  .replace('if not leaf then return reply(503)', 'if not leaf or not key then return reply(503)'))
     helper = lua_source('tls_identity.lua') + '\n'
     assert source.count(helper) == 1
     source = source.replace(helper, '')
@@ -64,6 +70,12 @@ def before_ths_queries(route_id, body):
     for phase in ('serverless-pre-function', 'serverless-post-function'):
         hooks = body.get('plugins', {}).get(phase, {}).get('functions', [])
         for i, hook in enumerate(hooks):
+            if route_id == 'mcp-generic-recovery' or 'INVALID_OWNER_EVIDENCE' in hook:
+                option = 'ssl_verify=true, ssl_server_name=node.host}'
+                if option in hook:
+                    assert hook.count(option) == 1
+                    body = copy.deepcopy(body)
+                    body['plugins'][phase]['functions'][i] = hook.replace(option, 'ssl_verify=true}')
             if 'local function tls_identity(' in hook:
                 body = copy.deepcopy(body)
                 body['plugins'][phase]['functions'][i] = before_tls_identity(hook)

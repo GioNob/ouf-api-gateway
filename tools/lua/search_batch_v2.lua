@@ -94,9 +94,10 @@ local function unavailable()
 end
 local upstream = ctx.matched_route.value.upstream
 local node, timeout = upstream.nodes[1], upstream.timeout
-if not client or #upstream.nodes ~= 1 or upstream.scheme ~= 'http' then return unavailable() end
+if not client or #upstream.nodes ~= 1 or (upstream.scheme ~= 'http' and upstream.scheme ~= 'https') then return unavailable() end
 client:set_timeouts(timeout.connect * 1000, timeout.send * 1000, timeout.read * 1000)
-if not client:connect({scheme='http', host=node.host, port=node.port}) then return unavailable() end
+if not client:connect({scheme=upstream.scheme, host=node.host, port=node.port,
+    ssl_verify=true, ssl_server_name=node.host}) then return unavailable() end
 local response = client:request({method='POST', path=receipt.path, body=body, headers={
     ['Content-Type']='application/json', ['X-Correlation-ID']=e.CorrelationID,
     ['Idempotency-Key']=e.IdempotencyKey, ['X-Tool-Attempt-ID']=e.AttemptID,

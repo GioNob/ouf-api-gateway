@@ -70,7 +70,7 @@ def schema(route):
     return route['plugins']['request-validation']['body_schema']
 
 
-def invoke(route, args, raw, expected, limit=262144, status=200):
+def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=True):
     body = dict(dispatch_body(schema(route), args), MaxResultBytes=limit)
     Draft202012Validator(schema(route)).validate(body)
     calls = []
@@ -98,17 +98,35 @@ def invoke(route, args, raw, expected, limit=262144, status=200):
             return table(status=status, headers=lua.table(), body_reader=lambda n: next(chunks))
 
         engine.modules[b'apisix.core'][b'schema'] = table(check=check)
-        client = table(connect=lambda *_: True, set_timeouts=lambda *_: None,
+        connections = []
+
+        def connect(_, opts):
+            assert not connections
+            connections.append(opts)
+            assert opts[b'scheme'] == route['upstream']['scheme'].encode()
+            if opts[b'scheme'] == b'https':
+                assert opts[b'ssl_verify'] is True
+                assert opts[b'ssl_server_name'] == opts[b'host'] == route['upstream']['nodes'][0]['host'].encode()
+            return connected
+
+        client = table(connect=connect, set_timeouts=lambda *_: None,
                            close=lambda *_: None, request=request)
         engine.modules[b'resty.http'] = table(new=lambda: client)
 
     with pytest.raises(Denied, match=str(expected)) as error:
         send(route, body, setup=setup)
-    assert len(calls) == (expected != 400)
+    assert len(calls) == (expected != 400 and connected)
     if expected == 200:
         assert error.value.response_body == raw
     if expected == 502:
         assert json.loads(error.value.response_body)['code'] == protocol.INVALID_BATCH
+
+
+def test_verified_https(route):
+    secure = deepcopy(route)
+    secure['upstream']['scheme'] = 'https'
+    invoke(secure, REQUEST, json.dumps(RESPONSE).encode(), 200)
+    invoke(secure, REQUEST, b'', 503, connected=False)
 
 
 PREFIX = 'intents.0.summary.'

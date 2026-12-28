@@ -613,10 +613,10 @@ if policy.native then
     if type(node) ~= 'table' or not text(node.host) or not node.host:match('^[a-z0-9][a-z0-9%.%-]*$')
         or type(node.port) ~= 'number' or node.port < 1 or node.port > 65535 then return reply(403) end
 end
-local pem, key = os.getenv('OUF_CODELIST_CLIENT_CERT'), os.getenv('OUF_CODELIST_CLIENT_KEY')
-local leaf = pem and tls_identity(pem)
+__GATEWAY_CLIENT__
+local leaf = tls_identity(pem)
 -- Our own certificate is being installed or renewed. Never a verdict on the request.
-if not leaf or not key then return reply(503) end
+if not leaf then return reply(503) end
 if kind == 'preflight' and a.gatewayCertificateSha256 ~= 'sha256:'..leaf then return reply(409) end
 client = require('resty.http').new()
 if not client then return reply(503) end
