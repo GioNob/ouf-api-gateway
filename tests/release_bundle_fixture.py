@@ -10,8 +10,252 @@ import yaml
 from tests.public_mcp_fixture import public_mcp_profile
 
 
+from tools.oidc_availability import oidc_options
+def before_oidc_availability(body):
+    """Reconstruct frozen predecessors only after checking the exact OIDC delta."""
+    if 'openid-connect' not in body.get('plugins', {}):
+        return body
+    restored = copy.deepcopy(body)
+    oidc = restored['plugins']['openid-connect']
+    assert oidc.pop('jwk_expires_in') == 900
+    hook = oidc['_meta'].pop('pre_function')
+    assert hook == oidc_options()['_meta']['pre_function']
+    assert oidc.pop('_meta') == {}
+    return restored
+
+
+def before_tls_identity(source):
+    """Only for the byte comparisons against releases with DER pins."""
+    if 'local function tls_identity(' not in source:
+        return source
+    from tools.csv_lua import lua_source
+    if 'OUF_CODELIST_CLIENT_CERT' in source:
+        client = lua_source('codelist_client.lua').rstrip()
+        assert source.count(client) == 1
+        source = (source.replace(client, client.splitlines()[0])
+                  .replace('local leaf = tls_identity(pem)', 'local leaf = pem and tls_identity(pem)')
+                  .replace('if not leaf then return reply(503)', 'if not leaf or not key then return reply(503)'))
+    helper = lua_source('tls_identity.lua') + '\n'
+    assert source.count(helper) == 1
+    source = source.replace(helper, '')
+    if 'pins[identity]' in source:
+        return (source.replace('if ngx.var.ouf_source_api_tls_verified', "local ssl = require('ngx.ssl')\nif ngx.var.ouf_source_api_tls_verified")
+                .replace('local identity = tls_identity(', 'local der = ssl.cert_pem_to_der(')
+                .replace('if not identity then', 'if not der then').replace('pins[identity]', 'pins[digest(der)]')
+                .replace('tls_identity(pem)', 'ssl.cert_pem_to_der(pem)').replace('..leaf then', '..digest(leaf) then'))
+    return source.replace("""local identity = tls_identity(ngx.var.ssl_client_raw_cert)
+if not identity or certs[identity]""", """local der = require('ngx.ssl').cert_pem_to_der(ngx.var.ssl_client_raw_cert)
+local digest = der and require('resty.openssl.digest').new('sha256')
+local hash = digest and digest:final(der)
+if not hash or certs[require('resty.string').to_hex(hash)]""")
+
+
+def before_outbound_tls(route_id, hook):
+    """Undo only the verified connection changes from tasks 815 and 847."""
+    if route_id == 'mcp-generic-recovery':
+        start = hook.index('local options = {scheme=upstream.scheme')
+        end = hook.index('    return unavailable()\nend\nlocal response', start)
+        assert sha256(hook[start:end].encode()) == '8be434212f6aa37a9b164d50a60e5a5e95459da73840d10c77b5b7eac4da46f7'
+        previous = 'if not client:connect({scheme=upstream.scheme, host=node.host, port=node.port, ssl_verify=true}) then\n'
+    else:
+        assert route_id in ('row-model-pin', 'row-model-source')
+        start = hook.index('do\n    local reply = unavailable')
+        end = hook.index('local headers = ngx.req', start)
+        assert sha256(hook[start:end].encode()) == '09bb3e5cb3d513000191db937a61704f165c0a42166f8d947c33f754c93bc370'
+        previous = ("if not client:connect({scheme='https', host=node.host, port=node.port, ssl_verify=true}) then\n"
+                    "    return unavailable()\nend\n")
+    return hook[:start] + previous + hook[end:]
+
+
+def before_ths_queries(route_id, body):
+    """Undo fingerprinted additions for byte comparisons with frozen releases."""
+    if route_id.startswith('trusted-human-authorization-') and 'serverless-post-function' in body['plugins']:
+        from tools.materialize_trusted_human_authorization_runtime import authorization_guard
+        body = copy.deepcopy(body)
+        assert body['plugins'].pop('serverless-post-function') == {'phase': 'access', 'functions': [authorization_guard()]}
+    if route_id.startswith('mcp-permissions-'):
+        body = copy.deepcopy(body)
+        plugins = body['plugins']
+        if route_id == 'mcp-permissions-propose':
+            fields = plugins['request-validation']['body_schema']['properties']
+            fields['Arguments'] = fields['Arguments']['$defs']['singleChange']
+        if 'serverless-post-function' in plugins:  # Added during materialization.
+            hooks = plugins['serverless-post-function']['functions']
+            hooks[0] = hooks[0].replace("local body = require('apisix.core').request.get_body(65536)",
+                                        "ngx.req.read_body()\nlocal body = ngx.req.get_body_data()")
+    body = before_oidc_availability(body)
+    for phase in ('serverless-pre-function', 'serverless-post-function'):
+        hooks = body.get('plugins', {}).get(phase, {}).get('functions', [])
+        for i, hook in enumerate(hooks):
+            if 'local reply = unavailable' in hook and 'INVALID_OWNER_EVIDENCE' in hook:
+                body = copy.deepcopy(body)
+                body['plugins'][phase]['functions'][i] = before_outbound_tls(route_id, hook)
+            if 'local function tls_identity(' in hook:
+                body = copy.deepcopy(body)
+                body['plugins'][phase]['functions'][i] = before_tls_identity(hook)
+    if route_id not in {
+        'authorization-ths-api', 'trusted-human-ingestion-run-recovery', 'trusted-human-managed-file-picker',
+        'trusted-human-onboarding-review', 'trusted-human-semantic-review', 'trusted-human-resolution-review',
+        'trusted-human-published-data', 'trusted-human-published-data-post',
+    }:
+        return body
+    restored = copy.deepcopy(body)
+    hooks = restored['plugins']['serverless-pre-function']['functions']
+    if route_id == 'authorization-ths-api':
+        assert sha256(hooks.pop().encode()) == 'fa4df3d08a47cb62f648edbbcd55e656405d35b50a9af8116cba7284fa666507'
+    else:
+        index, = (i for i, hook in enumerate(hooks) if sha256(hook.encode()) ==
+                  '17138a754a3ad2003f1ef9e7cd11d278c1180d05be23d2a576a575e24b295219')
+        hooks[index] = hooks[index].split('\n', 1)[0] + 'end'
+        if route_id == 'trusted-human-published-data':
+            assert sha256(hooks.pop(-2).encode()) == '59989fc69cff81ab00435652339cd3e0e663d541089e221f90bfbb3ec8c6b314'
+    return restored
+
+
+def before_csv_policy(source):
+    """Remove only the two task 769 additions from the frozen compiler input."""
+    for start, end, expected in (
+        (b'def install_csv_policy', b'def owner_request_schema',
+         '2499619220cc7ce9d71d18c8d8c49d44838e3c0345ba30f7ebee78517fd95c36'),
+        (b"    if capability == 'authorization.permissions.propose':", b'    if capability not in (DISCOVERY_SCOPE',
+         '3060e5645f255c5985e0ffe3676515d1cbdc06f18f98cd7b62716b27cebfc10f'),
+    ):
+        left = source.index(start)
+        right = source.index(end, left)
+        assert sha256(source[left:right]) == expected
+        source = source[:left] + source[right:]
+    return source
+
+
+def before_response_alignment(hook, *, codelist):
+    """Reverse only the task 777 error handling for frozen bundles."""
+    if codelist:
+        start = hook.index('    -- A broken member')
+        summary = hook[start:hook.index('    -- A valid pin', start)]
+        assert sha256(summary.encode()) == 'b5b47a4b9e6b8270b602f7e4fb4f57770dead5a3df07fc0043b408338686d117'
+        changes = (
+            ("""    if not body and (status >= 500 or status == 408 or status == 425 or status == 429) then
+        ngx.header['Retry-After'] = '5'
+    end
+""", ''),
+            ('local invalid_summary, summary_ordinal = false, nil', 'local invalid_summary = false'),
+            ("""        for i,s in ipairs(b.codelistSummaries) do
+            if not counts(s) or seen[s.field] then summary_ordinal = i - 1; return false end""",
+             """        for _,s in ipairs(b.codelistSummaries) do
+            if not counts(s) or seen[s.field] then return false end"""),
+            ('-- Only classify an incompatible document after the entire body has arrived.',
+             '-- A malformed 200 from a v2 service is a wait at the caller, not a drift verdict.'),
+            ("length ~= '0' and not positive(length)", 'not positive(length)'),
+            (summary, ''),
+            ("""    local failure = matched and not invalid_summary and invalid_status or malformed_status
+    if failure == 502 then
+        ctx.ouf_response_invalid = true
+        return reply(502,canonical({code='CODELIST_RESPONSE_INVALID',summaryOrdinal=summary_ordinal}))
+    end
+    return reply(failure)""", '    return reply(matched and not invalid_summary and invalid_status or malformed_status)'),
+        )
+    else:
+        changes = (
+            ("local function unavailable()\n    ngx.header['Retry-After'] = '5'", "local function unavailable()"),
+            ("""    if status == 408 or status == 425 or status == 429 or status >= 500 then
+        local after = h['Retry-After']
+        ngx.header['Retry-After'] = type(after) == 'string' and after:match('^[1-9]%d*$') or '5'
+    end""", "    ngx.header['Retry-After'] = h['Retry-After']"),
+            ("""local length = h['Content-Length']
+if status ~= 200 or length == '0' then return reply(502, '{"code":"INVALID_OWNER_EVIDENCE"}') end
+if not response.body_reader then return unavailable() end""",
+             """if status ~= 200 or not response.body_reader then return reply(502, '{"code":"INVALID_OWNER_EVIDENCE"}') end
+local length = h['Content-Length']"""),
+            ("if size ~= tonumber(length) then return unavailable() end",
+             "if size ~= tonumber(length) then return size_error() end"),
+        )
+    for current, previous in changes:
+        assert hook.count(current) == 1
+        hook = hook.replace(current, previous)
+    return hook
+
+
+def historical_ths_bundle(files):
+    """Check current integrity before reconstructing the earlier bundle and its manifest."""
+    if isinstance(files, Path):
+        files = {p.name: p.read_bytes() for p in files.iterdir()}
+    bundle, manifest = (json.loads(files[name]) for name in ('bundle.json', 'manifest.json'))
+
+    def serialize():
+        manifest['resourcesSha256'] = bundle['resourcesSha256'] = sha256(canonical_json(bundle['resources']))
+        payload = canonical_json(bundle)
+        manifest['bundleSha256'] = sha256(payload)
+        metadata = canonical_json(manifest)
+        sums = f'{sha256(payload)}  bundle.json\n{sha256(metadata)}  manifest.json\n'.encode()
+        return {'bundle.json': payload, 'manifest.json': metadata, 'SHA256SUMS': sums}
+
+    assert serialize() == files
+    bundle['resources'] = [r for r in bundle['resources'] if r['id'] != 'authorization-ths-logout']
+    for row in bundle['resources']:
+        row['body'] = before_ths_queries(row['id'], row['body'])
+        labels = row['body'].get('labels', {})
+        hooks = row['body'].get('plugins', {}).get('serverless-post-function', {}).get('functions', [])
+        if row['id'].startswith('codelist-') and 'ouf-contract-v1-sha256' in labels:
+            hooks[-1] = before_response_alignment(hooks[-1], codelist=True)
+        elif labels.get('ouf-action') in ('pin', 'source') and hooks and 'INVALID_OWNER_EVIDENCE' in hooks[-1]:
+            hooks[-1] = before_response_alignment(hooks[-1], codelist=False)
+    return serialize()
+
+
+def pre_request_alignment(route_id, body):
+    """Remove only task 145 additions when verifying the historical bundle hashes."""
+    body = before_ths_queries(route_id, body)
+    if route_id == 'row-model-get':
+        restored = copy.deepcopy(body)
+        functions = restored['plugins'].get('serverless-post-function', {}).get('functions')
+        if not functions:  # The compiled configuration precedes the generated signer.
+            return body
+        purpose = "purpose='semantic-row-model-read-owner'"
+        assert functions[-1].count(purpose) == 1
+        functions[-1] = functions[-1].replace(purpose, "purpose='semantic-read-owner'")
+        return restored
+    discovery = route_id in ('mcp-semantic-discovery-request', 'mcp-semantic-discovery-status',
+                             'mcp-semantic-discovery-candidates')
+    if not discovery and route_id not in ('mcp-ingestion-status', 'execute-urban-object-search',
+                                             'r4a-mcp-object-search'):
+        return body
+    restored = copy.deepcopy(body)
+    plugins = restored['plugins']
+    args = plugins['request-validation']['body_schema']['properties']['Arguments']
+    functions = plugins.get('serverless-post-function', {}).get('functions', [])
+    if discovery:
+        if route_id == 'mcp-semantic-discovery-request':
+            for name in ('description', 'rowClass', 'sampleValues'):
+                del args['properties'][name]
+        if functions:
+            functions[0] = functions[0].replace('["description"]=true,', '').replace(
+                ',["rowClass"]=true,["sampleValues"]=true', '')
+    else:
+        if 'oneOf' in args:  # CSV search retains the second branch.
+            args = args['oneOf'][0]
+        del args['anyOf']
+        if route_id == 'mcp-ingestion-status':
+            del args['properties']['publicationId']
+        else:
+            del args['properties']['publicationRef'], args['properties']['practiceRef']
+            if not functions:
+                return restored
+            start = functions[-1].index('for k,_ in pairs(a) do\n')
+            end = functions[-1].index('    then return fail(400) end\nend\n', start)
+            end += len('    then return fail(400) end\nend\n')
+            old = "for k,_ in pairs(a) do if k ~= 'type' and k ~= 'pageSize' and k ~= 'cursor' then return fail(400) end end\n"
+            functions[-1] = functions[-1][:start] + old + functions[-1][end:]
+    return restored
+
+
+def before_request_alignment(resources):
+    return [dict(row, body=pre_request_alignment(row['id'], row['body']))
+            for row in resources if row['id'] != 'authorization-ths-logout']
+
+
 def pre_geopackage_route(route_id, body):
     """Undo the F3 additions for comparisons against frozen predecessor digests."""
+    body = pre_request_alignment(route_id, body)
     if route_id not in ('mcp-managed-file-preview', 'mcp-managed-file-review-prepare'):
         return body
 
@@ -43,7 +287,8 @@ def pre_geopackage_route(route_id, body):
 
 
 def pre_geopackage_resources(resources):
-    return [dict(row, body=pre_geopackage_route(row['id'], row['body'])) for row in resources]
+    return [dict(row, body=pre_geopackage_route(row['id'], row['body']))
+            for row in resources if row['id'] != 'authorization-ths-logout']
 
 
 # Closed inventory of release 3d69cb4, independent of future families.
@@ -206,7 +451,7 @@ READ_KEYS = {'gateway.ingestionReadOwnerKeyEnv': 'OWNER_KEY', 'gateway.udpReadOw
 THS_PAGES_IDS = (
     'trusted-human-onboarding-review', 'trusted-human-semantic-review', 'trusted-human-managed-file-picker',
     'trusted-human-onboarding-approvals-get', 'trusted-human-onboarding-approvals-post',
-    'authorization-ths-login', 'authorization-ths-page', 'authorization-ths-api',
+    'authorization-ths-login', 'authorization-ths-page', 'authorization-ths-api', 'authorization-ths-logout',
     'trusted-human-authorization-get', 'trusted-human-authorization-post',
     'trusted-human-authorization-put', 'trusted-human-authorization-delete',
 )
@@ -342,6 +587,31 @@ def development_upload_media_types():
     return yaml.safe_load(path.read_bytes())['values']['gateway.managedUploadMediaTypes']
 
 
+CODELIST_IDS = {'codelist-' + suffix for suffix in (
+    'open', 'project', 'catalog', 'pin-csv', 'source-chat', 'verify', 'propose', 'summary',
+    'check-i', 'check-u', 'preflight', 'artifact-i-receipt', 'manifest-i', 'first-lot',
+    'recheck', 'read', 'snapshot', 'mandate', 'ready-first-lot', 'ready-verify',
+    'probe-recheck', 'probe-read', 'probe-mandate', 'probe-snapshot')}
+
+
+def row_model_profile(*, v2, exchange, lot_bulk=True):
+    profile = {'gateway.rateLimits.rowModel.count': 12, 'gateway.rateLimits.rowModel.timeWindowSeconds': 60}
+    if not v2:
+        return {**profile, 'gateway.rowModel.catalogMethod': 'GET'}
+    profile['iam.thsClientId'] = 'cometa-ths_2.demo'
+    profile['gateway.rowModel.semanticOriginUrl'] = 'https://trusted.invalid:9443'
+    profile['gateway.rowModel.exchangeHost'] = 'exchange.invalid'
+    roles = ['onboarding', 'semantic', 'mcp', 'ingestion', 'udp']
+    if exchange:
+        profile['iam.workloadClients.authorization'] = 'test-authorization'
+        if lot_bulk:
+            profile.update({'gateway.rateLimits.lotBulk.count': 12, 'gateway.rateLimits.lotBulk.timeWindowSeconds': 60})
+        roles.append('authorization')
+    for role in roles:
+        profile['gateway.rowModel.clientCertSha256.' + role] = sha256(role.encode())
+    return profile
+
+
 def source_api_profile(port):
     return {
         'gateway.sourceApi.internalHost': '127.0.0.1', 'gateway.sourceApi.fetchScope': 'ouf.source.api.fetch',
@@ -349,6 +619,15 @@ def source_api_profile(port):
         'gateway.rateLimits.sourceApiFetch.count': 12, 'gateway.rateLimits.sourceApiFetch.timeWindowSeconds': 60,
         'services.bindings.ouf-source-api-adapter': '127.0.0.1', 'services.ports.ouf-source-api-adapter': port,
     }
+
+
+OPEN_DATA_PROFILE = {
+    'gateway.rateLimits.openData.count': 60,
+    'gateway.rateLimits.openData.timeWindowSeconds': 60,
+    'gateway.rateLimits.openData.downloadsPerAddress': '2',
+    'gateway.rateLimits.openData.downloadsTotal': '4',
+    'gateway.rateLimits.openData.maxDurationSeconds': '60',
+}
 
 
 def ci_profile(installation, port):

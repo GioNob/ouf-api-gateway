@@ -11,6 +11,7 @@ import pytest
 from jsonschema import Draft7Validator
 
 from tests.preview_adoption_fixture import PREVIEW, assert_preview_adoption, public_preview_pair
+from tests.release_bundle_fixture import before_oidc_availability
 from tests.release_bundle_fixture import BASELINE_51M_IDS, READ_OPERATIONS_IDS, ci_profile, load_release_routes
 from tests.release_bundle_fixture import pre_geopackage_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
@@ -52,7 +53,7 @@ def test_train_predecessor_and_dedicated_dispatch():
     """GW-60m-b-01/02. Pin the 97 existing train resources and verify the dedicated wire policy."""
     from tools.gateway_release_bundle import ordered_resources, placeholder_names, release_resources
     rows = ordered_resources(release_resources())
-    predecessor = [r for r in rows if r['id'] not in DEDICATED_IDS]
+    predecessor = [r for r in rows if r['id'] not in DEDICATED_IDS and r['id'] != 'authorization-ths-logout']
     assert len(predecessor) == 97
     # Baseline 5fcb9b7 plus the extraction/upload, review batch and discovery changes through f0ed442.
     restored = pre_geopackage_resources(predecessor)
@@ -318,7 +319,7 @@ def review_change(change):
     host, port = address.rsplit(':', 1)
     expected['upstream']['nodes'] = [{'host': host, 'port': int(port), 'weight': old['upstream']['nodes'][address]}]
     # A failure reports paths only, never installation data.
-    assert list(changed_paths(expected, new)) == [], key
+    assert list(changed_paths(expected, before_oidc_availability(new))) == [], key
 
 
 @pytest.mark.skipif(not EXPORT.exists(), reason='private sanitized APISIX handoff required')
@@ -329,7 +330,7 @@ def test_export_plan_recursive_review_and_exact_restore(artifact, monkeypatch):
     desired = resolved(artifact, profile)
     # The 60d before-images cover only the twelve adopted IDs. New selectors have no before-image.
     monkeypatch.setattr('tools.plan_read_operations_mcp.ROUTES', {k: v for k, v in ROUTES.items() if k not in DEDICATED_IDS})
-    desired = [r for r in desired if r['id'] not in DEDICATED_IDS]
+    desired = [r for r in desired if r['id'] not in DEDICATED_IDS and r['id'] != 'authorization-ths-logout']
     rows = [normalize_export(r, profile) for r in raw]
     changes = adoption_plan(desired, inventory(rows))
     assert Counter(c.action for c in changes) == {'update': 12}
@@ -378,7 +379,11 @@ def check_read_owner_http(reads, post, token, dispatch_body):
         ('execute-urban-acquisition-read', 'lineage.object.read lineage.property.read urban.object.read',
          {'sourceId': 'source-a', 'runId': UUID, 'afterHandoffId': 'next'}, 'x-ouf-udp-acquisition-receipt',
          'ouf-udp-acquisition-owner-v1.', '34'),
+        ('mcp-codelist-doubts-count', 'codelist.doubt.count', {'view': 'NOTICE'}, 'x-ouf-udp-codelist-doubts-receipt',
+         'ouf-udp-codelist-doubts-owner-v1.', '34'),
     ]:
+        if key not in by_id and key == 'mcp-codelist-doubts-count':
+            continue  # Absent while its switch is off.
         route = by_id[key]
         code, raw = post('/mcp', {}, token(scope='mcp.connect ' + scopes))
         assert code == 200
@@ -399,6 +404,11 @@ def check_read_owner_http(reads, post, token, dispatch_body):
         assert receipt['bodyHash'] == hashlib.sha256(response['wire'].encode()).hexdigest()
         assert receipt['path'] == route['plugins']['proxy-rewrite']['uri']
         assert receipt['capability'] == body['CapabilityID']
+        if key == 'mcp-codelist-doubts-count':
+            assert receipt['purpose'] == 'udp-codelist-doubts-owner' and receipt['scope'].split() == ['mcp.connect', scopes]
+            code, raw = post('/mcp', {}, token(scope='mcp.connect'))
+            assert code == 200
+            assert post(route['uri'], body, token('SERVICE'), json.loads(raw)['proof'])[0] == 403
         if key in ('mcp-related-search', 'mcp-operations-explain'):
             # GW-60m-b-03. The owner contract is independent of the generated proxy rewrite.
             assert receipt['method'] == 'POST' and receipt['v'] == 1

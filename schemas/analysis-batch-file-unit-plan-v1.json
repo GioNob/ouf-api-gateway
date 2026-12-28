@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BATCH_V1 start plan for a profiled file unit",
+  "$comment": "The Gateway also checks equality of the profile IDs and of the bare and prefixed schema digests.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mode", "commandKey", "assetId", "profileId", "schemaHash", "unitProfileRef"],
+  "properties": {
+    "mode": {"const": "BATCH_V1"},
+    "commandKey": {
+      "type": "string",
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "assetId": {"$ref": "#/$defs/uuid"},
+    "profileId": {"$ref": "#/$defs/uuid"},
+    "schemaHash": {"type": "string", "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "unitProfileRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profileId", "profileVersion", "unitRef", "schemaHash"],
+      "properties": {
+        "profileId": {"$ref": "#/$defs/uuid"},
+        "profileVersion": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "unitRef": {"type": "string", "pattern": "^(table:0|sheet:(0|[1-9][0-9]{0,3}))$(?!\\n)"},
+        "schemaHash": {"type": "string", "maxLength": 71, "pattern": "^sha256:[0-9a-f]{64}$"}
+      }
+    },
+    "descriptions": {
+      "type": "object",
+      "maxProperties": 1024,
+      "propertyNames": {"pattern": "^(0|[1-9][0-9]{0,2}|10[01][0-9]|102[0-3])$(?!\\n)"},
+      "additionalProperties": {"$ref": "#/$defs/planText"}
+    },
+    "rowClass": {"$ref": "#/$defs/planText"}
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "planText": {"type": "string", "maxLength": 500}
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": "ouf.lot-bulk.v1",
+  "files": {
+    "README.md": "sha256:052740ec0030cf0f5e36209d1d0676aff8c42b07d149dbd649001d5df37656b6",
+    "routes.json": "sha256:1851e241ec8ff93e8e63aaa2bc12eca3b4c50560ba52259b4837e1338461cb63",
+    "ouf.lot-manifest.v1.schema.json": "sha256:531da646200e19a818890643f8dcf16fef41b69c26d9dd77448cc905698af9d0",
+    "ouf.lot-handoff-group.v1.schema.json": "sha256:3f0560df5a5c4ab776a8e570a50cced68e8c353adcbfac22544262c68d466b4f",
+    "responses.schema.json": "sha256:780f996b3723432d432ecf6ea5d0218ba1dc0565d9ba767c755a83548463f039",
+    "vectors/csv.json": "sha256:50e945476aaa31949f415e0b23aaa6cda1739a2b1a62d30ef45e6e9d46de6940",
+    "vectors/api.json": "sha256:696a0b118efc86ac3e9f33352a9768cc7a51371da149916c1d85ed83e96c49a6",
+    "vectors/reject.json": "sha256:c05b14e43aeaa349742446e4002668f1be2ed8d484da1c6ae2a991b968571098",
+    "vectors/responses.json": "sha256:6418b39ec7bb04c5abd9375afe3d85b189cab7e410e08f90cc2b9d68e595f4bb",
+    "vectors/ordering.json": "sha256:4d409c64234d69dceb5df73df2854bedee413b09b2d65a025ac848f9e9421e2d",
+    "verify.mjs": "sha256:422a2c2becf8da9817c165a336d294da0705cd7328ce95b805ecd45272d229eb"
+  }
+}

@@ -1,4 +1,9 @@
 """Materializza i preflight R4a HUMAN e il preflight M2M per il bundle governato."""
+if __package__:
+    from tools.oidc_availability import oidc_options
+else:
+    from oidc_availability import oidc_options
+
 import json
 import re
 
@@ -87,6 +92,7 @@ def materialize(runtime, oidc_secret_ref, upstream_host, *, specs=SPECS, service
             "limit-count": {"count": 60, "time_window": 60, "rejected_code": 429},
             "proxy-rewrite": {"uri": path},
             "openid-connect": {
+                **oidc_options(),
                 "client_id": audience, "client_secret": oidc_secret_ref,
                 "discovery": issuer + "/.well-known/openid-configuration",
                 "bearer_only": True, "unauth_action": "deny", "use_jwks": True,

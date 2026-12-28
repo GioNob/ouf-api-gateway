@@ -1,0 +1,515 @@
+{
+ "mode": "API",
+ "originals": [
+  {
+   "route": "ORIGINAL",
+   "path": "/api/internal/v1/lake/originals/40000000-0000-4000-8000-000000000001/parts/1",
+   "headers": {
+    "Content-Type": "application/octet-stream",
+    "Content-Length": "275",
+    "X-OUF-Source-Id": "fixture-api",
+    "X-OUF-Run-Id": "40000000-0000-4000-8000-000000000001",
+    "X-OUF-Content-Hash": "sha256:40d0f5ba745c2c3d3a693b52fb585a2411d3016cff41bc68d5fa739bf70a8141",
+    "Idempotency-Key": "original:40000000-0000-4000-8000-000000000001:1",
+    "X-OUF-Media-Type": "application/json"
+   },
+   "content": "{\"items\":[{\"id\":\"A-1\",\"op\":\"UPSERT\",\"changedAt\":\"2026-01-02T00:00:00Z\",\"revision\":3,\"properties\":{\"titolo\":\"Città\",\"misura\":1e2,\"luogo\":{\"nome\":\"Nord\"}}},{\"id\":\"A-2\",\"op\":\"UPSERT\",\"changedAt\":\"2026-01-02T00:00:00Z\",\"revision\":1,\"properties\":{\"titolo\":\"Due\",\"misura\":1.50}}]}",
+   "response": {
+    "objectRef": "lake://40000000-0000-4000-8000-000000000011",
+    "part": 1,
+    "contentHash": "sha256:40d0f5ba745c2c3d3a693b52fb585a2411d3016cff41bc68d5fa739bf70a8141",
+    "bytes": 275,
+    "durable": true,
+    "duplicate": false
+   }
+  },
+  {
+   "route": "ORIGINAL",
+   "path": "/api/internal/v1/lake/originals/40000000-0000-4000-8000-000000000001/parts/2",
+   "headers": {
+    "Content-Type": "application/octet-stream",
+    "Content-Length": "91",
+    "X-OUF-Source-Id": "fixture-api",
+    "X-OUF-Run-Id": "40000000-0000-4000-8000-000000000001",
+    "X-OUF-Content-Hash": "sha256:b83357a0e45582ae378521e4bd7cb0107e85c53eb122a8e227ce8943f522c814",
+    "Idempotency-Key": "original:40000000-0000-4000-8000-000000000001:2",
+    "X-OUF-Media-Type": "application/json"
+   },
+   "content": "{\"items\":[{ \"id\":\"A-3\", \"op\":\"DELETE\", \"changedAt\":\"2026-01-02T00:01:00Z\", \"revision\":4 }]}",
+   "response": {
+    "objectRef": "lake://40000000-0000-4000-8000-000000000012",
+    "part": 2,
+    "contentHash": "sha256:b83357a0e45582ae378521e4bd7cb0107e85c53eb122a8e227ce8943f522c814",
+    "bytes": 91,
+    "durable": true,
+    "duplicate": false
+   }
+  }
+ ],
+ "outcome": {
+  "contract": "ouf.lot-outcome.v1",
+  "lot": {
+   "scope": {
+    "tenant": "ente-1",
+    "sourceId": "fixture-api",
+    "typeCode": "ROOT",
+    "bundleRef": "fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280",
+    "bundleVersion": "1"
+   },
+   "bundleHash": "sha256:1f1d67350705741f3326e4d97244603fa857f3c49853259c2c1798f12916bbc3",
+   "revision": 1,
+   "partitionKey": "part-0",
+   "lotId": "40000000-0000-4000-8000-000000000002",
+   "ingestionRunId": "40000000-0000-4000-8000-000000000001",
+   "sequenceNo": 1,
+   "baseVisibleHash": null
+  },
+  "status": "COMPLETE",
+  "handoffCount": 4,
+  "handoffsHash": "sha256:5f1567940615a78b5cdb103a29c58b70c1523da440dd4beaca6c50f3e1e21394",
+  "rows": 3,
+  "represented": 3,
+  "duplicateRows": 0,
+  "excluded": [],
+  "blocks": [],
+  "anomalies": [],
+  "reviews": [],
+  "results": [],
+  "measures": [],
+  "outcomeHash": "sha256:b85fe766b24a14b3816e1d89fbb7b8e58d08104e42e62960fe82ebb0b14d108a"
+ },
+ "manifests": [
+  {
+   "route": "MANIFEST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Content-Length": "1337",
+    "X-OUF-Source-Id": "fixture-api",
+    "X-OUF-Run-Id": "40000000-0000-4000-8000-000000000001",
+    "X-OUF-Content-Hash": "sha256:73779e9398e950a2c83cf0db94a5f17e1c4d031600ffb173c23b244386b4611f",
+    "Idempotency-Key": "manifest:sha256:73779e9398e950a2c83cf0db94a5f17e1c4d031600ffb173c23b244386b4611f"
+   },
+   "body": {
+    "contract": "ouf.lot-manifest.v1",
+    "lot": {
+     "scope": {
+      "tenant": "ente-1",
+      "sourceId": "fixture-api",
+      "typeCode": "ROOT",
+      "bundleRef": "fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280",
+      "bundleVersion": "1"
+     },
+     "bundleHash": "sha256:1f1d67350705741f3326e4d97244603fa857f3c49853259c2c1798f12916bbc3",
+     "revision": 1,
+     "partitionKey": "part-0",
+     "lotId": "40000000-0000-4000-8000-000000000002",
+     "ingestionRunId": "40000000-0000-4000-8000-000000000001",
+     "sequenceNo": 1,
+     "baseVisibleHash": null
+    },
+    "final": false,
+    "common": {
+     "ingestionRunId": "40000000-0000-4000-8000-000000000001",
+     "publicationRef": "fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280",
+     "contractRefs": {
+      "adapterProfileRef": "adapter:fixture",
+      "authorityPolicyRef": "policy:fixture",
+      "bundleRef": "fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280",
+      "semanticPublicationSetRef": "10000000-0000-4000-8000-000000000001",
+      "sourceSchemaRef": "schema:fixture"
+     },
+     "dataAccessLabels": [
+      {
+       "labelId": "OPEN"
+      }
+     ]
+    },
+    "originals": [
+     {
+      "part": 1,
+      "ref": "lake://40000000-0000-4000-8000-000000000011",
+      "contentHash": "sha256:40d0f5ba745c2c3d3a693b52fb585a2411d3016cff41bc68d5fa739bf70a8141",
+      "bytes": 275
+     }
+    ],
+    "groups": [
+     {
+      "itemsHash": "sha256:acfb21e88f6166196b9db643ced6134afac9b040cc94434917ba868606e01b5b",
+      "elements": 3,
+      "firstRow": 0,
+      "lastRow": 1,
+      "mode": "SHARED"
+     }
+    ]
+   }
+  },
+  {
+   "route": "MANIFEST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Content-Length": "1731",
+    "X-OUF-Source-Id": "fixture-api",
+    "X-OUF-Run-Id": "40000000-0000-4000-8000-000000000001",
+    "X-OUF-Content-Hash": "sha256:97624e02e6f6d22d82010c526ad794a90bb4885b069c9211f306ade743cfff56",
+    "Idempotency-Key": "manifest:sha256:97624e02e6f6d22d82010c526ad794a90bb4885b069c9211f306ade743cfff56"
+   },
+   "body": {
+    "contract": "ouf.lot-manifest.v1",
+    "lot": {
+     "scope": {
+      "tenant": "ente-1",
+      "sourceId": "fixture-api",
+      "typeCode": "ROOT",
+      "bundleRef": "fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280",
+      "bundleVersion": "1"
+     },
+     "bundleHash": "sha256:1f1d67350705741f3326e4d97244603fa857f3c49853259c2c1798f12916bbc3",
+     "revision": 1,
+     "partitionKey": "part-0",
+     "lotId": "40000000-0000-4000-8000-000000000002",
+     "ingestionRunId": "40000000-0000-4000-8000-000000000001",
+     "sequenceNo": 1,
+     "baseVisibleHash": null
+    },
+    "outcomeHash": "sha256:b85fe766b24a14b3816e1d89fbb7b8e58d08104e42e62960fe82ebb0b14d108a",
+    "final": true,
+    "common": {
+     "ingestionRunId": "40000000-0000-4000-8000-000000000001",
+     "publicationRef": "fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280",
+     "contractRefs": {
+      "adapterProfileRef": "adapter:fixture",
+      "authorityPolicyRef": "policy:fixture",
+      "bundleRef": "fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280",
+      "semanticPublicationSetRef": "10000000-0000-4000-8000-000000000001",
+      "sourceSchemaRef": "schema:fixture"
+     },
+     "dataAccessLabels": [
+      {
+       "labelId": "OPEN"
+      }
+     ]
+    },
+    "originals": [
+     {
+      "part": 1,
+      "ref": "lake://40000000-0000-4000-8000-000000000011",
+      "contentHash": "sha256:40d0f5ba745c2c3d3a693b52fb585a2411d3016cff41bc68d5fa739bf70a8141",
+      "bytes": 275
+     },
+     {
+      "part": 2,
+      "ref": "lake://40000000-0000-4000-8000-000000000012",
+      "contentHash": "sha256:b83357a0e45582ae378521e4bd7cb0107e85c53eb122a8e227ce8943f522c814",
+      "bytes": 91
+     }
+    ],
+    "groups": [
+     {
+      "itemsHash": "sha256:acfb21e88f6166196b9db643ced6134afac9b040cc94434917ba868606e01b5b",
+      "elements": 3,
+      "firstRow": 0,
+      "lastRow": 1,
+      "mode": "SHARED"
+     },
+     {
+      "itemsHash": "sha256:e5afbe199532cbd75d43bd1ddc30abcd3e0b38e9d77851f806dc0c74287af592",
+      "elements": 1,
+      "firstRow": 2,
+      "lastRow": 2,
+      "mode": "EXCLUSIVE"
+     }
+    ]
+   }
+  }
+ ],
+ "groups": [
+  {
+   "route": "GROUP",
+   "headers": {
+    "Content-Type": "application/json",
+    "Content-Length": "5143",
+    "X-OUF-Source-Id": "fixture-api",
+    "X-OUF-Run-Id": "40000000-0000-4000-8000-000000000001",
+    "X-OUF-Content-Hash": "sha256:9bbfe7550eb6fe55926017724602094850796dc1f92bbbd0e26b6cad3b013216",
+    "Idempotency-Key": "group:sha256:acfb21e88f6166196b9db643ced6134afac9b040cc94434917ba868606e01b5b"
+   },
+   "body": {
+    "contract": "ouf.lot-handoff-group.v1",
+    "lotId": "40000000-0000-4000-8000-000000000002",
+    "itemsHash": "sha256:acfb21e88f6166196b9db643ced6134afac9b040cc94434917ba868606e01b5b",
+    "rows": [
+     {
+      "ordinal": 0,
+      "group": "all",
+      "part": 1,
+      "bytes": [
+       10,
+       154
+      ],
+      "recordHash": "sha256:4ffd8eb630f9b2e5b9a0f9529cf04c744447c255cae4f4860b580d29c38bb7a0",
+      "record": "{\"id\":\"A-1\",\"op\":\"UPSERT\",\"changedAt\":\"2026-01-02T00:00:00Z\",\"revision\":3,\"properties\":{\"titolo\":\"Città\",\"misura\":1e2,\"luogo\":{\"nome\":\"Nord\"}}}"
+     },
+     {
+      "ordinal": 1,
+      "group": "all",
+      "part": 1,
+      "bytes": [
+       155,
+       273
+      ],
+      "recordHash": "sha256:dded9d39dcde3cd5d56c74673ab512f7dc930267e365dcbdd097c950fd00f0d7",
+      "record": "{\"id\":\"A-2\",\"op\":\"UPSERT\",\"changedAt\":\"2026-01-02T00:00:00Z\",\"revision\":1,\"properties\":{\"titolo\":\"Due\",\"misura\":1.50}}"
+     }
+    ],
+    "elements": [
+     {
+      "row": 0,
+      "idempotencyKey": "api:621734f4375be7e00f31d850e23d4c85ce6f975b692db448a09abbf7d7c0668b",
+      "item": {
+       "handoffId": "api:621734f4375be7e00f31d850e23d4c85ce6f975b692db448a09abbf7d7c0668b",
+       "lineageId": "f36f0749-df2b-3822-9433-aeb04930de80",
+       "typeCode": "ROOT",
+       "sourceObjectId": "A-1",
+       "payloadHash": "sha256:82a715e2ff67ed818d695cd1df1727f6cb95e1d3063247d76f7fdc4369e8bf2c"
+      },
+      "payload": {
+       "handoffId": "api:621734f4375be7e00f31d850e23d4c85ce6f975b692db448a09abbf7d7c0668b",
+       "lineageId": "f36f0749-df2b-3822-9433-aeb04930de80",
+       "ingestionId": "43fddd71-d7b6-342c-bfd1-a380a12f5b50",
+       "acquiredAt": "2026-01-02T00:10:00Z",
+       "operation": "UPSERT",
+       "lotOccurrence": {
+        "ordinal": 0,
+        "group": "all",
+        "indices": [],
+        "node": "record",
+        "step": 0
+       },
+       "sourceIdentity": {
+        "sourceId": "fixture-api",
+        "typeCode": "ROOT",
+        "sourceObjectId": "A-1",
+        "sourceRevision": "3",
+        "observedAt": "2026-01-02T00:00:00Z"
+       },
+       "apiObservation": {
+        "schema": "ouf.api-observation.v1",
+        "kind": "PRESENCE",
+        "epoch": "epoch-1",
+        "renderedSchemaVersion": "1",
+        "itemSha256": "f51fe8c191aa355882c6ad503d459dfbc4a29343f7528ce802d1fd58159ce11a",
+        "generation": 7,
+        "snapshotAt": "2026-01-02T00:05:00Z"
+       },
+       "changeRepresentation": {
+        "mode": "FULL_SNAPSHOT",
+        "eventSequence": 7,
+        "canonicalContentHash": "sha256:9a969617bc5d863663159b39b8d581e1dc070120b9614b93a635afbec4b5e160"
+       },
+       "contentHash": "sha256:9a969617bc5d863663159b39b8d581e1dc070120b9614b93a635afbec4b5e160",
+       "canonicalPayload": {
+        "urn:fixture:titolo": "Città"
+       }
+      }
+     },
+     {
+      "row": 0,
+      "idempotencyKey": "api:58a8243ddfe0e4964b152825deac73bb97d74d7926f0be258088815308111922",
+      "item": {
+       "handoffId": "api:58a8243ddfe0e4964b152825deac73bb97d74d7926f0be258088815308111922",
+       "lineageId": "9d94d113-4c5e-3575-9102-ab038ad7cfb0",
+       "typeCode": "PLACE",
+       "sourceObjectId": "sha256:a73c234caad40f5abe6ad424390b1a9a923983142ebf350c1b460e4e4d218caa",
+       "payloadHash": "sha256:b368bc914b9547a69ba9db62be3be1724c01673f5c35ecb032b806982ed5d47b"
+      },
+      "payload": {
+       "handoffId": "api:58a8243ddfe0e4964b152825deac73bb97d74d7926f0be258088815308111922",
+       "lineageId": "9d94d113-4c5e-3575-9102-ab038ad7cfb0",
+       "ingestionId": "207438d4-d3f3-385e-93c2-731c4317230b",
+       "acquiredAt": "2026-01-02T00:10:00Z",
+       "operation": "UPSERT",
+       "lotOccurrence": {
+        "ordinal": 0,
+        "group": "all",
+        "indices": [],
+        "node": "place",
+        "step": 1
+       },
+       "sourceIdentity": {
+        "sourceId": "fixture-api",
+        "typeCode": "PLACE",
+        "sourceObjectId": "sha256:a73c234caad40f5abe6ad424390b1a9a923983142ebf350c1b460e4e4d218caa",
+        "sourceRevision": "3",
+        "observedAt": "2026-01-02T00:00:00Z"
+       },
+       "apiObservation": {
+        "schema": "ouf.api-observation.v1",
+        "kind": "PRESENCE",
+        "epoch": "epoch-1",
+        "renderedSchemaVersion": "1",
+        "itemSha256": "f51fe8c191aa355882c6ad503d459dfbc4a29343f7528ce802d1fd58159ce11a",
+        "generation": 7,
+        "snapshotAt": "2026-01-02T00:05:00Z"
+       },
+       "changeRepresentation": {
+        "mode": "FULL_SNAPSHOT",
+        "eventSequence": 7,
+        "canonicalContentHash": "sha256:15abcb5e0fc647dfa8a7197de1f633b3c183f6720e7aef97217d49de7f8b6730"
+       },
+       "contentHash": "sha256:15abcb5e0fc647dfa8a7197de1f633b3c183f6720e7aef97217d49de7f8b6730",
+       "canonicalPayload": {
+        "urn:fixture:nome": "Nord"
+       }
+      }
+     },
+     {
+      "row": 1,
+      "idempotencyKey": "api:f1d86f15273b13263b0fc99d408a104198956ad89b9ebefa43e1adb479207739",
+      "item": {
+       "handoffId": "api:f1d86f15273b13263b0fc99d408a104198956ad89b9ebefa43e1adb479207739",
+       "lineageId": "650507b0-ef00-38f2-84ff-1f5ff6050f8a",
+       "typeCode": "ROOT",
+       "sourceObjectId": "A-2",
+       "payloadHash": "sha256:5a3618b4a4f27606b2411096ba9efb215b3d7f3403a1c51d9179e79aa9a040be"
+      },
+      "payload": {
+       "handoffId": "api:f1d86f15273b13263b0fc99d408a104198956ad89b9ebefa43e1adb479207739",
+       "lineageId": "650507b0-ef00-38f2-84ff-1f5ff6050f8a",
+       "ingestionId": "d4ea1ecb-b656-3423-aead-a0f8053c2456",
+       "acquiredAt": "2026-01-02T00:10:00Z",
+       "operation": "UPSERT",
+       "lotOccurrence": {
+        "ordinal": 1,
+        "group": "all",
+        "indices": [],
+        "node": "record",
+        "step": 0
+       },
+       "sourceIdentity": {
+        "sourceId": "fixture-api",
+        "typeCode": "ROOT",
+        "sourceObjectId": "A-2",
+        "sourceRevision": "1",
+        "observedAt": "2026-01-02T00:00:00Z"
+       },
+       "apiObservation": {
+        "schema": "ouf.api-observation.v1",
+        "kind": "PRESENCE",
+        "epoch": "epoch-1",
+        "renderedSchemaVersion": "1",
+        "itemSha256": "07fcdce4e6dc0722c43018cf639ee99af4f8efccdbe1d0da04438ea436efe909",
+        "generation": 7,
+        "snapshotAt": "2026-01-02T00:05:00Z"
+       },
+       "changeRepresentation": {
+        "mode": "FULL_SNAPSHOT",
+        "eventSequence": 7,
+        "canonicalContentHash": "sha256:2bba9f5a950ef002291675d600b78c04d3ca2bbda3e3362b055c49abd5295366"
+       },
+       "contentHash": "sha256:2bba9f5a950ef002291675d600b78c04d3ca2bbda3e3362b055c49abd5295366",
+       "canonicalPayload": {
+        "urn:fixture:titolo": "Due"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "route": "GROUP",
+   "headers": {
+    "Content-Type": "application/json",
+    "Content-Length": "1798",
+    "X-OUF-Source-Id": "fixture-api",
+    "X-OUF-Run-Id": "40000000-0000-4000-8000-000000000001",
+    "X-OUF-Content-Hash": "sha256:8417f74c66cb91e669ac320711788cedaec3e47d859cb3b7f8b6eb75e72ac5b8",
+    "Idempotency-Key": "group:sha256:e5afbe199532cbd75d43bd1ddc30abcd3e0b38e9d77851f806dc0c74287af592"
+   },
+   "body": {
+    "contract": "ouf.lot-handoff-group.v1",
+    "lotId": "40000000-0000-4000-8000-000000000002",
+    "itemsHash": "sha256:e5afbe199532cbd75d43bd1ddc30abcd3e0b38e9d77851f806dc0c74287af592",
+    "rows": [
+     {
+      "ordinal": 2,
+      "group": "all",
+      "part": 2,
+      "bytes": [
+       10,
+       89
+      ],
+      "recordHash": "sha256:cfc89db7a736e0aeb8286338c01a0cbaaade33db2042363c00189a8547346ad3",
+      "record": "{ \"id\":\"A-3\", \"op\":\"DELETE\", \"changedAt\":\"2026-01-02T00:01:00Z\", \"revision\":4 }"
+     }
+    ],
+    "elements": [
+     {
+      "row": 2,
+      "idempotencyKey": "api:34123d8d40a71722a9ab5f9717d0e3930b92c9c169e796cdd2dd749e36b45ac1",
+      "item": {
+       "handoffId": "api:34123d8d40a71722a9ab5f9717d0e3930b92c9c169e796cdd2dd749e36b45ac1",
+       "lineageId": "c9f0016d-6d2f-3ec0-b2d7-b27aa9157c74",
+       "typeCode": "ROOT",
+       "sourceObjectId": "A-3",
+       "payloadHash": "sha256:d40527e27ed1a3017a9645ad7b7b6a66e7d91cdd1b74116060686661571750b9"
+      },
+      "payload": {
+       "handoffId": "api:34123d8d40a71722a9ab5f9717d0e3930b92c9c169e796cdd2dd749e36b45ac1",
+       "lineageId": "c9f0016d-6d2f-3ec0-b2d7-b27aa9157c74",
+       "ingestionId": "49bb3bb2-a27f-3b74-a6f2-66979830fd0b",
+       "acquiredAt": "2026-01-02T00:11:00Z",
+       "operation": "TOMBSTONE",
+       "lotOccurrence": {
+        "ordinal": 2,
+        "group": "all",
+        "indices": [],
+        "node": "record",
+        "step": 0
+       },
+       "sourceIdentity": {
+        "sourceId": "fixture-api",
+        "typeCode": "ROOT",
+        "sourceObjectId": "A-3",
+        "sourceRevision": "4",
+        "observedAt": "2026-01-02T00:01:00Z"
+       },
+       "apiObservation": {
+        "schema": "ouf.api-observation.v1",
+        "kind": "SNAPSHOT_DELETE",
+        "epoch": "epoch-1",
+        "renderedSchemaVersion": "1",
+        "itemSha256": "3180c6c8f015709f430d5162121b2af5a9457d5a49f1f62f632a81cb3a845590",
+        "generation": 7,
+        "snapshotAt": "2026-01-02T00:05:00Z"
+       },
+       "changeRepresentation": {
+        "mode": "FULL_SNAPSHOT",
+        "eventSequence": 7,
+        "canonicalContentHash": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+       },
+       "contentHash": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "singles": [
+  {
+   "idempotencyKey": "api:621734f4375be7e00f31d850e23d4c85ce6f975b692db448a09abbf7d7c0668b",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"api:621734f4375be7e00f31d850e23d4c85ce6f975b692db448a09abbf7d7c0668b\",\"lineageId\":\"f36f0749-df2b-3822-9433-aeb04930de80\",\"payloadHash\":\"sha256:82a715e2ff67ed818d695cd1df1727f6cb95e1d3063247d76f7fdc4369e8bf2c\",\"sourceObjectId\":\"A-1\",\"typeCode\":\"ROOT\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:1f1d67350705741f3326e4d97244603fa857f3c49853259c2c1798f12916bbc3\",\"ingestionRunId\":\"40000000-0000-4000-8000-000000000001\",\"lotId\":\"40000000-0000-4000-8000-000000000002\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280\",\"bundleVersion\":\"1\",\"sourceId\":\"fixture-api\",\"tenant\":\"ente-1\",\"typeCode\":\"ROOT\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:10:00Z\",\"apiObservation\":{\"epoch\":\"epoch-1\",\"generation\":7,\"itemSha256\":\"f51fe8c191aa355882c6ad503d459dfbc4a29343f7528ce802d1fd58159ce11a\",\"kind\":\"PRESENCE\",\"renderedSchemaVersion\":\"1\",\"schema\":\"ouf.api-observation.v1\",\"snapshotAt\":\"2026-01-02T00:05:00Z\"},\"canonicalPayload\":{\"urn:fixture:titolo\":\"Città\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:9a969617bc5d863663159b39b8d581e1dc070120b9614b93a635afbec4b5e160\",\"eventSequence\":7,\"mode\":\"FULL_SNAPSHOT\"},\"contentHash\":\"sha256:9a969617bc5d863663159b39b8d581e1dc070120b9614b93a635afbec4b5e160\",\"contractRefs\":{\"adapterProfileRef\":\"adapter:fixture\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280\",\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"schema:fixture\"},\"dataAccessLabels\":[{\"labelId\":\"OPEN\"}],\"handoffId\":\"api:621734f4375be7e00f31d850e23d4c85ce6f975b692db448a09abbf7d7c0668b\",\"ingestionId\":\"43fddd71-d7b6-342c-bfd1-a380a12f5b50\",\"ingestionRunId\":\"40000000-0000-4000-8000-000000000001\",\"lineageId\":\"f36f0749-df2b-3822-9433-aeb04930de80\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"record\",\"ordinal\":0,\"step\":0},\"operation\":\"UPSERT\",\"publicationRef\":\"fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280\",\"rawObjectRef\":\"lake://40000000-0000-4000-8000-000000000011\",\"sourceIdentity\":{\"observedAt\":\"2026-01-02T00:00:00Z\",\"sourceId\":\"fixture-api\",\"sourceObjectId\":\"A-1\",\"sourceRevision\":\"3\",\"typeCode\":\"ROOT\"}}}"
+  },
+  {
+   "idempotencyKey": "api:58a8243ddfe0e4964b152825deac73bb97d74d7926f0be258088815308111922",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"api:58a8243ddfe0e4964b152825deac73bb97d74d7926f0be258088815308111922\",\"lineageId\":\"9d94d113-4c5e-3575-9102-ab038ad7cfb0\",\"payloadHash\":\"sha256:b368bc914b9547a69ba9db62be3be1724c01673f5c35ecb032b806982ed5d47b\",\"sourceObjectId\":\"sha256:a73c234caad40f5abe6ad424390b1a9a923983142ebf350c1b460e4e4d218caa\",\"typeCode\":\"PLACE\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:1f1d67350705741f3326e4d97244603fa857f3c49853259c2c1798f12916bbc3\",\"ingestionRunId\":\"40000000-0000-4000-8000-000000000001\",\"lotId\":\"40000000-0000-4000-8000-000000000002\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280\",\"bundleVersion\":\"1\",\"sourceId\":\"fixture-api\",\"tenant\":\"ente-1\",\"typeCode\":\"ROOT\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:10:00Z\",\"apiObservation\":{\"epoch\":\"epoch-1\",\"generation\":7,\"itemSha256\":\"f51fe8c191aa355882c6ad503d459dfbc4a29343f7528ce802d1fd58159ce11a\",\"kind\":\"PRESENCE\",\"renderedSchemaVersion\":\"1\",\"schema\":\"ouf.api-observation.v1\",\"snapshotAt\":\"2026-01-02T00:05:00Z\"},\"canonicalPayload\":{\"urn:fixture:nome\":\"Nord\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:15abcb5e0fc647dfa8a7197de1f633b3c183f6720e7aef97217d49de7f8b6730\",\"eventSequence\":7,\"mode\":\"FULL_SNAPSHOT\"},\"contentHash\":\"sha256:15abcb5e0fc647dfa8a7197de1f633b3c183f6720e7aef97217d49de7f8b6730\",\"contractRefs\":{\"adapterProfileRef\":\"adapter:fixture\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280\",\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"schema:fixture\"},\"dataAccessLabels\":[{\"labelId\":\"OPEN\"}],\"handoffId\":\"api:58a8243ddfe0e4964b152825deac73bb97d74d7926f0be258088815308111922\",\"ingestionId\":\"207438d4-d3f3-385e-93c2-731c4317230b\",\"ingestionRunId\":\"40000000-0000-4000-8000-000000000001\",\"lineageId\":\"9d94d113-4c5e-3575-9102-ab038ad7cfb0\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"place\",\"ordinal\":0,\"step\":1},\"operation\":\"UPSERT\",\"publicationRef\":\"fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280\",\"rawObjectRef\":\"lake://40000000-0000-4000-8000-000000000011\",\"sourceIdentity\":{\"observedAt\":\"2026-01-02T00:00:00Z\",\"sourceId\":\"fixture-api\",\"sourceObjectId\":\"sha256:a73c234caad40f5abe6ad424390b1a9a923983142ebf350c1b460e4e4d218caa\",\"sourceRevision\":\"3\",\"typeCode\":\"PLACE\"}}}"
+  },
+  {
+   "idempotencyKey": "api:f1d86f15273b13263b0fc99d408a104198956ad89b9ebefa43e1adb479207739",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"api:f1d86f15273b13263b0fc99d408a104198956ad89b9ebefa43e1adb479207739\",\"lineageId\":\"650507b0-ef00-38f2-84ff-1f5ff6050f8a\",\"payloadHash\":\"sha256:5a3618b4a4f27606b2411096ba9efb215b3d7f3403a1c51d9179e79aa9a040be\",\"sourceObjectId\":\"A-2\",\"typeCode\":\"ROOT\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:1f1d67350705741f3326e4d97244603fa857f3c49853259c2c1798f12916bbc3\",\"ingestionRunId\":\"40000000-0000-4000-8000-000000000001\",\"lotId\":\"40000000-0000-4000-8000-000000000002\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280\",\"bundleVersion\":\"1\",\"sourceId\":\"fixture-api\",\"tenant\":\"ente-1\",\"typeCode\":\"ROOT\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:10:00Z\",\"apiObservation\":{\"epoch\":\"epoch-1\",\"generation\":7,\"itemSha256\":\"07fcdce4e6dc0722c43018cf639ee99af4f8efccdbe1d0da04438ea436efe909\",\"kind\":\"PRESENCE\",\"renderedSchemaVersion\":\"1\",\"schema\":\"ouf.api-observation.v1\",\"snapshotAt\":\"2026-01-02T00:05:00Z\"},\"canonicalPayload\":{\"urn:fixture:titolo\":\"Due\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:2bba9f5a950ef002291675d600b78c04d3ca2bbda3e3362b055c49abd5295366\",\"eventSequence\":7,\"mode\":\"FULL_SNAPSHOT\"},\"contentHash\":\"sha256:2bba9f5a950ef002291675d600b78c04d3ca2bbda3e3362b055c49abd5295366\",\"contractRefs\":{\"adapterProfileRef\":\"adapter:fixture\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280\",\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"schema:fixture\"},\"dataAccessLabels\":[{\"labelId\":\"OPEN\"}],\"handoffId\":\"api:f1d86f15273b13263b0fc99d408a104198956ad89b9ebefa43e1adb479207739\",\"ingestionId\":\"d4ea1ecb-b656-3423-aead-a0f8053c2456\",\"ingestionRunId\":\"40000000-0000-4000-8000-000000000001\",\"lineageId\":\"650507b0-ef00-38f2-84ff-1f5ff6050f8a\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"record\",\"ordinal\":1,\"step\":0},\"operation\":\"UPSERT\",\"publicationRef\":\"fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280\",\"rawObjectRef\":\"lake://40000000-0000-4000-8000-000000000011\",\"sourceIdentity\":{\"observedAt\":\"2026-01-02T00:00:00Z\",\"sourceId\":\"fixture-api\",\"sourceObjectId\":\"A-2\",\"sourceRevision\":\"1\",\"typeCode\":\"ROOT\"}}}"
+  },
+  {
+   "idempotencyKey": "api:34123d8d40a71722a9ab5f9717d0e3930b92c9c169e796cdd2dd749e36b45ac1",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"api:34123d8d40a71722a9ab5f9717d0e3930b92c9c169e796cdd2dd749e36b45ac1\",\"lineageId\":\"c9f0016d-6d2f-3ec0-b2d7-b27aa9157c74\",\"payloadHash\":\"sha256:d40527e27ed1a3017a9645ad7b7b6a66e7d91cdd1b74116060686661571750b9\",\"sourceObjectId\":\"A-3\",\"typeCode\":\"ROOT\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:1f1d67350705741f3326e4d97244603fa857f3c49853259c2c1798f12916bbc3\",\"ingestionRunId\":\"40000000-0000-4000-8000-000000000001\",\"lotId\":\"40000000-0000-4000-8000-000000000002\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280\",\"bundleVersion\":\"1\",\"sourceId\":\"fixture-api\",\"tenant\":\"ente-1\",\"typeCode\":\"ROOT\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:11:00Z\",\"apiObservation\":{\"epoch\":\"epoch-1\",\"generation\":7,\"itemSha256\":\"3180c6c8f015709f430d5162121b2af5a9457d5a49f1f62f632a81cb3a845590\",\"kind\":\"SNAPSHOT_DELETE\",\"renderedSchemaVersion\":\"1\",\"schema\":\"ouf.api-observation.v1\",\"snapshotAt\":\"2026-01-02T00:05:00Z\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\",\"eventSequence\":7,\"mode\":\"FULL_SNAPSHOT\"},\"contentHash\":\"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\",\"contractRefs\":{\"adapterProfileRef\":\"adapter:fixture\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280\",\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"schema:fixture\"},\"dataAccessLabels\":[{\"labelId\":\"OPEN\"}],\"handoffId\":\"api:34123d8d40a71722a9ab5f9717d0e3930b92c9c169e796cdd2dd749e36b45ac1\",\"ingestionId\":\"49bb3bb2-a27f-3b74-a6f2-66979830fd0b\",\"ingestionRunId\":\"40000000-0000-4000-8000-000000000001\",\"lineageId\":\"c9f0016d-6d2f-3ec0-b2d7-b27aa9157c74\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"record\",\"ordinal\":2,\"step\":0},\"operation\":\"TOMBSTONE\",\"publicationRef\":\"fixture:1:sha256:4c522949265daa3973b2389b594a235b5c6e47c70d2af6e23bd14f8173f56280\",\"rawObjectRef\":\"lake://40000000-0000-4000-8000-000000000012\",\"sourceIdentity\":{\"observedAt\":\"2026-01-02T00:01:00Z\",\"sourceId\":\"fixture-api\",\"sourceObjectId\":\"A-3\",\"sourceRevision\":\"4\",\"typeCode\":\"ROOT\"}}}"
+  }
+ ]
+}

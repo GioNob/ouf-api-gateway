@@ -274,8 +274,14 @@ def wave2_dispatch_cases(routes=()):
             intent = {'intentId': 'i0', 'intent': 'quantità', 'context': {},
                       'preferredLanguages': ['it', 'en'], 'requestedArtifactType': 'DATATYPE'}
             batch = {'contract': 'ouf.semantic.published-batch.v1', 'limitPerIntent': 3, 'intents': [intent]}
-            cases[route['uri']] = ('/api/internal/v1/semantic/consultation/search-batch', [batch],
-                                   [dict(batch, limitPerIntent=9), dict(batch, intents=[dict(intent, context=None)])])
+            pin = '11111111-1111-4111-8111-111111111111'
+            accepted = [batch]
+            rejected = [dict(batch, limitPerIntent=9), dict(batch, intents=[dict(intent, context=None)]),
+                        dict(batch, publicationSetId=pin + '0'), dict(batch, publicationSetId=None),
+                        dict(batch, intents=[dict(intent, publicationSetId=pin)])]
+            (accepted if any(r['id'] == 'row-model-reconcile' for r in routes) else rejected).append(
+                dict(batch, publicationSetId=pin))
+            cases[route['uri']] = ('/api/internal/v1/semantic/consultation/search-batch', accepted, rejected)
     return cases
 
 

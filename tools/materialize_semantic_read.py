@@ -2,16 +2,17 @@
 import copy
 import json
 from pathlib import Path
-from tools.apisix_request_schema import dispatch_validation
+from tools.apisix_request_schema import apisix_dialect, dispatch_validation
 from tools.delegation_functions import capture_original_body, function
 from tools.mcp_dispatch_contract import (
     EXECUTE_PATH, SEARCH_SCOPE, SEARCH_BINDINGS, capability_contracts, dispatch_input_schema, envelope_refs,
+    search_batch_contract,
 )
 from tools.r2b_limits import rate_limit_profile
 
 ROOT=Path(__file__).resolve().parents[1]
 
-def materialize_governed(existing, runtime, delegation_key_env, semantic_key_env):
+def materialize_governed(existing, runtime, delegation_key_env, semantic_key_env, *, csv=False, column_meaning=False):
     installation = runtime['x-ouf-installation']
     template, = (r for r in existing['routes'] if r.get('uri') == EXECUTE_PATH)
     if not {'openid-connect', 'limit-count', 'request-validation', 'serverless-pre-function'} <= template['plugins'].keys():
@@ -48,6 +49,16 @@ def materialize_governed(existing, runtime, delegation_key_env, semantic_key_env
         limit = policy['maxRequestBytes']
         plugins['client-control'] = {'max_body_size': limit}
         if mode == 'search-batch':
+            if column_meaning:
+                from tools.release_family_row_model import reader_schema_hashes
+                schema = search_batch_contract(csv=csv, column_meaning=True)['inputSchema']
+                plugins['request-validation']['body_schema']['properties']['Arguments'] = apisix_dialect(
+                    schema, csv_local_key=True)
+                route['labels']['ouf-schema-semantic-search-batch-v2'] = reader_schema_hashes(
+                    column_meaning=True)['contracts/semantic-search-batch-v2.json']
+            elif csv:
+                fields = plugins['request-validation']['body_schema']['properties']['Arguments']['properties']
+                fields['publicationSetId'] = search_batch_contract(csv=True)['inputSchema']['properties']['publicationSetId']
             plugins['request-validation']['rejected_msg'] = 'SEM_BATCH_ARGUMENTS_INVALID'
             plugins['response-rewrite'] = {
                 'vars': [['status', '==', 413]], 'headers': {'set': {'Content-Type': 'application/json'}},
@@ -55,7 +66,7 @@ def materialize_governed(existing, runtime, delegation_key_env, semantic_key_env
             }
         plugins['serverless-pre-function']['functions'].append(capture_original_body(limit))
         post = function('execute_semantic_read', installation, delegation_key_env, semantic_key_env,
-                        use_route_labels=True, read_mode=mode)
+                        use_route_labels=True, read_mode=mode, column_meaning=column_meaning)
         plugins['serverless-post-function'] = {'phase': 'access', 'functions': [post]}
         timeout = policy['timeoutSeconds']
         route['upstream'] = {'type': 'roundrobin', 'scheme': 'http', 'retries': 0,

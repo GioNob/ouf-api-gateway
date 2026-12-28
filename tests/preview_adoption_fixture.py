@@ -3,6 +3,7 @@ import copy
 import json
 from pathlib import Path
 
+from tests.release_bundle_fixture import before_oidc_availability
 from tools.apisix_request_schema import inline_dispatch_schema
 from tools.mcp_dispatch_contract import MANIFEST, envelope_refs
 from tools.plan_semantic_search import changed_paths
@@ -40,5 +41,5 @@ def assert_preview_adoption(before, after):
     default_limit = geometry['properties']['limit'].pop('default')
     assert default_limit == 1
     args['oneOf'].extend([inventory, page, cursor, geometry])
-    route_diff = list(changed_paths(expected, after))
+    route_diff = list(changed_paths(expected, before_oidc_availability(after)))
     assert not route_diff, f'preview route differs at {route_diff}'

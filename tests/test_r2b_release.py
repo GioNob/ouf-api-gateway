@@ -8,7 +8,7 @@ import yaml
 
 from tests.dispatch_schema_parity import predecessor_arguments
 from tests.release_bundle_fixture import BASELINE_3D69CB4_IDS, DISCOVERY_REVIEW_IDS, REMOVED_BY_60U, SEARCH_IDS, canonical_json, sha256
-from tests.release_bundle_fixture import pre_geopackage_resources
+from tests.release_bundle_fixture import before_oidc_availability, before_request_alignment, pre_geopackage_resources
 from tools.gateway_release_bundle import ROOT, canonical, digest, generate, ordered_resources, placeholder_names
 from tools.r2b_limits import limit_count
 from tools.materialize_apisix_internal_m2m_routes import MaterializationError, materialize
@@ -93,7 +93,7 @@ def test_v3_preserves_baseline_resources_and_placeholders(bundle):
     assert {row['id'] for row in baseline} == BASELINE_3D69CB4_IDS
     restored = pre_geopackage_resources(baseline)
     assert sha256(canonical_json(restored)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
-    assert sha256(canonical_json(baseline)) == 'a4836242f4ccb5c74037215abf59f0b36a6fec2f208fdbb257ada8d83d00cce2'
+    assert sha256(canonical_json(before_request_alignment(baseline))) == 'a4836242f4ccb5c74037215abf59f0b36a6fec2f208fdbb257ada8d83d00cce2'
     assert bundle['resourcesSha256'] == sha256(canonical_json(bundle['resources']))
     names = set(placeholder_names(baseline))
     placeholders = [p for p in bundle['placeholders'] if p['name'] in names]
@@ -200,7 +200,7 @@ def test_release_resources_match_6ae4886_with_original_ids(pre_review_batch_bund
 
 @pytest.mark.parametrize('route_id', ASSUMED_SHAPES)
 def test_expected_update_paths(resources, route_id):
-    shape = copy.deepcopy(resources[route_id])
+    shape = before_oidc_availability(resources[route_id])
     for path in EXPECTED_UPDATE_PATHS:
         *parents, leaf = path.split('.')
         node = shape
@@ -212,7 +212,8 @@ def test_expected_update_paths(resources, route_id):
         else:
             assert set(value) == {'$installation'}
     assert digest(canonical(shape)) == ASSUMED_SHAPES[route_id], (route_id, EXPECTED_UPDATE_PATHS)
-    print(json.dumps({'id': route_id, 'action': 'update', 'paths': EXPECTED_UPDATE_PATHS}))
+    oidc_paths = ('plugins.openid-connect.jwk_expires_in', 'plugins.openid-connect._meta.pre_function')
+    print(json.dumps({'id': route_id, 'action': 'update', 'paths': EXPECTED_UPDATE_PATHS + oidc_paths}))
 
 
 def test_batch_is_one_create_with_same_oidc_and_workload_boundary(resources):

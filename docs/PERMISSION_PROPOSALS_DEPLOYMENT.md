@@ -16,6 +16,35 @@ The original status route remains closed to its original envelope. Each new rout
 
 The owner receipt binds method, owner path, capability, exact original request bytes, identity, tenant, roles, scope, idempotency key and a maximum 30-second lifetime. Forwarding the original JSON preserves empty arrays versus empty objects. Onboarding extracts `Arguments` only after verifying the receipt; body identity fields never become authority.
 
+## Single CSV policy review
+
+After bootstrap, the existing `trusted-human-authorization-post` and
+`trusted-human-authorization-get` routes serve the following operations on
+`/api/trusted-human/v1/authorization/permission-proposals`. Both require a
+personal HUMAN bearer with `authorization.policy.admin`. Onboarding rechecks
+the original bearer, tenant, proposer and current authority.
+
+* POST the closed JSON object `{"Arguments": change}` with an `Idempotency-Key`
+  matching `^[A-Za-z0-9_.:-]{1,128}$`. The limit is 65,536 bytes including the
+  envelope. GET `/{uuid}` reads the receipt without a body or query string.
+* The same change is accepted by `authorization.permissions.propose`. Use
+  `INSTALL_CSV_POLICY`, a reason and 1 to 32 ordered entries. Each entry is a
+  role catalogue replacement or a service grant upsert. Keep the original MCP
+  command key in `IdempotencyKey` and the matching header. The Gateway signs
+  one envelope. Onboarding owns the single proposal hash and atomic publication.
+* Pass the card's `If-Match`, CSRF token and `expectedHash` to THS. Confirm
+  with `shownEntries`. Only reject accepts optional `feedback` with a one-based
+  `entry` and a 1 to 1,000 character `comment`. Treat the comment as untrusted
+  data. Never put it in logs, headers or URLs. A receipt can contain
+  `reviewOutcome: CHANGES_REQUESTED`, feedback and constraint warnings.
+* POST logout with the THS cookie and CSRF header, without a body. Onboarding
+  invalidates the local session and returns 204. No new IAM scope is required.
+
+The Gateway passes response bodies, ETag, `X-OUF-Review-Actor`, `Retry-After`,
+`X-OUF-Permission-Wait` and `X-OUF-Startup` through unchanged. Upstream retries
+remain disabled. On a transient failure the caller waits within its persistent
+budget, respects Retry-After and reconciles by ID or identical request and key.
+
 ## Two distinct secrets and Unix permissions
 
 Keep the existing MCP delegation key. Generate a **different** 32-byte random value, encoded as 64 ASCII hexadecimal characters, for `OUF_AUTHORIZATION_OWNER_KEY`. Share it only between APISIX and Onboarding; never mount it in MCP or include it in runtime JSON or chat.
@@ -37,9 +66,9 @@ python3 -m tools.materialize_permission_proposals \
   --output "$PERMISSION_ROUTES_FILE"
 ```
 
-The output includes existing MCP routes, three delegated permission routes, and three route groups for the owner THS. Back up affected APISIX route definitions through the existing protected Admin API before replacing only those IDs. This materializer does not install routes or provision secrets. Do not apply its output with an unrelated deploy helper that selects only status route IDs.
+The output includes existing MCP routes, three delegated permission routes, and four route groups for the owner THS. Back up affected APISIX route definitions through the existing protected Admin API before replacing only those IDs. This materializer does not install routes or provision secrets. Do not apply its output with an unrelated deploy helper that selects only status route IDs.
 
-THS routing forwards only `/trusted-human/authorization/`, its two assets, its proposal API, `/oauth2/authorization/ouf-ths`, and `/login/oauth2/code/ouf-ths`. These routes preserve the owner session cookie, strip incoming authorization/OUF identity headers and do not authenticate through Gateway's bearer-only plugin. Onboarding performs OAuth2 login and CSRF checks. The public host must terminate HTTPS. Configure the owner's absolute OAuth callback and public origin as described in its `docs/PERMISSION_PROPOSALS.md`; do not derive them from untrusted forwarded headers. Keep owner port 8080 private.
+THS routing forwards only `/trusted-human/authorization/`, its two assets, its proposal API, `POST /trusted-human/authorization/logout`, `/oauth2/authorization/ouf-ths`, and `/login/oauth2/code/ouf-ths`. These routes preserve the owner session cookie, strip incoming authorization/OUF identity headers and do not authenticate through Gateway's bearer-only plugin. Onboarding performs OAuth2 login and CSRF checks. The public host must terminate HTTPS. Configure the owner's absolute OAuth callback and public origin as described in its `docs/PERMISSION_PROPOSALS.md`; do not derive them from untrusted forwarded headers. Keep owner port 8080 private.
 
 ## Verification and rollback
 

@@ -1,5 +1,9 @@
 """Release the owner-facing HUMAN APIs from RouteBindings and installed recovery contracts."""
+from copy import deepcopy
+
+from tools.oidc_availability import oidc_options
 from tools.materialize_r4a_identity_preflight import materialize as preflight
+from tools.published_data import CAPABILITY, REQUEST_BYTES, protect
 
 
 SEMANTIC_IDS = {'semantic-human-card', 'semantic-human-decision', 'semantic-human-publish'}
@@ -51,6 +55,7 @@ def recovery_resources(installation):
                 'limit-count': {'count': installation(quota + 'count'), 'rejected_code': 429,
                                 'time_window': installation(quota + 'timeWindowSeconds')},
                 'openid-connect': {
+                    **oidc_options(),
                     'bearer_only': True, 'unauth_action': 'deny', 'use_jwks': True, 'ssl_verify': True,
                     'claim_validator': {'audience': {'required': True, 'match_with_client_id': True}},
                     'client_id': installation('gateway.requiredAudience'),
@@ -67,7 +72,61 @@ def recovery_resources(installation):
         yield {'kind': 'routes', 'id': route_id, 'body': body}
 
 
-def owner_routes(runtime, secret_ref, semantic_routes, review_routes):
+def published_read(template, *, preview=False):
+    route = deepcopy(template)
+    path = '/api/udp/v1/objects/published'
+    route.update(id='ths-published-data-read', uri=path)
+    route['labels'].pop('ouf-r4a')
+    route['upstream']['timeout']['read'] = 20
+    plugins = route['plugins']
+    plugins['proxy-rewrite']['uri'] = path
+    plugins['openid-connect']['required_scopes'] = [CAPABILITY]
+    # Keep the preflight HUMAN guard after OIDC. Strip spoofed headers in
+    # the same access hook so the other serverless hook can bound responses.
+    strip = plugins.pop('serverless-pre-function')
+    plugins['serverless-post-function']['functions'][:0] = strip['functions']
+    fields = {key: {'type': 'string', 'minLength': 1}
+              for key in ('sourceId', 'canonicalType', 'publicationRef', 'cursor')}
+    fields['practiceRef'] = {'type': 'string', 'pattern': '^' + UUID + '$'}
+    # UDP owns the choice between the two page contracts. The first one has no marker.
+    fields['contract'] = {'type': 'string', 'enum': ['ouf.published-data.v2']}
+    fields['pageSize'] = {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 50}
+    plugins['request-validation'] = {
+        'max_req_body_size': REQUEST_BYTES, 'rejected_msg': 'UDP_INVALID_SEARCH_REQUEST',
+        'body_schema': {'type': 'object', 'additionalProperties': False, 'properties': fields,
+                        'required': ['sourceId', 'canonicalType', 'publicationRef', 'practiceRef']},
+    }
+    if preview:
+        return open_data_preview(route)
+    return protect(route, 'serverless-pre-function', REQUEST_BYTES)
+
+
+def open_data_preview(route):
+    # Same authenticated HUMAN chain and no-store policy. Only UDP may validate the cursor binding.
+    path = '/api/udp/v1/open-data/preview'
+    route.update(id='ths-open-data-preview', uri=path)
+    plugins = route['plugins']
+    plugins['proxy-rewrite']['uri'] = path
+    route['labels'].update({'ouf-capability': CAPABILITY, 'ouf-surface': 'TRUSTED_HUMAN_OPEN_DATA',
+                            'ouf-owner-response-limit': '3145728'})
+    plugins['client-control'] = {'max_body_size': 4096}
+    plugins['response-rewrite'] = {'headers': {'set': {'Cache-Control': 'no-store'}}}
+    validation = plugins['request-validation']
+    validation['max_req_body_size'] = 4096
+    schema = validation['body_schema']
+    fields = schema['properties']
+    del fields['pageSize']
+    fields.update(contract={'enum': ['ouf.open-data.v1']}, part={'enum': ['FILE', 'HELD', 'OUT']},
+                  draftHash={'type': 'string', 'pattern': '^sha256:[0-9a-f]{64}$'},
+                  cursor={'oneOf': [{'type': 'null'}, {'type': 'string', 'pattern': '^' + UUID + r'\.[a-f0-9]{64}$'}]})
+    schema['required'] = list(fields)
+    plugins['serverless-post-function']['functions'].insert(
+        0, "return function(conf, ctx) if ngx.var.request_uri ~= ctx.matched_route.value.uri "
+           "then return ngx.exit(400) end end")
+    return route
+
+
+def owner_routes(runtime, secret_ref, semantic_routes, review_routes, *, publishedData=False, open_data=False):
     """Keep each installed plugin shape, including the implicit limit-count key."""
     udp_service = 'ouf-udp-object-resolution'
     udp = preflight(runtime, secret_ref, udp_service)['routes']
@@ -86,3 +145,7 @@ def owner_routes(runtime, secret_ref, semantic_routes, review_routes):
             if route_id not in PREFLIGHT_IDS:
                 body.update(priority=0, status=1)
             yield body, service
+            if publishedData is True and route_id == 'ths-identity-preflight-create':
+                yield published_read(body), service
+                if open_data:
+                    yield published_read(body, preview=True), service

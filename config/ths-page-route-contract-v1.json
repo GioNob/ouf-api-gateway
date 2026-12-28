@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "onboardingRevision": "917403a62fe7eafc49a6afcc95e737d56992f0cc",
+  "onboardingRevision": "070ec9dd90365ad8c4bb99ecbee1a455a17bf261",
   "oidc": {
     "GET": ["/oauth2/authorization/ouf-ths", "/login/oauth2/code/ouf-ths"]
   },
@@ -10,9 +10,12 @@
       "page": "/trusted-human/authorization/",
       "scripts": ["permissions.js"],
       "stylesheets": ["permissions.css"],
+      "getQueries": {
+        "api/proposals/{proposalId}": [""]
+      },
       "api": {
         "GET": ["api/proposals/{proposalId}"],
-        "POST": ["api/proposals/{proposalId}/confirm", "api/proposals/{proposalId}/reject"]
+        "POST": ["api/proposals/{proposalId}/confirm", "api/proposals/{proposalId}/reject", "logout"]
       }
     },
     "managed-files": {
@@ -20,6 +23,9 @@
       "page": "/trusted-human/managed-files/",
       "scripts": ["picker.js"],
       "stylesheets": [],
+      "getQueries": {
+        "session": [""]
+      },
       "api": {
         "GET": ["session"],
         "POST": ["upload", "rejection"]
@@ -30,9 +36,18 @@
       "page": "/trusted-human/onboarding/",
       "scripts": ["review.js"],
       "stylesheets": ["review.css"],
+      "getQueries": {
+        "api/{challengeId}": [""],
+        "api/{challengeId}/values": ["from={number}"],
+        "api/{challengeId}/rows": ["", "line={number}"],
+        "api/{challengeId}/rows/list": [""],
+        "api/practices/{practiceId}/rows": ["", "line={number}"],
+        "api/practices/{practiceId}/rows/list": [""]
+      },
       "api": {
-        "GET": ["api/{challengeId}"],
+        "GET": ["api/{challengeId}", "api/{challengeId}/values", "api/{challengeId}/rows", "api/{challengeId}/rows/list", "api/practices/{practiceId}/rows", "api/practices/{practiceId}/rows/list"],
         "POST": [
+          "api/{challengeId}/access",
           "api/{challengeId}/confirm",
           "api/{challengeId}/reject",
           "api/{challengeId}/changes",
@@ -47,9 +62,42 @@
       "page": "/trusted-human/semantic/",
       "scripts": ["review.js"],
       "stylesheets": ["review.css"],
+      "getQueries": {
+        "api/{challengeId}": [""]
+      },
       "api": {
         "GET": ["api/{challengeId}"],
         "POST": ["api/{challengeId}/decision", "api/{challengeId}/publish"]
+      }
+    },
+    "published-data": {
+      "html": "published-data.html",
+      "page": "/trusted-human/published-data/",
+      "scripts": ["review.js"],
+      "stylesheets": ["review.css"],
+      "getQueries": {
+        "api/rows": ["practice={value}", "practice={value}&cursor={cursor}", "practice={value}&cursor={cursor}&version=2", "practice={value}&groupCursor={value}"],
+        "api/visibility": ["practice={value}"],
+        "api/publications": [""],
+        "api/open-data": ["practice={value}", "practice={value}&refresh=true"]
+      },
+      "api": {
+        "GET": ["api/rows", "api/visibility", "api/publications", "api/open-data"],
+        "POST": ["api/visibility", "api/visibility/decide", "api/visibility/confirm", "api/visibility/seen", "api/withdraw",
+                 "api/open-data/prepare", "api/open-data/preview", "api/open-data/decide", "api/open-data/stop"]
+      }
+    },
+    "codelist-doubts": {
+      "html": "codelist-doubts.html",
+      "page": "/trusted-human/codelist-doubts/",
+      "scripts": ["review.js"],
+      "stylesheets": ["review.css"],
+      "getQueries": {
+        "api/page": ["", "list={value}&page={number}"]
+      },
+      "api": {
+        "GET": ["api/page"],
+        "POST": ["api/approve"]
       }
     },
     "resolution": {
@@ -57,6 +105,9 @@
       "page": "/trusted-human/resolution/",
       "scripts": ["/trusted-human/resolution/review.js"],
       "stylesheets": ["/trusted-human/resolution/review.css"],
+      "getQueries": {
+        "api/package": [""]
+      },
       "api": {
         "GET": ["api/package"],
         "POST": ["api/package/confirm"]
@@ -67,6 +118,9 @@
       "page": "/trusted-human/ingestion-run-recovery/",
       "scripts": ["recovery.js"],
       "stylesheets": ["recovery.css"],
+      "getQueries": {
+        "api/{runId}/{expectedVersion}": [""]
+      },
       "api": {
         "GET": ["api/{runId}/{expectedVersion}"],
         "POST": ["api/{runId}/{expectedVersion}/resume", "api/{runId}/{expectedVersion}/abort"]
@@ -77,6 +131,10 @@
       "page": "/trusted-human/managed-files/recovery/",
       "scripts": ["recovery.js"],
       "stylesheets": ["recovery.css"],
+      "getQueries": {
+        "api/{assetId}/{jobId}": [""],
+        "api/{assetId}/{jobId}/ownership": [""]
+      },
       "api": {
         "GET": ["api/{assetId}/{jobId}", "api/{assetId}/{jobId}/ownership"],
         "POST": [

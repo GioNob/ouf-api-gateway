@@ -1,0 +1,16 @@
+{
+  "capabilityId": "codelist.doubt.count",
+  "gatewayBindingRef": "capability://codelist.doubt.count",
+  "owner": "udp",
+  "operationClass": "READ",
+  "requiredAuthorizationCapability": "codelist.doubt.count",
+  "hardMaxResultBytes": 262144,
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["view"],
+    "properties": {
+      "view": {"type": "string", "enum": ["NOTICE", "SUMMARY"]}
+    }
+  }
+}

@@ -18,6 +18,44 @@ def runtime():
     return apply_projection(compile_config(ROOT/"ouf-config"),projection())
 
 
+@pytest.fixture(scope='module')
+def csv_pages():
+    from tools.materialize_managed_file_mcp import materialize as managed_file
+    from tools.materialize_onboarding_review import materialize as onboarding_review
+
+    site = projection()
+    site['iam']['thsClientId'] = 'cometa-ths_2.demo'
+    resolved = apply_projection(compile_config(ROOT / 'ouf-config'), site)
+    secret = '$ENV://TEST'
+    managed = managed_file(resolved, secret, 'DELEGATION', 'OWNER', use_route_labels=True)
+    reviewed = onboarding_review(managed, resolved, 'DELEGATION', 'OWNER', use_route_labels=True)
+    bindings = {r['id']: r for r in resolved['routes']}
+    return reviewed, resolved, bindings, secret
+
+
+def test_ths_client_from_projection(csv_pages):
+    from tools.release_family_ths_pages import materialize as pages
+
+    assert csv_pages[1]['x-ouf-installation']['thsClientId'] == 'cometa-ths_2.demo'
+    routes = pages(*csv_pages, csv=True)
+    clients = {r['id']: r['labels']['ouf-ths-client-id'] for r in routes if 'ouf-ths-client-id' in r.get('labels', {})}
+    assert clients == {'trusted-human-onboarding-approvals-post': 'cometa-ths_2.demo'}
+
+
+@pytest.mark.parametrize('values', [{}, *[{'thsClientId': value} for value in (
+    None, 12, '', '  ', 'a b', "a'b", 'a"b', 'a\\b', 'a\n', 'a\r', 'a*',
+)]])
+def test_csv_requires_valid_ths_client_before_generating_routes(csv_pages, values):
+    from tools.release_family_ths_pages import materialize as pages
+
+    reviewed, resolved, bindings, secret = csv_pages
+    installation = resolved['x-ouf-installation'].copy()
+    del installation['thsClientId']
+    candidate = {**resolved, 'x-ouf-installation': {**installation, **values}}
+    with pytest.raises(MaterializationError, match='thsClientId'):
+        next(pages(reviewed, candidate, bindings, secret, csv=True))
+
+
 def test_materializes_bounded_human_onboarding_routes():
     doc=materialize(runtime(),"$ENV://OUF_GATEWAY_OIDC_CLIENT_SECRET")
     assert {r["id"] for r in doc["routes"]}==set(ROUTE_IDS)

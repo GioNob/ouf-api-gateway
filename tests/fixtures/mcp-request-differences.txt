@@ -1,0 +1,328 @@
+csv-search-batch/ouf.semantic.search.batch Arguments.publicationSetId Gateway only
+csv-search/urban.object.search Arguments.canonicalType Gateway only
+csv-search/urban.object.search Arguments.cursor MCP only
+csv-search/urban.object.search Arguments.limit Gateway only
+csv-search/urban.object.search Arguments.pageSize MCP only
+csv-search/urban.object.search Arguments.sourceId Gateway only
+csv-search/urban.object.search Arguments.type MCP only
+execute-ouf-ingestion-acquisition-read/ouf.ingestion.acquisition.read Arguments.afterLineageId pattern "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])" -> "^(?!00000000-0000-0000-0000-000000000000$)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+execute-ouf-ingestion-acquisition-read/ouf.ingestion.acquisition.read Arguments.runId pattern "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])" -> "^(?!00000000-0000-0000-0000-000000000000$)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+execute-ouf.operations.summary/ouf.operations.summary Arguments.since maxLength - -> 100
+execute-ouf.operations.summary/ouf.operations.summary Arguments.since pattern "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])[Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$" -> "^.+T.+(Z|[+-][0-9]{2}:[0-9]{2})$"
+execute-urban-acquisition-read/urban.acquisition.read Arguments.runId pattern "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])" -> "^(?!00000000-0000-0000-0000-000000000000$)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+execute-urban-object-search/urban.object.search Arguments dependentRequired.practiceRef ["publicationRef"] -> -
+execute-urban-object-search/urban.object.search Arguments dependentRequired.publicationRef ["practiceRef"] -> -
+execute-urban-object-search/urban.object.search Arguments required - -> ["practiceRef", "publicationRef"],["practiceRef"],["publicationRef"]
+execute-urban-object-search/urban.object.search Arguments.practiceRef pattern "^[A-Za-z0-9][A-Za-z0-9_.:-]*$" -> "^[A-Za-z0-9][A-Za-z0-9_.:-]*(?![\\s\\S])"
+execute-urban-object-search/urban.object.search Arguments.publicationRef pattern "^[A-Za-z0-9][A-Za-z0-9_.:-]*$" -> "^[A-Za-z0-9][A-Za-z0-9_.:-]*:[A-Za-z0-9][A-Za-z0-9_.-]*:sha256:[0-9a-f]{64}(?![\\s\\S])"
+execute-urban-object-search/urban.object.search Arguments.type pattern - -> "^[^*%\\x00-\\x1f]+$"
+mcp-gateway-managed-file-dispatch-v1.json/ouf.managed-source.file.profile Arguments.readOptions.xlsx.headerRows additionalProperties false -> {"maximum":1048576,"minimum":1,"type":"integer"}
+mcp-gateway-object-search-dispatch-v1.json/urban.object.search Arguments.type pattern "^[^*%\\x00-\\x1f]+$" -> -
+mcp-gateway-semantic-get-dispatch-v1.json/ouf.semantic.consultation.read Arguments.analysisId template only
+mcp-ingestion-history/ouf.ingestion.history Arguments.since maxLength - -> 100
+mcp-ingestion-history/ouf.ingestion.history Arguments.since pattern "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])[Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$" -> "^.+T.+(Z|[+-][0-9]{2}:[0-9]{2})$"
+mcp-ingestion-status/ouf.ingestion.status Arguments dependentRequired.practiceRef ["sourceId"] -> -
+mcp-ingestion-status/ouf.ingestion.status Arguments dependentRequired.publicationId ["sourceId"] -> -
+mcp-ingestion-status/ouf.ingestion.status Arguments dependentRequired.publicationRef ["sourceId"] -> -
+mcp-ingestion-status/ouf.ingestion.status Arguments dependentRequired.runId ["sourceId"] -> -
+mcp-ingestion-status/ouf.ingestion.status Arguments required - -> ["limit"],["publicationId"],["sourceId"]
+mcp-ingestion-status/ouf.ingestion.status Arguments.canonicalType MCP only
+mcp-ingestion-status/ouf.ingestion.status Arguments.pollDeadline MCP only
+mcp-ingestion-status/ouf.ingestion.status Arguments.practiceRef MCP only
+mcp-ingestion-status/ouf.ingestion.status Arguments.publicationId maxLength - -> 36
+mcp-ingestion-status/ouf.ingestion.status Arguments.publicationId pattern "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])" -> "^(?!00000000-0000-0000-0000-000000000000$)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+mcp-ingestion-status/ouf.ingestion.status Arguments.publicationRef MCP only
+mcp-ingestion-status/ouf.ingestion.status Arguments.runId MCP only
+mcp-managed-file-create/ouf.managed-source.onboarding.create Arguments maxProperties 5 -> -
+mcp-managed-file-create/ouf.managed-source.onboarding.create Arguments required ["analysisId", "commandKey"],["assetId"],["fields", "semanticRefs", "sourceObjectKeyFields", "targetClassIri"],["name", "owner", "sourceId"],["profileId"],["targetClassIri"] -> ["fields", "name", "owner", "semanticRefs", "sourceId", "sourceObjectKeyFields", "targetClassIri"]
+mcp-managed-file-create/ouf.managed-source.onboarding.create Arguments.analysisId MCP only
+mcp-managed-file-create/ouf.managed-source.onboarding.create Arguments.commandKey MCP only
+mcp-managed-file-preview/ouf.managed-source.preview Arguments.mode MCP only
+mcp-managed-file-preview/ouf.managed-source.preview Arguments.oneOf[mode="BATCH_V1",view="COLUMNS"] MCP only
+mcp-managed-file-preview/ouf.managed-source.preview Arguments.oneOf[mode="BATCH_V1",view="COLUMNS"].assetId MCP only
+mcp-managed-file-preview/ouf.managed-source.preview Arguments.oneOf[mode="BATCH_V1",view="COLUMNS"].mode MCP only
+mcp-managed-file-preview/ouf.managed-source.preview Arguments.oneOf[mode="BATCH_V1",view="COLUMNS"].profileId MCP only
+mcp-managed-file-preview/ouf.managed-source.preview Arguments.oneOf[mode="BATCH_V1",view="COLUMNS"].view MCP only
+mcp-managed-file-preview/ouf.managed-source.preview Arguments.oneOf[view="GEOMETRY"].unitRef pattern "^layer:(0|[1-9]|[1-5][0-9]|6[0-3])$" -> "^layer:(0|[1-9]|[1-5][0-9]|6[0-3])(?![\\s\\S])"
+mcp-managed-file-profile/ouf.managed-source.file.profile Arguments.commandKey MCP only
+mcp-managed-file-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.analysisId MCP only
+mcp-managed-file-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.draftAssetRef MCP only
+mcp-managed-file-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.draftAssetRef.assetId MCP only
+mcp-managed-file-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.draftAssetRef.profileId MCP only
+mcp-managed-file-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.executionProposal.oneOf[contract="ouf.managed-unit-execution-proposal.v1"] required ["contract", "limits", "semanticBindings", "semanticPublicationSetRef", "udp"] -> ["contract", "semanticBindings", "semanticPublicationSetRef", "udp"]
+mcp-managed-file-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.executionProposal.oneOf[contract="ouf.managed-unit-execution-proposal.v1"].limits required ["maxCellChars", "maxColumns", "maxRows"] -> -
+mcp-managed-file-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.executionProposal.oneOf[contract="ouf.managed-unit-execution-proposal.v1"].udp required - -> ["spatial"]
+mcp-managed-file-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.executionProposal.oneOf[contract="ouf.managed-unit-execution-proposal.v1"].udp.materialization.properties[].datatype enum - -> ["http://www.w3.org/2001/XMLSchema#string","http://www.w3.org/2001/XMLSchema#decimal","http://www.w3.org/2001/XMLSchema#date","http://www.opengis.net/ont/geosparql#geoJSONLiteral"]
+mcp-managed-file-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.unitProfileRef required - -> ["unitRef"]
+mcp-managed-file-review-read/ouf.managed-source.onboarding.read Arguments required ["draftAssetRef", "revisionAssetRef"] -> -
+mcp-managed-file-review-read/ouf.managed-source.onboarding.read Arguments.draftAssetRef MCP only
+mcp-managed-file-review-read/ouf.managed-source.onboarding.read Arguments.draftAssetRef.assetId MCP only
+mcp-managed-file-review-read/ouf.managed-source.onboarding.read Arguments.draftAssetRef.profileId MCP only
+mcp-managed-file-review-read/ouf.managed-source.onboarding.read Arguments.oneOf[view="LATEST"].draftAssetRef MCP only
+mcp-managed-file-review-read/ouf.managed-source.onboarding.read Arguments.oneOf[view="LATEST"].revisionAssetRef MCP only
+mcp-managed-file-review-read/ouf.managed-source.onboarding.read Arguments.revisionAssetRef MCP only
+mcp-managed-file-review-read/ouf.managed-source.onboarding.read Arguments.revisionAssetRef.assetId MCP only
+mcp-managed-file-review-read/ouf.managed-source.onboarding.read Arguments.revisionAssetRef.profileId MCP only
+mcp-operations-explain/ouf.operations.explain Arguments.incidentId pattern "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])" -> "^(?!00000000-0000-0000-0000-000000000000$)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+mcp-permissions-propose/authorization.permissions.propose Arguments.commandKey MCP only
+mcp-permissions-propose/authorization.permissions.propose Arguments.oneOf[operation="REPLACE_ROLES"].commandKey MCP only
+mcp-permissions-propose/authorization.permissions.propose Arguments.oneOf[required=grantId,operation,reason].commandKey MCP only
+mcp-semantic-discovery-adopt/ouf.semantic.discovery.adopt Arguments required ["commandKey"] -> ["candidateId", "commandKey", "requestId"]
+mcp-semantic-discovery-adopt/ouf.semantic.discovery.adopt Arguments.analysisId MCP only
+mcp-semantic-discovery-adopt/ouf.semantic.discovery.adopt Arguments.assessRef MCP only
+mcp-semantic-discovery-adopt/ouf.semantic.discovery.adopt Arguments.oneOf[required=analysisId,assessRef] MCP only
+mcp-semantic-discovery-adopt/ouf.semantic.discovery.adopt Arguments.oneOf[required=analysisId,assessRef].commandKey MCP only
+mcp-semantic-discovery-adopt/ouf.semantic.discovery.adopt Arguments.oneOf[required=candidateId,requestId] MCP only
+mcp-semantic-discovery-candidates/ouf.semantic.discovery.candidates Arguments.analysisId MCP only
+mcp-semantic-discovery-candidates/ouf.semantic.discovery.candidates Arguments.cursor Gateway only
+mcp-semantic-discovery-candidates/ouf.semantic.discovery.candidates Arguments.limit Gateway only
+mcp-semantic-discovery-candidates/ouf.semantic.discovery.candidates Arguments.projection Gateway only
+mcp-semantic-discovery-request/ouf.semantic.discovery Arguments.rowClass maxLength 2048 -> 512
+mcp-semantic-discovery-request/ouf.semantic.discovery Arguments.sampleValues[] maxLength 256 -> 128
+mcp-semantic-discovery-status/ouf.semantic.discovery.status Arguments.analysisId MCP only
+mcp-semantic-get/ouf.semantic.consultation.read Arguments.analysisId MCP only
+mcp-semantic-search/ouf.semantic.search Arguments.analysisId MCP only
+mcp-source-api-delta-read/ouf.ingestion.delta.read Arguments.incidentKey MCP only
+mcp-source-api-delta-read/ouf.ingestion.delta.read Arguments.pollDeadline MCP only
+mcp-source-revision-prepare/ouf.onboarding.revision.prepare Arguments required ["assetRef", "unitProfileRef"] -> -
+mcp-source-revision-prepare/ouf.onboarding.revision.prepare Arguments.oneOf[required=assetRef] Gateway only
+mcp-source-revision-prepare/ouf.onboarding.revision.prepare Arguments.oneOf[required=unitProfileRef] Gateway only
+mcp-source-revision-prepare/ouf.onboarding.revision.prepare Arguments.unitProfileRef.unitRef pattern "^collection:" -> -
+row-model-create/ouf.managed-source.onboarding.create Arguments.analysisId MCP only
+row-model-create/ouf.managed-source.onboarding.create Arguments.compositions MCP only
+row-model-create/ouf.managed-source.onboarding.create Arguments.contract Gateway only
+row-model-create/ouf.managed-source.onboarding.create Arguments.fields MCP only
+row-model-create/ouf.managed-source.onboarding.create Arguments.layer MCP only
+row-model-create/ouf.managed-source.onboarding.create Arguments.name MCP only
+row-model-create/ouf.managed-source.onboarding.create Arguments.owner MCP only
+row-model-create/ouf.managed-source.onboarding.create Arguments.profileId MCP only
+row-model-create/ouf.managed-source.onboarding.create Arguments.semanticRefs MCP only
+row-model-create/ouf.managed-source.onboarding.create Arguments.sourceId MCP only
+row-model-create/ouf.managed-source.onboarding.create Arguments.sourceObjectKeyFields MCP only
+row-model-create/ouf.managed-source.onboarding.create Arguments.targetClassIri MCP only
+row-model-get/ouf.semantic.consultation.read Arguments.analysisId MCP only
+row-model-managed-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.analysisId MCP only
+row-model-managed-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.candidateAction MCP only
+row-model-managed-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.draftAssetRef MCP only
+row-model-managed-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.executionProposal MCP only
+row-model-managed-review-prepare/ouf.managed-source.onboarding.review.prepare Arguments.rowModelBinding Gateway only
+schema-change-legacy/ouf.onboarding.revision.prepare Arguments.oneOf[required=assetRef] Gateway only
+schema-change-legacy/ouf.onboarding.revision.prepare Arguments.oneOf[required=unitProfileRef] Gateway only
+schema-change/ouf.onboarding.revision.prepare Arguments.assetRef MCP only
+schema-change/ouf.onboarding.revision.prepare Arguments.changes MCP only
+schema-change/ouf.onboarding.revision.prepare Arguments.compositions MCP only
+schema-change/ouf.onboarding.revision.prepare Arguments.incidentKey Gateway only
+schema-change/ouf.onboarding.revision.prepare Arguments.newColumns MCP only
+schema-change/ouf.onboarding.revision.prepare Arguments.observedSchemaRef Gateway only
+semantic-proposal-create/ouf.semantic.propose Arguments.analysisId MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.analysisId MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.commandKey pattern "^[A-Za-z0-9_:.-]{1,128}$" -> "^[A-Za-z0-9_:.-]{1,128}(?![\\s\\S])"
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.expectedVersion maxLength - -> 64
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"#2] MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"#2].analysisId MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"#2].expectedVersion MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"#2].projection MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"#2].reviewContextRef MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"#3] MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"#3].analysisId MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"#3].expectedVersion MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"#3].itemsOffset MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"#3].projection MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"#3].reviewBatchId MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"] MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"].analysisId MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"].commandKey MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"].expectedVersion MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"].includeState MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[projection="BATCH_V1"].projection MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[required=commandKey].analysisId MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[required=commandKey].commandKey pattern - -> "^[A-Za-z0-9_:.-]{1,128}(?![\\s\\S])"
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[required=commandKey].commandKey type - -> "string"
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[required=commandKey].expectedVersion maxLength - -> 64
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[required=commandKey].expectedVersion pattern - -> "^[a-f0-9]{64}$"
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[required=commandKey].expectedVersion type - -> "string"
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[required=commandKey].includeState type - -> "boolean"
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[required=reviewBatchId].analysisId MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[required=reviewBatchId].expectedVersion maxLength - -> 64
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[required=reviewContextRef].analysisId MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[required=reviewContextRef].expectedVersion maxLength - -> 64
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.oneOf[required=reviewContextRef].reviewContextRef maxLength - -> 64
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.projection MCP only
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.reviewBatchId pattern "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$" -> "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])"
+semantic-proposal-read/ouf.semantic.proposal.read Arguments.reviewContextRef maxLength - -> 64
+semantic-proposal-review/ouf.semantic.approval.request Arguments.analysisId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.batchAction enum - -> ["ADD","REMOVE","SUBMIT","RESUBMIT"]
+semantic-proposal-review/ouf.semantic.approval.request Arguments.batchAction type - -> "string"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.commandKey pattern "^[A-Za-z0-9_:.-]{1,128}$" -> "^[A-Za-z0-9_:.-]{1,128}(?![\\s\\S])"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.item additionalProperties - -> false
+semantic-proposal-review/ouf.semantic.approval.request Arguments.item required - -> ["revisionId"]
+semantic-proposal-review/ouf.semantic.approval.request Arguments.item type - -> "object"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.item.expectedRowVersion Gateway only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.item.revisionId Gateway only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.item.validationRunId Gateway only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="ADD",projection="BATCH_V1"] MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="ADD",projection="BATCH_V1"].analysisId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="ADD",projection="BATCH_V1"].batchAction MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="ADD",projection="BATCH_V1"].commandKey MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="ADD",projection="BATCH_V1"].item MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="ADD",projection="BATCH_V1"].item.expectedRowVersion MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="ADD",projection="BATCH_V1"].item.revisionId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="ADD",projection="BATCH_V1"].item.validationRunId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="ADD",projection="BATCH_V1"].projection MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="ADD",projection="BATCH_V1"].reviewContextRef MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="ADD"].analysisId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="ADD"].commandKey pattern "^[A-Za-z0-9_:.-]{1,128}$" -> "^[A-Za-z0-9_:.-]{1,128}(?![\\s\\S])"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="ADD"].reviewContextRef maxLength - -> 64
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="REMOVE",projection="BATCH_V1"] MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="REMOVE",projection="BATCH_V1"].analysisId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="REMOVE",projection="BATCH_V1"].batchAction MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="REMOVE",projection="BATCH_V1"].commandKey MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="REMOVE",projection="BATCH_V1"].item MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="REMOVE",projection="BATCH_V1"].item.revisionId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="REMOVE",projection="BATCH_V1"].projection MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="REMOVE",projection="BATCH_V1"].reviewContextRef MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="REMOVE"].analysisId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="REMOVE"].commandKey pattern "^[A-Za-z0-9_:.-]{1,128}$" -> "^[A-Za-z0-9_:.-]{1,128}(?![\\s\\S])"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="REMOVE"].reviewContextRef maxLength - -> 64
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="RESUBMIT",projection="BATCH_V1"] MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="RESUBMIT",projection="BATCH_V1"].analysisId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="RESUBMIT",projection="BATCH_V1"].batchAction MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="RESUBMIT",projection="BATCH_V1"].commandKey MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="RESUBMIT",projection="BATCH_V1"].projection MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="RESUBMIT",projection="BATCH_V1"].reviewBatchId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="RESUBMIT",projection="BATCH_V1"].reviewContextRef MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="RESUBMIT"].analysisId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="RESUBMIT"].commandKey pattern "^[A-Za-z0-9_:.-]{1,128}$" -> "^[A-Za-z0-9_:.-]{1,128}(?![\\s\\S])"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="RESUBMIT"].reviewContextRef maxLength - -> 64
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="SUBMIT",projection="BATCH_V1"] MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="SUBMIT",projection="BATCH_V1"].analysisId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="SUBMIT",projection="BATCH_V1"].batchAction MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="SUBMIT",projection="BATCH_V1"].commandKey MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="SUBMIT",projection="BATCH_V1"].projection MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="SUBMIT",projection="BATCH_V1"].reviewBatchId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="SUBMIT",projection="BATCH_V1"].reviewContextRef MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="SUBMIT"].analysisId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="SUBMIT"].commandKey pattern "^[A-Za-z0-9_:.-]{1,128}$" -> "^[A-Za-z0-9_:.-]{1,128}(?![\\s\\S])"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[batchAction="SUBMIT"].reviewContextRef maxLength - -> 64
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[projection="BATCH_V1"] MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[projection="BATCH_V1"].analysisId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[projection="BATCH_V1"].commandKey MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[projection="BATCH_V1"].expectedRowVersion MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[projection="BATCH_V1"].projection MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[projection="BATCH_V1"].revisionId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[projection="BATCH_V1"].validationRunId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[required=commandKey,expectedRowVersion,revisionId,validationRunId].analysisId MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[required=commandKey,expectedRowVersion,revisionId,validationRunId].commandKey pattern - -> "^[A-Za-z0-9_:.-]{1,128}(?![\\s\\S])"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[required=commandKey,expectedRowVersion,revisionId,validationRunId].commandKey type - -> "string"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[required=commandKey,expectedRowVersion,revisionId,validationRunId].expectedRowVersion maximum - -> 9007199254740991
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[required=commandKey,expectedRowVersion,revisionId,validationRunId].expectedRowVersion minimum - -> 0
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[required=commandKey,expectedRowVersion,revisionId,validationRunId].expectedRowVersion type - -> "integer"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[required=commandKey,expectedRowVersion,revisionId,validationRunId].revisionId format - -> "uuid"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[required=commandKey,expectedRowVersion,revisionId,validationRunId].revisionId pattern - -> "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[required=commandKey,expectedRowVersion,revisionId,validationRunId].revisionId type - -> "string"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[required=commandKey,expectedRowVersion,revisionId,validationRunId].validationRunId format - -> "uuid"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[required=commandKey,expectedRowVersion,revisionId,validationRunId].validationRunId pattern - -> "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.oneOf[required=commandKey,expectedRowVersion,revisionId,validationRunId].validationRunId type - -> "string"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.projection MCP only
+semantic-proposal-review/ouf.semantic.approval.request Arguments.reviewBatchId pattern "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$" -> "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\\s\\S])"
+semantic-proposal-review/ouf.semantic.approval.request Arguments.reviewContextRef maxLength - -> 64
+semantic-proposal-validate/ouf.semantic.review.prepare Arguments.analysisId MCP only
+table-adopt/ouf.semantic.discovery.adopt Arguments required ["commandKey"] -> ["analysisId", "assessRef", "commandKey"]
+table-adopt/ouf.semantic.discovery.adopt Arguments.analysisId maxLength - -> 64
+table-adopt/ouf.semantic.discovery.adopt Arguments.assessRef format - -> "uuid"
+table-adopt/ouf.semantic.discovery.adopt Arguments.assessRef maxLength 2048 -> 36
+table-adopt/ouf.semantic.discovery.adopt Arguments.assessRef minLength 1 -> -
+table-adopt/ouf.semantic.discovery.adopt Arguments.assessRef pattern - -> "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+table-adopt/ouf.semantic.discovery.adopt Arguments.candidateId MCP only
+table-adopt/ouf.semantic.discovery.adopt Arguments.commandKey format - -> "uuid"
+table-adopt/ouf.semantic.discovery.adopt Arguments.commandKey maxLength - -> 36
+table-adopt/ouf.semantic.discovery.adopt Arguments.commandKey pattern "^[A-Za-z0-9_:.-]{1,128}$" -> "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+table-adopt/ouf.semantic.discovery.adopt Arguments.oneOf[required=analysisId,assessRef] MCP only
+table-adopt/ouf.semantic.discovery.adopt Arguments.oneOf[required=analysisId,assessRef].commandKey MCP only
+table-adopt/ouf.semantic.discovery.adopt Arguments.oneOf[required=candidateId,requestId] MCP only
+table-adopt/ouf.semantic.discovery.adopt Arguments.requestId MCP only
+table-assess/ouf.semantic.discovery.assess Arguments required ["analysisId", "expectedRevision", "target"] -> ["analysisId", "candidate", "expectedRevision", "target"]
+table-assess/ouf.semantic.discovery.assess Arguments.analysisId maxLength - -> 64
+table-assess/ouf.semantic.discovery.assess Arguments.candidate additionalProperties false -> -
+table-assess/ouf.semantic.discovery.assess Arguments.candidate type "object" -> -
+table-assess/ouf.semantic.discovery.assess Arguments.candidate.candidateId MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.candidate.oneOf[required=candidateId,requestId] additionalProperties - -> false
+table-assess/ouf.semantic.discovery.assess Arguments.candidate.oneOf[required=candidateId,requestId] maxProperties 2 -> -
+table-assess/ouf.semantic.discovery.assess Arguments.candidate.oneOf[required=candidateId,requestId] type - -> "object"
+table-assess/ouf.semantic.discovery.assess Arguments.candidate.oneOf[required=candidateId,requestId].candidateId Gateway only
+table-assess/ouf.semantic.discovery.assess Arguments.candidate.oneOf[required=candidateId,requestId].requestId Gateway only
+table-assess/ouf.semantic.discovery.assess Arguments.candidate.oneOf[required=termRef] additionalProperties - -> false
+table-assess/ouf.semantic.discovery.assess Arguments.candidate.oneOf[required=termRef] maxProperties 1 -> -
+table-assess/ouf.semantic.discovery.assess Arguments.candidate.oneOf[required=termRef] type - -> "object"
+table-assess/ouf.semantic.discovery.assess Arguments.candidate.oneOf[required=termRef].termRef Gateway only
+table-assess/ouf.semantic.discovery.assess Arguments.candidate.requestId MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.candidate.termRef MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.expectedRevision maximum - -> 2147483647
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[#1] MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[#1].target MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[#1].target.ordinal MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[#1].target.targetRef MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[required=candidate] MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[required=candidate].target MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[required=candidate].target.ordinal MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[required=candidate].target.path MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[required=candidate].target.path[] MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[required=candidate].target.subjectRef MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[required=candidate].target.transform MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[required=candidate].target.transform.args MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[required=candidate].target.transform.id MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.oneOf[required=candidate].target.transform.version MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.target additionalProperties - -> false
+table-assess/ouf.semantic.discovery.assess Arguments.target required - -> ["ordinal", "path", "subjectRef", "transform"]
+table-assess/ouf.semantic.discovery.assess Arguments.target type - -> "object"
+table-assess/ouf.semantic.discovery.assess Arguments.target.oneOf[required=ordinal,path,subjectRef,transform] MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.target.oneOf[required=ordinal,path,subjectRef,transform].ordinal MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.target.oneOf[required=ordinal,path,subjectRef,transform].path MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.target.oneOf[required=ordinal,path,subjectRef,transform].path[] MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.target.oneOf[required=ordinal,path,subjectRef,transform].subjectRef MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.target.oneOf[required=ordinal,path,subjectRef,transform].transform MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.target.oneOf[required=ordinal,path,subjectRef,transform].transform.args MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.target.oneOf[required=ordinal,path,subjectRef,transform].transform.id MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.target.oneOf[required=ordinal,path,subjectRef,transform].transform.version MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.target.oneOf[required=ordinal,targetRef] MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.target.oneOf[required=ordinal,targetRef].ordinal MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.target.oneOf[required=ordinal,targetRef].targetRef MCP only
+table-assess/ouf.semantic.discovery.assess Arguments.target.ordinal Gateway only
+table-assess/ouf.semantic.discovery.assess Arguments.target.path Gateway only
+table-assess/ouf.semantic.discovery.assess Arguments.target.path[] Gateway only
+table-assess/ouf.semantic.discovery.assess Arguments.target.subjectRef Gateway only
+table-assess/ouf.semantic.discovery.assess Arguments.target.transform Gateway only
+table-assess/ouf.semantic.discovery.assess Arguments.target.transform.args Gateway only
+table-assess/ouf.semantic.discovery.assess Arguments.target.transform.id Gateway only
+table-assess/ouf.semantic.discovery.assess Arguments.target.transform.version Gateway only
+table-request/ouf.semantic.discovery Arguments required ["idempotencyKey", "intent", "preferredLanguages", "requestedArtifactType"] -> ["idempotencyKey", "intent", "preferredLanguages", "requestedArtifactType", "rowClass"]
+table-request/ouf.semantic.discovery Arguments.description minLength - -> 1
+table-request/ouf.semantic.discovery Arguments.description pattern - -> "\\S"
+table-request/ouf.semantic.discovery Arguments.rowClass maxLength 2048 -> 512
+table-request/ouf.semantic.discovery Arguments.rowClass pattern - -> "\\S"
+table-request/ouf.semantic.discovery Arguments.sampleValues[] maxLength 256 -> 128
+table-row-classes/ouf.semantic.discovery.row-classes Arguments required ["analysisId", "catalogHash", "profileRef", "summary"] -> ["analysisId", "catalogHash", "hints", "profile", "profileSummary"]
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.analysisId maxLength - -> 64
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.analysisId pattern - -> "^[a-f0-9]{64}$"
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.catalogHash maxLength - -> 64
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.catalogHash pattern - -> "^[a-f0-9]{64}$"
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.hints maxItems - -> 8
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.hints minItems - -> 0
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.hints[] Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profile Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profile.profileDigest Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profile.profileId Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profile.profileVersion Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profile.schemaHash Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profile.unitRef Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profileRef MCP only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profileSummary Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profileSummary.columns Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profileSummary.columns[] Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profileSummary.columns[].dataType Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profileSummary.columns[].name Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profileSummary.columns[].nonNullCount Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profileSummary.columns[].ordinal Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.profileSummary.rowCount Gateway only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.summary MCP only
+table-row-classes/ouf.semantic.discovery.row-classes Arguments.summary[] MCP only

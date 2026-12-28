@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import re
 from urllib.parse import urlsplit
+from tools.oidc_availability import oidc_options
 from tools.semantic_provider_admission import AdmissionBinding
 
 
@@ -188,7 +189,9 @@ def materialize(existing, config):
             'labels': {'ouf-managed': 'true', 'ouf-installation': binding.installation, 'ouf-mediation': 'semantic-provider-transport-v1'},
             'plugins': {'client-control': {'max_body_size': max_bytes}, **rate_plugins,
                 'serverless-pre-function': {'phase': 'rewrite', 'functions': [strip]},
-                'openid-connect': {'client_id': binding.audience, 'client_secret': config['oidcSecretRef'],
+                'openid-connect': {
+                    **oidc_options(),
+                    'client_id': binding.audience, 'client_secret': config['oidcSecretRef'],
                     'discovery': binding.issuer.rstrip('/')+'/.well-known/openid-configuration',
                     'bearer_only': True, 'unauth_action': 'deny', 'use_jwks': True, 'ssl_verify': True,
                     'required_scopes': [binding.scope],

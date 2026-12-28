@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.preview_adoption_fixture import PREVIEW, assert_preview_adoption, public_preview_pair
+from tests.release_bundle_fixture import before_oidc_availability
 from tests.release_bundle_fixture import (
     BASELINE_3D69CB4_IDS, ONBOARDING_IDS, canonical_json, ci_profile, load_release_routes, sha256,
 )
@@ -91,7 +92,8 @@ def expected_wire(capability):
         args['properties']['readOptions'] = extended['properties']['readOptions']
         args['$defs'] = extended['$defs']
         del args['properties']['commandKey']
-    return inline_dispatch_schema(envelope_refs(args))
+    from tools.mcp_dispatch_contract import owner_request_schema
+    return inline_dispatch_schema(envelope_refs(owner_request_schema(capability, args)))
 
 
 def assert_reviewed_changes(old, target, reference, profile):
@@ -137,6 +139,9 @@ def assert_reviewed_changes(old, target, reference, profile):
         prefix, diagnostic = reference['plugins'][key]['functions'][0].split(start)
         fail = re.search(r'local function fail\(status\).*?\nend', diagnostic, re.S)[0]
         suffix = old_access.split(start)[1].replace('local function fail(status)\n    return ngx.exit(status)\nend', fail)
+        if route_id.startswith('mcp-permissions-'):
+            suffix = suffix.replace("ngx.req.read_body()\nlocal body = ngx.req.get_body_data()",
+                                    "local body = require('apisix.core').request.get_body(65536)")
         plugins[key]['functions'] = [prefix + start + suffix]
         if route_id == UPLOAD_ID:
             # The extraction-unit release also replaces the streaming receipt function.
@@ -151,7 +156,7 @@ def assert_reviewed_changes(old, target, reference, profile):
             validation['rejected_msg'] = 'INVALID_TOOL_ARGUMENTS'
             validation['body_schema']['properties']['Arguments'] = expected_wire(ONBOARDING_DISPATCH[route_id])
     # On failure show paths only, including inside schema branches. Never print private bodies.
-    assert list(changed_paths(expected, target)) == []
+    assert list(changed_paths(expected, before_oidc_availability(target))) == []
 
 
 def exercise_export(directory, rows):
@@ -228,7 +233,7 @@ def test_conflict_and_concurrent_readback(artifact):
 @pytest.mark.parametrize('route_id,path', [
     ('mcp-permissions-read', ('properties', 'view', 'enum')),
     ('mcp-permissions-read', ('oneOf',)), ('mcp-permissions-propose', ('oneOf',)),
-    ('mcp-permissions-propose', ('properties', 'roleCatalogue', 'properties', 'assignments', 'items', 'oneOf')),
+    ('mcp-permissions-propose', ('$defs', 'singleChange', 'properties', 'roleCatalogue', 'properties', 'assignments', 'items', 'oneOf')),
     (REVISION_ID, ('properties', 'sourceId', 'pattern')), (PROFILE_ID, ('properties',)),
     ('mcp-permissions-status', ('required',)),
 ])

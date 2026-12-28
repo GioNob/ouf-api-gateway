@@ -36,7 +36,14 @@ jobs:
         env:
           OUF_APISIX_LIVE_TEST: '1'
           OUF_UDP_JAR: ${{ github.workspace }}/.pairwise/udp/target/udp-object-resolution-1.0.0-SNAPSHOT.jar
-        run: python -m pytest -q tests/test_execute_apisix_live.py
+        run: |
+          python -m pytest -q tests/test_execute_apisix_live.py
+          export OUF_GATEWAY_RELEASE_BUNDLE="$RUNNER_TEMP/udp-csv-v2"
+          export OUF_GATEWAY_RELEASE_COMMIT="$(git rev-parse HEAD)"
+          python -m tools.gateway_release_bundle --output "$OUF_GATEWAY_RELEASE_BUNDLE" \
+            --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID" \
+            --include-analysis-batch-start --include-row-model --include-row-model-v2
+          python -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
 
   object-search-pairwise:
     runs-on: ubuntu-24.04
@@ -67,9 +74,85 @@ jobs:
           name: gateway-udp-search-pairwise-${{ github.run_id }}
           path: .pairwise/udp/target/surefire-reports/
 
+  authority-image:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      REVIEWED_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - name: Build D-104 listener from the reviewed checkout
+        id: build
+        shell: bash
+        run: |
+          revision=$(git rev-parse HEAD)
+          test "$revision" = "$REVIEWED_SOURCE_COMMIT"
+          image="gateway-authority:$revision"
+          # Deploy verifies the Docker archive for a single image.
+          docker build --platform linux/amd64 --provenance=false -f deploy/authority/Dockerfile \
+            --build-arg "REVISION=$revision" -t "$image" .
+          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$revision"
+          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.source"}}' "$image")" = "https://github.com/$GITHUB_REPOSITORY"
+          image_id=$(docker image inspect -f '{{.Id}}' "$image")
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
+      - name: Qualify the D-104 listener image
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.id }}
+        run: bash deploy/authority/smoke.sh "$IMAGE_ID"
+      - name: Qualify CSV and XLSX mandates in the listener image
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.id }}
+        shell: bash
+        run: |
+          fixture="$RUNNER_TEMP/analysis-batch-qualification"
+          mkdir -p "$fixture/tools"
+          cp tests/test_analysis_batch_mandate.py "$fixture/"
+          cp tools/operational_incidents.py "$fixture/tools/"
+          python -m pip install --only-binary=:all: --target "$fixture/deps" 'PyJWT[crypto]==2.14.0'
+          isolation=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges)
+          rc=0
+          docker run "${isolation[@]}" -e OUF_ANALYSIS_BATCH_PROFILE=relative.json "$IMAGE_ID" analysis-batch \
+            > "$fixture/cli.log" 2>&1 || rc=$?
+          test "$rc" = 2
+          grep -Fxq 'OUF_ANALYSIS_BATCH_PROFILE must be an absolute path' "$fixture/cli.log"
+          docker run "${isolation[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777 \
+            --mount "type=bind,src=$fixture,dst=/qualification,readonly" \
+            -e PYTHONPATH=/app:/qualification:/qualification/deps \
+            -e OUF_TEST_AUTHORITY_ENTRYPOINT=/app/entrypoint.py --entrypoint python "$IMAGE_ID" \
+            -m unittest -v test_analysis_batch_mandate
+      - name: Export the qualified listener image
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.id }}
+        shell: bash
+        run: |
+          image="gateway-authority:$REVIEWED_SOURCE_COMMIT"
+          test "$(docker image inspect -f '{{.Id}}' "$image")" = "$IMAGE_ID"
+          out="$RUNNER_TEMP/gateway-authority-image"
+          mkdir "$out"
+          docker image save "$image" | gzip -n > "$out/image.tar.gz"
+          python -m deploy.authority.image_manifest "$out" "$IMAGE_ID"
+          (cd "$out" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gateway-authority-image-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/gateway-authority-image/image.tar.gz
+            ${{ runner.temp }}/gateway-authority-image/manifest.json
+            ${{ runner.temp }}/gateway-authority-image/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
   config-contract:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     services:
       source-api-rate:
         image: postgres:17-alpine
@@ -95,6 +178,16 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Verify shared contracts before building private routes
+        run: |
+          python -m tools.shared_contracts
+          node contracts/ouf.csv-version.v1/verify.mjs
+          node contracts/ouf.codelist-exchange.v1/verify.mjs
+          node contracts/ouf.codelist-exchange.v2/verify.mjs
+          node contracts/ouf.codelist-exchange.v3/verify.mjs
+          node contracts/ouf.lot-bulk.v1/verify.mjs
       - name: Record pinned Psycopg startup authentication classification
         run: python -m pytest -q -rP tests/test_source_api_adapter.py::test_rate_store_startup_authentication_with_pinned_psycopg
       - run: PYTHONPATH="$PWD" AUTHORIZATION_PAIRWISE_ROOT="$PWD/.pairwise/authorization" pytest -q tests/test_authorization_gateway_pairwise.py
@@ -103,18 +196,79 @@ jobs:
       - run: bash scripts/verify.sh
       - name: Generate Gateway release bundle from the tested checkout
         env:
+          OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3: ${{ vars.OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3 }}
+          OUF_GATEWAY_INCLUDE_ROW_MODEL: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL }}
+          OUF_GATEWAY_INCLUDE_ROW_MODEL_V2: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_V2 }}
+          OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY: ${{ vars.OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY }}
+          OUF_GATEWAY_INCLUDE_OPEN_DATA: ${{ vars.OUF_GATEWAY_INCLUDE_OPEN_DATA }}
+          OUF_GATEWAY_OPEN_DATA_PREFIX: ${{ vars.OUF_GATEWAY_OPEN_DATA_PREFIX }}
+          OUF_GATEWAY_OPEN_DATA_FILE_STEM: ${{ vars.OUF_GATEWAY_OPEN_DATA_FILE_STEM }}
+          OUF_GATEWAY_INCLUDE_PUBLISHED_DATA: ${{ vars.OUF_GATEWAY_INCLUDE_PUBLISHED_DATA }}
+          OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS }}
+          OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE }}
+          OUF_GATEWAY_INCLUDE_LOT_BULK: ${{ vars.OUF_GATEWAY_INCLUDE_LOT_BULK }}
+          OUF_GATEWAY_INCLUDE_CSV_VERSION: ${{ vars.OUF_GATEWAY_INCLUDE_CSV_VERSION }}
+          OUF_GATEWAY_CSV_CONCURRENCY: ${{ vars.OUF_GATEWAY_CSV_CONCURRENCY }}
+          OUF_GATEWAY_CSV_MAX_ROWS: ${{ vars.OUF_GATEWAY_CSV_MAX_ROWS }}
+          OUF_GATEWAY_INCLUDE_CODELIST_V2: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_V2 }}
+          OUF_GATEWAY_COLUMN_MEANING: ${{ vars.OUF_GATEWAY_COLUMN_MEANING }}
+          OUF_GATEWAY_CSV_MEANING_REVIEW: ${{ vars.OUF_GATEWAY_CSV_MEANING_REVIEW }}
+          OUF_GATEWAY_CSV_READER_PROOFS: ${{ vars.OUF_GATEWAY_CSV_READER_PROOFS }}
+          OUF_GATEWAY_INCLUDE_CODELIST_V3: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_V3 }}
           OUF_GATEWAY_INCLUDE_SOURCE_API: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API }}
           OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION }}
           OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE }}
           OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ: ${{ vars.OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ }}
         run: |
-          options=()
+          options=(--include-analysis-batch-start)
+          if [[ "$OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3" == 'true' ]]; then
+            options+=(--analysis-batch-contract ouf.analysis.batch.installation.v3)
+          fi
+          if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL" == 'true' ]]; then options+=(--include-row-model); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_V2" == 'true' ]]; then options+=(--include-row-model-v2); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_OPEN_DATA" == 'true' ]]; then
+            options+=(--open-data)
+            if [[ -n "$OUF_GATEWAY_OPEN_DATA_PREFIX" ]]; then options+=(--open-data-prefix "$OUF_GATEWAY_OPEN_DATA_PREFIX"); fi
+            if [[ -n "$OUF_GATEWAY_OPEN_DATA_FILE_STEM" ]]; then options+=(--open-data-file-stem "$OUF_GATEWAY_OPEN_DATA_FILE_STEM"); fi
+          fi
+          if [[ "$OUF_GATEWAY_INCLUDE_PUBLISHED_DATA" == 'true' ]]; then options+=(--publishedData); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS" == 'true' ]]; then options+=(--codelist-doubts); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY" == 'true' ]]; then
+            if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_V2" != 'true' ]]; then
+              echo '--csv-local-key requires --include-row-model-v2' >&2
+              exit 2
+            fi
+            options+=(--csv-local-key)
+          fi
+          if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE" == 'true' ]]; then options+=(--include-row-model-exchange); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_LOT_BULK" == 'true' ]]; then options+=(--lot-bulk); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_CSV_VERSION" == 'true' ]]; then options+=(--csv-version); fi
+          if [[ -n "$OUF_GATEWAY_CSV_CONCURRENCY" ]]; then options+=(--csv-concurrency "$OUF_GATEWAY_CSV_CONCURRENCY"); fi
+          if [[ -n "$OUF_GATEWAY_CSV_MAX_ROWS" ]]; then options+=(--csv-max-rows "$OUF_GATEWAY_CSV_MAX_ROWS"); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_CODELIST_V2" == 'true' ]]; then options+=(--codelist-v2); fi
+          if [[ "$OUF_GATEWAY_COLUMN_MEANING" == 'true' ]]; then options+=(--column-meaning); fi
+          if [[ "$OUF_GATEWAY_CSV_MEANING_REVIEW" == 'true' ]]; then options+=(--csv-meaning-review); fi
+          if [[ "$OUF_GATEWAY_CSV_READER_PROOFS" == 'true' ]]; then options+=(--csv-reader-proofs); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_CODELIST_V3" == 'true' ]]; then options+=(--codelist-v3); fi
           if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API" == 'true' ]]; then options+=(--include-source-api); fi
           if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION" == 'true' ]]; then options+=(--include-source-api-conversation); fi
           if [[ "$OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE" == 'true' ]]; then options+=(--include-schema-change); fi
           if [[ "$OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ" == 'true' ]]; then options+=(--include-handoff-outcome-read); fi
           python3 -m tools.gateway_release_bundle --output "$RUNNER_TEMP/gateway-release-bundle" \
-            --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID" "${options[@]}"
+            --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID" \
+            "${options[@]}"
+          # Deploy v3 has a closed manifest and exactly three files. Bind the CI
+          # options to that artifact without changing the release contract.
+          python3 - "$RUNNER_TEMP" "${options[@]}" <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          release = json.loads((root / 'gateway-release-bundle/manifest.json').read_bytes())
+          manifest = {key: release[key] for key in ('sourceCommit', 'runId', 'workflowPath', 'bundleSha256')}
+          manifest['options'] = sys.argv[2:]
+          (root / 'gateway-release-options.json').write_text(json.dumps(manifest, indent=2) + '\n')
+          PY
       - name: Real APISIX OIDC, delegation and dispatch contract gate
         env:
           OUF_GATEWAY_RELEASE_BUNDLE: ${{ runner.temp }}/gateway-release-bundle
@@ -125,19 +279,54 @@ jobs:
             echo "APISIX cold start $run/3"
             python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute || exit $?
           done
+      - name: IAM outage and key rotation through APISIX
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+          OUF_OIDC_AVAILABILITY_TEST: '1'
+        run: python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
       - name: D-110 schema change routes through APISIX
         env:
           OUF_APISIX_LIVE_TEST: '1'
           OUF_GATEWAY_SCHEMA_CHANGE_TEST: '1'
         run: python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
+      - name: D-189 codelist doubts through APISIX
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+          OUF_GATEWAY_CODELIST_DOUBTS_TEST: '1'
+        run: python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
+      - name: D-187 signed CSV search and owner response validation
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+          OUF_GATEWAY_COLUMN_MEANING_TEST: '1'
+        run: python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
       - name: APISIX Lua validator parity on every dispatch schema (current and in-service MCP)
         env:
           OUF_APISIX_LIVE_TEST: '1'
-        run: python3 -m pytest -q tests/test_apisix_lua_schema_parity.py
+        run: python3 -m pytest -q tests/test_apisix_lua_schema_parity.py tests/test_search_batch_v2.py::test_apisix_batch_schemas
       - name: Semantic provider quota and southbound replica admission
         env:
           OUF_APISIX_LIVE_TEST: '1'
         run: python3 -m pytest -q tests/test_semantic_provider_quota.py
+      - name: Codelist exchange through APISIX to a service demanding mTLS
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+        run: python3 -m pytest -q tests/test_codelist_exchange_live.py
+      - name: Waits and refusals of a published list version through APISIX
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+        run: python3 -m pytest -q tests/test_csv_version_live.py
+      - name: Bulk delivery of a lot through APISIX without buffering
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+        run: python3 -m pytest -q tests/test_lot_bulk_live.py
+      - name: D-166 new attestation of an expired lot through APISIX
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+        run: python3 -m pytest -q tests/test_lot_recheck_live.py
+      - name: Small requests during the check of a large file through APISIX
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+        run: python3 -m pytest -q tests/test_large_files_live.py
       - name: Build qualified Gateway quota reader archives
         run: python3 -m tools.gateway_quota_reader_archive --output "$RUNNER_TEMP/gateway-quota-reader"
       - name: Upload qualified Gateway quota reader
@@ -148,6 +337,14 @@ jobs:
             ${{ runner.temp }}/gateway-quota-reader/gateway-quota-reader.tar
             ${{ runner.temp }}/gateway-quota-reader/gateway-quota-reader.zip
             ${{ runner.temp }}/gateway-quota-reader/SHA256SUMS
+          if-no-files-found: error
+          overwrite: true
+      - name: Upload qualified Gateway release options manifest
+        if: success() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gateway-release-options-${{ github.run_id }}
+          path: ${{ runner.temp }}/gateway-release-options.json
           if-no-files-found: error
           overwrite: true
       - name: Upload qualified Gateway release bundle

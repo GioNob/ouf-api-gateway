@@ -37,6 +37,16 @@ def test_gateway_signs_exact_owner_body_and_strips_supplied_authority():
     assert b'authorization' not in engine.headers and b'cookie' not in engine.headers and b'x-ouf-delegation' not in engine.headers
 
 
+def test_search_publication_selectors_are_paired_and_forwarded():
+    args = {'type': 'ouf:Asset', 'publicationRef': 'source:v1:sha256:' + 'a' * 64, 'practiceRef': 'practice-1'}
+    assert json.loads(execute(request(args)).body) == args
+    for bad in (dict(args, publicationRef='invalid'), dict(args, practiceRef='*'),
+                {k: v for k, v in args.items() if k != 'practiceRef'},
+                {k: v for k, v in args.items() if k != 'publicationRef'}):
+        with pytest.raises(Denied, match='400'):
+            execute(request(bad))
+
+
 def test_export_gateway_receipt_for_udp_pairwise(tmp_path):
     """The Java owner gate consumes bytes signed by the actual Gateway Lua."""
     export = __import__('os').environ.get('OUF_UDP_PAIRWISE_FIXTURE')

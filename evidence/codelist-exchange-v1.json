@@ -1,0 +1,13 @@
+{
+  "ownerManifest": "da4d8704c46e654e672a374adfec8951e4d3a9564f8d7960ab66325b33681a03",
+  "disabled": {
+    "resourcesSha256": "a6ccd36efed546066ce596220c434135a9093b90c3e8228a29ac6877041cbdf1",
+    "bundleSha256": "2ce1718658510fe83d40818693d1baa6ea06eeaeba8a8a33342a4377c04134d4",
+    "retiredSha256": "b437cc6112220ebf34a4f7c912935ac3193fed85fe0ff6063b8419a0aca198eb"
+  },
+  "exchange": {
+    "resourcesSha256": "db51f89887a1741de7653b8885db3aa235ac319b11d813bbe707da1798226895",
+    "bundleSha256": "ac97ad28ff6491a9fd70d6e05fce51810998948dbebf0181181308385ecfa769",
+    "retiredSha256": "b437cc6112220ebf34a4f7c912935ac3193fed85fe0ff6063b8419a0aca198eb"
+  }
+}

@@ -1,0 +1,1118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ouf:contract:csv-version:v1",
+  "title": "ouf.csv-version.v1",
+  "anyOf": [
+    {"$ref":"#/$defs/destination"},
+    {"$ref":"#/$defs/create"},
+    {"$ref":"#/$defs/identityPlan"},
+    {"$ref":"#/$defs/continuity"},
+    {"$ref":"#/$defs/visibilityBase"},
+    {"$ref":"#/$defs/visibility"},
+    {"$ref":"#/$defs/close"},
+    {"$ref":"#/$defs/inheritance"},
+    {"$ref":"#/$defs/confirmedCounts"},
+    {"$ref":"#/$defs/counts"},
+    {"$ref":"#/$defs/start"},
+    {"$ref":"#/$defs/lookup"},
+    {"$ref":"#/$defs/group"},
+    {"$ref":"#/$defs/finish"},
+    {"$ref":"#/$defs/resume"},
+    {"$ref":"#/$defs/progress"},
+    {"$ref":"#/$defs/result"},
+    {"$ref":"#/$defs/version"},
+    {"$ref":"#/$defs/asset"},
+    {"$ref":"#/$defs/receipt"},
+    {"$ref":"#/$defs/failure"},
+    {"$ref":"#/$defs/differences"},
+    {"$ref":"#/$defs/page"},
+    {"$ref":"#/$defs/current"},
+    {"$ref":"#/$defs/lists"},
+    {"$ref":"#/$defs/listGroup"}
+  ],
+  "$defs": {
+    "hash": {"type":"string","pattern":"^sha256:[0-9a-f]{64}$","maxLength":71},
+    "uuid": {"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$","maxLength":36},
+    "sourceId": {"type":"string","pattern":"^csv-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$","maxLength":40},
+    "positive": {"type":"integer","minimum":1,"maximum":9007199254740991},
+    "counter": {"type":"integer","minimum":0,"maximum":9007199254740991},
+    "count": {"type":"integer","minimum":0,"maximum":1000000},
+    "ref": {"type":"string","pattern":"^\\S+$","maxLength":512},
+    "id": {"type":"string","pattern":"^[A-Za-z][A-Za-z0-9_.-]{0,95}$"},
+    "iri": {"type":"string","pattern":"^[A-Za-z][A-Za-z0-9+.-]*:[^\\s<>\"{}|\\\\^`]+$"},
+    "unitProfileRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profileId","profileVersion","unitRef","schemaHash"],
+      "properties": {
+        "profileId": {"$ref":"#/$defs/uuid"},
+        "profileVersion": {"type":"integer","minimum":1,"maximum":2147483647},
+        "unitRef": {"const":"table:0"},
+        "schemaHash": {"$ref":"#/$defs/hash"}
+      }
+    },
+    "destination": {
+      "oneOf": [
+        {"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"const":"NEW"}}},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode","sourceId","basePracticeRef","basePublicationRef"],
+          "properties": {
+            "mode": {"const":"REPLACE"},
+            "sourceId": {"$ref":"#/$defs/sourceId"},
+            "basePracticeRef": {"$ref":"#/$defs/uuid"},
+            "basePublicationRef": {"$ref":"#/$defs/ref"}
+          }
+        }
+      ]
+    },
+    "create": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["contract","commandKey","assetId","unitProfileRef","destination"],
+          "properties": {
+            "contract": {"const":"ouf.row-model.v2"},
+            "commandKey": {"$ref":"#/$defs/uuid"},
+            "assetId": {"$ref":"#/$defs/uuid"},
+            "unitProfileRef": {"$ref":"#/$defs/unitProfileRef"},
+            "destination": {"$ref":"#/$defs/destination"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "contract",
+            "commandKey",
+            "assetId",
+            "unitProfileRef",
+            "destination",
+            "readerProofsContract",
+            "batchId",
+            "analysisId",
+            "expectedRevision"
+          ],
+          "properties": {
+            "contract": {"const":"ouf.row-model.v2"},
+            "commandKey": {"$ref":"#/$defs/uuid"},
+            "assetId": {"$ref":"#/$defs/uuid"},
+            "unitProfileRef": {"$ref":"#/$defs/unitProfileRef"},
+            "destination": {"$ref":"#/$defs/destination"},
+            "readerProofsContract": {"enum":["ouf.csv-reader-proofs.v1","ouf.csv-reader-proofs.v2","ouf.csv-reader-proofs.v3"]},
+            "batchId": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+            "analysisId": {"$ref":"#/$defs/uuid"},
+            "expectedRevision": {"type":"integer","minimum":1,"maximum":2147483647}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["contract","commandKey","assetId","unitProfileRef","destination","extensions","sourceCurrent"],
+          "properties": {
+            "contract": {"const":"ouf.row-model.v2"},
+            "commandKey": {"$ref":"#/$defs/uuid"},
+            "assetId": {"$ref":"#/$defs/uuid"},
+            "unitProfileRef": {"$ref":"#/$defs/unitProfileRef"},
+            "destination": {"$ref":"#/$defs/destination"},
+            "extensions": {"type":"array","items":{"enum":["ouf.codelist.v2","ouf.codelist.v3"]},"minItems":1,"maxItems":1},
+            "sourceCurrent": {"type":"boolean"},
+            "confirmedDateField": {"type":"string","minLength":1,"maxLength":256}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "contract",
+            "commandKey",
+            "assetId",
+            "unitProfileRef",
+            "destination",
+            "readerProofsContract",
+            "batchId",
+            "analysisId",
+            "expectedRevision",
+            "extensions",
+            "sourceCurrent"
+          ],
+          "properties": {
+            "contract": {"const":"ouf.row-model.v2"},
+            "commandKey": {"$ref":"#/$defs/uuid"},
+            "assetId": {"$ref":"#/$defs/uuid"},
+            "unitProfileRef": {"$ref":"#/$defs/unitProfileRef"},
+            "destination": {"$ref":"#/$defs/destination"},
+            "readerProofsContract": {"enum":["ouf.csv-reader-proofs.v1","ouf.csv-reader-proofs.v2","ouf.csv-reader-proofs.v3"]},
+            "batchId": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+            "analysisId": {"$ref":"#/$defs/uuid"},
+            "expectedRevision": {"type":"integer","minimum":1,"maximum":2147483647},
+            "extensions": {"type":"array","items":{"enum":["ouf.codelist.v2","ouf.codelist.v3"]},"minItems":1,"maxItems":1},
+            "sourceCurrent": {"type":"boolean"},
+            "confirmedDateField": {"type":"string","minLength":1,"maxLength":256}
+          }
+        }
+      ]
+    },
+    "keyType": {"enum":["TEXT","NUMBER","BOOLEAN","DATE","INSTANT"]},
+    "key": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["field","type","componentRef"],
+        "properties": {
+          "field": {"type":"string","pattern":"\\S"},
+          "type": {"$ref":"#/$defs/keyType"},
+          "componentRef": {"$ref":"#/$defs/uuid"}
+        }
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true
+    },
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["group","roleRef","scope","key"],
+      "properties": {
+        "group": {"$ref":"#/$defs/id"},
+        "roleRef": {"$ref":"#/$defs/uuid"},
+        "scope": {"const":"LOT"},
+        "key": {"$ref":"#/$defs/key"}
+      }
+    },
+    "link": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "node",
+            "step",
+            "roleRef",
+            "parentRoleRef",
+            "propertyIri",
+            "direction",
+            "resolutionStrategy",
+            "identityScope",
+            "key",
+            "optionalKey"
+          ],
+          "properties": {
+            "node": {"$ref":"#/$defs/id"},
+            "step": {"type":"integer","minimum":1,"maximum":3},
+            "roleRef": {"$ref":"#/$defs/uuid"},
+            "parentRoleRef": {"$ref":"#/$defs/uuid"},
+            "propertyIri": {"$ref":"#/$defs/iri"},
+            "direction": {"enum":["FORWARD","INVERSE"]},
+            "resolutionStrategy": {"const":"CANONICAL_KEY"},
+            "identityScope": {"type":"string","pattern":"\\S"},
+            "key": {"$ref":"#/$defs/key"},
+            "optionalKey": {"type":"boolean"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["node","step","roleRef","parentRoleRef","propertyIri","direction","recordGroup","key"],
+          "properties": {
+            "node": {"$ref":"#/$defs/id"},
+            "step": {"type":"integer","minimum":1,"maximum":3},
+            "roleRef": {"$ref":"#/$defs/uuid"},
+            "parentRoleRef": {"$ref":"#/$defs/uuid"},
+            "propertyIri": {"$ref":"#/$defs/iri"},
+            "direction": {"enum":["FORWARD","INVERSE"]},
+            "recordGroup": {"$ref":"#/$defs/id"},
+            "key": {"$ref":"#/$defs/key"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["node","step","roleRef","parentRoleRef","propertyIri","direction","resolutionStrategy","singlePerParent"],
+          "properties": {
+            "node": {"$ref":"#/$defs/id"},
+            "step": {"type":"integer","minimum":1,"maximum":3},
+            "roleRef": {"$ref":"#/$defs/uuid"},
+            "parentRoleRef": {"$ref":"#/$defs/uuid"},
+            "propertyIri": {"$ref":"#/$defs/iri"},
+            "direction": {"enum":["FORWARD","INVERSE"]},
+            "resolutionStrategy": {"const":"OCCURRENCE"},
+            "singlePerParent": {"type":"boolean"}
+          }
+        }
+      ]
+    },
+    "identityPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["groups","nodes","retired","correspondences"],
+      "properties": {
+        "groups": {"type":"array","items":{"$ref":"#/$defs/record"},"minItems":1,"uniqueItems":true},
+        "nodes": {"type":"array","items":{"$ref":"#/$defs/link"},"minItems":0,"uniqueItems":true},
+        "retired": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["groups","nodes"],
+          "properties": {
+            "groups": {"type":"array","items":{"$ref":"#/$defs/record"},"minItems":0,"uniqueItems":true},
+            "nodes": {"type":"array","items":{"$ref":"#/$defs/link"},"minItems":0,"uniqueItems":true}
+          }
+        },
+        "correspondences": {"type":"array","items":{"$ref":"#/$defs/correspondence"},"minItems":0}
+      }
+    },
+    "continuity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenant",
+        "sourceId",
+        "basePracticeRef",
+        "basePublicationRef",
+        "baseOutcomeHash",
+        "planHash",
+        "identityPlanHash",
+        "decisionId"
+      ],
+      "properties": {
+        "tenant": {"$ref":"#/$defs/ref"},
+        "sourceId": {"$ref":"#/$defs/sourceId"},
+        "basePracticeRef": {"$ref":"#/$defs/uuid"},
+        "basePublicationRef": {"$ref":"#/$defs/ref"},
+        "baseOutcomeHash": {"$ref":"#/$defs/hash"},
+        "planHash": {"$ref":"#/$defs/hash"},
+        "identityPlanHash": {"$ref":"#/$defs/hash"},
+        "decisionId": {"$ref":"#/$defs/uuid"}
+      }
+    },
+    "open": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["columns","links"],
+      "properties": {
+        "columns": {"type":"array","items":{"$ref":"#/$defs/iri"},"minItems":0,"uniqueItems":true},
+        "links": {"type":"array","items":{"$ref":"#/$defs/iri"},"minItems":0,"uniqueItems":true}
+      }
+    },
+    "visibilityBase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number","stateHash"],
+      "properties": {"number":{"$ref":"#/$defs/counter"},"stateHash":{"$ref":"#/$defs/hash"}}
+    },
+    "visibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number","stateHash","bundleRef","withdrawn","open"],
+      "properties": {
+        "number": {"$ref":"#/$defs/counter"},
+        "stateHash": {"$ref":"#/$defs/hash"},
+        "bundleRef": {"$ref":"#/$defs/ref"},
+        "withdrawn": {"type":"boolean"},
+        "open": {"$ref":"#/$defs/open"}
+      }
+    },
+    "close": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "eventId",
+        "tenant",
+        "sourceId",
+        "bundleRef",
+        "action",
+        "baseNumber",
+        "baseHash",
+        "number",
+        "open",
+        "opened",
+        "decisionRef",
+        "effectiveAt"
+      ],
+      "properties": {
+        "eventId": {"$ref":"#/$defs/uuid"},
+        "tenant": {"$ref":"#/$defs/ref"},
+        "sourceId": {"$ref":"#/$defs/sourceId"},
+        "bundleRef": {"$ref":"#/$defs/ref"},
+        "action": {"const":"CLOSE"},
+        "baseNumber": {"$ref":"#/$defs/counter"},
+        "baseHash": {"$ref":"#/$defs/hash"},
+        "number": {"$ref":"#/$defs/positive"},
+        "open": {"$ref":"#/$defs/open"},
+        "opened": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["columns","links"],
+          "properties": {
+            "columns": {"type":"array","items":{"$ref":"#/$defs/iri"},"minItems":0,"maxItems":0},
+            "links": {"type":"array","items":{"$ref":"#/$defs/iri"},"minItems":0,"maxItems":0}
+          }
+        },
+        "decisionRef": {"$ref":"#/$defs/uuid"},
+        "effectiveAt": {
+          "format": "date-time",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$"
+        }
+      }
+    },
+    "inheritance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["base","current","asked","effective"],
+      "properties": {
+        "base": {"oneOf":[{"$ref":"#/$defs/visibility"},{"const":null}]},
+        "current": {"oneOf":[{"$ref":"#/$defs/visibility"},{"const":null}]},
+        "asked": {"$ref":"#/$defs/open"},
+        "effective": {"$ref":"#/$defs/visibility"}
+      }
+    },
+    "confirmedCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["new","recognized","returned","ceased","kept","heldRows"],
+      "properties": {
+        "new": {"$ref":"#/$defs/count"},
+        "recognized": {"$ref":"#/$defs/count"},
+        "returned": {"$ref":"#/$defs/count"},
+        "ceased": {"$ref":"#/$defs/count"},
+        "kept": {"$ref":"#/$defs/count"},
+        "heldRows": {"$ref":"#/$defs/count"}
+      }
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rows",
+        "represented",
+        "excluded",
+        "identicalCopies",
+        "notRecords",
+        "new",
+        "recognized",
+        "returned",
+        "ceased",
+        "kept",
+        "heldRows"
+      ],
+      "properties": {
+        "rows": {"$ref":"#/$defs/count"},
+        "represented": {"$ref":"#/$defs/count"},
+        "excluded": {"$ref":"#/$defs/count"},
+        "identicalCopies": {"$ref":"#/$defs/count"},
+        "notRecords": {"$ref":"#/$defs/count"},
+        "new": {"$ref":"#/$defs/count"},
+        "recognized": {"$ref":"#/$defs/count"},
+        "returned": {"$ref":"#/$defs/count"},
+        "ceased": {"$ref":"#/$defs/count"},
+        "kept": {"$ref":"#/$defs/count"},
+        "heldRows": {"$ref":"#/$defs/count"}
+      }
+    },
+    "start": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "contract",
+            "tenant",
+            "sourceId",
+            "typeCode",
+            "partitionKey",
+            "practiceRef",
+            "revision",
+            "requestHash",
+            "unitProfileRef",
+            "fileHash",
+            "basisHash",
+            "profileHash",
+            "planHash",
+            "choicesHash",
+            "rowHashesHash",
+            "rowGroupsHash",
+            "rows",
+            "identityPlan",
+            "identityPlanHash",
+            "confirmUncertainCessations",
+            "destination"
+          ],
+          "properties": {
+            "contract": {"const":"ouf.csv-version.v1"},
+            "tenant": {"$ref":"#/$defs/ref"},
+            "sourceId": {"$ref":"#/$defs/sourceId"},
+            "typeCode": {"$ref":"#/$defs/ref"},
+            "partitionKey": {"$ref":"#/$defs/ref"},
+            "practiceRef": {"$ref":"#/$defs/uuid"},
+            "revision": {"$ref":"#/$defs/positive"},
+            "requestHash": {"$ref":"#/$defs/hash"},
+            "unitProfileRef": {"$ref":"#/$defs/unitProfileRef"},
+            "fileHash": {"$ref":"#/$defs/hash"},
+            "basisHash": {"$ref":"#/$defs/hash"},
+            "profileHash": {"$ref":"#/$defs/hash"},
+            "planHash": {"$ref":"#/$defs/hash"},
+            "choicesHash": {"$ref":"#/$defs/hash"},
+            "rowHashesHash": {"$ref":"#/$defs/hash"},
+            "rowGroupsHash": {"$ref":"#/$defs/hash"},
+            "rows": {"type":"integer","minimum":1,"maximum":1000000},
+            "identityPlan": {"$ref":"#/$defs/identityPlan"},
+            "identityPlanHash": {"$ref":"#/$defs/hash"},
+            "confirmUncertainCessations": {"const":false},
+            "destination": {"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"const":"NEW"}}}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "contract",
+            "tenant",
+            "sourceId",
+            "typeCode",
+            "partitionKey",
+            "practiceRef",
+            "revision",
+            "requestHash",
+            "unitProfileRef",
+            "fileHash",
+            "basisHash",
+            "profileHash",
+            "planHash",
+            "choicesHash",
+            "rowHashesHash",
+            "rowGroupsHash",
+            "rows",
+            "identityPlan",
+            "identityPlanHash",
+            "confirmUncertainCessations",
+            "destination",
+            "baseSequenceNo",
+            "baseOutcomeHash",
+            "continuity",
+            "baseGenerationRef"
+          ],
+          "properties": {
+            "contract": {"const":"ouf.csv-version.v1"},
+            "tenant": {"$ref":"#/$defs/ref"},
+            "sourceId": {"$ref":"#/$defs/sourceId"},
+            "typeCode": {"$ref":"#/$defs/ref"},
+            "partitionKey": {"$ref":"#/$defs/ref"},
+            "practiceRef": {"$ref":"#/$defs/uuid"},
+            "revision": {"$ref":"#/$defs/positive"},
+            "requestHash": {"$ref":"#/$defs/hash"},
+            "unitProfileRef": {"$ref":"#/$defs/unitProfileRef"},
+            "fileHash": {"$ref":"#/$defs/hash"},
+            "basisHash": {"$ref":"#/$defs/hash"},
+            "profileHash": {"$ref":"#/$defs/hash"},
+            "planHash": {"$ref":"#/$defs/hash"},
+            "choicesHash": {"$ref":"#/$defs/hash"},
+            "rowHashesHash": {"$ref":"#/$defs/hash"},
+            "rowGroupsHash": {"$ref":"#/$defs/hash"},
+            "rows": {"type":"integer","minimum":1,"maximum":1000000},
+            "identityPlan": {"$ref":"#/$defs/identityPlan"},
+            "identityPlanHash": {"$ref":"#/$defs/hash"},
+            "confirmUncertainCessations": {"type":"boolean"},
+            "destination": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["mode","sourceId","basePracticeRef","basePublicationRef"],
+              "properties": {
+                "mode": {"const":"REPLACE"},
+                "sourceId": {"$ref":"#/$defs/sourceId"},
+                "basePracticeRef": {"$ref":"#/$defs/uuid"},
+                "basePublicationRef": {"$ref":"#/$defs/ref"}
+              }
+            },
+            "baseSequenceNo": {"$ref":"#/$defs/positive"},
+            "baseOutcomeHash": {"$ref":"#/$defs/hash"},
+            "continuity": {"$ref":"#/$defs/continuity"},
+            "baseGenerationRef": {"$ref":"#/$defs/uuid"}
+          }
+        }
+      ]
+    },
+    "lookup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["comparisonRef"],
+      "properties": {"comparisonRef":{"$ref":"#/$defs/uuid"}}
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["roleRef","scope","parts"],
+      "properties": {
+        "roleRef": {"$ref":"#/$defs/uuid"},
+        "scope": {"$ref":"#/$defs/ref"},
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type","value"],
+            "properties": {"type":{"$ref":"#/$defs/keyType"},"value":{"oneOf":[{"type":"string","minLength":1},{"type":"boolean"}]}}
+          },
+          "minItems": 1,
+          "maxItems": 3
+        }
+      }
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ordinal","group","identity","nodes","rowHash"],
+      "properties": {
+        "ordinal": {"type":"integer","minimum":0,"maximum":999999},
+        "group": {
+          "oneOf": [
+            {"$ref":"#/$defs/id"},
+            {
+              "enum": [
+                "!COLUMN_COUNT",
+                "!HEADER_REPEATED",
+                "!NO_GROUP",
+                "!KEY_MISSING",
+                "!KEY_REPEATED",
+                "!NODE_KEY_MISSING",
+                "!NODE_IDENTITY_AMBIGUOUS",
+                "!NOT_A_RECORD",
+                "!IDENTICAL_COPY"
+              ]
+            }
+          ]
+        },
+        "identity": {"oneOf":[{"$ref":"#/$defs/identity"},{"const":null}]},
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["node","step","roleRef","identity"],
+            "properties": {
+              "node": {"$ref":"#/$defs/id"},
+              "step": {"type":"integer","minimum":1,"maximum":3},
+              "roleRef": {"$ref":"#/$defs/uuid"},
+              "identity": {"oneOf":[{"$ref":"#/$defs/identity"},{"const":null}]}
+            }
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "rowHash": {"$ref":"#/$defs/hash"}
+      }
+    },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["comparisonRef","groupNo","firstRow","lastRow","items","itemsHash"],
+      "properties": {
+        "comparisonRef": {"$ref":"#/$defs/uuid"},
+        "groupNo": {"type":"integer","minimum":1,"maximum":1000000},
+        "firstRow": {"$ref":"#/$defs/count"},
+        "lastRow": {"$ref":"#/$defs/count"},
+        "items": {"type":"array","items":{"$ref":"#/$defs/row"},"minItems":1,"maxItems":1000},
+        "itemsHash": {"$ref":"#/$defs/hash"}
+      }
+    },
+    "finish": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["comparisonRef","groupCount","groupsHash"],
+      "properties": {
+        "comparisonRef": {"$ref":"#/$defs/uuid"},
+        "groupCount": {"type":"integer","minimum":1,"maximum":1000000},
+        "groupsHash": {"$ref":"#/$defs/hash"}
+      }
+    },
+    "resume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["comparisonRef","after"],
+      "properties": {"comparisonRef":{"$ref":"#/$defs/uuid"},"after":{"$ref":"#/$defs/count"}}
+    },
+    "progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["comparisonRef","state","received","more","openedAt","expiresAt"],
+      "properties": {
+        "comparisonRef": {"$ref":"#/$defs/uuid"},
+        "state": {"const":"RECEIVING"},
+        "received": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["groupNo","itemsHash"],
+            "properties": {"groupNo":{"type":"integer","minimum":1,"maximum":1000000},"itemsHash":{"$ref":"#/$defs/hash"}}
+          },
+          "minItems": 0,
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "more": {"type":"boolean"},
+        "openedAt": {
+          "format": "date-time",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$"
+        },
+        "expiresAt": {
+          "format": "date-time",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$"
+        }
+      }
+    },
+    "result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "comparisonRef",
+            "comparisonHash",
+            "counts",
+            "effectsHash",
+            "visibilityBase",
+            "uncertain",
+            "state",
+            "openedAt",
+            "expiresAt"
+          ],
+          "properties": {
+            "comparisonRef": {"$ref":"#/$defs/uuid"},
+            "comparisonHash": {"$ref":"#/$defs/hash"},
+            "counts": {"$ref":"#/$defs/counts"},
+            "effectsHash": {"$ref":"#/$defs/hash"},
+            "visibilityBase": {"oneOf":[{"$ref":"#/$defs/visibilityBase"},{"const":null}]},
+            "uncertain": {"$ref":"#/$defs/count"},
+            "state": {"const":"READY"},
+            "openedAt": {
+              "format": "date-time",
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$"
+            },
+            "expiresAt": {
+              "format": "date-time",
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "comparisonRef",
+            "comparisonHash",
+            "counts",
+            "effectsHash",
+            "visibilityBase",
+            "uncertain",
+            "state",
+            "candidateHash",
+            "openedAt",
+            "expiresAt"
+          ],
+          "properties": {
+            "comparisonRef": {"$ref":"#/$defs/uuid"},
+            "comparisonHash": {"$ref":"#/$defs/hash"},
+            "counts": {"$ref":"#/$defs/counts"},
+            "effectsHash": {"$ref":"#/$defs/hash"},
+            "visibilityBase": {"oneOf":[{"$ref":"#/$defs/visibilityBase"},{"const":null}]},
+            "uncertain": {"$ref":"#/$defs/count"},
+            "state": {"const":"BOUND"},
+            "candidateHash": {"$ref":"#/$defs/hash"},
+            "openedAt": {
+              "format": "date-time",
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$"
+            },
+            "expiresAt": {
+              "format": "date-time",
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$"
+            }
+          }
+        },
+        {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["comparisonRef","state","code"],
+              "properties": {"comparisonRef":{"$ref":"#/$defs/uuid"},"state":{"const":"STALE"},"code":{"enum":["CSV_BASE_CHANGED"]}}
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["comparisonRef","state","code"],
+              "properties": {"comparisonRef":{"$ref":"#/$defs/uuid"},"state":{"const":"EXPIRED"},"code":{"enum":["CSV_EXPIRED"]}}
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["comparisonRef","state","code"],
+              "properties": {
+                "comparisonRef": {"$ref":"#/$defs/uuid"},
+                "state": {"const":"BLOCKED"},
+                "code": {"enum":["CSV_BLOCKED","CSV_AUTHORITY","CSV_CANCELLED","CSV_WITHDRAWN","CSV_DRIFT","CSV_COMPARISON"]}
+              }
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "comparisonRef",
+            "comparisonHash",
+            "counts",
+            "effectsHash",
+            "visibilityBase",
+            "uncertain",
+            "state",
+            "candidateHash",
+            "openedAt",
+            "expiresAt",
+            "generationRef"
+          ],
+          "properties": {
+            "comparisonRef": {"$ref":"#/$defs/uuid"},
+            "comparisonHash": {"$ref":"#/$defs/hash"},
+            "counts": {"$ref":"#/$defs/counts"},
+            "effectsHash": {"$ref":"#/$defs/hash"},
+            "visibilityBase": {"oneOf":[{"$ref":"#/$defs/visibilityBase"},{"const":null}]},
+            "uncertain": {"$ref":"#/$defs/count"},
+            "state": {"const":"APPLIED"},
+            "candidateHash": {"$ref":"#/$defs/hash"},
+            "openedAt": {
+              "format": "date-time",
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$"
+            },
+            "expiresAt": {
+              "format": "date-time",
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$"
+            },
+            "generationRef": {"$ref":"#/$defs/uuid"}
+          }
+        }
+      ]
+    },
+    "version": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "comparisonRef",
+            "comparisonHash",
+            "identityPlan",
+            "identityPlanHash",
+            "confirmedCounts",
+            "confirmUncertainCessations"
+          ],
+          "properties": {
+            "mode": {"const":"NEW"},
+            "comparisonRef": {"$ref":"#/$defs/uuid"},
+            "comparisonHash": {"$ref":"#/$defs/hash"},
+            "identityPlan": {"$ref":"#/$defs/identityPlan"},
+            "identityPlanHash": {"$ref":"#/$defs/hash"},
+            "confirmedCounts": {"$ref":"#/$defs/confirmedCounts"},
+            "confirmUncertainCessations": {"const":false}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "sourceId",
+            "basePracticeRef",
+            "basePublicationRef",
+            "baseSequenceNo",
+            "baseOutcomeHash",
+            "visibilityBase",
+            "comparisonRef",
+            "comparisonHash",
+            "identityPlan",
+            "identityPlanHash",
+            "confirmedCounts",
+            "confirmUncertainCessations",
+            "baseGenerationRef",
+            "confirmReplacement"
+          ],
+          "properties": {
+            "mode": {"const":"REPLACE"},
+            "sourceId": {"$ref":"#/$defs/sourceId"},
+            "basePracticeRef": {"$ref":"#/$defs/uuid"},
+            "basePublicationRef": {"$ref":"#/$defs/ref"},
+            "baseSequenceNo": {"$ref":"#/$defs/positive"},
+            "baseOutcomeHash": {"$ref":"#/$defs/hash"},
+            "visibilityBase": {"$ref":"#/$defs/visibilityBase"},
+            "comparisonRef": {"$ref":"#/$defs/uuid"},
+            "comparisonHash": {"$ref":"#/$defs/hash"},
+            "identityPlan": {"$ref":"#/$defs/identityPlan"},
+            "identityPlanHash": {"$ref":"#/$defs/hash"},
+            "confirmedCounts": {"$ref":"#/$defs/confirmedCounts"},
+            "confirmUncertainCessations": {"type":"boolean"},
+            "baseGenerationRef": {"$ref":"#/$defs/uuid"},
+            "confirmReplacement": {"type":"boolean"}
+          }
+        }
+      ]
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fileHash","unitProfileRef","version","rows","groupCount","groupsHash","rowHashesHash","rowGroupsHash"],
+      "properties": {
+        "fileHash": {"$ref":"#/$defs/hash"},
+        "unitProfileRef": {"$ref":"#/$defs/unitProfileRef"},
+        "version": {"$ref":"#/$defs/version"},
+        "rows": {"type":"integer","minimum":1,"maximum":1000000},
+        "groupCount": {"type":"integer","minimum":1,"maximum":1000000},
+        "groupsHash": {"$ref":"#/$defs/hash"},
+        "rowHashesHash": {"$ref":"#/$defs/hash"},
+        "rowGroupsHash": {"$ref":"#/$defs/hash"}
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["publicationRef","lotId","sequenceNo","visibleHash","count","heldRows","state"],
+      "properties": {
+        "publicationRef": {"$ref":"#/$defs/ref"},
+        "lotId": {"$ref":"#/$defs/uuid"},
+        "sequenceNo": {"$ref":"#/$defs/positive"},
+        "visibleHash": {"$ref":"#/$defs/hash"},
+        "count": {"type":"integer","minimum":1,"maximum":1000000},
+        "heldRows": {"$ref":"#/$defs/count"},
+        "state": {"const":"VISIBLE"}
+      }
+    },
+    "refusalCode": {
+      "enum": [
+        "ROW_ARGUMENTS",
+        "IDEMPOTENCY_KEY_REUSE",
+        "CSV_AUTHORITY",
+        "CSV_DRIFT",
+        "CSV_HASH",
+        "CSV_REF",
+        "CSV_COUNTS",
+        "CSV_ROLE",
+        "CSV_VISIBILITY",
+        "CSV_WITHDRAWN",
+        "CSV_COMPARISON",
+        "CSV_GROUP_CONFLICT",
+        "CSV_BASE_CHANGED",
+        "CSV_EXPIRED",
+        "CSV_INCOMPLETE",
+        "CSV_UNCERTAIN",
+        "CSV_CANCELLED",
+        "UDP_LOT_TOO_LARGE",
+        "CSV_BLOCKED",
+        "CSV_ALL_ROWS_QUARANTINED",
+        "PUBLISHED_DATA_CHANGED",
+        "UDP_OBJECT_NOT_VISIBLE",
+        "CSV_REPLACEMENT_CONFIRMATION",
+        "CSV_KEY_CHANGE",
+        "CSV_RENAME",
+        "ROW_EXECUTION_PINS",
+        "CSV_LOCAL_KEY_USAGE",
+        "CSV_LOCAL_KEY_INVALID",
+        "CSV_LOCAL_KEY_MATERIALIZED",
+        "CSV_RECORD_PROPERTY_REQUIRED",
+        "CSV_PROFILE"
+      ]
+    },
+    "failure": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status","code"],
+          "properties": {
+            "status": {"const":"WAITING"},
+            "code": {"enum":["SERVICE_UNAVAILABLE","RATE_LIMITED","RECONCILE","BUDGET_EXHAUSTED","CSV_SERVICE_WAIT"]}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status","code"],
+          "properties": {
+            "status": {"const":"REJECTED"},
+            "code": {"allOf":[{"$ref":"#/$defs/refusalCode"},{"not":{"enum":["CSV_KEY_CHANGE","CSV_RENAME"]}}]}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status","code","instruction"],
+          "properties": {
+            "status": {"const":"REJECTED"},
+            "code": {"enum":["CSV_KEY_CHANGE","CSV_RENAME"]},
+            "instruction": {"type":"string","minLength":1,"maxLength":512}
+          }
+        }
+      ]
+    },
+    "correspondence": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind","from","to","decisionRef"],
+          "properties": {
+            "kind": {"const":"RENAME"},
+            "from": {"type":"string","minLength":1,"maxLength":256},
+            "to": {"type":"string","minLength":1,"maxLength":256},
+            "decisionRef": {"$ref":"#/$defs/uuid"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind","from","to","decisionRef"],
+          "properties": {
+            "kind": {"const":"COMPONENT"},
+            "from": {"$ref":"#/$defs/uuid"},
+            "to": {"$ref":"#/$defs/uuid"},
+            "decisionRef": {"$ref":"#/$defs/uuid"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind","from","to","decisionRef"],
+          "properties": {
+            "kind": {"const":"ROLE"},
+            "from": {"$ref":"#/$defs/uuid"},
+            "to": {"$ref":"#/$defs/uuid"},
+            "decisionRef": {"$ref":"#/$defs/uuid"}
+          }
+        }
+      ]
+    },
+    "differences": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["comparisonRef","comparisonHash","offset","limit"],
+      "properties": {
+        "comparisonRef": {"$ref":"#/$defs/uuid"},
+        "comparisonHash": {"$ref":"#/$defs/hash"},
+        "offset": {"$ref":"#/$defs/counter"},
+        "limit": {"type":"integer","minimum":1,"maximum":1000}
+      }
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","linkedIds","active","sequenceNo","ordinal"],
+      "properties": {
+        "id": {"$ref":"#/$defs/uuid"},
+        "linkedIds": {"type":"array","items":{"$ref":"#/$defs/uuid"},"minItems":0},
+        "active": {"type":"boolean"},
+        "sequenceNo": {"$ref":"#/$defs/positive"},
+        "ordinal": {"type":"integer","minimum":0,"maximum":999999}
+      }
+    },
+    "difference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action","ordinal","previous","uncertain"],
+      "properties": {
+        "action": {"enum":["NEW","RECOGNIZED","RETURNED","KEPT","CEASED"]},
+        "ordinal": {"oneOf":[{"type":"integer","minimum":0,"maximum":999999},{"const":null}]},
+        "previous": {"oneOf":[{"$ref":"#/$defs/origin"},{"const":null}]},
+        "uncertain": {"type":"boolean"}
+      }
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["comparisonRef","comparisonHash","offset","items","nextOffset"],
+      "properties": {
+        "comparisonRef": {"$ref":"#/$defs/uuid"},
+        "comparisonHash": {"$ref":"#/$defs/hash"},
+        "offset": {"$ref":"#/$defs/counter"},
+        "items": {"type":"array","items":{"$ref":"#/$defs/difference"},"minItems":0,"maxItems":1000},
+        "nextOffset": {"oneOf":[{"$ref":"#/$defs/counter"},{"const":null}]}
+      }
+    },
+    "lists": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["comparisonRef","comparisonHash","groupNo"],
+      "properties": {
+        "comparisonRef": {"$ref":"#/$defs/uuid"},
+        "comparisonHash": {"$ref":"#/$defs/hash"},
+        "groupNo": {"type":"integer","minimum":1,"maximum":1000000}
+      }
+    },
+    "listGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["comparisonRef","comparisonHash","groupNo","firstRow","lastRow","items","itemsHash"],
+      "properties": {
+        "comparisonRef": {"$ref":"#/$defs/uuid"},
+        "comparisonHash": {"$ref":"#/$defs/hash"},
+        "groupNo": {"type":"integer","minimum":1,"maximum":1000000},
+        "firstRow": {"$ref":"#/$defs/count"},
+        "lastRow": {"$ref":"#/$defs/count"},
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ordinal","rowHash","group"],
+            "properties": {
+              "ordinal": {"type":"integer","minimum":0,"maximum":999999},
+              "rowHash": {"$ref":"#/$defs/hash"},
+              "group": {
+                "oneOf": [
+                  {"$ref":"#/$defs/id"},
+                  {
+                    "enum": [
+                      "!COLUMN_COUNT",
+                      "!HEADER_REPEATED",
+                      "!NO_GROUP",
+                      "!KEY_MISSING",
+                      "!KEY_REPEATED",
+                      "!NODE_KEY_MISSING",
+                      "!NODE_IDENTITY_AMBIGUOUS",
+                      "!NOT_A_RECORD",
+                      "!IDENTICAL_COPY"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        },
+        "itemsHash": {"$ref":"#/$defs/hash"}
+      }
+    },
+    "current": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state","sourceId","practiceRef","publicationRef","sequenceNo"],
+      "properties": {
+        "state": {"const":"CURRENT"},
+        "sourceId": {"$ref":"#/$defs/sourceId"},
+        "practiceRef": {"$ref":"#/$defs/uuid"},
+        "publicationRef": {"$ref":"#/$defs/ref"},
+        "sequenceNo": {"$ref":"#/$defs/positive"}
+      }
+    }
+  }
+}

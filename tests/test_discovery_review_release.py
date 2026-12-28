@@ -32,7 +32,7 @@ def test_release_schema_matches_manifest(routes, route_id):
     fields = schema['properties']
     capability = fields['CapabilityID']['const']
     rows = json.loads(DISCOVERY_REVIEW_MANIFEST.read_bytes())
-    if route_id == 'mcp-managed-file-review-prepare':
+    if route_id in ('mcp-managed-file-review-prepare', 'mcp-semantic-discovery-request'):
         rows = capability_contracts().values()
     row, = (r for r in rows if r['capabilityId'] == capability)
     args = dispatch_input_schema(capability, row['inputSchema'])
@@ -100,6 +100,12 @@ def test_discovery_common_scope_and_signed_body(routes, mode):
         dispatch(routes, mode, arguments=arguments, scopes=specific)
     with pytest.raises(Denied, match='403'):
         dispatch(routes, mode, arguments=arguments, actor='AI_AGENT')
+
+
+def test_request_context_is_signed_and_forwarded(routes):
+    dispatch(routes, 'request', arguments={
+        'description': 'Comune del cinema', 'rowClass': 'Cinema', 'sampleValues': ['Trieste', 'Udine'],
+    })
 
 
 def test_compact_candidate_page_forwards_the_signed_original_body(routes):

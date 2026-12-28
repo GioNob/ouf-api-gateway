@@ -1,0 +1,164 @@
+import json
+
+import pytest
+from lupa.lua51 import LuaRuntime
+
+from tools.oidc_availability import oidc_options
+from tools.gateway_release_bundle import generate
+
+
+def test_all_release_bearers(tmp_path):
+    generate(tmp_path, '1' * 40, '.github/workflows/ci.yml', '33',
+             include_source_api=True, include_schema_change=True, include_handoff_outcome_read=True,
+             include_analysis_batch_start=True, include_row_model_v2=True, include_row_model_exchange=True,
+             csv_local_key=True, csv_reader_proofs=True, publishedData=True, codelist_v2=True,
+             codelist_v3=True, column_meaning=True, csv_meaning_review=True, codelist_doubts=True,
+             lot_bulk=True, csv_version=True, open_data=True)
+    resources = json.loads((tmp_path / 'bundle.json').read_bytes())['resources']
+    guarded = {r['id']: r['body']['plugins']['openid-connect'] for r in resources
+               if r['kind'] == 'routes' and 'openid-connect' in r['body']['plugins']}
+    assert {'public-mcp-endpoint', 'r2b-publication-resolution', 'semantic-human-terms'} <= guarded.keys()
+    for name, oidc in guarded.items():
+        assert oidc.get('jwk_expires_in') == 900, name
+        assert oidc['_meta']['pre_function'].startswith('return function')
+
+
+@pytest.fixture
+def iam():
+    lua = LuaRuntime()
+    g = lua.globals()
+    g.guard = lua.execute(oidc_options()['_meta']['pre_function'])
+    lua.execute("""
+        now, calls, status, material = 0, 0, 200, 'first'
+        local function dictionary()
+            local values = {}
+            return {
+                safe_set=function(_, k, v, ttl)
+                    assert(ttl > 0)
+                    values[k] = {value=v, expires=now+ttl}
+                    return true
+                end,
+                get=function(_, k)
+                    local row = values[k]
+                    if row and row.expires > now then return row.value end
+                end,
+                safe_add=function(self,k,v,ttl)
+                    if self:get(k) then return false end
+                    return self:safe_set(k,v,ttl)
+                end,
+                delete=function(_,k) values[k]=nil end
+            }
+        end
+        local identity = function(x) return x end
+        package.loaded['cjson.safe'] = {encode=identity, decode=identity}
+        package.loaded['resty.jwt'] = {load_jwt=function(_, kid)
+            return {valid=true, header={kid=kid}, payload={}}
+        end}
+        package.loaded['resty.http'] = {new=function() return {
+            set_timeout=function() end,
+            request_uri=function(_,url,opts)
+                assert(opts.ssl_verify)
+                calls = calls + 1
+                if url == failed then
+                    if status == 0 then return nil, 'timeout' end
+                    return {status=status, headers={['Retry-After']='bad'}}
+                end
+                if url == 'https://iam/doc' then
+                    return {status=200,body={issuer='iam',jwks_uri='https://iam/keys'}}
+                end
+                assert(url == 'https://iam/keys')
+                return {status=200,body={keys={{kid=published or 'one',kty='RSA',n=material,e='AQAB'}}}}
+            end
+        } end}
+        local oidc = {discovery='https://iam/doc',jwk_expires_in=900,client_id='gw'}
+        local ctx = {matched_route={value={plugins={['openid-connect']=oidc}}}}
+        ngx = {shared={jwks=dictionary(),discovery=dictionary()}, now=function() return now end,
+               exit=identity,sleep=function() if waiting then waiting() end end,req={get_headers=function() return {Authorization=auth} end}}
+        function probe(kid)
+            ngx.header = {['WWW-Authenticate']='old'}
+            auth = kid and 'Bearer '..kid
+            local code = guard(oidc,ctx)
+            if code == 503 then
+                assert(ngx.header['Retry-After']=='5' and not ngx.header['WWW-Authenticate'])
+            end
+            if code == 401 then assert(ngx.header['WWW-Authenticate']:find('^Bearer realm=')) end
+            return code
+        end
+    """)
+    return g
+
+
+@pytest.mark.parametrize('status', [0, 408, 425, 429, *range(500, 600)])
+@pytest.mark.parametrize('endpoint', ['doc', 'keys'])
+def test_cold_failure_and_recovery(iam, status, endpoint):
+    iam.failed, iam.status = 'https://iam/' + endpoint, status
+    assert iam.probe(None) is None and iam.calls == 0  # native 401
+    assert iam.probe('one') == 503
+    iam.now = 4 * 3600
+    assert iam.probe('one') == 503
+    iam.failed = None
+    assert iam.probe('one') is None  # proceed to native verification
+
+
+def test_deadline_and_rotation(iam):
+    assert iam.probe('one') is None
+    iam.failed, iam.status = 'https://iam/keys', 503
+    iam.now = 870
+    assert iam.probe('one') is None and iam.calls == 4
+    iam.now = 899
+    assert iam.probe('one') is None and iam.calls == 4
+    iam.now = 900
+    assert iam.probe('one') == 503
+    iam.failed, iam.material = None, 'second'
+    keys = iam.ngx.shared.jwks
+    uri = 'https://iam/keys'
+    keys.safe_set(keys, uri + '#one', 'old PEM', 86400)
+    assert iam.probe('one') is None
+    assert keys.get(keys, uri + '#one') is None
+    assert keys.get(keys, uri)['keys'][1].n == 'second'
+
+
+def test_unknown_kids_share_one_refresh(iam):
+    assert iam.probe('one') is None
+    iam.failed, iam.status = 'https://iam/keys', 429
+    for i in range(5000):
+        assert iam.probe(str(i)) == 503
+    assert iam.calls == 4 and iam.probe('one') is None
+    iam.now, iam.failed = 30, None
+    assert iam.probe('absent') == 401 and iam.calls == 6
+    iam.now, iam.published = 60, 'two'
+    assert iam.probe('two') is None and iam.probe('one') == 401
+    assert iam.calls == 8
+
+
+def test_inflight_refresh_does_not_block_known_key(iam):
+    assert iam.probe('one') is None
+    keys = iam.ngx.shared.jwks
+    gate = 'ouf:oidc:1:https://iam/doc:refresh'
+    keys.safe_add(keys, gate, 0, 15)
+    assert iam.probe('new') == 503
+    assert iam.probe('one') is None and iam.calls == 2
+    iam.now, iam.published = 15, 'new'
+    assert iam.probe('new') is None and iam.calls == 4
+
+
+def test_first_requests_together_wait_for_the_one_that_asks(iam):
+    keys = iam.ngx.shared.jwks
+    gate = 'ouf:oidc:1:https://iam/doc:refresh'
+    keys.safe_add(keys, gate, 0, 15)
+    assert iam.probe('one') == 503 and iam.calls == 0  # nobody answers within the wait
+
+    def answered():
+        iam.waiting = None
+        keys.delete(keys, gate)
+        assert iam.probe('one') is None
+    iam.waiting = answered
+    assert iam.probe('one') is None and iam.calls == 2
+
+
+def test_installation_ttl(monkeypatch):
+    monkeypatch.setenv('OUF_OIDC_JWK_TTL_SECONDS', '120')
+    assert oidc_options()['jwk_expires_in'] == 120
+    monkeypatch.setenv('OUF_OIDC_JWK_TTL_SECONDS', '0')
+    with pytest.raises(ValueError):
+        oidc_options()

@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from ops.apisix.deploy_internal_m2m_routes import restore, validate_routes
+from tests.release_bundle_fixture import before_oidc_availability
 from tests.release_bundle_fixture import BASE_3D69CB4, SEMANTIC_MCP_IDS, canonical_json, ci_profile, load_release_routes
 from tests.release_bundle_fixture import pre_geopackage_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
@@ -232,7 +233,7 @@ class ReleaseTests(unittest.TestCase):
             for field in redacted:
                 self.assertEqual(oidc[field], '<redatto>')
                 oidc[field] = reference['plugins']['openid-connect'][field]
-        self.assertEqual(list(changed_paths(installed[CREATE], reference)), [])
+        self.assertEqual(list(changed_paths(installed[CREATE], before_oidc_availability(reference))), [])
         changes = adoption_plan(desired, inventory(list(installed.values())))
         self.assertEqual({c.target_id: c.action for c in changes}, dict.fromkeys(SEMANTIC_MCP_IDS, 'update'))
         arguments = '/plugins/request-validation/body_schema/properties/Arguments/'
@@ -264,7 +265,7 @@ class ReleaseTests(unittest.TestCase):
                     extra.update({arguments + 'oneOf', arguments + 'required', arg + 'batchAction',
                                   arg + 'commandKey/pattern', arg + 'item', arg + 'reviewBatchId',
                                   arg + 'reviewContextRef', arg + 'validationRunId/pattern'})
-            self.assertEqual(set(changed_paths(change.before, change.after)), common | extra, key)
+            self.assertEqual(set(changed_paths(change.before, before_oidc_availability(change.after))), common | extra, key)
         images = copy.deepcopy(installed)
         replay(changes, images)
         readback = inventory(list(images.values()))

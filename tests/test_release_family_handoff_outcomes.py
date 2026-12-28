@@ -168,6 +168,7 @@ def check_handoff_outcome_http(request, token, installation, replies, calls):
         if rule == 'R1':
             assert int(headers['X-RateLimit-Remaining']) == 31
 
+    check('R1', {**owner_body('R1'), 'handoff_id': 'legacy-handoff'})
     conflict = owner_body('R4')
     conclusion = {'occurrenceRef': 'occurrence-1', 'itemSha256': 'a' * 64,
                   'decisionRef': 'decision-1', 'disposition': 'DISCARDED'}

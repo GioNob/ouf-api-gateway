@@ -10,6 +10,27 @@ LOGIN_URIS = ['/oauth2/authorization/ouf-ths', '/login/oauth2/code/ouf-ths']
 CAP = 'ouf.managed-source.file.upload'
 
 
+# The picker is also the template for workflow, recovery and resolution pages.
+# Restrict only known API reads. Page links and session login keep their queries.
+API_QUERIES = """
+    if ngx.var.request_method ~= 'GET' then return end
+    local uri, raw = ngx.var.uri, ngx.var.request_uri
+    local path = uri:match('^/trusted%-human/(.+)$')
+    if not path then return end
+    local query = raw:match('^[^?]+%?(.*)$')
+    if path:match('^onboarding/api/[^/]+/values$') then
+        if not query or not query:match('^from=%d+$') then return ngx.exit(400) end
+    elseif path:match('^onboarding/api/[^/]+/rows$') or path:match('^onboarding/api/practices/[^/]+/rows$') then
+        if query and not query:match('^line=%d+$') then return ngx.exit(400) end
+    elseif query and (path == 'managed-files/session' or path == 'resolution/api/package'
+        or path:match('^onboarding/api/[^/]+$') or path:match('^semantic/api/[^/]+$')
+        or path:match('^onboarding/api/[^/]+/rows/list$') or path:match('^onboarding/api/practices/[^/]+/rows/list$')
+        or path:match('^ingestion%-run%-recovery/api/[^/]+/[^/]+$')
+        or path:match('^managed%-files/recovery/api/[^/]+/[^/]+$')
+        or path:match('^managed%-files/recovery/api/[^/]+/[^/]+/ownership$')) then return ngx.exit(400) end
+"""
+
+
 def materialize(runtime):
     installation = runtime['x-ouf-installation']
     bindings = [r for r in runtime['routes'] if r.get('id') == 'trusted-human-managed-file-upload']
@@ -37,7 +58,7 @@ def materialize(runtime):
                     'serverless-pre-function': {'phase': 'rewrite', 'functions': [
                         "return function() for k,_ in pairs(ngx.req.get_headers(0)) do "
                         "local n=k:lower(); if n:sub(1,6)=='x-ouf-' or n=='authorization' "
-                        "then ngx.req.clear_header(k) end end end"]},
+                        "then ngx.req.clear_header(k) end end " + API_QUERIES + "end"]},
                 },
                 'upstream': {'type': 'roundrobin', 'scheme': 'http',
                              'nodes': {'ouf-onboarding:8080': 1}, 'retries': 0,

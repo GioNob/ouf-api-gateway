@@ -1,0 +1,61 @@
+"""Select CSV code at bundle generation while keeping legacy Lua bytes stable."""
+from pathlib import Path
+
+from tools.mcp_dispatch_contract import PARTIAL_PROOFS, READER_PROOFS, READER_PROOFS_DEFAULT, READER_TYPES
+
+
+def _select(name, source, marker, enabled):
+    prefix, *blocks = source.split(f'-- BEGIN {marker}\n')
+    for block in blocks:
+        branches, rest = block.split(f'-- END {marker}\n', 1)
+        current, separator, previous = branches.partition('--[[ LEGACY\n')
+        if separator:
+            if not previous.endswith('--]]\n'):
+                raise ValueError(f'{name}: malformed legacy Lua block')
+            previous = previous[:-5]
+        prefix += (current if enabled else previous) + rest
+    return prefix
+
+
+def _literal(value):
+    if value is True:
+        return 'true'
+    if isinstance(value, dict):
+        return '{' + ','.join(f'["{key}"]={_literal(item)}' for key, item in value.items()) + '}'
+    if isinstance(value, list):
+        return '{' + ','.join(map(_literal, value)) + '}'
+    return f'"{value}"'
+
+
+def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_reader_proofs=False,
+               codelist=False, dual=False, triple=False,
+               meaning_review=False, reader_versions=False, lot_state=False, exchange=False,
+               turns=False, visibility=False, open_data=False, families=False, csv_version=False):
+    if type(csv_version) is not bool:
+        raise ValueError('csv_version must be boolean')
+    source = (Path(__file__).with_name('lua') / name).read_text(encoding='utf-8')
+    source = _select(name, source, 'CSV_VERSION', csv_version)
+    source = _select(name, source, 'TURNS', turns)
+    source = _select(name, source, 'OPEN_DATA', open_data)
+    source = _select(name, source, 'FAMILIES', families)
+    source = _select(name, source, 'VISIBILITY', visibility)
+    source = _select(name, source, 'EXCHANGE', exchange)
+    source = _select(name, source, 'CODELIST_V3', triple)
+    source = _select(name, source, 'LOT_STATE', lot_state)
+    source = _select(name, source, 'CODELIST_V2', dual)
+    source = _select(name, source, 'MEANING_REVIEW', meaning_review)
+    source = _select(name, source, 'CODELIST', codelist)
+    source = _select(name, source, 'READER_VERSIONS', reader_versions)
+    source = _select(name, source, 'READER_PROOFS', csv_reader_proofs)
+    source = _select(name, source, 'CSV_LOCAL_KEY', csv_local_key)
+    source = _select(name, _select(name, source, 'CSV', csv), 'M8', batch_v3)
+    if '__GATEWAY_CLIENT__' in source:
+        source = source.replace('__GATEWAY_CLIENT__', lua_source('codelist_client.lua').rstrip())
+    if '__READER_COUNTS__' in source:
+        source = source.replace('__READER_COUNTS__', (Path(__file__).with_name('lua') / 'reader_proofs.lua')
+                                .read_text(encoding='utf-8').rstrip())
+    for marker, value in (('__READER_PROOFS__', READER_PROOFS), ('__READER_PROOFS_DEFAULT__', READER_PROOFS_DEFAULT),
+                          ('__PARTIAL_PROOFS__', dict.fromkeys(PARTIAL_PROOFS, True)),
+                          ('__READER_TYPES__', READER_TYPES)):
+        source = source.replace(marker, _literal(value))
+    return source

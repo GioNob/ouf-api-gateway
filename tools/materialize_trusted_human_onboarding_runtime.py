@@ -5,6 +5,9 @@ import json
 import re
 from pathlib import Path
 
+from tools.oidc_availability import oidc_options
+
+
 class MaterializationError(RuntimeError):
     pass
 
@@ -43,7 +46,89 @@ def strip_untrusted_headers():
         "end"
     )
 
-def human_guard():
+# Only the new command has these transport limits. Onboarding owns the
+# session/CSRF check, selection semantics and the frozen policy switch.
+INVALID_SELECTION = """
+        ngx.status = 422
+        ngx.header.content_type = 'application/json'
+        ngx.say('{"code":"CSV_ACCESS_SELECTION_INVALID"}')
+        return ngx.exit(422)
+"""
+ACCESS_LIMITS = """
+    local body = require('apisix.core').request.get_body(16384)
+    if not body or #body > 16384 then return ngx.exit(413) end
+    local command = require('cjson.safe').decode(body)
+    if type(command) == 'table' and type(command.openOrdinals) == 'table'
+        and #command.openOrdinals > 1024 then
+""" + INVALID_SELECTION + """
+    end
+"""
+# WorkflowThsApi accepts the second checkbox as a list of ordinals outside
+# the four-field command. Preserve only this declaration across header stripping.
+ACCESS_PAGE_GUARD = """return function(conf, ctx)
+    if not ngx.var.uri:match('^/trusted%-human/onboarding/api/[^/]+/access$')
+        or ngx.req.get_method() ~= 'POST' then return end
+    local checked = ngx.req.get_headers(0)['x-ouf-csv-personal-checked']
+    if checked ~= nil then
+        if type(checked) ~= 'string' or #checked > 5120 or not checked:match('^[0-9,]+$') then
+""" + INVALID_SELECTION + """
+        end
+        ctx.ouf_csv_checked = checked
+    end
+""" + ACCESS_LIMITS + "end"
+ACCESS_PAGE_RESTORE = """return function(conf, ctx)
+    if ctx.ouf_csv_checked then
+        ngx.req.set_header('X-OUF-CSV-Personal-Checked', ctx.ouf_csv_checked)
+    end
+end"""
+
+
+def owner_guard(suffix, limits):
+    return """
+    if ngx.var.uri:match('""" + suffix + """$') then
+        local route = ctx and ctx.matched_route and ctx.matched_route.value
+        local client = route and route.labels and route.labels['ouf-ths-client-id']
+        if type(client) ~= 'string' or not client:match('^[A-Za-z0-9._%-]+$')
+            or claims.azp ~= client or (claims.client_id ~= nil and claims.client_id ~= client) then
+            return ngx.exit(403)
+        end
+""" + limits + "    end\n"
+
+
+ACCESS_OWNER_GUARD = owner_guard('/review/access', ACCESS_LIMITS)
+
+
+def meaning_limits():
+    from tools.csv_lua import lua_source
+    return (lua_source('source_api_json.lua', csv=True) + '\n'
+            + lua_source('meaning_selection.lua'))
+
+
+def enable_meanings(route, *, page):
+    # The wildcard also serves other commands. Retain their original ceiling.
+    plugins = route['plugins']
+    control = plugins['client-control']
+    previous = control['max_body_size']
+    control['max_body_size'] = 256 * 1024
+    prefix = ('/trusted%-human/onboarding/api/' if page else '/api/trusted%-human/v1/approval%-challenges/')
+    guard = f"""return function(conf, ctx)
+    if not ngx.var.uri:match('^{prefix}[^/]+/meanings$') or ngx.req.get_method() ~= 'POST' then
+        local length = tonumber(ngx.var.content_length)
+        if (length and length > {previous}) or (ngx.var.http_transfer_encoding
+            and not require('apisix.core').request.get_body({previous})) then return ngx.exit(413) end
+        return
+    end
+"""
+    if page:
+        guard += """    local headers = ngx.req.get_headers(0)
+    if type(headers.cookie) ~= 'string' or headers.cookie == '' then return ngx.exit(401) end
+    local csrf = headers['x-csrf-token']
+    if type(csrf) ~= 'string' or csrf == '' then return ngx.exit(403) end
+""" + meaning_limits()
+    plugins['serverless-pre-function']['functions'].insert(0, guard + "end")
+
+
+def human_guard(*, approvals=False, csv_meaning_review=False):
     return (
         "return function(conf, ctx) "
         "local cjson=require('cjson.safe'); "
@@ -58,7 +143,8 @@ def human_guard():
         "local claims=cjson.decode(ngx.decode_base64(payload) or ''); "
         "if type(claims)~='table' then return ngx.exit(401) end; "
         "if claims['ouf_actor_type']~='HUMAN' then return ngx.exit(403) end; "
-        "end"
+        + (ACCESS_OWNER_GUARD if approvals else "")
+        + (owner_guard('/meanings', meaning_limits()) if csv_meaning_review else "") + "end"
     )
 
 def materialize_route(route,installation,oidc_secret_ref,streaming_runtime=False,*,strip_all_ouf_headers=False):
@@ -108,6 +194,7 @@ def materialize_route(route,installation,oidc_secret_ref,streaming_runtime=False
         "client-control":{"max_body_size":int(policy.get("maxRequestBytes",5242880))},
         "serverless-pre-function":{"phase":"rewrite","functions":[strip_headers]},
         "openid-connect":{
+            **oidc_options(),
             "client_id":audience,
             "client_secret":oidc_secret_ref,
             "discovery":issuer+"/.well-known/openid-configuration",

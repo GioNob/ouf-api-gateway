@@ -1,0 +1,426 @@
+[
+  {
+    "example": 2,
+    "name": "destinazione con la stessa commandKey",
+    "path": "create.destination",
+    "value": {"mode":"NEW"},
+    "code": "IDEMPOTENCY_KEY_REUSE"
+  },
+  {
+    "example": 1,
+    "name": "forma mista",
+    "path": "create.destination.sourceId",
+    "value": "@start.sourceId",
+    "code": "ROW_ARGUMENTS"
+  },
+  {
+    "example": 2,
+    "name": "riferimento mancante",
+    "path": "create.destination.basePracticeRef",
+    "value": null,
+    "code": "ROW_ARGUMENTS"
+  },
+  {
+    "example": 3,
+    "name": "base tecnica diversa",
+    "path": "request.base.outcomeHash",
+    "value": "@outcome.outcomeHash",
+    "code": "CSV_BASE_CHANGED"
+  },
+  {
+    "example": 2,
+    "name": "impronta di lettura usata come testa",
+    "path": "request.lot.baseVisibleHash",
+    "value": "@receipt.visibleHash",
+    "code": "CSV_BASE_CHANGED"
+  },
+  {"example":2,"name":"salto di sequenza","path":"request.lot.sequenceNo","value":4,"code":"CSV_BASE_CHANGED"},
+  {
+    "example": 3,
+    "name": "versione di base sostituita",
+    "path": "candidate.asset.version.basePublicationRef",
+    "value": "@receipt.publicationRef",
+    "code": "CSV_BASE_CHANGED"
+  },
+  {
+    "example": 2,
+    "name": "fonte diversa",
+    "path": "start.sourceId",
+    "value": "csv-10000000-0000-4000-8000-000000000099",
+    "code": "CSV_DRIFT"
+  },
+  {"example":3,"name":"partizione diversa","path":"start.partitionKey","value":"part-1","code":"CSV_DRIFT"},
+  {
+    "example": 3,
+    "name": "confronto diverso a parità di conteggi",
+    "path": "effects.0.keyHash",
+    "value": "@effects.1.keyHash",
+    "code": "CSV_COMPARISON",
+    "recompute": "effects"
+  },
+  {
+    "example": 3,
+    "name": "identità di una ferma sostituita",
+    "path": "groups.0.items.2.identity",
+    "value": "@groups.0.items.0.identity",
+    "code": "CSV_COMPARISON",
+    "recompute": "group"
+  },
+  {
+    "example": 2,
+    "name": "componente canonico sostituito",
+    "path": "groups.0.items.0.identity.parts.0.value",
+    "value": "K2",
+    "code": "CSV_COMPARISON",
+    "recompute": "group"
+  },
+  {
+    "example": 4,
+    "name": "ruolo del collegato riassegnato",
+    "path": "start.identityPlan.nodes.0.roleRef",
+    "value": "@start.practiceRef",
+    "code": "CSV_KEY_CHANGE"
+  },
+  {
+    "example": 4,
+    "name": "padre diverso",
+    "path": "candidate.asset.version.identityPlan.nodes.0.parentRoleRef",
+    "value": "@start.practiceRef",
+    "code": "CSV_ROLE"
+  },
+  {
+    "example": 2,
+    "name": "tipo della chiave diverso",
+    "path": "start.identityPlan.groups.0.key.0.type",
+    "value": "NUMBER",
+    "code": "CSV_KEY_CHANGE"
+  },
+  {
+    "example": 2,
+    "name": "eredità non provata",
+    "path": "start.continuity.identityPlanHash",
+    "value": "@start.fileHash",
+    "code": "CSV_ROLE"
+  },
+  {
+    "example": 4,
+    "name": "identità scambiata",
+    "path": "objects.0.linkedIds",
+    "value": "@objects.1.linkedIds",
+    "code": "CSV_ROLE"
+  },
+  {
+    "example": 1,
+    "name": "UUID pubblico derivato",
+    "path": "input.assigned.0",
+    "value": "@start.fileHash",
+    "code": "CSV_ROLE"
+  },
+  {"example":2,"name":"riuso UUID assegnato","path":"input.assigned.0","value":"@objects.0.id","code":"CSV_ROLE"},
+  {"example":1,"name":"file alterato","path":"input.csv","value":"code;title;note\nK9;X;y\n","code":"CSV_HASH"},
+  {"example":3,"name":"motivo cambiato","path":"listGroup.items.2.group","value":"!KEY_MISSING","code":"CSV_HASH"},
+  {
+    "example": 2,
+    "name": "ordine cambiato",
+    "path": "groups.0.items.0.ordinal",
+    "value": 2,
+    "code": "CSV_INCOMPLETE",
+    "recompute": "group"
+  },
+  {"example":2,"name":"gruppo mancante","path":"groups","value":[],"code":"CSV_INCOMPLETE"},
+  {"example":3,"name":"fine anticipata","path":"finish.groupCount","value":2,"code":"CSV_INCOMPLETE"},
+  {"example":3,"name":"contatore non ammesso","path":"finish.expectedVersion","value":1,"code":"ROW_ARGUMENTS"},
+  {
+    "example": 2,
+    "name": "altra preparazione",
+    "path": "groups.0.comparisonRef",
+    "value": "@start.practiceRef",
+    "code": "CSV_REF"
+  },
+  {
+    "example": 1,
+    "name": "impronta di gruppo errata",
+    "path": "groups.0.itemsHash",
+    "value": "@start.fileHash",
+    "code": "CSV_HASH"
+  },
+  {"example":2,"name":"senza asset.version","path":"candidate.asset.version","value":null,"code":"ROW_ARGUMENTS"},
+  {
+    "example": 2,
+    "name": "versione separata",
+    "path": "candidate.version",
+    "value": "@candidate.asset.version",
+    "code": "ROW_ARGUMENTS"
+  },
+  {
+    "example": 2,
+    "name": "copia installazione diversa",
+    "path": "installAsset.version.comparisonHash",
+    "value": "@start.fileHash",
+    "code": "CSV_HASH"
+  },
+  {
+    "example": 2,
+    "name": "confronto non approvato",
+    "path": "candidate.asset.version.comparisonRef",
+    "value": "@start.practiceRef",
+    "code": "CSV_COMPARISON"
+  },
+  {
+    "example": 3,
+    "name": "cessazioni non confermate",
+    "path": "candidate.asset.version.confirmedCounts.ceased",
+    "value": 0,
+    "code": "CSV_COUNTS"
+  },
+  {
+    "example": 3,
+    "name": "conferma incerta non prevista",
+    "path": "candidate.asset.version.confirmUncertainCessations",
+    "value": true,
+    "code": "CSV_UNCERTAIN"
+  },
+  {"example":3,"name":"due ferme contate due volte","path":"result.counts.kept","value":2,"code":"CSV_COUNTS"},
+  {"example":3,"name":"oggetto tenuto consegnato","path":"outcome.represented","value":3,"code":"CSV_COUNTS"},
+  {
+    "example": 3,
+    "name": "conteggio errato per il lettore autorizzato a tutto",
+    "path": "receipt.count",
+    "value": 2,
+    "code": "CSV_COUNTS"
+  },
+  {
+    "example": 4,
+    "name": "base visibilità sostituita",
+    "path": "candidate.asset.version.visibilityBase.number",
+    "value": 99,
+    "code": "CSV_BASE_CHANGED"
+  },
+  {
+    "example": 4,
+    "name": "colonna riaperta",
+    "path": "inheritance.effective.open.columns",
+    "value": "@inheritance.asked.columns",
+    "code": "CSV_VISIBILITY",
+    "recompute": "visibility"
+  },
+  {
+    "example": 4,
+    "name": "relazione riaperta",
+    "path": "inheritance.effective.open.links",
+    "value": "@inheritance.asked.links",
+    "code": "CSV_VISIBILITY",
+    "recompute": "visibility"
+  },
+  {
+    "example": 4,
+    "name": "ritiro prima della promozione",
+    "path": "inheritance.current.withdrawn",
+    "value": true,
+    "code": "CSV_WITHDRAWN",
+    "recompute": "withdraw"
+  },
+  {
+    "example": 2,
+    "name": "decisione alterata",
+    "path": "review.receiptRef",
+    "value": "@start.practiceRef",
+    "code": "CSV_DRIFT"
+  },
+  {
+    "example": 1,
+    "name": "campo nuovo annidato",
+    "path": "candidate.asset.version.identityPlan.groups.0.key.0.value",
+    "value": "K1",
+    "code": "ROW_ARGUMENTS"
+  },
+  {
+    "example": 2,
+    "name": "impronta privata nella ricevuta",
+    "path": "receipt.keyHash",
+    "value": "@start.fileHash",
+    "code": "ROW_ARGUMENTS"
+  },
+  {"example":3,"name":"heldRows mancante","path":"receipt.heldRows","value":null,"code":"ROW_ARGUMENTS"},
+  {
+    "example": 4,
+    "name": "consegna alterata",
+    "path": "handoffs.0.payload.canonicalPayload.extra",
+    "value": true,
+    "code": "CSV_DRIFT"
+  },
+  {
+    "example": 4,
+    "name": "lavoratore obsoleto",
+    "path": "bound.candidateHash",
+    "value": "@start.fileHash",
+    "code": "CSV_COMPARISON"
+  },
+  {
+    "example": 4,
+    "name": "base della chiusura errata",
+    "path": "close.baseHash",
+    "value": "@start.fileHash",
+    "code": "CSV_BASE_CHANGED"
+  },
+  {
+    "example": 4,
+    "name": "apertura con il permesso di chiusura",
+    "path": "close.opened.columns",
+    "value": "@inheritance.asked.columns",
+    "code": "ROW_ARGUMENTS"
+  },
+  {
+    "example": 3,
+    "name": "gruppo duplicato con effetto diverso",
+    "path": "groups.1",
+    "value": "@groups.0",
+    "code": "CSV_GROUP_CONFLICT",
+    "recompute": "duplicate"
+  },
+  {"example":3,"name":"confronto parziale","path":"groups.0.lastRow","value":1,"code":"CSV_INCOMPLETE"},
+  {"example":2,"name":"stato non ammesso","path":"applied.state","value":"PUBLISHED","code":"ROW_ARGUMENTS"},
+  {
+    "example": 3,
+    "name": "cambio di conteggio dopo il vincolo",
+    "path": "bound.counts.ceased",
+    "value": 0,
+    "code": "CSV_DRIFT"
+  },
+  {
+    "example": 4,
+    "name": "riconoscimento per ruolo non autorizzato",
+    "path": "candidate.asset.version.identityPlan.nodes.0.singlePerParent",
+    "value": false,
+    "code": "CSV_ROLE"
+  },
+  {
+    "example": 1,
+    "name": "valore fuori dai componenti",
+    "path": "groups.0.items.0.identity.value",
+    "value": "K1",
+    "code": "ROW_ARGUMENTS"
+  },
+  {
+    "example": 1,
+    "name": "radice del dataset",
+    "path": "review.model.plan.roots.dataset",
+    "value": "urn:test:Dataset",
+    "code": "ROW_EXECUTION_PINS"
+  },
+  {
+    "example": 1,
+    "name": "ordine delle colonne",
+    "path": "review.model.plan.leaves.1.field",
+    "value": "note",
+    "code": "CSV_LOCAL_KEY_USAGE"
+  },
+  {
+    "example": 1,
+    "name": "chiave tecnica aperta",
+    "path": "review.model.plan.leaves.0.dataAccessLabel",
+    "value": "OPEN",
+    "code": "CSV_LOCAL_KEY_INVALID"
+  },
+  {
+    "example": 1,
+    "name": "profilo nativo scambiato",
+    "path": "create.unitProfileRef.schemaHash",
+    "value": "@review.model.source.schemaHash",
+    "code": "IDEMPOTENCY_KEY_REUSE"
+  },
+  {
+    "example": 1,
+    "name": "materializzazione della chiave",
+    "path": "candidate.publication.semanticMapping.propertyMappings.0.sourceField",
+    "value": "code",
+    "code": "CSV_LOCAL_KEY_MATERIALIZED"
+  },
+  {
+    "example": 1,
+    "name": "profilo frequenze",
+    "path": "review.model.source.observed.columns.code.nullCount",
+    "value": 0,
+    "code": "CSV_PROFILE"
+  },
+  {
+    "example": 1,
+    "name": "vecchio campo di identità",
+    "path": "groups.0.items.0.identity.digest",
+    "value": "@start.fileHash",
+    "code": "ROW_ARGUMENTS"
+  },
+  {"example":1,"name":"contatore nel progresso","path":"opened.version","value":1,"code":"ROW_ARGUMENTS"},
+  {
+    "example": 5,
+    "name": "rinomina non provata",
+    "path": "start.identityPlan.correspondences",
+    "value": [],
+    "code": "CSV_RENAME"
+  },
+  {
+    "example": 5,
+    "name": "decisione estranea",
+    "path": "start.identityPlan.correspondences.0.decisionRef",
+    "value": "@start.practiceRef",
+    "code": "CSV_RENAME"
+  },
+  {
+    "example": 3,
+    "name": "cessazioni diverse nella pagina",
+    "path": "pages.0.items.0.previous.id",
+    "value": "@start.practiceRef",
+    "code": "CSV_COMPARISON"
+  },
+  {
+    "example": 3,
+    "name": "pagina di altro confronto",
+    "path": "pages.1.comparisonHash",
+    "value": "@start.fileHash",
+    "code": "CSV_COMPARISON"
+  },
+  {
+    "example": 3,
+    "name": "conferma superflua",
+    "path": "candidate.asset.version.confirmReplacement",
+    "value": true,
+    "code": "CSV_REPLACEMENT_CONFIRMATION"
+  },
+  {"example":3,"name":"contatore di lettura","path":"readNumber","value":4,"code":"CSV_VISIBILITY"},
+  {
+    "example": 3,
+    "name": "generazione diversa",
+    "path": "start.baseGenerationRef",
+    "value": "@start.practiceRef",
+    "code": "CSV_BASE_CHANGED"
+  },
+  {"example":3,"name":"lista fuori gruppo","path":"candidate.asset.rowHashes","value":[],"code":"ROW_ARGUMENTS"},
+  {
+    "example": 3,
+    "name": "liste di altro confronto",
+    "path": "listGroup.comparisonRef",
+    "value": "@start.practiceRef",
+    "code": "CSV_HASH"
+  },
+  {
+    "example": 3,
+    "name": "scadenza rinnovata sul replay",
+    "path": "result.expiresAt",
+    "value": "2026-01-11T00:00:00Z",
+    "code": "CSV_EXPIRED"
+  },
+  {
+    "example": 3,
+    "name": "lettori incompleti",
+    "path": "create.readerProofsContract",
+    "value": "ouf.csv-reader-proofs.v3",
+    "code": "ROW_ARGUMENTS"
+  },
+  {
+    "example": 3,
+    "name": "vocabolario incompleto",
+    "path": "create.extensions",
+    "value": ["ouf.codelist.v2"],
+    "code": "ROW_ARGUMENTS"
+  }
+]

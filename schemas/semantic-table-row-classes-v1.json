@@ -1,0 +1,143 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "Arguments"
+  ],
+  "properties": {
+    "Arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "analysisId",
+        "profile",
+        "catalogHash",
+        "profileSummary",
+        "hints"
+      ],
+      "properties": {
+        "analysisId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "profile": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "profileId",
+            "profileVersion",
+            "unitRef",
+            "schemaHash",
+            "profileDigest"
+          ],
+          "properties": {
+            "profileId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+              "maxLength": 36
+            },
+            "profileVersion": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "unitRef": {
+              "const": "table:0"
+            },
+            "schemaHash": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "maxLength": 64
+            },
+            "profileDigest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "maxLength": 64
+            }
+          }
+        },
+        "catalogHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "profileSummary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rowCount",
+            "columns"
+          ],
+          "properties": {
+            "rowCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "ordinal",
+                  "dataType",
+                  "nonNullCount",
+                  "name"
+                ],
+                "properties": {
+                  "ordinal": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 511
+                  },
+                  "dataType": {
+                    "type": "string",
+                    "enum": [
+                      "STRING",
+                      "INTEGER",
+                      "DECIMAL",
+                      "BOOLEAN",
+                      "DATE",
+                      "DATETIME",
+                      "TIME",
+                      "URI",
+                      "IRI",
+                      "UNKNOWN"
+                    ]
+                  },
+                  "nonNullCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "pattern": "\\S"
+                  }
+                }
+              },
+              "minItems": 1,
+              "maxItems": 512
+            }
+          }
+        },
+        "hints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "\\S"
+          },
+          "minItems": 0,
+          "maxItems": 8
+        }
+      }
+    }
+  }
+}

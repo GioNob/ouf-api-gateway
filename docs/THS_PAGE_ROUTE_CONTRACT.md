@@ -1,12 +1,12 @@
 # Contratto delle rotte browser THS
 
-Il contratto elenca le richieste che il browser deve poter inviare al Gateway per aprire ciascuna pagina, caricare gli asset, leggere una scheda ed eseguire le azioni disponibili. Login e callback OIDC sono condivisi dalle sei superfici. Il riferimento sorgente è il commit di `ouf-source-onboarding` indicato in `onboardingRevision`. [Contratto v1](../config/ths-page-route-contract-v1.json)
+Il contratto elenca le richieste che il browser deve poter inviare al Gateway per aprire ciascuna pagina, caricare gli asset, leggere una scheda ed eseguire le azioni disponibili. Login e callback OIDC sono condivisi dalle nove superfici. Il riferimento sorgente è il commit di `ouf-source-onboarding` indicato in `onboardingRevision`. [Contratto v1](../config/ths-page-route-contract-v1.json)
 
 ## Aggiornare una pagina
 
 1. Nella revisione candidata di Onboarding, aprire l'HTML in `src/main/resources/ths/`. Verificare l'URL pubblico della pagina nel controller Java, compresa la barra finale. Riportare in `scripts` e `stylesheets` gli URL caricati dall'HTML, nell'ordine dichiarato. Ad esempio, `managed-file-picker.html` carica `picker.js`.
 2. Seguire le chiamate dello script, inclusi gli helper condivisi e le azioni condizionali. Aggiungere in `api` una voce per ciascun metodo e percorso effettivo. Per esempio, l'ownership del recupero usa lo stesso percorso in GET per la scheda e in POST per la decisione. Usare `{nome}` per un identificatore variabile. Un'azione con suffisso fisso ha una propria voce.
-3. Registrare i percorsi come li risolve il browser dalla pagina. Per il routing basta il pathname. Parametri come `challenge`, `handoff` e `__ths_login` usano la stessa rotta. Se cambia il flusso OIDC, verificare anche l'avvio del login e il callback in `oidc`. Aggiornare `onboardingRevision` insieme all'inventario. Un cambio incompatibile del formato richiede una nuova versione del contratto e del suo lettore.
+3. Registrare i percorsi come li risolve il browser dalla pagina. Per ogni percorso di `api.GET`, elencare in `getQueries` le query complete nell'ordine inviato, senza il punto interrogativo. La stringa vuota indica l'assenza di query. Usare `{value}` per un identificatore con caratteri URI non riservati, `{number}` per cifre decimali e `{cursor}` per il cursore opaco serializzato dal browser. Scrivere alla lettera i valori fissi come `refresh=true`. Onboarding verifica gli identificatori, gli intervalli e la validità dei cursori. I parametri di navigazione come `challenge`, `handoff` e `__ths_login` e lo scambio OIDC restano separati dalle query API. Aggiornare `onboardingRevision` insieme all'inventario.
 4. Aggiornare i casi in `ouf-source-onboarding/tests/browser/` che aprono la pagina o intercettano le API. Verificare il caricamento reale dello script di pagina e confrontare metodo e pathname osservati con il JSON, anche per le azioni di recupero e rifiuto. Eseguire il controllo Gateway sulla stessa revisione.
 
 ## Verifica offline
@@ -18,7 +18,7 @@ $env:OUF_ONBOARDING_CHECKOUT = 'C:\dev\ouf\ouf-source-onboarding'
 python -m pytest -q tests/test_ths_page_route_contract.py
 ```
 
-Impostare il percorso sulla checkout di Onboarding da confrontare. Il test legge i sei HTML e confronta gli script e i fogli di stile con il contratto. Senza la variabile, il controllo di routing si esegue comunque per ogni voce del JSON.
+Impostare il percorso sulla checkout di Onboarding da confrontare. Il test legge gli HTML delle nove superfici e confronta gli asset con il contratto. Verifica anche le espressioni JavaScript che costruiscono le query in `open-data.js`, `published-data.js`, `workflow-review.js` e `codelist-doubts.js`. È un confronto statico dei punti di chiamata conosciuti. Aggiornarlo quando si aggiunge una chiamata o si riscrive un helper. Anche senza la variabile, il test esegue le funzioni Lua di rewrite generate per ogni GET API con le varianti dichiarate e con mutazioni che devono restituire 400.
 
 Il test compila `ouf-config` con la proiezione di laboratorio, esegue i materializzatori di permission proposals, onboarding review, managed-file THS e resolution THS e usa i selettori APISIX del picker e del login. Per ciascuna richiesta controlla il metodo e gli indirizzi generati in `uri` o `uris`. Un indirizzo esatto copre solo quel percorso. Un jolly finale copre il prefisso anche su più segmenti. Se una futura rotta richiede condizioni aggiuntive (per esempio `vars`), occorre verificarle prima di considerarla coperta. Ogni voce scoperta produce un fallimento con superficie, metodo e percorso. [Test del contratto](../tests/test_ths_page_route_contract.py)
 

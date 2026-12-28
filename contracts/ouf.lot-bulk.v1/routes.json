@@ -1,0 +1,54 @@
+{
+  "contract": "ouf.lot-bulk.v1",
+  "switches": {"ouf.udp.lot-bulk.enabled": false},
+  "requiredHeaders": ["Content-Type", "Content-Length", "X-OUF-Source-Id", "X-OUF-Run-Id", "X-OUF-Content-Hash", "Idempotency-Key"],
+  "forbiddenHeaders": ["Transfer-Encoding", "Content-Encoding", "Expect"],
+  "routes": {
+    "ORIGINAL": {
+      "method": "PUT", "path": "/api/internal/v1/lake/originals/{runId}/parts/{n}", "scope": "datalake.write",
+      "contentType": "application/octet-stream", "headers": ["X-OUF-Media-Type"], "maxBytes": 10485760,
+      "key": "original:{runId}:{n}", "request": null, "response": "original",
+      "mediaTypes": ["text/csv", "application/json", "application/geopackage+sqlite3",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]
+    },
+    "MANIFEST": {
+      "method": "POST", "path": "/api/internal/v1/udp/lot-manifests", "scope": "udp.candidate.write",
+      "contentType": "application/json", "headers": [], "maxBytes": 2097152,
+      "key": "manifest:{X-OUF-Content-Hash}", "request": "ouf.lot-manifest.v1.schema.json", "response": "manifest"
+    },
+    "GROUP": {
+      "method": "POST", "path": "/api/internal/v1/udp/lot-handoff-groups", "scope": "udp.candidate.write",
+      "contentType": "application/json", "headers": [], "maxBytes": 8388608,
+      "key": "group:{itemsHash}", "request": "ouf.lot-handoff-group.v1.schema.json", "response": "group"
+    }
+  },
+  "errors": [
+    {"status": 400, "code": "UDP_LOT_HEADER_INVALID", "routes": ["ORIGINAL", "MANIFEST", "GROUP"], "action": "STOP"},
+    {"status": 401, "code": null, "routes": ["ORIGINAL", "MANIFEST", "GROUP"], "action": "PERMISSION"},
+    {"status": 403, "code": null, "routes": ["ORIGINAL", "MANIFEST", "GROUP"], "action": "PERMISSION"},
+    {"status": 404, "code": null, "routes": ["ORIGINAL", "MANIFEST", "GROUP"], "action": "WAIT_RELEASE"},
+    {"status": 405, "code": null, "routes": ["ORIGINAL", "MANIFEST", "GROUP"], "action": "WAIT_RELEASE"},
+    {"status": 409, "code": "UDP_ORIGINAL_CONFLICT", "routes": ["ORIGINAL"], "action": "STOP"},
+    {"status": 409, "code": "UDP_ORIGINAL_CLOSED", "routes": ["ORIGINAL"], "action": "STOP"},
+    {"status": 409, "code": "UDP_LOT_OUTCOME_REQUIRED", "routes": ["MANIFEST"], "action": "SEND_OUTCOME"},
+    {"status": 409, "code": "UDP_LOT_ORIGINAL_REQUIRED", "routes": ["MANIFEST"], "action": "SEND_ORIGINAL"},
+    {"status": 409, "code": "UDP_LOT_MANIFEST_REQUIRED", "routes": ["GROUP"], "action": "SEND_MANIFEST"},
+    {"status": 409, "code": "UDP_LOT_GROUP_UNKNOWN", "routes": ["GROUP"], "action": "SEND_MANIFEST"},
+    {"status": 409, "code": "UDP_LOT_CONFLICT", "routes": ["MANIFEST", "GROUP"], "action": "STOP"},
+    {"status": 409, "code": "UDP_LOT_CLOSED", "routes": ["MANIFEST", "GROUP"], "action": "READ_STATE"},
+    {"status": 409, "code": "UDP_LOT_PREDECESSOR_PENDING", "routes": ["MANIFEST"], "action": "AS_SINGLE"},
+    {"status": 409, "code": "UDP_LOT_STALE_BASE", "routes": ["MANIFEST"], "action": "AS_SINGLE"},
+    {"status": 409, "code": "UDP_LOT_RUN_REUSED", "routes": ["MANIFEST"], "action": "AS_SINGLE"},
+    {"status": 409, "code": "UDP_LOT_DRAINING", "routes": ["MANIFEST", "GROUP"], "action": "AS_SINGLE"},
+    {"status": 411, "code": "UDP_LOT_LENGTH_REQUIRED", "routes": ["ORIGINAL", "MANIFEST", "GROUP"], "action": "STOP"},
+    {"status": 413, "code": "UDP_LOT_TOO_LARGE", "routes": ["ORIGINAL", "MANIFEST"], "action": "STOP"},
+    {"status": 413, "code": "UDP_LOT_TOO_LARGE", "routes": ["GROUP"], "action": "SPLIT"},
+    {"status": 422, "code": "UDP_LOT_INVALID", "routes": ["ORIGINAL", "MANIFEST", "GROUP"], "action": "STOP"},
+    {"status": 422, "code": "UDP_LOT_HASH_MISMATCH", "routes": ["ORIGINAL", "MANIFEST", "GROUP"], "action": "STOP"},
+    {"status": 422, "code": "UDP_LOT_SCOPE_MISMATCH", "routes": ["ORIGINAL", "MANIFEST", "GROUP"], "action": "STOP"},
+    {"status": 422, "code": "UDP_LOT_KEY_REPEATED", "routes": ["GROUP"], "action": "STOP"},
+    {"status": 422, "code": "UDP_LOT_LIMIT_EXCEEDED", "routes": ["MANIFEST"], "action": "STOP"},
+    {"status": 429, "code": null, "routes": ["ORIGINAL", "MANIFEST", "GROUP"], "action": "RETRY_SAME"},
+    {"status": "5xx", "code": null, "routes": ["ORIGINAL", "MANIFEST", "GROUP"], "action": "RETRY_SAME"}
+  ]
+}

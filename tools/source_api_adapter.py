@@ -83,13 +83,16 @@ MAX_ERROR_BYTES = 65536
 MAX_RETRY_AFTER = 86400
 PUBLICATIONS_SCHEMA = 'ouf.source-api-active-publications.v1'
 MAX_PUBLICATION_LEASE_SECONDS = 30
+MAX_FIELDS = 1024
+MAX_FIELD_UNITS = 256  # UTF-16 code units, as in Onboarding SourceApiSchema.
+MAX_TARGET_BYTES = 16384
 ITEM_MODES = {
     None: frozenset(),
     'CURSOR': frozenset({'cursor'}),
     'WATERMARK': frozenset({'cursor', 'changedSince', 'afterId'}),
-    'SNAPSHOT': frozenset({'page'}),
+    'SNAPSHOT': frozenset({'cursor'}),
 }
-QUERY_ORDER = ('mode', 'limit', 'cursor', 'changedSince', 'afterId', 'page')
+QUERY_ORDER = ('mode', 'limit', 'cursor', 'changedSince', 'afterId', 'fields')
 
 
 class ConfigurationDenied(ValueError):
@@ -497,6 +500,18 @@ def _timestamp(value):
     return isinstance(value, str) and len(value) <= 40 and RFC3339.fullmatch(value) is not None
 
 
+def _fields_value(fields):
+    if not isinstance(fields, list) or not 1 <= len(fields) <= MAX_FIELDS:
+        raise invalid('FIELDS')
+    seen = set()
+    for name in fields:
+        if (not _text(name, MAX_FIELD_UNITS) or name.isspace() or ',' in name or name in seen
+                or _utf8_length(name) is None or len(name.encode('utf-16-le')) > 2 * MAX_FIELD_UNITS):
+            raise invalid('FIELDS')
+        seen.add(name)
+    return ','.join(fields)
+
+
 def parse_request(body):
     """Closed grammar of ouf.source-api.v1 section 2.2; the vertical path comes only from fixed templates."""
     if len(body) > MAX_REQUEST_BYTES:
@@ -530,14 +545,15 @@ def parse_request(body):
     mode = parameters.get('mode')
     if 'mode' in parameters and mode not in ('CURSOR', 'WATERMARK', 'SNAPSHOT'):
         raise invalid('MODE')
-    allowed = {'resource', 'collection', 'limit'} | ({'mode'} if 'mode' in parameters else set()) | ITEM_MODES[mode]
+    allowed = {'resource', 'collection', 'limit', 'fields', 'mode'} | ITEM_MODES[mode]
     if set(parameters) - allowed:
         raise invalid('PARAMETERS')
     if 'limit' in parameters and not _int(parameters['limit'], 1, 1000):
         raise invalid('LIMIT')
-    for name in ('cursor', 'page'):
-        if name in parameters and (not isinstance(parameters[name], str) or not TOKEN.fullmatch(parameters[name])):
-            raise invalid('TOKEN')
+    if 'cursor' in parameters and (not isinstance(parameters['cursor'], str) or not TOKEN.fullmatch(parameters['cursor'])):
+        raise invalid('TOKEN')
+    if 'fields' in parameters:
+        parameters['fields'] = _fields_value(parameters['fields'])
     if mode == 'WATERMARK':
         # First page: changedSince (+ afterId); continuation: cursor only.
         if ('cursor' in parameters) == ('changedSince' in parameters):
@@ -549,7 +565,10 @@ def parse_request(body):
                                         or not 0 < (_utf8_length(parameters['afterId']) or 0) <= 1024):
             raise invalid('AFTER_ID')
     query = tuple((name, str(parameters[name])) for name in QUERY_ORDER if name in parameters)
-    return FetchRequest(ref, resource, collection, '/collections/' + collection + '/items', query, correlation)
+    request = FetchRequest(ref, resource, collection, '/collections/' + collection + '/items', query, correlation)
+    if len(target_of(request)) > MAX_TARGET_BYTES:  # ASCII path and percent-encoded query.
+        raise invalid('TOO_LARGE')
+    return request
 
 
 def target_of(request):

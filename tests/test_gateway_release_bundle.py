@@ -9,6 +9,8 @@ from tools import gateway_release_bundle
 from tools.gateway_release_bundle import generate
 from tools.mcp_dispatch_contract import THS_LINK_ROUTE_KEYS
 from tools import mcp_dispatch_contract
+from tools.materialize_apisix_execute_runtime import BATCH_START_KEY_LABEL
+from tools.release_family_public_mcp import BATCH_START_KEY, ENDPOINT_ID
 from tests.release_bundle_fixture import MODULE_API_QUOTAS, READ_BACKENDS, READ_KEYS
 
 
@@ -81,6 +83,26 @@ def test_published_terms_release(tmp_path):
     }
 
 
+def test_batch_start_changes_only_the_public_mcp_ingress(tmp_path):
+    args = ('1' * 40, '.github/workflows/ci.yml', '33')
+    generate(tmp_path / 'base', *args)
+    generate(tmp_path / 'batch', *args, include_analysis_batch_start=True)
+    base = json.loads((tmp_path / 'base/bundle.json').read_bytes())
+    batch = json.loads((tmp_path / 'batch/bundle.json').read_bytes())
+    assert batch['retired'] == base['retired']
+    batch['placeholders'].remove({'name': BATCH_START_KEY, 'type': 'secret'})
+    assert batch['placeholders'] == base['placeholders']
+    endpoint, = (row['body'] for row in batch['resources'] if row['id'] == ENDPOINT_ID)
+    assert endpoint['labels'].pop(BATCH_START_KEY_LABEL) == {'$installation': BATCH_START_KEY}
+    plugins = endpoint['plugins']
+    strip = plugins['serverless-pre-function']['functions'].pop()
+    assert "ngx.req.clear_header('X-OUF-Analysis-Batch-Start')" in strip
+    issue = plugins['serverless-post-function']['functions'].pop(1)
+    assert "ngx.req.set_header('X-OUF-Analysis-Batch-Start'" in issue
+    assert "local START_KEY_ENV = labels[" in issue
+    assert batch['resources'] == base['resources']
+
+
 def test_missing_picker_issue_stops_release(tmp_path, monkeypatch):
     """GW-51I-MANIFEST. A predecessor manifest must never publish an incomplete release."""
     manifest = tmp_path / 'picker.json'
@@ -149,7 +171,7 @@ def test_invalid_retirements_stop_bundle_generation(tmp_path, monkeypatch, entri
     config = tmp_path / 'retired-routes.json'
     config.write_text(json.dumps(entries), encoding='utf-8')
     monkeypatch.setattr(gateway_release_bundle, 'RETIRED_ROUTES_PATH', config)
-    monkeypatch.setattr(gateway_release_bundle, 'release_resources', lambda: [
+    monkeypatch.setattr(gateway_release_bundle, 'release_resources', lambda **_: [
         {'kind': 'routes', 'id': 'replacement', 'body': {'uri': '/current', 'methods': ['POST']}},
         {'kind': 'services', 'id': 'service', 'body': {}},
     ])

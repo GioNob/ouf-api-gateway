@@ -2,26 +2,29 @@
 import argparse
 import http.client
 import logging
-import os
+import re
 import socket
 import ssl
 import threading
 import time
 import uuid
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
+from tools.analysis_batch_clock import discipline
 from tools.analysis_batch_mandate import (
     AUTHORIZATION_INVALID, AUTHORIZATION_TLS, AUTHORIZATION_UNAVAILABLE, DISCOVERY_BINDING_HEADER,
     UNAVAILABLE, BatchMandates, Clock,
 )
 from tools.analysis_batch_protocol import (
-    Denied, MAX_REQUEST, digest, exact, hash_ref, identity_value, parse, require,
-    signing_key, token, uuid_ref, wire,
+    Denied, INSTALLATIONS, INSTALLATION_V3, MAX_REQUEST, digest, exact, hash_ref, identity_value, local_profile, parse, require,
+    signing_key, token, uuid_ref, wire, INVALID_BATCH,
 )
 from tools.analysis_batch_store import BatchMandateAudit
+from tools.authority_credentials import credential
 
 BASE = '/internal/analysis-batch/v1/'
 LOG = logging.getLogger(__name__)
@@ -65,7 +68,7 @@ class HTTPS:
         finally:
             connection.close()
 
-    def post(self, path, body, headers, limit, failure, *, invalid=None, tls_failure=None):
+    def post(self, path, body, headers, limit, failure, *, invalid=None, tls_failure=None, before_send=None):
         connection = self.connection()
         started = time.monotonic()
         timer = None
@@ -86,6 +89,8 @@ class HTTPS:
             timer = threading.Timer(remaining, interrupt)
             timer.daemon = True
             timer.start()
+            if before_send is not None:
+                before_send()
             connection.request('POST', path, body, headers)
             with connection.getresponse() as response:
                 data = response.read(limit + 1)
@@ -98,7 +103,7 @@ class HTTPS:
                     safe['Retry-After'] = retry
                 return response.status, data, safe
         except ssl.SSLError as exc:
-            raise Denied(502 if tls_failure else 503, tls_failure or failure) from exc
+            raise Denied(503, tls_failure or failure) from exc
         except (OSError, http.client.HTTPException) as exc:
             raise Denied(503, failure) from exc
         finally:
@@ -106,9 +111,10 @@ class HTTPS:
                 timer.cancel()
             connection.close()
 
-    def evidence(self, body):
+    def evidence(self, body, *, before_send=None):
         headers = {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}
-        status, raw, headers = self.post(self.path or '/', body, headers, MAX_REQUEST, UNAVAILABLE)
+        status, raw, headers = self.post(self.path or '/', body, headers, MAX_REQUEST, UNAVAILABLE,
+                                         before_send=before_send)
         if status in (429, 503):
             raise Denied(status, UNAVAILABLE, headers.get('Retry-After'))
         if status in (401, 403):
@@ -119,15 +125,28 @@ class HTTPS:
         except Denied as exc:
             raise Denied(503, UNAVAILABLE) from exc
 
-    def send(self, path, body, headers, limit):
-        return self.post(path, body, headers, limit, 'ANALYSIS_OWNER_OUTCOME_UNCERTAIN')
+    def send(self, path, body, headers, limit, *, before_send=None, columns=False):
+        return self.post(path, body, headers, limit, 'ANALYSIS_OWNER_OUTCOME_UNCERTAIN',
+                         invalid=INVALID_BATCH if columns else None, before_send=before_send)
+
+
+# Authorization owns the atomic transitions. A replay may return a terminal
+# state, but it can never admit work or turn that state back into ACTIVE.
+MANDATE_VERSIONS = {'ACTIVE': 1, 'REVOKED': 2, 'EXPIRED': 2}
+RESULT_STATES = {
+    'issue': tuple(MANDATE_VERSIONS),
+    'read': tuple(MANDATE_VERSIONS),
+    'admit': ('ACTIVE',),
+    'expire': ('EXPIRED', 'REVOKED'),
+    'revoke': ('REVOKED',),
+}
 
 
 class Authorization(HTTPS):
     def __init__(self, config, timeout):
         super().__init__(config, timeout, origin=True)
 
-    def command(self, action, payload, bearer=None):
+    def command(self, action, payload, bearer=None, *, before_send=None):
         body = wire(payload)
         require(len(body) <= AUTHORIZATION_LIMIT, 413, 'ANALYSIS_AUTHORIZATION_REQUEST_TOO_LARGE')
         headers = {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}
@@ -135,7 +154,8 @@ class Authorization(HTTPS):
             headers['Authorization'] = bearer
         status, raw, response_headers = self.post(AUTHORIZATION_PATH + action, body, headers,
                                                   AUTHORIZATION_LIMIT, AUTHORIZATION_UNAVAILABLE,
-                                                  invalid=AUTHORIZATION_INVALID, tls_failure=AUTHORIZATION_TLS)
+                                                  invalid=AUTHORIZATION_INVALID, tls_failure=AUTHORIZATION_TLS,
+                                                  before_send=before_send)
         try:
             view = parse(raw)
         except Denied as exc:
@@ -145,6 +165,10 @@ class Authorization(HTTPS):
                     and view['code'] in AUTHORIZATION_ERRORS.get(status, ()), 502, AUTHORIZATION_INVALID)
             raise Denied(status, view['code'], response_headers.get('Retry-After') if status == 503 else None)
         fields = 'mandateRef generation version state analysisId expiresAtMs'
+        if isinstance(view, dict) and 'tableDiscoveryVersion' in view:
+            require(type(view['tableDiscoveryVersion']) is int and view['tableDiscoveryVersion'] == 1,
+                    502, AUTHORIZATION_INVALID)
+            fields += ' tableDiscoveryVersion'
         if action == 'admit':
             fields += ' receiptContext'
         require(exact(view, fields)
@@ -152,14 +176,27 @@ class Authorization(HTTPS):
                 and type(view['generation']) is int and view['generation'] == payload['generation']
                 and type(view['version']) is int and type(view['expiresAtMs']) is int
                 and 0 < view['expiresAtMs'] <= 2**63 - 1
-                and view['state'] in ('ACTIVE', 'REVOKED', 'EXPIRED')
-                and view['version'] == (1 if view['state'] == 'ACTIVE' else 2)
+                and view['state'] in RESULT_STATES[action]
+                and view['version'] == MANDATE_VERSIONS[view['state']]
                 and all(view[k] == payload[k] for k in ('mandateRef', 'analysisId') if k in payload)
-                and (action != 'admit' or (view['state'] == 'ACTIVE' and view['version'] == payload['expectedVersion']))
-                and (action != 'revoke' or view['state'] == 'REVOKED')
-                and (action != 'expire' or view['state'] in ('REVOKED', 'EXPIRED')),
+                and (action != 'admit' or view['version'] == payload['expectedVersion']),
                 502, AUTHORIZATION_INVALID)
         return view
+
+
+def tls_identity(connection):
+    """ouf.tls-identity.v1 on the leaf authenticated by the listener's TLS context."""
+    der = connection.getpeercert(binary_form=True)
+    if not der:
+        return None
+    names = connection.getpeercert().get('subjectAltName', ())
+    uris = [value for kind, value in names if kind == 'URI' and value.startswith('spiffe://')]
+    if not uris:
+        return digest(der)
+    if len(uris) != 1 or not re.fullmatch(
+            r'spiffe://[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?/ouf/[a-z0-9][a-z0-9-]{0,62}', uris[0]):
+        return None
+    return digest(uris[0].encode('ascii'))
 
 
 def tls_context(config, *, server):
@@ -241,7 +278,11 @@ class Handler(BaseHTTPRequestHandler):
                 clock = self.server.api.clock
                 clock.checked()
                 ready = clock.monotonic() < self.server.ready_until
+                if local_profile(self.server.api.config):
+                    ready = ready and clock.mcp_ready()
             except Denied:
+                if local_profile(self.server.api.config):
+                    self.server.ready_until = 0
                 ready = False
             self.reply(204 if ready else 503)
         else:
@@ -252,8 +293,7 @@ class Handler(BaseHTTPRequestHandler):
         if action is None:
             self.reply(404)
             return
-        certificate = self.connection.getpeercert(binary_form=True)
-        peer = self.server.pins.get(digest(certificate)) if certificate else None
+        peer = self.server.pins.get(tls_identity(self.connection))
         if peer is None or (peer != 'mcp' and action != 'revoke'):
             self.run_action(action, b'', peer, None)
             return
@@ -264,7 +304,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             lengths = self.headers.get_all('Content-Length', [])
             authorizations = self.headers.get_all('Authorization', [])
-            require(len(lengths) == 1 and token(lengths[0], r'[1-9][0-9]{0,5}')
+            names = [name.lower() for name in self.headers]
+            if (action == 'dispatch' and getattr(self.server.api.config, 'csv_reader_proofs', False) is True
+                    and len(lengths) == 1 and token(lengths[0], r'[1-9][0-9]{0,18}')):
+                require(int(lengths[0]) <= MAX_REQUEST, 413, 'ROW_SIZE')
+            require(len(names) == len(set(names)) and not any(k.startswith('x-ouf-') for k in names)
+                    and len(lengths) == 1 and token(lengths[0], r'[1-9][0-9]{0,5}')
                     and int(lengths[0]) <= MAX_REQUEST and not self.headers.get_all('Transfer-Encoding')
                     and not self.headers.get_all('Content-Encoding') and len(authorizations) <= 1
                     and self.headers.get('Content-Type') == 'application/json',
@@ -302,17 +347,46 @@ def positive_int(config, field, lower, upper):
 
 
 def application(config):
-    fields = ('contract installationId issuer audience workload startKeyEnv bindingKeyEnv '
-              'semanticReadKeyEnv semanticDiscoveryKeyEnv authorization rights mcpState semantic clockSkewMs '
+    fields = ('contract installationId issuer audience workload authorization mcpState semantic clockSkewMs '
               'timeoutSeconds readinessSeconds maxResultBytes dispatchCapacity listen')
-    if not (exact(config, fields) or exact(config, fields + ' store')) or config['contract'] != 'ouf.analysis.batch.installation.v2':
+    if not isinstance(config, dict) or config.get('contract') not in INSTALLATIONS:
         raise ValueError('closed installation profile required')
+    local = config['contract'] == INSTALLATION_V3
+    fields += ' localClock' if local else ' rights'
+    for flag in ('rowModelEnabled', 'rowModelV2Enabled', 'csvReaderProofsEnabled', 'columnMeaningEnabled'):
+        if flag in config:
+            if type(config[flag]) is not bool:
+                raise ValueError(f'invalid {flag}')
+            fields += ' ' + flag
+    if config.get('columnMeaningEnabled') and not (config.get('rowModelEnabled') and config.get('rowModelV2Enabled')):
+        raise ValueError('columnMeaningEnabled requires both row model flags')
+    if config.get('csvReaderProofsEnabled') and not (config.get('rowModelEnabled') and config.get('rowModelV2Enabled')):
+        raise ValueError('csvReaderProofsEnabled requires both row model flags')
+    key_names = ('startKey', 'bindingKey', 'semanticReadKey', 'semanticDiscoveryKey')
+    fields += ''.join(f' {name}{suffix}' for name in key_names
+                      for suffix in ('File', 'Env') if name + suffix in config)
+    if not (exact(config, fields) or exact(config, fields + ' store')):
+        raise ValueError('closed installation profile required')
+    skew = positive_int(config, 'clockSkewMs', 100, 10_000)
+    probe = None
+    holdover_ms = 0
+    if local:
+        source = config['localClock']
+        if not (exact(source, 'mode maxErrorMs') or exact(source, 'mode maxErrorMs holdoverMs')):
+            raise ValueError('invalid localClock')
+        if source['mode'] != 'linux-adjtimex':
+            raise ValueError('invalid localClock')
+        if 'holdoverMs' in source:
+            holdover_ms = positive_int(source, 'holdoverMs', 0, 30000)
+        probe = partial(discipline, positive_int(source, 'maxErrorMs', 1, skew))
     if not all(identity_value(config[k]) for k in ('installationId', 'issuer', 'audience', 'workload')):
         raise ValueError('installation identities required')
-    names = [config[k] for k in ('startKeyEnv', 'bindingKeyEnv', 'semanticReadKeyEnv', 'semanticDiscoveryKeyEnv')]
-    if not all(token(name, r'[A-Z][A-Z0-9_]{0,127}') for name in names):
-        raise ValueError('signing keys must be supplied through installation environment references')
-    keys = [signing_key(os.environ[name]) for name in names]
+    keys = []
+    for name in key_names:
+        file_key, env_key = name + 'File', name + 'Env'
+        if file_key in config and (not isinstance(config[file_key], str) or not Path(config[file_key]).is_absolute()):
+            raise ValueError(f'invalid {file_key}')
+        keys.append(signing_key(credential(config, file_key, env_key)))
     if len(set(keys)) != len(keys):
         raise ValueError('signing keys must be independent')
     listener = config['listen']
@@ -323,16 +397,20 @@ def application(config):
     port = positive_int(listener, 'port', 1, 65535)
     timeout = positive_int(config, 'timeoutSeconds', 1, 10)
     capacity = positive_int(config, 'dispatchCapacity', 1, 64)
-    settings = SimpleNamespace(installation=config['installationId'],
+    settings = SimpleNamespace(contract=config['contract'], installation=config['installationId'],
+                               row_model_enabled=config.get('rowModelEnabled', False),
+                               row_model_v2_enabled=config.get('rowModelV2Enabled', False),
+                               column_meaning=config.get('columnMeaningEnabled', False),
+                               csv_reader_proofs=config.get('csvReaderProofsEnabled', False),
                                issuer=config['issuer'], audience=config['audience'], workload=config['workload'],
                                start_key=keys[0], binding_key=keys[1],
                                owner_keys={'read': keys[2], 'discovery': keys[3]},
                                max_result_bytes=positive_int(config, 'maxResultBytes', 1, 264192))
     audit = BatchMandateAudit(config['store'], settings.installation) if 'store' in config else None
     api = BatchMandates(settings, audit, Authorization(config['authorization'], timeout),
-                        HTTPS(config['rights'], timeout), HTTPS(config['mcpState'], timeout),
+                        None if local else HTTPS(config['rights'], timeout), HTTPS(config['mcpState'], timeout),
                         HTTPS(config['semantic'], timeout, origin=True),
-                        Clock(positive_int(config, 'clockSkewMs', 100, 10_000)))
+                        Clock(skew, synchronized=probe, holdover_ms=holdover_ms))
     server = Listener((listener['host'], port), api, tls_context(listener, server=True),
                       {listener['mcpCertSha256']: 'mcp', listener['humanRelayCertSha256']: 'human'}, timeout, capacity)
     return server, positive_int(config, 'readinessSeconds', 1, 300)
@@ -343,8 +421,17 @@ def monitor_readiness(server, interval, stop):
     while not stop.is_set():
         try:
             api = server.api
+            started = api.clock.begin_probe()
             api.authorization.reachable()
-            api.clock.evidence(api.receipt_context, dict(action='clock', installation=api.config.installation))
+            if local_profile(api.config):
+                # MCP only attests real work. Never synthesize a job or send
+                # the v2 rights-only action=clock to the evidence endpoint.
+                api.clock.checked()
+                api.mcp_state.reachable()
+                api.clock.checked()
+                api.clock.confirm_probe(started)
+            else:
+                api.clock.evidence(api.receipt_context, dict(action='clock', installation=api.config.installation))
         except (Denied, OSError):
             if not paused:
                 LOG.warning('ANALYSIS_DEPENDENCY_READINESS_UNVERIFIED')
@@ -356,10 +443,10 @@ def monitor_readiness(server, interval, stop):
         stop.wait(interval)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
     server, interval = application(parse(args.profile.read_bytes()))
     stop = threading.Event()

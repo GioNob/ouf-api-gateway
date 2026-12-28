@@ -10,7 +10,8 @@ import tempfile
 from pathlib import Path
 
 from ops.apisix.deploy_semantic_human import validate
-from tools.apply_installation_projection import apply_projection
+from tools.analysis_batch_protocol import INSTALLATIONS, INSTALLATION_V2
+from tools.apply_installation_projection import THS_CLIENT_FIELD, ProjectionError, apply_projection, require_ths_client_id
 from tools.compile_config import compile_config
 from tools.delegation_functions import INSTALLATION_LABELS
 from tools.materialize_apisix_internal_m2m_routes import materialize_route as internal_m2m
@@ -20,7 +21,10 @@ from tools.release_family_onboarding_mcp import family_routes as onboarding_mcp
 from tools.release_family_onboarding_rest import materialize as onboarding_rest
 from tools.release_family_module_api import module_api_routes
 from tools.release_family_read_operations_mcp import materialize as read_operations
+from tools.release_family_mcp_recovery import recovery_resource
 from tools.release_family_public_mcp import public_mcp_resources
+from tools.release_family_open_data import public_route, DEFAULT_PREFIX, DEFAULT_STEM
+from tools.release_family_row_model import bind_row_model_file, bind_row_model_raw, lot_scope_guard, row_model_resources
 from tools.release_family_ths_pages import materialize as ths_pages
 from tools.materialize_managed_file_mcp import materialize as managed_file
 from tools.materialize_onboarding_review import RECOVERY_PAGE_ID, RUN_ROUTES, materialize as onboarding_review
@@ -30,6 +34,9 @@ from tools.materialize_semantic_proposals import add_to_existing as semantic_pro
 from tools.materialize_source_revision import materialize as revision_prepare
 from tools.materialize_resolution_ths import UDP, materialize as resolution
 from tools.materialize_semantic_human_runtime import materialize
+from tools.release_family_codelist_doubts import resources as codelist_doubt_resources
+from tools.large_files import DEFAULT as CSV_ROWS, DEFAULT_CONCURRENCY, MOST_ROWS as MOST_CSV_ROWS, admit_large_files
+from tools.release_family_lot_bulk import custody_route, lot_bulk_routes
 from tools.release_family_ths_owner_api import owner_routes, recovery_resources
 from tools.release_family_source_api import conversation_resources, extend_revision_prepare, resources as source_api_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
@@ -88,7 +95,21 @@ def placeholder_type(name):
     return 'string'
 
 
-def release_resources():
+def release_resources(*, include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
+                      include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, publishedData=False,
+                      column_meaning=False, csv_meaning_review=False, open_data=False, csv_version=False):
+    if type(csv_meaning_review) is not bool:
+        raise ValueError('csv_meaning_review must be boolean')
+    if csv_meaning_review and not include_row_model_v2:
+        raise ValueError('--csv-meaning-review requires --include-row-model-v2')
+    if type(open_data) is not bool:
+        raise ValueError('open_data must be boolean')
+    if type(publishedData) is not bool:
+        raise ValueError('publishedData must be boolean')
+    if analysis_batch_contract not in INSTALLATIONS:
+        raise ValueError('unknown analysis batch contract')
+    if analysis_batch_contract != INSTALLATION_V2 and not (include_analysis_batch_start or include_row_model):
+        raise ValueError('analysis batch v3 requires signed starts')
     # Exercise the same D-058 projection and materializer guards as a private
     # installation. These build-only inputs must never be distributed.
     clients = {key: 'bundle-input-' + key for key in ('mcpServer', 'semantic', 'ingestion', 'udp', 'onboarding', 'sourceOnboarding')}
@@ -123,11 +144,14 @@ def release_resources():
     onboarding = 'BUNDLE_INPUT_ONBOARDING'
     managed = managed_file(runtime, secret_ref, delegation, onboarding, use_route_labels=True)
     reviewed = onboarding_review(managed, runtime, delegation, onboarding, use_route_labels=True)
-    for route in ths_pages(reviewed, runtime, bindings, secret_ref):
+    for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2,
+                           release_template=True, publishedData=publishedData, csv_meaning_review=csv_meaning_review,
+                           open_data=open_data):
         resources.append(route_resource(route, 'ouf-onboarding', optional_labels='uris' in route))
     for route in onboarding_rest(bindings, runtime['x-ouf-installation'], secret_ref):
         resources.append(route_resource(route, 'ouf-onboarding'))
-    for route, service in owner_routes(runtime, secret_ref, routes, reviewed['routes']):
+    for route, service in owner_routes(runtime, secret_ref, routes, reviewed['routes'], publishedData=publishedData,
+                                       open_data=open_data):
         resources.append(route_resource(route, service))
     resources.extend(recovery_resources(installation))
     for route, service in module_api_routes(runtime, bindings, routes, reviewed['routes'], clients, secret_ref, installation):
@@ -141,7 +165,8 @@ def release_resources():
     mediated = semantic_proposals(revisions, runtime, delegation, 'BUNDLE_INPUT_SEMANTIC', use_route_labels=True)
     discovery = discovery_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_DISCOVERY', 'BUNDLE_INPUT_SEMANTIC')
     mediated['routes'].extend(discovery)
-    mediated['routes'].extend(search_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_READ'))
+    mediated['routes'].extend(search_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_READ',
+                                             csv=include_row_model_v2, column_meaning=column_meaning))
     semantic_mcp.materialize(mediated, runtime, delegation, 'BUNDLE_INPUT_READ')
     dispatch_bindings = {
         **semantic_mcp.DISPATCH_BINDINGS,
@@ -177,8 +202,13 @@ def release_resources():
     resources.extend(route_resource(route, 'ouf-onboarding') for route in
                      onboarding_mcp(runtime, managed, secret_ref, delegation, onboarding, installation))
     generic, = (r for r in managed['routes'] if r['id'] == 'mcp-generic-execution')
-    resources.extend(read_operations(runtime, generic, route_resource, installation))
-    resources.extend(public_mcp_resources(managed, runtime['x-ouf-installation'], installation, route_resource))
+    resources.extend(read_operations(runtime, generic, route_resource, installation, csv=include_row_model_v2))
+    if include_row_model_exchange:
+        resources.append(recovery_resource(installation, bindings, resources))
+    resources.extend(public_mcp_resources(managed, runtime['x-ouf-installation'], installation, route_resource,
+                                          include_analysis_batch_start=include_analysis_batch_start,
+                                          analysis_batch_contract=analysis_batch_contract, csv_version=csv_version,
+                                          include_row_model=include_row_model, include_row_model_v2=include_row_model_v2))
     return resources
 
 
@@ -331,25 +361,133 @@ def load_retired_routes(path, resources):
     return retired
 
 
+def protect_source_binding(resources):
+    """Reserve the header on the complete v2 bundle, including legacy routes."""
+    guard = """return function(conf, ctx)
+    local headers, err = ngx.req.get_headers(0)
+    if err then return ngx.exit(400) end
+    for name in pairs(headers) do
+        if name:lower() == 'x-ouf-source-binding' then return ngx.exit(400) end
+    end
+end"""
+    for resource in resources:
+        if resource['kind'] != 'routes':
+            continue
+        plugins = resource['body']['plugins']
+        hook = plugins.setdefault('serverless-pre-function', {'phase': 'rewrite', 'functions': []})
+        if hook['phase'] in ('header_filter', 'body_filter'):
+            # Search and schema notices already use the pre hook on the response.
+            hook = plugins['serverless-post-function']
+        if hook['phase'] not in ('rewrite', 'access'):
+            raise ValueError(f"{resource['id']}: missing request hook for source binding")
+        hook['functions'].insert(0, guard)
+
+
 def generate(output, source_commit, workflow_path, run_id, *, include_source_api=False,
-             include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False):
+             include_source_api_conversation=False, include_handoff_outcome_read=False, include_schema_change=False,
+             include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
+             include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, csv_local_key=False,
+             csv_reader_proofs=False, csv_reader_drain=False, publishedData=False, codelist_v2=False,
+             codelist_v3=False, column_meaning=False, csv_meaning_review=False, codelist_doubts=False,
+             lot_bulk=False, csv_version=False, csv_max_rows=CSV_ROWS, csv_concurrency=DEFAULT_CONCURRENCY,
+             open_data=False, open_data_prefix=DEFAULT_PREFIX, open_data_file_stem=DEFAULT_STEM):
+    if type(csv_concurrency) is not int or not 1 <= csv_concurrency <= 2:
+        raise ValueError('csv_concurrency must be 1 or 2')
+    if type(csv_max_rows) is not int or not CSV_ROWS <= csv_max_rows <= MOST_CSV_ROWS:
+        raise ValueError(f'csv_max_rows must be an integer from {CSV_ROWS} to {MOST_CSV_ROWS}')
+    if csv_max_rows != CSV_ROWS and not include_row_model_v2:
+        raise ValueError('--csv-max-rows requires --include-row-model-v2')
+    version = None
+    if type(csv_version) is not bool:
+        raise ValueError('csv_version must be boolean')
+    if csv_version:
+        if not include_row_model_exchange:
+            raise ValueError('--csv-version requires --include-row-model-exchange')
+        from tools.csv_version import CsvVersion
+        version = CsvVersion(csv_max_rows, csv_concurrency, csv_reader_proofs, codelist_v2, codelist_v3)
+    if type(lot_bulk) is not bool:
+        raise ValueError('lot_bulk must be boolean')
+    if lot_bulk and not include_row_model_exchange:
+        raise ValueError('--lot-bulk requires --include-row-model-exchange')
+    if type(codelist_doubts) is not bool:
+        raise ValueError('codelist_doubts must be boolean')
+    if type(column_meaning) is not bool:
+        raise ValueError('column_meaning must be boolean')
+    if column_meaning and not include_row_model_v2:
+        raise ValueError('--column-meaning requires --include-row-model-v2')
+    if type(codelist_v3) is not bool:
+        raise ValueError('codelist_v3 must be boolean')
+    if codelist_v3 and not include_row_model_exchange:
+        raise ValueError('--codelist-v3 requires --include-row-model-exchange')
+    if type(codelist_v2) is not bool:
+        raise ValueError('codelist_v2 must be boolean')
+    if codelist_v2 and not include_row_model_exchange:
+        raise ValueError('--codelist-v2 requires --include-row-model-exchange')
+    if (csv_reader_proofs or csv_reader_drain) and not include_row_model_v2:
+        raise ValueError('CSV reader proofs require --include-row-model-v2')
+    if csv_reader_proofs and csv_reader_drain:
+        raise ValueError('choose admission or drain')
+    if csv_local_key and not include_row_model_v2:
+        raise ValueError('--csv-local-key requires --include-row-model-v2')
+    if include_row_model_exchange and not include_row_model_v2:
+        raise ValueError('private exchange requires --include-row-model-v2')
     if not re.fullmatch(r'[0-9a-f]{40}', source_commit):
         raise ValueError('expected full Git commit SHA')
     if not re.fullmatch(r'\.github/workflows/[^/\\\r\n]+\.yml', workflow_path):
         raise ValueError('expected workflow path .github/workflows/<file>.yml')
     if not re.fullmatch(r'[0-9]+', run_id):
         raise ValueError('expected numeric workflow run ID')
-    resources = release_resources()
+    resources = release_resources(include_analysis_batch_start=include_analysis_batch_start,
+                                  analysis_batch_contract=analysis_batch_contract,
+                                  include_row_model=include_row_model, include_row_model_v2=include_row_model_v2,
+                                  include_row_model_exchange=include_row_model_exchange, publishedData=publishedData,
+                                  column_meaning=column_meaning, csv_meaning_review=csv_meaning_review,
+                                  open_data=open_data, csv_version=csv_version)
     if include_source_api or include_source_api_conversation or include_schema_change:
-        resources.extend(source_api_resources(installation))
+        fetch, = source_api_resources(installation)
+        if include_row_model_exchange:
+            fetch['body']['plugins']['serverless-post-function']['functions'].insert(0, lot_scope_guard(fetch=True))
+        resources.append(fetch)
     if include_source_api_conversation or include_schema_change:
         resources.extend(list(conversation_resources(installation, resources, schema_change=include_schema_change)))
+    if include_row_model or include_row_model_v2:
+        resources.extend(list(row_model_resources(installation, resources, v2=include_row_model_v2,
+                                                  exchange=include_row_model_exchange, visibility=publishedData,
+                                                  open_data=open_data,
+                                                  csv_local_key=csv_local_key,
+                                                  csv_meaning_review=csv_meaning_review,
+                                                  csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
+                                                  csv_reader_create=csv_reader_proofs, lot_state=lot_bulk,
+                                                  large=csv_max_rows != CSV_ROWS, version=version)))
+    if include_row_model_exchange:
+        from tools.release_family_codelist import exchange_routes
+        resources.extend(list(exchange_routes(installation, resources, local_key=csv_local_key, dual=codelist_v2,
+                                              triple=codelist_v3, meaning_review=csv_meaning_review,
+                                              large=csv_max_rows != CSV_ROWS, version=version)))
+        bind_row_model_raw(installation, resources)
+        resources.append(bind_row_model_file(installation, resources))
+    if lot_bulk:
+        resources.extend(lot_bulk_routes(installation))
+        resources.append(custody_route(resources))
     if include_schema_change:
         extend_revision_prepare(resources)
     if include_handoff_outcome_read:
         resources.append(outcome_resource(installation, resources))
+    if codelist_doubts:
+        resources.extend(list(codelist_doubt_resources(resources)))
+    if include_row_model_v2:
+        protect_source_binding(resources)
+    # Public requests discard all identity headers, including the reserved source binding.
+    if open_data:
+        resources.append(public_route(installation, open_data_prefix, open_data_file_stem))
     resources = ordered_resources(resources)
-    verify_dispatch_arguments(resources)
+    verify_dispatch_arguments(resources, column_meaning=column_meaning,
+                              csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
+                              csv_reader_create=csv_reader_proofs, version=version)
+    if csv_max_rows != CSV_ROWS:
+        admit_large_files(resources, csv_max_rows, csv_concurrency)
+    if version:
+        version.close_failures(resources)
     encoded = canonical(resources)
     if b'bundle-input-' in encoded or b'BUNDLE_INPUT_' in encoded or b'installation://' in encoded:
         raise ValueError('unconverted installation input')
@@ -390,12 +528,95 @@ def main():
                         help='include the Ingestion-only UDP handoff outcome lookup')
     parser.add_argument('--include-schema-change', action='store_true',
                         help='include D-110 routes after the owners and scoped IAM grants are ready')
+    parser.add_argument('--include-analysis-batch-start', action='store_true',
+                        help='include the D-104 start proof for a provisioned batch listener')
+    parser.add_argument('--analysis-batch-contract', choices=INSTALLATIONS, default=INSTALLATION_V2,
+                        help='match the installation contract of the batch listener')
+    parser.add_argument('--include-row-model', action='store_true',
+                        help='include private row-model mediation and signed starts')
+    parser.add_argument('--include-row-model-v2', action='store_true',
+                        help='publish the private v1/v2 routes and CSV column access (requires iam.thsClientId at the site)')
+    parser.add_argument('--check-site-profile', type=Path,
+                        help='validate the CSV THS client in the private executor profile before writing the portable bundle')
+    parser.add_argument('--csv-meaning-review', action='store_true',
+                        help='enable CSV column review with --include-row-model-v2')
+    parser.add_argument('--column-meaning', action='store_true',
+                        help='accept D-187 search batches in the CSV profile')
+    parser.add_argument('--codelist-v3', action='store_true',
+                        help='accept v1, v2 and v3 on the existing private exchange')
+    parser.add_argument('--codelist-v2', action='store_true',
+                        help='accept either codelist profile on the existing private exchange')
+    parser.add_argument('--include-row-model-exchange', action='store_true',
+                        help='requires --include-row-model-v2 (private controls, codelists, file and RAW bindings)')
+    parser.add_argument('--csv-local-key', action='store_true',
+                        help='allow technical keys on CSV v2 routes (requires --include-row-model-v2)')
+    parser.add_argument('--codelist-doubts', action='store_true',
+                        help='include the THS page of the codelist doubts and the counts for MCP')
+    parser.add_argument('--lot-bulk', action='store_true',
+                        help='include the bulk delivery of a lot (requires --include-row-model-exchange)')
+    parser.add_argument('--csv-version', action='store_true',
+                        help='admit private CSV version commands with --include-row-model-exchange')
+    parser.add_argument('--csv-max-rows', type=int, default=CSV_ROWS,
+                        help=f'most rows of a CSV file, up to {MOST_CSV_ROWS}, the same as Onboarding '
+                             '(above the default requires --include-row-model-v2)')
+    parser.add_argument('--csv-concurrency', type=int, choices=(1, 2), default=DEFAULT_CONCURRENCY,
+                        help='large CSV checks per worker with --csv-max-rows (default 2)')
+    readers = parser.add_mutually_exclusive_group()
+    readers.add_argument('--csv-reader-proofs', action='store_true', help='allow typed CSV create and assess')
+    readers.add_argument('--csv-reader-drain', action='store_true', help='retain typed assess without new typed creates')
+    parser.add_argument('--publishedData', action='store_true', help='include THS published data and HUMAN UDP read')
+    parser.add_argument('--open-data', action='store_true', help='publish anonymous GET/HEAD and enabled owner routes')
+    parser.add_argument('--open-data-prefix', default=DEFAULT_PREFIX)
+    parser.add_argument('--open-data-file-stem', default=DEFAULT_STEM)
     args = parser.parse_args()
+    if (args.csv_reader_proofs or args.csv_reader_drain) and not args.include_row_model_v2:
+        parser.error('CSV reader proofs require --include-row-model-v2')
+    if args.csv_local_key and not args.include_row_model_v2:
+        parser.error('--csv-local-key requires --include-row-model-v2')
+    if args.csv_meaning_review and not args.include_row_model_v2:
+        parser.error('--csv-meaning-review requires --include-row-model-v2')
+    if args.column_meaning and not args.include_row_model_v2:
+        parser.error('--column-meaning requires --include-row-model-v2')
+    if args.codelist_v3 and not args.include_row_model_exchange:
+        parser.error('--codelist-v3 requires --include-row-model-exchange')
+    if args.codelist_v2 and not args.include_row_model_exchange:
+        parser.error('--codelist-v2 requires --include-row-model-exchange')
+    if args.csv_version and not args.include_row_model_exchange:
+        parser.error('--csv-version requires --include-row-model-exchange')
+    if args.lot_bulk and not args.include_row_model_exchange:
+        parser.error('--lot-bulk requires --include-row-model-exchange')
+    if not CSV_ROWS <= args.csv_max_rows <= MOST_CSV_ROWS:
+        parser.error(f'--csv-max-rows must be from {CSV_ROWS} to {MOST_CSV_ROWS}')
+    if args.csv_max_rows != CSV_ROWS and not args.include_row_model_v2:
+        parser.error('--csv-max-rows requires --include-row-model-v2')
+    if args.include_row_model_exchange and not args.include_row_model_v2:
+        parser.error('--include-row-model-exchange requires --include-row-model-v2')
+    if args.include_row_model_v2 and args.check_site_profile:
+        try:
+            profile = json.loads(args.check_site_profile.read_bytes())
+        except (OSError, ValueError):
+            parser.error('cannot read the site profile as JSON')
+        try:
+            require_ths_client_id(profile['gateway']['values'][THS_CLIENT_FIELD])
+        except (KeyError, TypeError):
+            parser.error(f'CSV column access requires gateway.values["{THS_CLIENT_FIELD}"] in the site profile')
+        except ProjectionError as exc:
+            parser.error(str(exc))
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     generate(args.output, commit, args.workflow_path, args.run_id, include_source_api=args.include_source_api,
              include_source_api_conversation=args.include_source_api_conversation,
              include_handoff_outcome_read=args.include_handoff_outcome_read,
-             include_schema_change=args.include_schema_change)
+             include_schema_change=args.include_schema_change, include_analysis_batch_start=args.include_analysis_batch_start,
+             analysis_batch_contract=args.analysis_batch_contract,
+             include_row_model=args.include_row_model, include_row_model_v2=args.include_row_model_v2,
+             include_row_model_exchange=args.include_row_model_exchange, csv_local_key=args.csv_local_key,
+             column_meaning=args.column_meaning, csv_meaning_review=args.csv_meaning_review,
+             codelist_v2=args.codelist_v2, codelist_v3=args.codelist_v3,
+             csv_reader_proofs=args.csv_reader_proofs, csv_reader_drain=args.csv_reader_drain,
+             publishedData=args.publishedData, codelist_doubts=args.codelist_doubts, lot_bulk=args.lot_bulk,
+             open_data=args.open_data, open_data_prefix=args.open_data_prefix,
+             open_data_file_stem=args.open_data_file_stem,
+             csv_version=args.csv_version, csv_max_rows=args.csv_max_rows, csv_concurrency=args.csv_concurrency)
 
 
 if __name__ == '__main__':
