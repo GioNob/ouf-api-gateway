@@ -1,0 +1,24 @@
+services:
+  live-catalog:
+    image: "${CATALOG_IMAGE:?repository required}@sha256:${CATALOG_DIGEST:?64 hex required}"
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    pids_limit: 64
+    mem_limit: 1g
+    volumes:
+      - ./catalogs.json:/config/catalogs.json:ro
+      - ./tls:/tls:ro
+      - admission:/state
+    networks: [gateway, outbound]
+networks:
+  gateway:
+    external: true
+    name: "${CATALOG_GATEWAY_NETWORK:?dedicated private network required}"
+  outbound:
+    external: true
+    name: "${CATALOG_EGRESS_NETWORK:?filtered network required}"
+volumes:
+  admission:

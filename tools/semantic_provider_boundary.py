@@ -284,14 +284,14 @@ def _project_words(alternatives, native):
     return tuple(tuple((word, prefix and native) for word, prefix in alt) for alt in alternatives)
 
 
-def _discovery_word_cost(alternatives, native):
+def _discovery_word_cost(alternatives, native, maximum=_MAX_DISCOVERY_WORDS):
     """Minimum root-word cost for the ordered, de-duplicated synonym expansion."""
     synonyms = tuple((len(word), _search_alternatives(word)) for word in _SYNONYMS)
     # Portable SPARQL omits the stem flag, after Java deduplicates with the flag.
     # Keep both identities while walking the bounded sequence.
     states = {(0, frozenset()): 0}
     best = None
-    for _ in range(_MAX_DISCOVERY_WORDS):
+    for _ in range(maximum):
         next_states = {}
         for (offset, seen), cost in states.items():
             alt = alternatives[offset]
@@ -324,10 +324,16 @@ def _discovery_word_cost(alternatives, native):
 class _DiscoveryQuery:
     """Read the Java wire grammar in order. Every consumed byte is fixed or typed."""
 
-    def __init__(self, query, max_intent_chars):
+    def __init__(self, query, max_intent_chars, policy=None):
         self.query = query
         self.offset = 0
         self.max_intent_chars = max_intent_chars
+        self.policy = policy
+
+    def graph(self):
+        value = self.iri()
+        if self.policy and value != self.policy.graph:
+            self.reject()
 
     def accept(self, fragment):
         if self.query.startswith(fragment, self.offset):
@@ -372,7 +378,7 @@ class _DiscoveryQuery:
             self.reject()
         return value
 
-    def prefixes(self, variable, *, local=False, maximum=_MAX_NAMESPACES):
+    def prefixes(self, variable, *, local=False, maximum=_MAX_NAMESPACES, metadata=False):
         string = f'STR({variable})'
         self.take('(')
         prefixes = []
@@ -381,6 +387,8 @@ class _DiscoveryQuery:
             prefix = self.literal()
             if len(prefix) > _MAX_IRI_LENGTH or not prefix.endswith(('/', '#')) or not _HTTP_IRI.fullmatch(prefix):
                 self.reject()
+            if self.policy:
+                self.policy.prefix(prefix, metadata)
             prefixes.append(prefix)
             self.take(')')
             if local:
@@ -397,7 +405,7 @@ class _DiscoveryQuery:
             self.reject()
         excluded = ()
         if metadata and self.accept(' FILTER(!'):
-            excluded = self.prefixes(variable)
+            excluded = self.prefixes(variable, metadata=True)
             self.take(')')
         return allow, excluded
 
@@ -413,7 +421,10 @@ class _DiscoveryQuery:
         else:
             alternatives = self.portable_words(variable, score or '?portableMatches', samples)
         if not samples:
-            cost = _discovery_word_cost(alternatives, native)
+            maximum = _MAX_DISCOVERY_WORDS
+            if self.policy:
+                maximum = self.policy.words(alternatives)
+            cost = _discovery_word_cost(alternatives, native, maximum)
             if cost is None:
                 self.reject()
             if cost > self.max_intent_chars:
@@ -471,7 +482,7 @@ def _read_bif(expression, samples):
 
 def _hl_text(query):
     query.take('  GRAPH ')
-    query.iri()
+    query.graph()
     query.take(' {\n    VALUES ?t { ')
     artifact = query.choose({key: value + ' }\n' for key, value in _TEXT_TYPES.items()})
     query.take('    ?resource a ?t ; ?p ?label .\n'
@@ -492,6 +503,8 @@ def _hl_properties(query):
     def class_iri():
         nonlocal row_class, namespace
         value = query.iri()
+        if query.policy:
+            query.policy.identifier(value)
         if row_class is None:
             row_class = value
             separator = max(value.rfind('/'), value.rfind('#'))
@@ -540,7 +553,7 @@ def _hl_properties(query):
             OPTIONAL { ?p rdfs:range ?r . FILTER(isIRI(?r)) }
           }
         } GROUP BY ?p ?t ORDER BY ?p ?t LIMIT 2001
-        ''', graph=query.iri, rowclass=class_iri, namespace=class_namespace, scope=scope)
+        ''', graph=query.graph, rowclass=class_iri, namespace=class_namespace, scope=scope)
     return 'PROPERTY'
 
 
@@ -555,7 +568,7 @@ def _hl_classes(query):
             OPTIONAL { ?k rdfs:comment ?c . FILTER(LANG(?c) = "it") }
           }
         } GROUP BY ?k ORDER BY ?k LIMIT 2001
-        ''', graph=query.iri, namespace=lambda: query.prefixes('?k', maximum=1), scope=lambda: query.scope('?k'))
+        ''', graph=query.graph, namespace=lambda: query.prefixes('?k', maximum=1), scope=lambda: query.scope('?k'))
     return 'CLASS'
 
 
@@ -674,7 +687,7 @@ def _standalone_ranking(query, terms):
 
 def _standalone(query):
     query.take(' ?legacyMatch ?matchedComment ?score FROM ')
-    query.iri()
+    query.graph()
     query.take(' WHERE { ')
     scope_start = query.offset
     artifact = query.choose(PATTERNS)
@@ -684,6 +697,8 @@ def _standalone(query):
     query.take(' FILTER(isIRI(?resource)) OPTIONAL { ?resource rdfs:label|skos:prefLabel ?label }'
                ' BIND(LCASE(STR(COALESCE(?label,""))) AS ?searchLabel)')
     terms, by_words = _standalone_terms(query, resource_scope)
+    if query.policy:
+        query.policy.terms(terms)
     if sum(_utf16_length(term.replace('i\u0307', '\u0130') if by_words else term)
            for term in terms) > query.max_intent_chars:
         raise ProviderRequestDenied('INTENT_INVALID')
@@ -716,12 +731,14 @@ def _standalone(query):
     return artifact
 
 
-def _new_search_form(query, max_intent_chars):
-    wire = _DiscoveryQuery(query, max_intent_chars)
+def _new_search_form(query, max_intent_chars, policy=None):
+    wire = _DiscoveryQuery(query, max_intent_chars, policy)
     if wire.accept(_HL_PREFIX):
         templates = {_HL_SELECT: _hl_text, _PROFILE_SELECT: _hl_properties,
                      _CLASSES_SELECT: _hl_classes, _VALUES_SELECT: _hl_values}
         select = wire.choose({select: select for select in templates})
+        if policy and select == _VALUES_SELECT:
+            wire.reject()
         artifact, row_limit = templates[select](wire), _SEARCH_LIMITS[select]
     else:
         wire.take(PREFIX + _STANDALONE_SELECT)
@@ -749,13 +766,16 @@ def _form(body, max_bytes, fields):
     return dict(pairs)
 
 
-def validate_search_form(body, *, max_bytes, max_intent_chars):
+def validate_search_form(body, *, max_bytes, max_intent_chars, policy=None):
     if type(max_intent_chars) is not int or not 1 <= max_intent_chars <= _MAX_INTENT_UNITS:
         raise ProviderRequestDenied('INTENT_LIMIT_INVALID')
     form = _form(body, max_bytes, ('query', 'format'))
     if form['format'] != 'application/sparql-results+json':
         raise ProviderRequestDenied('RESPONSE_FORMAT_INVALID')
     query = form['query']
+    if policy:
+        # Live discovery requires an explicit graph and namespace scope.
+        return _new_search_form(query, max_intent_chars, policy)
     for artifact_type, pattern in PATTERNS.items():
         head = PREFIX + HEAD + pattern
         start = head + MIDDLE
