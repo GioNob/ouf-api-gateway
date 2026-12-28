@@ -2,7 +2,8 @@
 import ipaddress
 import json
 import re
-from pathlib import Path
+
+from tools.csv_lua import lua_source
 
 DEFAULT_PREFIX = '/opendata'
 DEFAULT_STEM = 'dati'
@@ -43,8 +44,7 @@ def public_route(installation, prefix=DEFAULT_PREFIX, file_stem=DEFAULT_STEM):
         raise ValueError('invalid open data file stem')
     name = r'(?!(?:catalogo|ente|ufficio)(?:/|$))(?=[a-z0-9-]{1,80}(?:/|$))' + SEGMENT
     path = (rf'^{prefix}/(?:catalogo\.(?:ttl|rdf|jsonld)|{name}(?:/{file_stem}\.(?:csv|jsonld|ttl))?)?$')
-    client, stream = ((Path(__file__).with_name('lua') / name).read_text(encoding='utf-8')
-                      for name in ('open_data_client.lua', 'open_data.lua'))
+    client, stream = (lua_source(name) for name in ('open_data_client.lua', 'open_data.lua'))
     texts = ', '.join(f'[{status}]={json.dumps(text, ensure_ascii=False)}' for status, text in TEXTS.items())
     stream = stream.replace('__TEXTS__', '{' + texts + '}')
     body = {

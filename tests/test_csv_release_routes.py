@@ -381,11 +381,14 @@ def recovery(routes, *, claims=None, changes=None, correlation='correlation-reco
     calls = []
     node, = route['upstream']['nodes']
     chunks = iter((body[:13], body[13:]))
+    engine.lua.globals()[b'os'][b'getenv'] = {b'OUF_CODELIST_CLIENT_CERT': b'cert', b'OUF_CODELIST_CLIENT_KEY': b'key'}.get
     client = engine.lua.table()
 
     def connect(_, options):
         assert options[b'host'] == node['host'].encode() and options[b'port'] == node['port']
         assert options[b'scheme'] == route['upstream']['scheme'].encode()
+        if options[b'scheme'] == b'https':
+            assert (options[b'ssl_cert'], options[b'ssl_key']) == (b'cert', b'key')
         return True
 
     def request(_, options):

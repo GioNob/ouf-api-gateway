@@ -79,8 +79,13 @@ local upstream = route.upstream
 local node, timeout = upstream.nodes[1], upstream.timeout
 if not client or #upstream.nodes ~= 1 or upstream.scheme ~= 'https' then return unavailable() end
 client:set_timeouts(timeout.connect * 1000, timeout.send * 1000, timeout.read * 1000)
-if not client:connect({scheme='https', host=node.host, port=node.port, ssl_verify=true, ssl_server_name=node.host}) then
-    return unavailable()
+do
+    local reply = unavailable
+    __GATEWAY_CLIENT__
+    if not client:connect({scheme='https', host=node.host, port=node.port, ssl_verify=true, ssl_server_name=node.host,
+        ssl_cert=pem, ssl_key=key}) then
+        return unavailable()
+    end
 end
 local headers = ngx.req.get_headers(0)
 local response = client:request({method='GET', path=ngx.var.request_uri,

@@ -561,6 +561,7 @@ def reader_server(typed_routes, action, caller, *, search=False):
     logs = []
     ngx[b'log'] = lambda *args: logs.append(args)
 
+    lua.globals()[b'os'][b'getenv'] = {b'OUF_CODELIST_CLIENT_CERT': b'cert', b'OUF_CODELIST_CLIENT_KEY': b'key'}.get
     def serve(raw, expected, *, status=200, **extra):
         output = []
         ngx[b'print'] = output.append
@@ -577,7 +578,11 @@ def reader_server(typed_routes, action, caller, *, search=False):
             h = {'Content-Length': str(len(raw)), **extra}
             return lua.table_from({b'status': status, b'body_reader': read,
                                    b'headers': lua.table_from({k.encode(): v.encode() for k,v in h.items() if v})})
-        client = lua.table_from({b'connect': lambda _, opts: opts[b'ssl_verify'], b'request': request,
+        def connect(_, opts):
+            assert opts[b'ssl_verify'] and opts[b'ssl_server_name'] == opts[b'host']
+            assert (opts[b'ssl_cert'], opts[b'ssl_key']) == (b'cert', b'key')
+            return True
+        client = lua.table_from({b'connect': connect, b'request': request,
                                  b'set_timeouts': lambda *_: None, b'close': lambda *_: None})
         engine.modules[b'resty.http'] = lua.table_from({b'new': lambda: client})
         with pytest.raises(Denied, match=str(expected)):

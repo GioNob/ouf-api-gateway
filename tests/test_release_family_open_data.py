@@ -159,6 +159,7 @@ def handler():
     env = lua.globals()
     env.matches = lambda value, pattern, _: bool(re.fullmatch(pattern, value))
     lua.execute("""
+        os.getenv = function(k) return ({OUF_CODELIST_CLIENT_CERT='cert', OUF_CODELIST_CLIENT_KEY='key'})[k] end
         calls, response, chunks = {}, {status=200, headers={ETag='tag', ['Set-Cookie']='private'}}, {'a','bc'}
         local client = {}
         function client:set_timeouts(connect, send, read) end
@@ -199,6 +200,7 @@ def test_verified_https():
     upstream.nodes[1].host = 'owner.invalid'
     env.refused = True
     run()
+    assert (env.connection.ssl_cert, env.connection.ssl_key) == ('cert', 'key')
     assert env.connection.scheme == 'https' and env.connection.ssl_verify
     assert env.connection.ssl_server_name == env.connection.host == 'owner.invalid'
     assert env.ngx.status == 503 and not len(env.calls)

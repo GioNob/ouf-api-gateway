@@ -98,6 +98,7 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
             return table(status=status, headers=lua.table(), body_reader=lambda n: next(chunks))
 
         engine.modules[b'apisix.core'][b'schema'] = table(check=check)
+        lua.globals()[b'os'][b'getenv'] = {b'OUF_CODELIST_CLIENT_CERT': b'cert', b'OUF_CODELIST_CLIENT_KEY': b'key'}.get
         connections = []
 
         def connect(_, opts):
@@ -105,6 +106,7 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
             connections.append(opts)
             assert opts[b'scheme'] == route['upstream']['scheme'].encode()
             if opts[b'scheme'] == b'https':
+                assert (opts[b'ssl_cert'], opts[b'ssl_key']) == (b'cert', b'key')
                 assert opts[b'ssl_verify'] is True
                 assert opts[b'ssl_server_name'] == opts[b'host'] == route['upstream']['nodes'][0]['host'].encode()
             return connected
