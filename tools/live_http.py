@@ -6,7 +6,7 @@ import socket
 import ssl
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from multiprocessing import active_children
+from multiprocessing.connection import wait
 from pathlib import Path
 
 from tools.live_catalog import Service, check, reply
@@ -71,10 +71,10 @@ def serve(entries):
     # Linux abstract AF_UNIX, authenticated by a fresh process key. No TCP,
     # pathname, writable cache mount or persistent coordination state.
     with ReadManager(address='\0ouf-' + os.urandom(16).hex()) as manager:
-        listen(Service(entries, '/state/admission.db', reads=manager.reads()))
+        listen(Service(entries, '/state/admission.db', reads=manager.reads()), manager._process.sentinel)
 
 
-def listen(service):
+def listen(service, coordinator):
     from socketserver import ForkingMixIn, TCPServer
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -93,11 +93,26 @@ def listen(service):
         reads = service.reads
         handle = service.handle
 
+        def collect_children(self, *, blocking=False):
+            # ForkingMixIn waits for *any* child at capacity, including the
+            # manager. Reap only HTTP workers and keep monitoring during waits.
+            while self.active_children:
+                for pid in self.active_children.copy():
+                    try:
+                        exited, _ = os.waitpid(pid, os.WNOHANG)
+                    except ChildProcessError:
+                        exited = pid
+                    self.active_children.discard(exited)
+                if len(self.active_children) < (1 if blocking else self.max_children):
+                    return
+                if wait([coordinator], timeout=0.05):
+                    return
+
         def service_actions(self):
             super().service_actions()
-            # HTTP workers are os.fork children. Only the coordinator is a
-            # multiprocessing child. Let the fence start a fresh generation.
-            if not active_children():
+            # The sentinel remains readable even after another reaper consumed
+            # the exit status. Only the fence may start a fresh generation.
+            if wait([coordinator], timeout=0):
                 raise RuntimeError('CATALOG_COORDINATOR_UNAVAILABLE')
 
         def finish_request(self, request, client_address):

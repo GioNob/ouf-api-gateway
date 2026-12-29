@@ -106,6 +106,18 @@ def test_denial_before_charge(gateway, change, status):
     assert g.admit() == status and g.charged == 0 and not g.sent
 
 
+def test_invalid_intent_passes_through(gateway):
+    gateway.execute("""
+        answer.status=422
+        local body='{"error": "INTENT_INVALID"}'
+        answer.headers={['Content-Length']=tostring(#body),['Content-Type']='application/json'}
+        answer.read_body=function() return body end
+    """)
+    g = gateway.globals()
+    assert g.admit() == 422 and json.loads(g.result) == {'error': 'INTENT_INVALID'}
+    assert g.ngx.header['Retry-After'] is None
+
+
 def test_access_gateway(gateway):
     g = gateway.globals()
     assert g.admit() == 200 and g.charged == 1 and g.result == '{}'

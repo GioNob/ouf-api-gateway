@@ -362,6 +362,11 @@ class _DiscoveryQuery:
     def reject():
         raise ProviderRequestDenied('SEARCH_GRAMMAR_REJECTED')
 
+    def reject_terms(self):
+        if self.policy:
+            raise ProviderRequestDenied('INTENT_INVALID')
+        self.reject()
+
     def slots(self, template, **fields):
         for fragment in re.split(r'(\$[a-z]+)', dedent(template)):
             if fragment.startswith('$'):
@@ -409,7 +414,7 @@ class _DiscoveryQuery:
             self.take(')')
         return allow, excluded
 
-    def fulltext(self, variable, score, *, samples=False):
+    def fulltext(self, variable, score, *, samples=False, expected=None):
         if samples and self.accept('FILTER(false)'):
             return (), False
         native = self.accept(f'{variable} bif:contains ')
@@ -420,13 +425,15 @@ class _DiscoveryQuery:
                 self.take(f' BIND(?textScore{_LABEL_WEIGHT} AS {score})')
         else:
             alternatives = self.portable_words(variable, score or '?portableMatches', samples)
+        if self.policy and expected is not None and alternatives != _project_words(expected, native):
+            self.reject()
         if not samples:
             maximum = _MAX_DISCOVERY_WORDS
             if self.policy:
                 maximum = self.policy.words(alternatives)
             cost = _discovery_word_cost(alternatives, native, maximum)
             if cost is None:
-                self.reject()
+                self.reject_terms()
             if cost > self.max_intent_chars:
                 raise ProviderRequestDenied('INTENT_INVALID')
         return alternatives, native
@@ -620,7 +627,7 @@ def _standalone_terms(query, resource_scope):
         words = list(_words(value))
         if (not value.strip(_JAVA_WHITESPACE) or len(words) > 1 or '\n' in value or '\r' in value
                 or any(normalize('NFC', word.lower()) in _METALANGUAGE for word in words)):
-            query.reject()
+            query.reject_terms()
         term = f'LCASE({_jena_literal(value)})'
         query.take(f')),1,0) AS ?labelMatchCount) OPTIONAL {{ {_DESCRIPTION}'
                    f' FILTER({_DESCRIPTION_TEST}{term})) }}'
@@ -634,15 +641,15 @@ def _standalone_terms(query, resource_scope):
         query.take('IF(CONTAINS(?searchLabel,')
         term = query.literal()
         if list(_words(term)) != [term] or term != term.lower() or term in _STOP_WORDS or normalize('NFC', term) in _METALANGUAGE:
-            query.reject()
+            query.reject_terms()
         terms.append(term)
         query.take('),1,0)')
         if not query.accept(' + '):
             break
     else:
-        query.reject()
+        query.reject_terms()
     if len(set(terms)) != len(terms):
-        query.reject()
+        query.reject_terms()
     literals = [_jena_literal(term) for term in terms]
     hits = ' '.join(
         f'(MAX(IF(CONTAINS(?searchDescription,{literal}),1,0)) AS ?descriptionHit{index})'
@@ -703,7 +710,7 @@ def _standalone(query):
            for term in terms) > query.max_intent_chars:
         raise ProviderRequestDenied('INTENT_INVALID')
     _standalone_ranking(query, terms)
-    phrase_alts = () if by_words else _phrase_alternatives(terms[0])
+    expected = _phrase_alternatives(' '.join(terms)) if query.policy or not by_words else None
     if query.accept(' OPTIONAL { SELECT ?resource (MAX(?fullTextScore) AS ?providerScore)'):
         query.take(' (GROUP_CONCAT(DISTINCT IF(?p IN (rdfs:comment,skos:definition),STR(?searchLiteral),"");separator=" " )'
                    ' AS ?matchedComment) WHERE { ' + PATTERNS[artifact] + ' '
@@ -712,14 +719,14 @@ def _standalone(query):
         if query.scope('?resource', metadata=data_column) != scope:
             query.reject()
         query.take(' ')
-        alternatives, native = query.fulltext('?searchLiteral', '?fullTextScore')
-        if not by_words and alternatives != _project_words(phrase_alts, native):
+        alternatives, native = query.fulltext('?searchLiteral', '?fullTextScore', expected=expected)
+        if not query.policy and not by_words and alternatives != _project_words(expected, native):
             query.reject()
         query.take(' } GROUP BY ?resource }'
                    ' BIND(IF(?legacyMatch,1,0) + COALESCE(?providerScore/(1+?providerScore),0) AS ?score)'
                    ' FILTER(?legacyMatch || BOUND(?providerScore))')
     else:
-        if phrase_alts or (by_words and any(next(_italian_tokens(term), None) for term in terms)):
+        if expected or (by_words and any(next(_italian_tokens(term), None) for term in terms)):
             query.reject()
         query.take(' BIND(0 AS ?score) FILTER(?legacyMatch)')
     query.take(' } ORDER BY DESC(?score) ')

@@ -21,11 +21,13 @@ class Profile:
                 require(_HTTP_IRI.fullmatch(prefix) and prefix.endswith(('/', '#')) and len(prefix) <= 2048)
         require(self.namespaces and _HTTP_IRI.fullmatch(self.graph) and len(self.graph) <= 2048)
 
-    def identifier(self, value):
+    def identifier(self, value, *, fetch=False):
         for prefix in self.namespaces:
             if value.startswith(prefix):
                 local = value[len(prefix):]
-                if len(local) <= 160 and re.fullmatch(r'[\w-]+(?:[/#.-][\w-]+){0,7}', local):
+                # Ontology IRIs can end in one slash. Keep the original IRI on the wire.
+                name = local.removesuffix('/') if fetch else local
+                if len(local) <= 160 and re.fullmatch(r'[\w-]+(?:[/#.-][\w-]+){0,7}', name):
                     return
         raise ProviderRequestDenied('IDENTIFIER_REJECTED')
 
@@ -37,15 +39,17 @@ class Profile:
 
     @staticmethod
     def terms(values):
-        require(1 <= len(values) <= 3)
-        for word in values:
-            require(2 <= len(word) <= 32 and all(part.isalpha() for part in word.split('_')))
+        if not 1 <= len(values) <= 3 or any(
+                not 2 <= len(word) <= 32 or not all(part.isalpha() for part in word.split('_'))
+                for word in values):
+            raise ProviderRequestDenied('INTENT_INVALID')
 
     @staticmethod
     def words(alternatives):
         for group in alternatives:
             for word, _ in group:
-                require(2 <= len(word) <= 32 and word.isalpha())
+                if not 2 <= len(word) <= 32 or not word.isalpha():
+                    raise ProviderRequestDenied('INTENT_INVALID')
         return 3  # Count roots before the grammar expands synonyms.
 
     def prepare(self, operation, binding, body):
@@ -55,4 +59,4 @@ class Profile:
         else:
             prepared = relay.prepare_fetch(binding, body, self)
             send = relay.send_fetch
-        return lambda: send(binding, prepared)
+        return lambda: send(binding, prepared, live=True)

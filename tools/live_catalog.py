@@ -107,7 +107,9 @@ class Service:
             return reply(400, {'error': 'INVALID_REQUEST'})
         try:
             send = catalog.profile.prepare(operation, catalog.binding, body)
-        except ProviderRequestDenied:
+        except ProviderRequestDenied as exc:
+            if operation == 'search' and str(exc) == 'INTENT_INVALID':
+                return reply(422, {'error': 'INTENT_INVALID'})
             return reply(403, {'error': 'REQUEST_REJECTED'})
         key = (catalog.id, operation, hashlib.sha256(body).digest())
         owner, shared = self.reads.acquire(key, catalog.binding.timeout_seconds + 4)
@@ -128,6 +130,7 @@ class Service:
         if not token:
             return paused(status, wait)
         status, hint = 424, None
+        error = 'PROVIDER_REJECTED'
         try:
             result = send()
             status = 200
@@ -141,9 +144,19 @@ class Service:
         except SouthboundDenied as exc:
             if str(exc) in ('DNS_RESOLUTION_EMPTY', 'DNS_RESOLUTION_FAILED'):
                 status = 503
+            else:
+                error = 'PROVIDER_DESTINATION_REJECTED'
         except relay.RelayDenied as exc:
             if str(exc) == 'PROVIDER_TIMEOUT':
                 status = 503
+            elif str(exc) == 'PROVIDER_TLS_REJECTED':
+                error = 'PROVIDER_TLS_REJECTED'
+            elif str(exc) == 'PROVIDER_REDIRECT_FORBIDDEN':
+                error = 'PROVIDER_DESTINATION_REJECTED'
+            elif str(exc) in ('PROVIDER_MEDIA_TYPE_REJECTED', 'PROVIDER_FRAMING_REJECTED',
+                              'PROVIDER_ENCODING_REJECTED', 'PROVIDER_RESPONSE_TOO_LARGE',
+                              'PROVIDER_RESPONSE_INCOMPLETE', 'PROVIDER_SEARCH_RESULT_INVALID'):
+                error = 'PROVIDER_CONTENT_REJECTED'
         finally:
             wait = self.gate.finish(catalog, token, status, hint)
         if wait is None:
@@ -151,7 +164,7 @@ class Service:
         if wait:
             return paused(status, wait)
         if status != 200:
-            return reply(status, {'error': 'PROVIDER_REJECTED'})
+            return reply(status, {'error': error})
         headers = {'Content-Type': result.media_type}
         if result.rdf_scope:
             headers['X-OUF-RDF-Scope'] = result.rdf_scope

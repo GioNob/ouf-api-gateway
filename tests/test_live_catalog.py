@@ -1,18 +1,24 @@
 """Offline. No listen, DNS, external connections or private material."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from email.utils import formatdate
+import errno
 import io
 import ipaddress
 import json
+import multiprocessing
+import os
 from pathlib import Path
 import re
 import socket
+import socketserver
 import ssl
 import subprocess
 import sys
 import tempfile
 import threading
+import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode
@@ -21,7 +27,7 @@ from tools import live_catalog as live
 from tools import live_http
 from tools.live_cache import Reads
 from tools import semantic_provider_relay as relay
-from tools.semantic_provider_boundary import validate_search_form
+from tools.semantic_provider_boundary import ProviderRequestDenied, validate_search_form
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / 'deploy/live-catalog/catalogs.example.json'
@@ -38,6 +44,33 @@ def fixture(name):
 
 def form(query):
     return urlencode(dict(query=query, format='application/sparql-results+json')).encode()
+
+
+def by_words(terms, expanded, native=True):
+    """Keep the fixture's ranking, scope and dialect, vary the two inputs independently."""
+    query = fixture('standalone-address-' + ('native' if native else 'portable'))
+    scope = query.split(' WHERE { ', 1)[1].split(' FILTER(isIRI(?resource)) OPTIONAL', 1)[0]
+    labels = ' + '.join(f'IF(CONTAINS(?searchLabel,"{t}"),1,0)' for t in terms)
+    hits = ' '.join(f'(MAX(IF(CONTAINS(?searchDescription,"{t}"),1,0)) AS ?descriptionHit{i})'
+                    for i, t in enumerate(terms))
+    descriptions = ' + '.join(f'IF(CONTAINS(?searchLabel,"{t}"),0,COALESCE(?descriptionHit{i},0))'
+                              for i, t in enumerate(terms))
+    segment = (f' BIND({labels} AS ?labelMatchCount) OPTIONAL {{ SELECT ?resource {hits} WHERE {{ {scope}'
+               ' ?resource rdfs:comment|skos:definition ?description . FILTER(isLiteral(?description))'
+               ' BIND(LCASE(STR(?description)) AS ?searchDescription) } GROUP BY ?resource }'
+               f' BIND({descriptions} AS ?descriptionMatchCount)'
+               ' BIND(?labelMatchCount + ?descriptionMatchCount AS ?matchCount) BIND(?matchCount >= 1 AS ?legacyMatch)')
+    before, after = query.split(' AS ?searchLabel)')
+    ranking, fulltext = after[after.index(' BIND(REPLACE'):].split(' OPTIONAL { SELECT ?resource')
+    ranking = ranking.replace('"address",95', '"' + ''.join(terms) + '",95').replace('address', ' '.join(terms))
+    if native:
+        fulltext = fulltext.replace("'address'", ' OR '.join(f"'{word}'" for word in expanded))
+    else:
+        test = 'IF((CONTAINS(?normalizedText, "address")), 1, 0)'
+        fulltext = fulltext.replace(test, ' + '.join(test.replace('address', word) for word in expanded))
+    fulltext = fulltext.replace('DESC(?labelMatchCount) DESC(?labelQuality) DESC(?languagePoints)',
+                                'DESC(?matchCount) DESC(?labelMatchCount) DESC(?languagePoints) DESC(?labelQuality)')
+    return before + ' AS ?searchLabel)' + segment + ranking + ' OPTIONAL { SELECT ?resource' + fulltext
 
 
 class Wire:
@@ -147,7 +180,8 @@ class Live(unittest.TestCase):
 
     def test_native_fallback_and_invalid_rows(self):
         self.wire.reply(422)
-        self.assertEqual(self.post().status, 422)
+        upstream = self.post()
+        self.assertEqual((upstream.status, json.loads(upstream.body)), (422, {'error': 'PROVIDER_REJECTED'}))
         self.wire.reply(body=json.dumps({'results': {'bindings': [{}] * 51}}).encode())
         self.assertEqual(self.post(fixture('standalone-address-portable')).status, 424)
         self.wire.reply(headers='Content-Encoding: gzip\r\n')
@@ -171,18 +205,88 @@ class Live(unittest.TestCase):
         self.assertEqual(result.headers['X-OUF-Catalog'], 'one')
         self.assertIn('CONSTRUCT { <' + uri + '>', parse_qs(self.wire.sent[-1].decode())['query'][0])
 
+    def test_fetch_graph_and_ontology(self):
+        self.entries.append(dict(self.entry, id='two', graph=self.entry['graph'] + '/second'))
+        self.open()
+        self.wire.reply(body=b'<x> <y> <z> .', media='text/turtle')
+        prefix = self.entry['namespaces'][0]
+        def fetch(name, uri):
+            return self.app.handle('GET', f'/catalogs/{name}/fetch?' + urlencode(dict(uri=uri)), b'')
+        for suffix in ('', '/', 'A//', 'A//B/', 'A/../', 'A#/', 'A%2F/', 'a' * 160 + '/'):
+            self.assertEqual(fetch('one', prefix + suffix).status, 403)
+        profile = self.app.catalogs['one'].profile
+        with self.assertRaises(ProviderRequestDenied):
+            profile.prefix(prefix + 'A//', False)
+        with self.assertRaises(ProviderRequestDenied):
+            profile.identifier(prefix + 'A/')
+        self.assertFalse(self.wire.resolved)
+        for suffix in ('A/lat', 'A/'):
+            uri = prefix + suffix
+            triple = f'<{uri}> ?p ?o .'
+            for entry in self.entries:
+                with self.subTest(suffix=suffix, name=entry['id']):
+                    self.assertEqual(fetch(entry['id'], uri).status, 200)
+                    query = parse_qs(self.wire.sent[-1].decode())['query'][0]
+                    self.assertEqual(query, f'CONSTRUCT {{ {triple} }} FROM <{entry["graph"]}> WHERE {{ {triple} }}')
+            plain = relay.prepare_fetch(self.app.catalogs['one'].binding, urlencode(dict(uri=uri)).encode())
+            self.assertEqual(parse_qs(plain.decode())['query'][0], f'CONSTRUCT {{ {triple} }} WHERE {{ {triple} }}')
+
+    def test_same_terms_in_both_dialects(self):
+        terms = ['pòrto', 'teatro', 'centro']
+        for native in (True, False):
+            expected = ['port*', 'teatr*', 'theatr*', 'theater', 'centr*']
+            if not native:
+                expected = [w.rstrip('*') for w in expected]
+            for changed in (['market', 'forest', 'garden'], expected[::-1], expected[:-1], expected + ['garden']):
+                with self.subTest(native=native, changed=changed):
+                    self.assertEqual(self.post(by_words(terms, changed, native)).status, 403)
+            self.assertEqual(self.post(by_words(terms, expected, native)).status, 200)
+        self.assertEqual(len(self.wire.resolved), 2)
+
+    def test_expansion_keeps_order_stemming_and_deduplication(self):
+        terms = ['paese', 'nazione', 'dati']
+        expected = ['paes*', 'country', 'nazion*']
+        # "country" is shared by the first two roots, "dati" is a stop word.
+        self.assertEqual(self.post(by_words(terms, expected)).status, 200)
+        for changed in (['paes', 'country', 'nazion*'], expected + ['country'], expected + ['dati']):
+            self.assertEqual(self.post(by_words(terms, changed)).status, 403)
+        self.assertEqual(len(self.wire.resolved), 1)
+
+    def test_intent_limits_before_admission(self):
+        self.entry['quotaPerMinute'] = 1
+        self.open()
+        exact = ['x' * 16, 'y' * 16, 'z' * 16]
+        too_long = exact[:-1] + ['z' * 17]
+        reviewed = ['internazionalizzazione', 'responsabilizzazione', 'organizzazione']
+        text = fixture('text-class-resolution-native')
+        def roots(words):
+            return text.replace("'istitu*' OR 'scolast*'", ' OR '.join(f"'{w}'" for w in words))
+        for bad in [by_words(too_long, too_long), roots(too_long), roots(['aa', 'bb', 'cc', 'dd']),
+                    by_words(reviewed, ['internazionalizza*', 'responsabilizza*', 'organizza*']),
+                    by_words(['porto', 'porto'], ['port*']), by_words(['porto', 'classe'], ['port*']),
+                    self.query.replace('Address', 'Classe').replace('address', 'classe'),
+                    self.query.replace('Address', 'A' * 33).replace('address', 'a' * 33)]:
+            with self.subTest(length=len(bad)):
+                result = self.post(bad)
+                self.assertEqual((result.status, json.loads(result.body)), (422, {'error': 'INTENT_INVALID'}))
+                self.assertNotIn('Retry-After', result.headers)
+        self.assertFalse(self.wire.resolved)
+        self.assertEqual(self.post(by_words(exact, exact)).status, 200)
+        self.now += 60
+        self.assertEqual(self.post(roots(exact)).status, 200)
+
     def test_closed_grammar_and_minimisation(self):
         for bad in ['DELETE WHERE {}', 'SELECT (1 AS ?ok) WHERE {} LIMIT 1',
                     self.query + ' ', self.query.replace('50', '51'),
                     self.query.replace(self.entry['graph'], 'https://other.example/graph'),
                     self.query.replace(self.entry['namespaces'][0], 'https://other.example/'),
-                    self.query.replace('Address', 'A' * 70).replace('address', 'a' * 70),
-                    self.query.replace('Address', '123456').replace('address', '123456'),
                     fixture('standalone-quoted-identifier'), fixture('standalone-theatre-eight-words'),
                     fixture('values-native'), fixture('values-notation'), fixture('values-portable')]:
             with self.subTest(case=bad[:12]):
                 self.assertEqual(self.post(bad).status, 403)
         self.assertFalse(self.wire.resolved)
+        for word in ('A' * 70, '123456'):
+            self.assertEqual(self.post(self.query.replace('Address', word).replace('address', word.lower())).status, 422)
         for good in ['standalone-address-native', 'standalone-address-portable',
                      'standalone-denomination-native', 'profile-properties-school',
                      'profile-classes-school', 'text-pec-portable']:
@@ -198,11 +302,12 @@ class Live(unittest.TestCase):
         query = fixture('standalone-theatre-eight-words')
         self.entry['graph'] = re.search(r'FROM <([^>]+)>', query)[1]
         self.open()
-        self.assertEqual(self.post(query).status, 403)
+        self.assertEqual(self.post(query).status, 422)
         self.assertFalse(self.wire.resolved)
 
     def test_bad_config(self):
         for change in [dict(baseUrl='http://else.example'), dict(baseUrl='https://user@else.example'),
+                       dict(graph=self.entry['graph'] + '> FROM <' + self.entry['graph']),
                        dict(queryPath='//other.example'), dict(profile='unknown'), dict(order=True),
                        dict(concurrency=0), dict(credentialFile='../value'), dict(extra='inline')]:
             with self.assertRaises(ValueError):
@@ -269,6 +374,48 @@ class Live(unittest.TestCase):
         self.assertGreaterEqual(int(failure.headers['Retry-After']), 15)
         self.assertEqual(self.post().status, 503)
         self.assertEqual(len(self.wire.resolved), 2)
+
+    def test_network_pause_survives_reopen(self):
+        for number in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN, errno.ENETRESET):
+            with self.subTest(number=number), patch.object(self.wire, 'connect', side_effect=OSError(number, 'offline')):
+                failure = self.post()
+                self.assertEqual(failure.status, 503)
+                wait = int(failure.headers['Retry-After'])
+                self.assertIn(wait, (5, 6))
+                self.open()
+                self.assertEqual(self.post().status, 503)
+                self.assertEqual(len(self.wire.resolved), 1)
+                self.now += wait
+            self.assertEqual(self.post().status, 200)
+            self.now += Reads.TTL
+            self.wire.resolved.clear()
+
+    def test_permanent_failures_never_pause(self):
+        def rejected(code):
+            result = self.post()
+            self.assertEqual((result.status, json.loads(result.body)), (424, {'error': code}))
+            self.assertNotIn('Retry-After', result.headers)
+        self.wrap.side_effect = ssl.SSLError(errno.ENETDOWN, 'tls')
+        rejected('PROVIDER_TLS_REJECTED')
+        self.wrap.side_effect = None
+        self.wire.addresses = [PRIVATE]
+        rejected('PROVIDER_DESTINATION_REJECTED')
+        self.wire.addresses = [GLOBAL]
+        self.wire.reply(302)
+        rejected('PROVIDER_DESTINATION_REJECTED')
+        self.wire.reply(body=b'{}')
+        rejected('PROVIDER_CONTENT_REJECTED')
+        self.wire.reply()
+        with patch.object(self.wire, 'connect', side_effect=OSError(errno.EINVAL, 'unknown')):
+            rejected('PROVIDER_REJECTED')
+        self.assertEqual(self.post().status, 200)
+
+    def test_legacy_relay_still_denies_unreachable(self):
+        binding = self.app.catalogs['one'].binding
+        with patch.object(self.wire, 'connect', side_effect=OSError(errno.ENETUNREACH, 'offline')):
+            with self.assertRaises(relay.RelayDenied) as failure:
+                relay.search(binding, form(self.query), resolver=self.wire.resolve)
+        self.assertIs(type(failure.exception), relay.RelayDenied)
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'production SIGALRM deadline')
     def test_elapsed_deadline(self):
@@ -455,3 +602,99 @@ time.sleep(30)
             for word in forbidden:
                 self.assertNotIn(word.lower(), code, path.name)
             self.assertNotRegex(code, r'\b[\w.-]+\.(?:it|com|net|eu|gov)\b')
+
+
+def saturated(server, coordinator):
+    # Real children blocked on local pipes, no TCP or TLS. Kill the manager
+    # only once collection has started, with all worker slots still occupied.
+    with ExitStack() as stack:
+        workers = {}
+        for _ in range(server.max_children):
+            child = stack.enter_context(subprocess.Popen(
+                [sys.executable, '-B', '-S', '-c', 'import sys; sys.stdin.read(1)'], stdin=subprocess.PIPE))
+            workers[child.pid] = child
+        server.active_children = set(workers)
+        visited = set()
+
+        def nonblocking(pid, flags):
+            if pid not in workers or not flags:
+                raise AssertionError('unexpected wait')
+            visited.add(pid)
+            if len(visited) == len(workers) and coordinator.is_alive():
+                coordinator.kill()
+            if hasattr(os, 'fork'):
+                return os.waitpid(pid, flags)
+            return (0 if workers[pid].poll() is None else pid), 0
+
+        stack.enter_context(patch.object(live_http, 'os', SimpleNamespace(
+            waitpid=nonblocking, WNOHANG=getattr(os, 'WNOHANG', 1))))
+        try:
+            server.service_actions()
+        finally:
+            server.active_children.clear()
+
+
+def run_generation(db, scenario):
+    """Run the listener's maintenance loop with real local IPC, without a network listener."""
+    manager = live_http.ReadManager()  # Named pipe on Windows, AF_UNIX on Linux.
+    entries = json.loads(EXAMPLE.read_text(encoding='utf8'))['catalogs']
+
+    def exercise(server):
+        server.service_actions()
+        server.reads.sweep()
+        if scenario == 'fresh':
+            return
+        coordinator = manager._process
+        if scenario == 'saturated':
+            return saturated(server, coordinator)
+        # A different live child must not count as evidence for the manager.
+        other = multiprocessing.Process(target=time.sleep, args=(15,))
+        other.start()
+        try:
+            coordinator.kill()
+            if hasattr(os, 'fork'):
+                # Reproduce the exit status having been consumed by another reaper.
+                os.waitpid(coordinator.pid, 0)
+            else:
+                coordinator.join(5)
+            server.service_actions()
+        finally:
+            other.kill()
+            other.join(5)
+
+    # Windows lacks ForkingMixIn. Only stand in for its worker collection there.
+    class WindowsForkingMixIn:
+        active_children = None
+
+        def service_actions(self):
+            self.collect_children()
+
+    service = live.Service
+    with (patch.object(live_http, 'ReadManager', return_value=manager),
+          patch.object(live_http, 'Service', lambda entries, path, reads: service(entries, db, reads=reads)),
+          patch.object(socketserver, 'ForkingMixIn', getattr(socketserver, 'ForkingMixIn', WindowsForkingMixIn), create=True),
+          patch.object(live_http.ssl, 'SSLContext'),
+          patch.object(live_http.HTTPServer, '__init__', return_value=None),
+          patch.object(live_http.HTTPServer, 'server_close'),
+          patch.object(live_http.HTTPServer, 'serve_forever', exercise)):
+        try:
+            live_http.serve(entries)
+        except RuntimeError as exc:
+            if str(exc) != 'CATALOG_COORDINATOR_UNAVAILABLE':
+                raise
+            sys.exit(23)
+
+
+class Coordinator(unittest.TestCase):
+    def test_exit_and_fresh_generation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for scenario, expected in (('reaped', 23), ('saturated', 23), ('fresh', 0)):
+                generation = multiprocessing.get_context('spawn').Process(
+                    target=run_generation, args=(str(Path(tmp) / 'calls.db'), scenario))
+                generation.start()
+                generation.join(40)
+                if generation.is_alive():
+                    generation.kill()
+                    generation.join(5)
+                    self.fail('listener did not exit')
+                self.assertEqual(generation.exitcode, expected, scenario)

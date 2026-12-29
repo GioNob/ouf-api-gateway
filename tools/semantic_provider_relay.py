@@ -5,6 +5,7 @@ prerequisites. This module has no listening socket and must not be exposed direc
 """
 import contextlib
 from dataclasses import dataclass
+import errno
 import http.client
 import ipaddress
 import json
@@ -115,7 +116,7 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
             raise
 
 
-def exchange(binding, form, *, accepted, resolver=None, connection_factory=PinnedHTTPSConnection):
+def exchange(binding, form, *, accepted, resolver=None, connection_factory=PinnedHTTPSConnection, live=False):
     binding.validate()
     parsed = urlsplit(binding.endpoint)
     port = parsed.port or 443
@@ -178,6 +179,13 @@ def exchange(binding, form, *, accepted, resolver=None, connection_factory=Pinne
         raise
     except (TimeoutError, ConnectionError):
         raise ProviderTransient('PROVIDER_UNAVAILABLE') from None
+    except ssl.SSLError:
+        raise RelayDenied('PROVIDER_TLS_REJECTED' if live else 'PROVIDER_UNAVAILABLE') from None
+    except OSError as exc:
+        if live and exc.errno in (errno.ENETDOWN, errno.ENETUNREACH, errno.ENETRESET,
+                                  errno.EHOSTDOWN, errno.EHOSTUNREACH):
+            raise ProviderTransient('PROVIDER_UNAVAILABLE') from None
+        raise RelayDenied('PROVIDER_UNAVAILABLE') from None
     except Exception:
         # No URL, provider response, caller intent or connection exception is exposed.
         raise RelayDenied('PROVIDER_UNAVAILABLE') from None
@@ -213,11 +221,14 @@ def prepare_fetch(binding, body, policy=None):
     binding.validate()
     admitted = validate_fetch_form(body, max_bytes=binding.max_request_bytes, namespace_prefixes=binding.namespace_prefixes)
     uri = admitted['canonicalUri']
+    dataset = ''
     if policy:
-        policy.identifier(uri)
+        policy.identifier(uri, fetch=True)
+        dataset = f' FROM <{policy.graph}>'
     # IRI is query data only. No direct dereference, imports or recursive closure.
     # No LIMIT truncation: oversize/incomplete transport fails instead of returning a partial body.
-    query = 'CONSTRUCT { <' + uri + '> ?p ?o . } WHERE { <' + uri + '> ?p ?o . }'
+    triple = f'<{uri}> ?p ?o .'
+    query = f'CONSTRUCT {{ {triple} }}{dataset} WHERE {{ {triple} }}'
     return urlencode({'query': query, 'format': 'text/turtle'}).encode()
 
 
