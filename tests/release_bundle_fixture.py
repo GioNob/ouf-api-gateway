@@ -76,6 +76,20 @@ def before_outbound_tls(route_id, hook):
     return hook[:start] + previous + hook[end:]
 
 
+def before_permission_validity(change):
+    """Undo only the D-244 alternative in the frozen, date-only proposal."""
+    assert sha256(canonical_json(change)) == 'd9f383ae1e4cdf395ca628055cc2147287ee1f9d8a357cb69f14ce6879415073'
+    for branch in [change, *change['oneOf']]:
+        fields = branch['properties']
+        assignment = fields['roleCatalogue']['properties']['assignments']['items']
+        for item in [fields['grant'], assignment, *assignment['oneOf']]:
+            properties = item['properties']
+            date, literal = properties['validUntil']['oneOf']
+            assert literal == {'const': 'UNTIL_REVOKED'}
+            properties['validUntil'] = date
+    return change
+
+
 def before_ths_queries(route_id, body):
     """Undo fingerprinted additions for byte comparisons with frozen releases."""
     body = before_route_exposure(route_id, body)
@@ -91,7 +105,7 @@ def before_ths_queries(route_id, body):
         plugins = body['plugins']
         if route_id == 'mcp-permissions-propose':
             fields = plugins['request-validation']['body_schema']['properties']
-            fields['Arguments'] = fields['Arguments']['$defs']['singleChange']
+            fields['Arguments'] = before_permission_validity(fields['Arguments']['$defs']['singleChange'])
         if 'serverless-post-function' in plugins:  # Added during materialization.
             hooks = plugins['serverless-post-function']['functions']
             hooks[0] = hooks[0].replace("local body = require('apisix.core').request.get_body(65536)",
@@ -156,12 +170,16 @@ def without_source_pages(body):
 
 
 def before_csv_policy(source):
-    """Remove only the two task 769 additions from the frozen compiler input."""
+    """Remove the task 1055 and 769 additions from the frozen compiler input."""
+    assert source.count(b'import copy\nimport json\n') == 1
+    source = source.replace(b'import copy\nimport json\n', b'import json\n')
     for start, end, expected in (
+        (b'def permission_change_schema', b'def owner_request_schema',
+         '799134eaa705a040e4e03c47f17c79134e608e24eecd23a6cbf6b8a8d899c020'),
         (b'def install_csv_policy', b'def owner_request_schema',
          '2499619220cc7ce9d71d18c8d8c49d44838e3c0345ba30f7ebee78517fd95c36'),
         (b"    if capability == 'authorization.permissions.propose':", b'    if capability not in (DISCOVERY_SCOPE',
-         '3060e5645f255c5985e0ffe3676515d1cbdc06f18f98cd7b62716b27cebfc10f'),
+         '7497ae311afe1190778b37d9ec478c8c01a1d65746377f1bcf3d5fa5dbb68cc6'),
     ):
         left = source.index(start)
         right = source.index(end, left)

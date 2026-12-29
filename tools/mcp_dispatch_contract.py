@@ -1,4 +1,5 @@
 """Pinned MCP input and result contracts for Gateway JSON dispatch."""
+import copy
 import json
 import re
 from functools import cache
@@ -147,6 +148,25 @@ def install_csv_policy(single):
                                        'uniqueItems': True, 'items': entry}}}
 
 
+def permission_change_schema(schema):
+    """D-244 applies to grants and role assignments in every closed proposal branch."""
+    change = copy.deepcopy(schema)
+    for branch in [change, *change['oneOf']]:
+        fields = branch['properties']
+        assignment = fields['roleCatalogue']['properties']['assignments']['items']
+        for item in [fields['grant'], assignment, *assignment['oneOf']]:
+            properties = item['properties']
+            end = properties['validUntil']
+            if end != {'type': 'string', 'format': 'date-time'}:
+                raise ValueError('unexpected pinned permission validity schema')
+            # The trusted HUMAN CSV guard also consumes this schema before envelope_refs.
+            properties['validUntil'] = {'oneOf': [
+                {**end, 'pattern': DATE_TIME_WIRE_PATTERN},
+                {'const': 'UNTIL_REVOKED'},
+            ]}
+    return change
+
+
 def owner_request_schema(capability, schema):
     """Project the 34901b0 additions onto the installed owner contracts.
 
@@ -155,7 +175,8 @@ def owner_request_schema(capability, schema):
     """
     if capability == 'authorization.permissions.propose':
         single = {'$ref': '#/$defs/singleChange'}
-        return {'$defs': {'singleChange': schema}, 'oneOf': [single, install_csv_policy(single)]}
+        return {'$defs': {'singleChange': permission_change_schema(schema)},
+                'oneOf': [single, install_csv_policy(single)]}
     if capability not in (DISCOVERY_SCOPE, 'ouf.ingestion.status', 'urban.object.search'):
         return schema
     fields = schema['properties'].copy()
