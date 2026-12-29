@@ -753,8 +753,8 @@ def test_discovery_limits_untrusted_fields_and_inactive_start(routes):
     assert not peers.sent
 
 @pytest.mark.parametrize('enabled,sha', [
-    (False, 'd4c8a21790d73d0ed48fcf542717b5144df3f091a733c2314bf650daba25f0b5'),
-    (True, 'ca7576afbf5541c0bcf0089e1cb5df68033e04547747a72504e6548e619f804b'),
+    (False, '5dbdbed87518e001a38fd87f6675f275d98b9e977c835e6fd5b54bd3b963d0e7'),
+    (True, 'd6bbf18d858e1ef5ec533f49206a79e77fd6d03b96b8be9893037396bc777520'),
 ])
 def test_pre_csv_bundle_bytes(tmp_path, enabled, sha):
     gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
@@ -1084,8 +1084,8 @@ def test_reader_enabled_bytes(tmp_path_factory):
     frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
     # Reader profile with the verified chat projection. Retirements stay frozen.
     assert manifest['retiredSha256'] == frozen['bundles']['enabled']['retiredSha256']
-    assert manifest['resourcesSha256'] == '6726e22ac8fdd0b9bec8647ca2db17d044b3badcaca795d5ed6aa83816c3bf16'
-    assert manifest['bundleSha256'] == '6da2d7ef56fbe75cc26e87fab8d4b5b8fdde22ae5c4d64530968871b7a234a3e'
+    assert manifest['resourcesSha256'] == '8ce44f313fc39920cba654b86571f0797997145b3e38686b0bc110e43eccab79'
+    assert manifest['bundleSha256'] == '21b80ea369a07e246c596c7a738b94ce9c6501630b225d166805011647c1ef34'
 
 
 def test_reader_disabled_bytes(tmp_path):
@@ -1093,7 +1093,7 @@ def test_reader_disabled_bytes(tmp_path):
                 include_row_model=True, include_row_model_v2=True, csv_reader_proofs=False)
     raw = historical_ths_bundle(tmp_path)['bundle.json']
     # CSV baseline with the public projection even when typed readers are off.
-    assert digest(raw) == '5c2bd3ca0c9b2ab0bd2649dddc675febc4b78438cf62e713d3672c89283f7464'
+    assert digest(raw) == '5643f9b44ef57d127e8251cd81920508f962e43513b904d8b7d2843a0cc49de9'
 
 
 @pytest.mark.parametrize('caller', ['mcp', 'semantic'])
@@ -1343,7 +1343,7 @@ def test_reader_drain(tmp_path, typed_routes):
     gw.generate(tmp_path, *base, include_analysis_batch_start=True, include_row_model=True,
                 include_row_model_v2=True, csv_reader_drain=True)
     assert digest(historical_ths_bundle(tmp_path)['bundle.json']) == (
-        'e51f48895e2c683ed20ba8ac667f3a513dd98ba0866837ae2fa28977dea22a71')
+        'f38dd99d9ad769063c09e85194e368ef2e550c626e07223b42ceeac969cb5c43')
     drain = gw.resolve_routes(tmp_path, base, v2=True, exchange=False)
     assert {key for key in drain if drain[key] != typed_routes[key]} == {'row-model-create'}
     _, cap, args, _ = PRIVATE_CSV_CASES[0]

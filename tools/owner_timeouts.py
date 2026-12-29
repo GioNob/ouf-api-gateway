@@ -14,6 +14,8 @@ OWNER_READ_SECONDS = {
     'onboarding-managed-file-read': 35,
     'row-model-managed-review-prepare': 35,
     'mcp-managed-file-review-prepare': 35,
+    # The CSV chain rereads the practice here. MCP reserves 40s.
+    'mcp-managed-file-review-read': 35,
     # CSV owner replies within 30s (catalogue <=20s, synchronous proposal
     # assessment <=5s then VERIFYING). MCP reserves the route read + 5s.
     'row-model-create': 35, 'row-model-read': 35, 'row-model-propose': 35,
@@ -41,7 +43,7 @@ BINDINGS = {
 # Unlike minimum read times, these routes also have a fixed outer reservation.
 CSV_CHAIN = frozenset({
     'row-model-pin', 'row-model-source', 'row-model-read', 'row-model-reconcile', 'row-model-propose',
-    'codelist-pin-csv', 'codelist-source-chat', 'codelist-propose', 'row-model-assess',
+    'codelist-pin-csv', 'codelist-source-chat', 'codelist-propose', 'row-model-assess', 'mcp-managed-file-review-read',
 })
 
 

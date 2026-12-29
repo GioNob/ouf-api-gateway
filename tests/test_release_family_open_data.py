@@ -42,10 +42,14 @@ generate(Path('baseline'), '1' * 40, '.github/workflows/ci.yml', '246', **%r)
     assert hashlib.sha256(previous['bundle.json']).hexdigest() == (
         'cc4370f6cd8f974bf596031aab61096109d5a2f7e5c485818d824bc410ec0c80')
     assert hashlib.sha256(current['bundle.json']).hexdigest() == (
-        'bf3a9a8817c30181269028d378439f0b045b226c4cc412d4ade9e5c010cfb3ce')
+        '3704917019701109aea0d73867718f7a00df927b8fece3553d2dc47c6868a7f0')
     old, new = (json.loads(files['bundle.json']) for files in (previous, current))
     assert [r['id'] for r in old['resources']] == [r['id'] for r in new['resources']]
     for before, after in zip(old['resources'], new['resources']):
+        if before['id'] == 'mcp-managed-file-review-read':
+            # The practice read follows the CSV chain deadline. Nothing else moved.
+            assert after['body']['upstream']['timeout'].pop('read') == 35
+            assert before['body']['upstream']['timeout'].pop('read') == 3
         if before != after:
             assert before['id'].startswith(('codelist-', 'row-model-')) or before['id'] == 'onboarding-managed-file-read'
 
