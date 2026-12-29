@@ -23,7 +23,7 @@ def test_site_selected_catalog_method_preserves_private_release(tmp_path):
 
 
 def test_complete_release_exposure(tmp_path):
-    from tests.release_bundle_fixture import BROWSER_ROUTES, EXPOSURE_ADDITIONS, canonical_json, sha256
+    from tests.release_bundle_fixture import BROWSER_ROUTES, EXPOSURE_ADDITIONS, THS_RECOVERY_IDS, canonical_json, sha256
 
     generate(tmp_path, '1' * 40, '.github/workflows/ci.yml', '1023',
              include_schema_change=True, include_handoff_outcome_read=True, include_analysis_batch_start=True,
@@ -36,8 +36,10 @@ def test_complete_release_exposure(tmp_path):
     assert manifest['bundleSha256'] == sha256(payload)
     assert manifest['resourcesSha256'] == bundle['resourcesSha256'] == sha256(canonical_json(bundle['resources']))
     routes = {r['id']: r['body'] for r in bundle['resources'] if r['kind'] == 'routes'}
-    assert len(routes) == 238
-    assert len(EXPOSURE_ADDITIONS) == 92
+    assert len(routes) == 242
+    recoveries = [r for r in bundle['resources'] if r['id'] in THS_RECOVERY_IDS]
+    assert sha256(canonical_json(recoveries)) == 'cb7e21c7b3d06716a2cadf0a54eeaafacb20337ceab2bb7c7c369755c92c6fe1'
+    assert len(EXPOSURE_ADDITIONS) == 96
     assert EXPOSURE_ADDITIONS <= routes.keys()
     public = BROWSER_ROUTES | {'public-mcp-endpoint', 'public-mcp-oauth-protected-resource', 'public-open-data'}
     assert {key: body['labels']['ouf-exposure'] for key, body in routes.items()} == {

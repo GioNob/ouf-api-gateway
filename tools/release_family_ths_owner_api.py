@@ -10,14 +10,19 @@ SEMANTIC_IDS = {'semantic-human-card', 'semantic-human-decision', 'semantic-huma
 READINESS_ID = 'trusted-human-ingestion-onboarding-readiness'
 PREFLIGHT_IDS = {'ths-identity-preflight-read', 'ths-identity-preflight-create'}
 
-QUARANTINE = '/api/trusted-human/v1/ingestion/quarantine/'
-JOBS = '/api/udp/v1/governance/materialization/jobs/'
+QUARANTINE = '/api/trusted-human/v1/ingestion/quarantine'
+JOBS = '/api/udp/v1/governance/materialization/jobs'
+DISCOVERY = '/api/semantic/v1/operations/discovery'
 UUID = '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}'
 RECOVERY = (
+    ('r4a-ingestion-human-quarantine-list', QUARANTINE, 'GET', None, 'ingestion.quarantine.read'),
     ('r4a-ingestion-human-quarantine-read', QUARANTINE, 'GET', '', 'ingestion.quarantine.read'),
     ('r4a-ingestion-human-quarantine-retry', QUARANTINE, 'POST', '/retry', 'ouf.ingestion.quarantine.retry'),
+    ('r4a-udp-human-materialization-list', JOBS, 'GET', None, 'udp.materialization.retry'),
     ('r4a-udp-human-materialization-review', JOBS, 'GET', '', 'udp.materialization.retry'),
     ('r4a-udp-human-materialization-retry', JOBS, 'POST', '/retry', 'udp.materialization.retry'),
+    ('semantic-discovery-operations-read', DISCOVERY, 'GET', None, 'ouf.semantic.discovery.operations.read'),
+    ('semantic-discovery-operations-resume', DISCOVERY, 'POST', ':resume', 'ouf.semantic.discovery.operations.resume'),
 )
 
 # APISIX compares the complete plugin bodies, including Lua source.
@@ -35,22 +40,63 @@ REQUIRE_HUMAN = (
 )
 
 
+JOB_QUERY = """return function()
+    local query = ngx.var.args
+    if not query then return end
+    local limit, cursor
+    for pair in (query .. '&'):gmatch('(.-)&') do
+        local n = pair:match('^limit=(%d%d?)$')
+        local token = pair:match('^cursor=([%w_%-]+)$')
+        if n and not limit and tonumber(n) >= 1 and tonumber(n) <= 50 then limit = n
+        elseif token and not cursor then cursor = token
+        else return ngx.exit(400) end
+    end
+end"""
+
+
+def recovery_filter(*, browser=False):
+    """Keep the owner's backoff. Only the THS reader schedules a new request."""
+    guard = ("    if not ngx.var.uri:match('^/trusted%-human/onboarding/recoveries/') then return end\n"
+             if browser else '')
+    return {'phase': 'header_filter', 'functions': ['return function()\n' + guard + """
+    local s = ngx.status
+    if ngx.header['X-OUF-Startup'] == 'invalid' then return end
+    if s == 408 or s == 425 or s == 429 or s == 502 or s == 503 or s == 504 then
+        ngx.status = 503
+        if not ngx.header['Retry-After'] then ngx.header['Retry-After'] = '5' end
+    end
+end"""]}
+
+
 def recovery_resources(installation):
-    """Materialize the four recovery routes directly from their installed specification."""
+    """A missing suffix selects an exact collection, an empty one a single UUID."""
     for route_id, path, method, suffix, scope in RECOVERY:
-        if path == JOBS:
+        if path == DISCOVERY:
+            service = 'ouf-semantic-registry'
+            description = 'Recupero discovery Semantic'
+        elif path == JOBS:
             service = 'ouf-udp-object-resolution'
-            selectors = {'host': installation('gateway.publicApiHost')}
             description = 'Governed HUMAN recovery; owner authorization retained'
         else:
             service = 'ouf-ingestion-runtime'
-            selectors = {}
             description = 'Governed HUMAN recovery; exact UUID action; owner authorization retained'
+        selectors = {} if path == QUARANTINE else {'host': installation('gateway.publicApiHost')}
+        if suffix is not None:
+            prefix = path + ('/incidents/' if path == DISCOVERY else '/')
+            selectors.update(uri=prefix + '*', vars=[['uri', '~~', '^' + prefix + UUID + suffix + '$']])
+        else:
+            selectors['uri'] = path
+        access = [STRIP_HEADERS, REQUIRE_HUMAN]
+        if path == JOBS and suffix is None:
+            access.append(JOB_QUERY)
+        host = installation('services.bindings.' + service)
+        transport = (dict(scheme='https', pass_host='rewrite', upstream_host=host)
+                     if path == DISCOVERY else dict(scheme='http'))
         quota = 'gateway.rateLimits.thsIngestionReadiness.'
         body = {
             'labels': {'ouf-exposure': 'internal'},
             'name': route_id, 'desc': description, 'status': 1, **selectors,
-            'methods': [method], 'uri': path + '*', 'vars': [['uri', '~~', '^' + path + UUID + suffix + '$']],
+            'methods': [method],
             'plugins': {
                 'request-id': {'algorithm': 'uuid', 'header_name': 'X-Correlation-ID', 'include_in_response': True},
                 'limit-count': {'count': installation(quota + 'count'), 'rejected_code': 429,
@@ -63,11 +109,11 @@ def recovery_resources(installation):
                     'client_secret': installation('gateway.oidcClientSecretRef'),
                     'discovery': installation('caddy.oidcDiscoveryUrl'), 'required_scopes': [scope],
                 },
-                'serverless-pre-function': {'phase': 'rewrite', 'functions': [STRIP_HEADERS]},
-                'serverless-post-function': {'phase': 'access', 'functions': [REQUIRE_HUMAN]},
+                'serverless-pre-function': recovery_filter(),
+                'serverless-post-function': {'phase': 'access', 'functions': access},
             },
-            'upstream': {'type': 'roundrobin', 'scheme': 'http',
-                         'nodes': [{'host': installation('services.bindings.' + service),
+            'upstream': {'type': 'roundrobin', 'retries': 0, **transport,
+                         'nodes': [{'host': host,
                                     'port': installation('services.ports.' + service), 'weight': 1}]},
         }
         yield {'kind': 'routes', 'id': route_id, 'body': body}

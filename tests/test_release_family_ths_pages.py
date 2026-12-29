@@ -138,7 +138,7 @@ def test_d213_permission_inventory(tmp_path):
              lot_bulk=True, open_data=True)
     resources = json.loads((tmp_path / 'bundle.json').read_bytes())['resources']
     routes = {r['id']: r['body'] for r in resources if r['kind'] == 'routes'}
-    assert len(routes) == len(resources) == 214
+    assert len(routes) == len(resources) == 218
     for op in ('create', 'validate', 'review', 'read'):
         labels = routes['semantic-human-proposal-' + op]['labels']
         assert labels['ouf-ths-client-id'] == {'$installation': 'iam.thsClientId'}
@@ -409,7 +409,9 @@ def test_forwarded_session_and_human_headers(artifact, key):
     assert (b'authorization' not in engine.headers) == browser
     for header in ('Cookie', 'X-CSRF-TOKEN', 'If-Match'):
         assert engine.headers[header.lower().encode()] == headers[header].encode()
-    if 'serverless-post-function' in plugins:
+    if key == 'trusted-human-onboarding-review':
+        assert plugins['serverless-post-function']['phase'] == 'header_filter'
+    elif 'serverless-post-function' in plugins:
         post, = plugins['serverless-post-function']['functions']
         engine.lua.execute(post.encode())(None, None)
         service = Engine(workload())

@@ -2,6 +2,7 @@
 import copy
 from tools.published_data import protect
 from tools.ths_browser import onboarding_selector, session_guard
+from tools.release_family_ths_owner_api import recovery_filter
 
 from tools.apply_installation_projection import THS_CLIENT_FIELD, ProjectionError, require_ths_client_id
 from tools.materialize_managed_file_ths import materialize as picker
@@ -99,7 +100,8 @@ def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_t
             profile = dict(source=source, rows=rows, csv=csv, meanings=csv_meaning_review,
                            table=table_review, certificates=certificate_settings)
             route['vars'] = onboarding_selector(**profile)
-            hooks[hooks.index(session_guard())] = session_guard(**profile)
+            hooks[hooks.index(session_guard(recoveries=False))] = session_guard(**profile)
+            route['plugins']['serverless-post-function'] = recovery_filter(browser=True)
         if csv and route_id == 'trusted-human-onboarding-review':
             functions = route['plugins']['serverless-pre-function']['functions']
             functions.insert(0, ACCESS_PAGE_GUARD)

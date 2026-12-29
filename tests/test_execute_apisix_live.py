@@ -226,7 +226,7 @@ def start_source_api_fixture(folder, owners, profile, bindings_key=None):
     server.RequestHandlerClass = CaptureReceipt
     threading.Thread(target=server.serve_forever, daemon=True).start()
     owners.callback(server.shutdown)
-    return ca, env, admission, receipts, KEY
+    return (ca, env, admission, receipts, KEY), tls
 
 
 def check_source_api_http(request, token, stack, profile):
@@ -1185,7 +1185,7 @@ def test_real_apisix_oidc_delegation_and_execute():
                 'gateway.rateLimits.sourceApiNotices.count': 12,
                 'gateway.rateLimits.sourceApiNotices.timeWindowSeconds': 60,
             })
-        source_stack = start_source_api_fixture(folder, owners, profile, bindings_key)
+        source_stack, tls = start_source_api_fixture(folder, owners, profile, bindings_key)
         source_bundle = bundle_path
         if (not includes_fetch or not includes_handoff_outcome or (exercise_conversation and not includes_conversation)
                 or exercise_schema_change != includes_schema_change):
@@ -1213,6 +1213,15 @@ def test_real_apisix_oidc_delegation_and_execute():
             previous, original = ([without_source_pages(r) if r['id'] == 'trusted-human-onboarding-review' else r
                                    for r in rows] for rows in (previous, original))
             assert previous == original
+        # Discovery uses HTTPS even before site projection. Both test owners bind
+        # to 127.0.0.1 and can use the same ephemeral certificate and trusted CA.
+        semantic = owners.enter_context(ThreadingHTTPServer(('127.0.0.1', 0), Fixture))
+        semantic.socket = tls.wrap_socket(semantic.socket, server_side=True)
+        threading.Thread(target=semantic.serve_forever, daemon=True).start()
+        owners.callback(semantic.shutdown)
+        for route in release:
+            if route['id'].startswith('semantic-discovery-operations-'):
+                route['upstream']['nodes'][0]['port'] = semantic.server_port
         doubts = [r for r in release if r['id'] in DOUBT_IDS]
         reads = [r for r in release if r['id'] in READ_OPERATIONS_IDS or r['id'] == DOUBTS_COUNT_ID]
         if udp_port:

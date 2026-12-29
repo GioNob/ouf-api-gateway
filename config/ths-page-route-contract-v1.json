@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "onboardingRevision": "f264532d2d4c1b8052da0c0844ebcd0f9b04f0a1",
+  "onboardingRevision": "923ca2a7aa7fc0e7fc7a5b9424fd4c1d0bb58fc6",
   "oidc": {
     "GET": ["/oauth2/authorization/ouf-ths", "/login/oauth2/code/ouf-ths"]
   },
@@ -56,6 +56,20 @@
       "stylesheets": ["expiry.css"],
       "getQueries": {"api/term": [""], "api/preview": ["days={number}"]},
       "api": {"GET": ["api/term", "api/preview"], "POST": ["api/term"]}
+    },
+    "recoveries": {
+      "html": "recoveries.html",
+      "page": "/trusted-human/onboarding/recoveries/",
+      "scripts": ["recoveries.js"],
+      "stylesheets": ["recoveries.css"],
+      "getQueries": {
+        "api/quarantine": [""], "api/discovery": [""], "api/materialization": [""],
+        "api/materialization/{id}": [""], "api/mandates": [""]
+      },
+      "api": {
+        "GET": ["api/quarantine", "api/discovery", "api/materialization", "api/materialization/{id}", "api/mandates"],
+        "POST": ["api/quarantine/{id}", "api/discovery/{id}", "api/materialization/{id}", "api/mandates/{id}"]
+      }
     },
     "certificate-settings": {
       "profile": "certificate_settings",

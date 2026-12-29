@@ -74,7 +74,7 @@ def query_value(template):
     return template.format(value="item-1", cursor="next_1", number=2, encoded="val%3A1")
 
 
-def guard(route, method, uri):
+def guard(route, method, uri, *, cookie="session", csrf="csrf"):
     """Run the release rewrite hooks. Validated JSON commands have separate body/CSRF tests."""
     lua = LuaRuntime()
     lua.execute("""
@@ -83,6 +83,8 @@ def guard(route, method, uri):
              req={get_headers=function() return headers end,clear_header=function(k) headers[k]=nil end,
                   get_method=function() return ngx.var.request_method end}}
     """)
+    headers = lua.globals().headers
+    headers.Cookie, headers["X-CSRF-TOKEN"] = cookie, csrf
     var = lua.globals().ngx.var
     var.uri, var.request_method = uri, method
     functions = [lua.execute(source) for source in route["plugins"]["serverless-pre-function"]["functions"]]
@@ -97,6 +99,24 @@ def guard(route, method, uri):
         assert dict(lua.globals().headers) == {"Cookie": "session", "X-CSRF-TOKEN": "csrf"}
 
     return run
+
+
+def test_recoveries_session(routes):
+    root = "/trusted-human/onboarding/recoveries/"
+    page, = (r for r in routes if covers(r, "GET", root))
+    assert page["id"] == "trusted-human-onboarding-review"
+    assert guard(page, "GET", root)("__ths_login") is None
+    assert guard(page, "GET", root)("next=elsewhere") == 400
+    for kind in ("quarantine", "materialization", "discovery", "mandates"):
+        api = root + "api/" + kind
+        command = sample(api + "/{id}")
+        assert guard(page, "GET", api, cookie=None)() == 401
+        assert guard(page, "POST", command, cookie=None)() == 401
+        assert guard(page, "POST", command, csrf=None)() == 403
+        assert guard(page, "POST", command)() is None
+        assert not covers(page, "POST", api + "/wrong")
+    for suffix in ("session.js", "api/other", "api/discovery/x/resume", "api/mandates/revoke"):
+        assert not covers(page, "GET", root + suffix)
 
 
 def test_contract_scope(routes):
@@ -330,6 +350,7 @@ def expand(path, source):
 
 def controller_requests(owner):
     constants = {
+        "RecoveriesThs.PATH": re.search(r'String PATH\s*=\s*"([^"]+)"', owner["RecoveriesThs.java"])[1],
         "IngestionRunRecoveryThs.PATH": re.search(r'String PATH\s*=\s*"([^"]+)"',
                                                     owner["IngestionRunRecoveryThs.java"])[1],
         "RowModelService.THS": re.search(r'String THS\s*=\s*"([^"]+)"', owner["RowModelService.java"])[1],

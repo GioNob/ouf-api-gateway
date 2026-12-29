@@ -91,9 +91,28 @@ def before_permission_validity(change):
     return change
 
 
+def before_recoveries(route_id, body):
+    """Verify the new response phase before comparing the old four routes and page."""
+    from tools.release_family_ths_owner_api import recovery_filter, STRIP_HEADERS, REQUIRE_HUMAN
+    if route_id not in OLD_RECOVERY_IDS and route_id != 'trusted-human-onboarding-review':
+        return body
+    restored = copy.deepcopy(body)
+    plugins = restored['plugins']
+    if route_id == 'trusted-human-onboarding-review':
+        assert plugins.pop('serverless-post-function') == recovery_filter(browser=True)
+    else:
+        assert restored['upstream'].pop('retries') == 0
+        assert plugins['serverless-pre-function'] == recovery_filter()
+        functions = plugins['serverless-post-function']['functions']
+        assert functions[-2:] == [STRIP_HEADERS, REQUIRE_HUMAN]
+        plugins['serverless-pre-function'] = {'phase': 'rewrite', 'functions': functions[:-1]}
+        del functions[:-1]
+    return restored
+
+
 def before_ths_queries(route_id, body):
     """Undo fingerprinted additions for byte comparisons with frozen releases."""
-    body = before_route_exposure(route_id, body)
+    body = before_route_exposure(route_id, before_recoveries(route_id, body))
     if route_id in ('semantic-proposal-create', 'mcp-semantic-create'):
         # Reconstruct the frozen pre-D-219 input only after comparing the
         # whole projected schema with the independently pinned MCP delivery.
@@ -158,7 +177,7 @@ def before_ths_queries(route_id, body):
             selector = restored.pop('vars')
             profiles = [profile for profile in profiles if onboarding_selector(**profile) == selector]
         else:
-            profiles = [{}]
+            profiles = [dict(recoveries=False)]
         variants = {session_guard(**profile) for profile in profiles}
         index, = (i for i, hook in enumerate(hooks) if hook in variants)
         hooks[index] = ("return function() for k,_ in pairs(ngx.req.get_headers(0)) do "
@@ -267,7 +286,7 @@ def historical_ths_bundle(files):
         return {'bundle.json': payload, 'manifest.json': metadata, 'SHA256SUMS': sums}
 
     assert serialize() == files
-    bundle['resources'] = [r for r in bundle['resources'] if r['id'] not in ('authorization-ths-logout', *HUMAN_COMMAND_IDS)]
+    bundle['resources'] = [r for r in bundle['resources'] if r['id'] not in LATER_THS_IDS]
     for row in bundle['resources']:
         row['body'] = before_ths_queries(row['id'], row['body'])
         labels = row['body'].get('labels', {})
@@ -327,7 +346,7 @@ def pre_request_alignment(route_id, body):
 
 def before_request_alignment(resources):
     return [dict(row, body=pre_request_alignment(row['id'], row['body']))
-            for row in resources if row['id'] not in ('authorization-ths-logout', *HUMAN_COMMAND_IDS)]
+            for row in resources if row['id'] not in LATER_THS_IDS]
 
 
 def pre_geopackage_route(route_id, body):
@@ -365,7 +384,7 @@ def pre_geopackage_route(route_id, body):
 
 def pre_geopackage_resources(resources):
     return [dict(row, body=pre_geopackage_route(row['id'], row['body']))
-            for row in resources if row['id'] not in ('authorization-ths-logout', *HUMAN_COMMAND_IDS)]
+            for row in resources if row['id'] not in LATER_THS_IDS]
 
 
 # Closed inventory of release 3d69cb4, independent of future families.
@@ -574,8 +593,12 @@ BASE_3D69CB4_IDS = BASE_3D69CB4  # alias kept for the 60h family tests
 THS_OWNER_IDS = ('semantic-human-card', 'semantic-human-decision', 'semantic-human-publish',
                  'trusted-human-ingestion-onboarding-readiness', 'ths-identity-preflight-read',
                  'ths-identity-preflight-create')
-THS_RECOVERY_IDS = ('r4a-ingestion-human-quarantine-read', 'r4a-ingestion-human-quarantine-retry',
+OLD_RECOVERY_IDS = ('r4a-ingestion-human-quarantine-read', 'r4a-ingestion-human-quarantine-retry',
                     'r4a-udp-human-materialization-review', 'r4a-udp-human-materialization-retry')
+NEW_RECOVERY_IDS = ('r4a-ingestion-human-quarantine-list', 'r4a-udp-human-materialization-list',
+                    'semantic-discovery-operations-read', 'semantic-discovery-operations-resume')
+THS_RECOVERY_IDS = OLD_RECOVERY_IDS + NEW_RECOVERY_IDS
+LATER_THS_IDS = ('authorization-ths-logout', *HUMAN_COMMAND_IDS, *NEW_RECOVERY_IDS)
 RELEASE_ROUTE_IDS = sorted({*RELEASE_ROUTE_IDS, *THS_OWNER_IDS, *THS_RECOVERY_IDS})
 THS_QUOTAS = ('thsSemantic', 'thsIngestionReadiness', 'thsIdentityPreflight')
 

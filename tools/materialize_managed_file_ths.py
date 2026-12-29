@@ -37,7 +37,7 @@ def materialize(runtime):
                     'client-control': {'max_body_size': 10485760},
                     'proxy-control': {'request_buffering': False},
                     'serverless-pre-function': {'phase': 'rewrite', 'functions': [
-                        session_guard()]},
+                        session_guard(recoveries=False)]},
                 },
                 'upstream': {'type': 'roundrobin', 'scheme': 'http',
                              'nodes': {'ouf-onboarding:8080': 1}, 'retries': 0,

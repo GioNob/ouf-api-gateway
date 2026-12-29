@@ -55,8 +55,8 @@ QUERIES = """
     end
 """
 
-CSV = """
-    if path:match('^onboarding/api/[^/]+/term%-plan') then
+SESSION_API = """
+    if path:match('^onboarding/recoveries/api/') or path:match('^onboarding/api/[^/]+/term%-plan') then
         local h = ngx.req.get_headers(0)
         local cookie, csrf = h.cookie or h.Cookie, h['x-csrf-token'] or h['X-CSRF-TOKEN']
         if type(cookie) ~= 'string' or cookie == '' then return ngx.exit(401) end
@@ -65,6 +65,9 @@ CSV = """
         end
         return plain()
     end
+"""
+
+CSV = """
     if method == 'GET' and path:match('^onboarding/api/[^/]+/values$') then
         if not matches('from=%d+') then return ngx.exit(400) end
         return
@@ -83,7 +86,8 @@ TABLE = """
 """
 
 
-def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=False, certificates=False):
+def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=False, certificates=False,
+                  recoveries=True):
     """Compile only enabled actions. The picker also supplies the templates for sibling pages."""
     pages = ['managed-files/', 'managed-files/expiry/', 'managed-files/recovery/',
              'ingestion-run-recovery/', 'resolution/', 'onboarding/', 'semantic/']
@@ -102,6 +106,14 @@ def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=
     ):
         write.extend(prefix + action for action in actions.split())
     reviews = ['resolution/', 'semantic/', 'onboarding/']
+    if recoveries:
+        root = 'onboarding/recoveries/'
+        pages.append(root)
+        assets.extend([root + 'recoveries.js', root + 'recoveries.css'])
+        for kind in ('quarantine', 'discovery', 'materialization', 'mandates'):
+            read.append(root + 'api/' + kind)
+            write.append(root + 'api/' + kind + '/:id')
+        read.append(root + 'api/materialization/:id')
     if source:
         root = 'onboarding/source-api/'
         pages.extend(root + name for name in ('notices', 'credential', 'credential/:id', 'time-zero/:id', 'review/:id'))
@@ -143,7 +155,8 @@ def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=
 
 def onboarding_selector(**profile):
     # Filter disabled subtrees during APISIX selection, before any body hooks.
-    paths = {path.replace('.', r'\.').replace(':id', '[^/]+')
+    uuid = '[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}'
+    paths = {path.replace('.', r'\.').replace(':id', uuid if path.startswith('onboarding/recoveries/') else '[^/]+')
              for group in session_paths(**profile) for path in group
              if path.startswith(('onboarding/', 'table-review/'))}
     return [['uri', '~~', '^/trusted-human/(?:' + '|'.join(sorted(paths)) + ')$']]
@@ -156,9 +169,15 @@ def session_guard(**profile):
         return ' or\n        '.join(f"path:match('^{pattern(path)}$')" for path in paths)
 
     pages, read, write = session_paths(**profile)
+    recoveries = profile.get('recoveries', True)
+    navigation = """
+    if path == 'onboarding/recoveries/' and query and query ~= '__ths_login' then return ngx.exit(400) end
+""" if recoveries else ''
     rules = f'''    if method == 'GET' then
         if {choices(pages)} then return end
         if not ({choices(read)}) then return ngx.exit(404) end
     elseif method ~= 'POST' or not ({choices(write)}) then return ngx.exit(404) end'''
-    return (SESSION + rules + QUERIES + (CSV if profile.get('csv') else '')
+    return (SESSION + navigation + rules + QUERIES
+            + (SESSION_API if recoveries or profile.get('csv') else '')
+            + (CSV if profile.get('csv') else '')
             + (TABLE if profile.get('table') else '') + '    return plain()\nend')
