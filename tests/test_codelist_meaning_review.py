@@ -145,7 +145,8 @@ def test_model_without_vocabularies(review):
     # A complete answer about another table or with another verdict breaks the contract and says so.
     for changes in (dict(state='BLOCKED'), dict(analysisId='a'*64),
                     dict(model=dict(model, analysisId='10000000-0000-4000-8000-000000000099'))):
-        assert read(plain(**changes)) == (502, old.INVALID)
+        assert read(plain(**changes)) == (
+            502, b'{"code":"CODELIST_RESPONSE_INVALID","reason":"Riepilogo della pratica non conforme."}')
     assert read(CASES['SUMMARY']['response'])[0] == 200
 
 
