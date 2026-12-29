@@ -11,7 +11,7 @@ from tools.mcp_dispatch_contract import (
 
 def verify_dispatch_arguments(resources, *, column_meaning=False, csv_reader_proofs=False, csv_reader_create=False, version=None):
     """Check every released execute route against its declaration, including nested constraints."""
-    from tools.release_family_read_operations_mcp import ROUTES, arguments as read_arguments
+    from tools.release_family_read_operations_mcp import RELATED, ROUTES, arguments as read_arguments
     from tools.release_family_row_model import MANAGED_REVIEW, PRIVATE_EXECUTE, managed_arguments, private_arguments
     reject_untranslated_patterns(resources)
     from tools.release_family_source_api import NOTICE_READ_ID, REVISION_ID, dispatch_declarations, schema_change_revision_arguments
@@ -56,7 +56,12 @@ def verify_dispatch_arguments(resources, *, column_meaning=False, csv_reader_pro
         if route_id in ONBOARDING_DISPATCH and capability != ONBOARDING_DISPATCH[route_id]:
             raise ValueError(f'{route_id}: unexpected Onboarding dispatch capability')
         if route_id in ROUTES:
-            expected = apisix_dialect(read_arguments(ROUTES[route_id], csv=csv))
+            if ROUTES[route_id] == RELATED:
+                # Compare the release snapshot to the independent dispatcher declaration.
+                related = capability_contracts()[RELATED]['inputSchema']
+                expected = apisix_dialect(envelope_refs(related if csv else related['oneOf'][0]))
+            else:
+                expected = apisix_dialect(read_arguments(ROUTES[route_id], csv=csv))
             if capability != ROUTES[route_id] or json.dumps(schema['properties']['Arguments'], sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError(f'{route_id}: read operation differs from its dispatch contract')
             continue

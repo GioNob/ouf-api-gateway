@@ -22,12 +22,12 @@ ADOPTED_ROUTE_IDS = {
     'r2b-publication-feed': 'r4a-onboarding-runtime-publications-list',
 }
 # Original R2B IDs, with extraction-unit dispatch bodies from the merged release.
-BASELINE_RESOURCES_SHA256 = '2ebb3ddb5202df8f5c6f08cc72fcbe4a18bfd67310c134d7cb88dd2e6165063a'
+BASELINE_RESOURCES_SHA256 = '2794e255255ac380e926cffb63382ab56fa2dfaa04f26af6266f4e4175a01193'
 # Canonical 51d2/51i resource projections after the extraction-unit extension.
-TASK_51D2_RESOURCES_SHA256 = '43ddc0eadb8d2a03031cd61bbb50bc08515bdd9ae8d823751233bd1d0ebac970'
+TASK_51D2_RESOURCES_SHA256 = '1392c6e98e2d6db165ec8ab919a657a42c517bc76e287c572c5a05841b0c93bc'
 TASK_51D2_PLACEHOLDERS_SHA256 = '90a9dbc7f6d05d7f26f79a799cd24eac6e38ba50a7e51168db367617d68c5695'
 PICKER_IDS = {'mcp-managed-file-handoff', 'mcp-managed-file-handoff-issue'}
-TASK_51I_RESOURCES_SHA256 = 'bbc43a995badfbfc3e4eb8febffe62b02b371306727673fab3c20da86b3d9cb0'
+TASK_51I_RESOURCES_SHA256 = '2c866e76e393ecbe9f10a0baec8d85a301b68ea3c381b8aed8a00148c9202b26'
 
 # Frozen reconstruction, not a snapshot of the installation. Keep the hashes
 # independent of the materializer, including selectors, plugins, Lua and nodes.
@@ -69,7 +69,7 @@ def pre_review_batch_bundle(bundle):
             fields['Arguments'] = old[fields['CapabilityID']['const']]
     restored['resourcesSha256'] = digest(canonical(restored['resources']))
     # Complete train artifact with D-103 discovery and the pre-59j review Arguments.
-    assert digest(canonical(restored)) == 'b1e711b118de4343d5ea27c296e6c0de2ca85fc0a73b8faa8580eef475b82253'
+    assert digest(canonical(restored)) == 'd712502dc4b7c74effa0d18d2b0e01afc9ca08e2a178a94bc1da6b56086edfe6'
     return restored
 
 
@@ -77,7 +77,7 @@ def test_release_additions_preserve_predecessor_resources_and_placeholders(pre_r
     """GW-51J-PARITY / GW-51I-BUNDLE-PARITY / GW-51D3-BASELINE-PARITY."""
     task_51j = [row for row in pre_review_batch_bundle['resources'] if row['id'] in BASELINE_3D69CB4_IDS - set(SEARCH_IDS)]
     assert len(task_51j) == 29 and sha256(canonical_json(task_51j)) == (
-        '856638ca24b26dd7ea5b8186a96e686b3e09c26fca27e2eb9db91c9788299cdb')
+        '47a7178471d763642beb3e7ae86f3d849d5625e65bc5121ff5ee7429af692aeb')
     predecessor = [row for row in task_51j if row['id'] not in DISCOVERY_REVIEW_IDS]
     assert len(predecessor) == 24 and sha256(canonical_json(predecessor)) == TASK_51I_RESOURCES_SHA256
     retained = [item for item in predecessor if item['id'] not in PICKER_IDS]
@@ -92,8 +92,8 @@ def test_v3_preserves_baseline_resources_and_placeholders(bundle):
     baseline = [row for row in bundle['resources'] if row['id'] in BASELINE_3D69CB4_IDS]
     assert {row['id'] for row in baseline} == BASELINE_3D69CB4_IDS
     restored = pre_geopackage_resources(baseline)
-    assert sha256(canonical_json(restored)) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
-    assert sha256(canonical_json(before_request_alignment(baseline))) == 'a4836242f4ccb5c74037215abf59f0b36a6fec2f208fdbb257ada8d83d00cce2'
+    assert sha256(canonical_json(restored)) == '118d32dfc55908a94cfe950138257d3ca89eceaade8661328419209ad1fd7118'
+    assert sha256(canonical_json(before_request_alignment(baseline))) == '09965335a21ff0a1ad84ab66443b553b706a1544dcc0296f9f76e2ec22842ead'
     assert bundle['resourcesSha256'] == sha256(canonical_json(bundle['resources']))
     names = set(placeholder_names(baseline))
     placeholders = [p for p in bundle['placeholders'] if p['name'] in names]
@@ -111,7 +111,7 @@ def test_unit_changes_preserve_other_baseline_fields(pre_review_batch_bundle):
             if row['id'] == 'mcp-source-revision-prepare':
                 del plugins['serverless-post-function']['functions']
     assert len(baseline) == 31
-    assert sha256(canonical_json(baseline)) == '055cb3a100c5803e33d074dd674319ed9dfd910e3bc5de474eb18720b0b0b761'
+    assert sha256(canonical_json(baseline)) == 'f68daec930b656b5da199e6363422c13dd8046e3dbc324f865971ae966293b25'
 
 
 def test_retired_routes_are_declared_as_v2_metadata(bundle, resources):

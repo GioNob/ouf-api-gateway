@@ -3,7 +3,7 @@ return function(conf, ctx)
     local chunk, eof = ngx.arg[1] or '', ngx.arg[2]
     ngx.arg[1] = nil
     -- Keep the owner's status (including 404 and 503), never its diagnostics.
-    if ngx.status ~= 200 or ctx.ouf_csv_overflow then return end
+    if (ngx.status ~= 200 and ngx.status ~= 403) or ctx.ouf_csv_overflow then return end
     local body = ctx.ouf_csv_response or ''
     if #body + #chunk > ctx.ouf_csv_max then
         ctx.ouf_csv_overflow = true
@@ -14,8 +14,14 @@ return function(conf, ctx)
     if not eof then ctx.ouf_csv_response = body return end
     local cjson = require('cjson.safe')
     local receipt = cjson.decode(body)
-    if type(receipt) ~= 'table' or not unique_members(cjson, body, nil, true)
-        or receipt.publicationRef ~= ctx.ouf_csv_publication or receipt.state ~= 'VISIBLE'
+    if type(receipt) ~= 'table' or not unique_members(cjson, body, nil, true) then return end
+    if ngx.status == 403 then
+        if receipt.code == 'UDP_READ_NOT_AUTHORIZED' then
+            ngx.arg[1] = '{"code":"UDP_READ_NOT_AUTHORIZED"}'
+        end
+        return
+    end
+    if receipt.publicationRef ~= ctx.ouf_csv_publication or receipt.state ~= 'VISIBLE'
         or type(receipt.count) ~= 'number' or receipt.count < 1 or receipt.count > 10000
         or type(receipt.heldRows) ~= 'number' or receipt.heldRows < 0 or receipt.heldRows % 1 ~= 0
         or type(receipt.sequenceNo) ~= 'number' or receipt.sequenceNo < 1

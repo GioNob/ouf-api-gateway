@@ -94,30 +94,32 @@ def test_upload_time(review):
 
 
 @pytest.mark.parametrize('checkout,source,pattern,names', [
-    (1063, 'ManagedFilePickerPage', r'setReadTimeout\(.*?\? (\d+) :', 'trusted-human-managed-file-picker'),
+    (1063, 'ManagedFilePickerPage', r'setReadTimeout\((\d+)\)', 'trusted-human-managed-file-picker'),
     (1063, 'RowCsvReadings', r'Duration.ofSeconds\((\d+)\)',
      'row-model-create row-model-propose row-model-read row-model-csv-evidence codelist-open codelist-propose'),
-    (937, 'GovernedServingService', r'timeout=(\d+)', 'execute-urban-object-search'),
-    (937, 'RelatedSearchService', r'timeout=(\d+)', 'mcp-related-search'),
-    (937, 'LakeLifecycleService', r'get\((\d+),TimeUnit.SECONDS\)', 'r4a-udp-runtime-lake-write'),
+    (937, 'OwnerResponseFilter', r'ObjectSearchReceiptFilter\.PATH,\s*(\d+)', 'execute-urban-object-search'),
+    (937, 'OwnerResponseFilter', r'ObjectSearchReceiptFilter\.RELATED_PATH,\s*(\d+)', 'mcp-related-search'),
+    (937, 'OwnerResponseFilter', r'RuntimeLakeApi\.PATH,\s*(\d+)', 'r4a-udp-runtime-lake-write'),
     (927, 'ProposalCommandService', r'timeout=(\d+)',
      'semantic-proposal-create semantic-proposal-validate semantic-proposal-review'),
     (927, 'CandidateAdoptionService', r'timeout=(\d+)', 'mcp-semantic-discovery-adopt row-model-adopt'),
-    (1005, 'OnboardingReadinessService', r'get\((\d+),TimeUnit.SECONDS\)', 'trusted-human-ingestion-onboarding-readiness'),
+    (1005, 'OnboardingReadinessService', r'ExchangeDeadline\.after\(java\.time\.Duration\.ofSeconds\((\d+)\)', 'trusted-human-ingestion-onboarding-readiness'),
 ])
 def test_owner_work(review, checkout, source, pattern, names):
     root = os.getenv('OUF_ONBOARDING_CHECKOUT')
     if not root:
         pytest.skip('Owner sources required')
     module = {1063: 'ONBOARDING', 937: 'UDP', 927: 'SEMANTIC', 1005: 'INGESTION'}[checkout]
-    folder = 'wt-937r' if module == 'UDP' else f'wt-{checkout}'
-    tree = Path(os.getenv(f'OUF_{module}_CHECKOUT', Path(root).parent / folder))
+    tree = Path(os.getenv(f'OUF_{module}_CHECKOUT', Path(root).parent / f'wt-{checkout}'))
     path, = (tree/'src/main').rglob(source+'.java')
     seconds = max(map(int, re.findall(pattern, path.read_text('utf8'))))
     if source == 'ManagedFilePickerPage':
         seconds /= 1000
     for name in names.split():
-        assert review[name]['upstream']['timeout']['read'] >= seconds, name
+        read = review[name]['upstream']['timeout']['read']
+        assert read >= seconds, name
+        if source == 'OwnerResponseFilter':
+            assert read == seconds + 5, name
 
 
 @pytest.mark.parametrize('code', ['ROW_STALE_VERSION', 'ONB_COMMAND_KEY_CONFLICT'])

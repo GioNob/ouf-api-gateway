@@ -18,8 +18,8 @@ FIELDS = {
     'line': ('[1-9]%d*', '#v<=9'),
     'page': ('[1-9]%d*', '#v<=7 and tonumber(v)<=1000000'),
     'offset': ('%d+', "#v<=10 and (v=='0' or v:sub(1,1)~='0') and tonumber(v)<=2147483647 and tonumber(v)%50==0"),
-    'table': ('[A-Za-z0-9_%-]+', '#v<=8192'),
-    'linked': ('[A-Za-z0-9_%-]+', '#v>=107 and #v<=256'),
+    'table': ('[%w._~*+%%-]+', 'cursor(v,8192)'),
+    'linked': ('[%w._~*+%%-]+', 'cursor(v,256)'),
     'opaque': ("[%w._~!'()*%%%-]+", 'cursor(v)'),
     'form': ('[%w._*+%%-]+', 'cursor(v)'),
     'policy': ('[%w._%%-]+', "policy(v)"),
@@ -40,8 +40,9 @@ IDENTIFIER = """
 # LuaJIT has no utf8 library. Count Java UTF-16 units, rejecting malformed
 # UTF-8, ISO controls and blank cursors before forwarding the original URI.
 CURSOR = """
-    local function cursor(s)
-        if #s>4096*9 or s:gsub('%%%x%x',''):find('%%') then return false end
+    local function cursor(s, limit)
+        limit = limit or 4096
+        if #s>limit*9 or s:gsub('%%%x%x',''):find('%%') then return false end
         s = s:gsub('%+', ' '):gsub('%%(%x%x)', function(h) return string.char(tonumber(h,16)) end)
         local i, units, text = 1, 0, false
         while i<=#s do
@@ -60,7 +61,7 @@ CURSOR = """
             if cp~=32 and cp~=5760 and (cp<8192 or cp>8202 or cp==8199)
                 and cp~=8232 and cp~=8233 and cp~=8287 and cp~=12288 then text=true end
             units=units+(cp>65535 and 2 or 1)
-            if units>4096 then return false end
+            if units>limit then return false end
             i=i+n+1
         end
         return text

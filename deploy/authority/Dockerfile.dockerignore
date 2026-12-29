@@ -2,6 +2,7 @@
 !deploy/authority/requirements-authority.txt
 !deploy/authority/entrypoint.py
 !tools/analysis_batch_*.py
+!tools/owner_timeouts.py
 !tools/retry_after.py
 !tools/authority_credentials.py
 !tools/mcp_dispatch_contract.py

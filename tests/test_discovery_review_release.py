@@ -32,7 +32,7 @@ def test_release_schema_matches_manifest(routes, route_id):
     fields = schema['properties']
     capability = fields['CapabilityID']['const']
     rows = json.loads(DISCOVERY_REVIEW_MANIFEST.read_bytes())
-    if route_id in ('mcp-managed-file-review-prepare', 'mcp-semantic-discovery-request'):
+    if route_id in ('mcp-managed-file-review-prepare', 'mcp-semantic-discovery-request', 'mcp-semantic-discovery-candidates'):
         rows = capability_contracts().values()
     row, = (r for r in rows if r['capabilityId'] == capability)
     args = dispatch_input_schema(capability, row['inputSchema'])

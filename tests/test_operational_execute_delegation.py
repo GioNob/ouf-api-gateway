@@ -86,7 +86,11 @@ def test_operational_queries_are_closed_and_incident_cursor_is_explicit(capabili
     (valid if producer_incidents else invalid).append(cursor)
     if producer_incidents: valid.append({'snapshot': True, 'limit': 100})
     else: invalid.append({'snapshot': True})
-    invalid += [{'snapshot': None}, {'cursor': None}, {'snapshot': True, 'cursor': cursor['cursor']}, {'cursor': '11111111-AAAA-4111-8111-111111111111'}, {'cursor': cursor['cursor'], 'limit': 1}, {'cursor': '00000000-0000-0000-0000-000000000000'}, {'snapshot': False}]
+    external = producer_incidents and CAPABILITIES[capability][0] != 'gateway'
+    (valid if external else invalid).extend([{'cursor': c} for c in (
+        'v2:page=', '11111111-AAAA-4111-8111-111111111111', '00000000-0000-0000-0000-000000000000')])
+    invalid += [{'cursor': ''}, {'cursor': 'x'*257}, {'cursor': 'x\n'}]
+    invalid += [{'snapshot': None}, {'cursor': None}, {'snapshot': True, 'cursor': cursor['cursor']}, {'cursor': cursor['cursor'], 'limit': 1}, {'snapshot': False}]
     if CAPABILITIES[capability][0] == 'gateway': invalid.append({'sourceId': 'source'})
     else: valid.append({'sourceId': 'source'})
     if capability.endswith('.incidents'): valid.append({'state': 'OPEN'})

@@ -42,10 +42,15 @@ if e.CapabilityID ~= CAPABILITY or e.GatewayBindingRef ~= 'capability://'..CAPAB
 if headers['x-correlation-id'] ~= e.CorrelationID or headers['idempotency-key'] ~= e.IdempotencyKey
     or headers['x-tool-attempt-id'] ~= e.AttemptID then return fail(409) end
 
+local continuation = e.Arguments.continuation
+if continuation ~= nil and (CAPABILITY ~= 'urban.object.related_search' or e.Arguments.canonicalType ~= nil
+    or type(continuation) ~= 'string' or #continuation < 1 or #continuation > 256
+    or continuation:find('[^A-Za-z0-9_%-]')) then return fail(400) end
+
 local all, err = ngx.req.get_headers(0)
 if err then return fail(400) end
 for name, _ in pairs(all) do
-    local lower = name:lower()
+    local lower = name:lower():gsub('_', '-')
     if lower:sub(1,6) == 'x-ouf-' or lower == 'authorization' or lower == 'cookie'
         or lower == 'x-access-token' or lower == 'x-id-token' or lower == 'x-userinfo' then
         ngx.req.clear_header(name)
@@ -74,6 +79,7 @@ local encoded = encode64(cjson.encode(receipt))
 local mac = require('resty.openssl.hmac').new(key,'sha256')
 local signed = mac and mac:final(RECEIPT_DOMAIN..encoded)
 if not signed then return fail(503) end
+if continuation then ngx.req.set_header('X-OUF-Continuation', continuation) end
 ngx.req.set_header(RECEIPT_HEADER,encoded..'.'..encode64(signed))
 ngx.req.set_header('Content-Type','application/json')
 ngx.req.set_body_data(args)

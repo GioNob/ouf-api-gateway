@@ -39,7 +39,7 @@ def test_complete_release_exposure(tmp_path):
     routes = {r['id']: r['body'] for r in bundle['resources'] if r['kind'] == 'routes'}
     assert len(routes) == 246
     recoveries = [r for r in bundle['resources'] if r['id'] in THS_RECOVERY_IDS]
-    assert sha256(canonical_json(recoveries)) == '0c56842a83dd495c84295961aac05a0fccf31dd41fbc19355cbd542986be1e25'
+    assert sha256(canonical_json(recoveries)) == '1026e0c20a8c37bf6310aae96deb2e008929dca57960747194d4301ae187c81b'
     assert len(EXPOSURE_ADDITIONS) == 96
     assert EXPOSURE_ADDITIONS <= routes.keys()
     public = BROWSER_ROUTES | {'public-mcp-endpoint', 'public-mcp-oauth-protected-resource', 'public-open-data'}

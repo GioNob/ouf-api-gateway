@@ -179,6 +179,28 @@ def permission_change_schema(schema):
     return change
 
 
+def opaque_cursor(limit):
+    return {'type': 'string', 'minLength': 1, 'maxLength': limit,
+            'pattern': r'^[^\x00-\x1f\x7f]+(?![\s\S])'}
+
+
+def related_arguments(schema, *, csv):
+    # The receipt binds the entire query, including any continuation.
+    ordinary = copy.deepcopy(schema)
+    ordinary['properties']['continuation'] = {
+        'type': 'string', 'minLength': 1, 'maxLength': 256, 'pattern': r'^[A-Za-z0-9_-]+(?![\s\S])'}
+    if not csv:
+        return ordinary
+    # Reuse the four selectors of the published CSV receipt, without its limit.
+    path = MANIFEST.parents[1] / 'schemas/mcp-gateway-object-search-dispatch-v1.json'
+    publication = json.loads(path.read_bytes())['properties']['Arguments']['oneOf'][1]
+    publication['required'].remove('limit')
+    del publication['properties']['limit']
+    for field in publication['properties'].values():
+        field['pattern'] = field['pattern'].removesuffix('$') + r'(?![\s\S])'
+    return {'oneOf': [ordinary, publication]}
+
+
 def owner_request_schema(capability, schema):
     """Project the 34901b0 additions onto the installed owner contracts.
 
@@ -189,6 +211,17 @@ def owner_request_schema(capability, schema):
         single = {'$ref': '#/$defs/singleChange'}
         return {'$defs': {'singleChange': permission_change_schema(schema)},
                 'oneOf': [single, install_csv_policy(single)]}
+    if capability == 'ouf.operations.incidents':
+        result = copy.deepcopy(schema)
+        for branch in [result, *result['oneOf']]:
+            if 'cursor' in branch.get('properties', {}):
+                branch['properties']['cursor'] = opaque_cursor(256)
+        return result
+    if capability == 'urban.object.related_search':
+        return related_arguments(schema, csv=True)
+    if capability in (DISCOVERY_SCOPE + '.candidates', 'ouf.source.analysis.read'):
+        limit = 1024 if capability == 'ouf.source.analysis.read' else 256
+        return {**schema, 'properties': {**schema['properties'], 'cursor': opaque_cursor(limit)}}
     if capability not in (DISCOVERY_SCOPE, 'ouf.ingestion.status', 'urban.object.search'):
         return schema
     fields = schema['properties'].copy()
@@ -208,6 +241,7 @@ def owner_request_schema(capability, schema):
         result['anyOf'] = [{'not': {'required': ['publicationId']}},
                            {'required': ['sourceId'], 'not': {'required': ['limit']}}]
     else:
+        fields['cursor'] = opaque_cursor(128)
         reference = {'type': 'string', 'minLength': 1, 'maxLength': 128}
         fields['publicationRef'] = {
             **reference, 'pattern': r'^[A-Za-z0-9][A-Za-z0-9_.:-]*:[A-Za-z0-9][A-Za-z0-9_.-]*:sha256:[0-9a-f]{64}(?![\s\S])',

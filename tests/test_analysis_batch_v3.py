@@ -30,14 +30,14 @@ LOCAL = dict(mode='linux-adjtimex', maxErrorMs=500)
 def test_branch_106_bundle_bytes(tmp_path):
     # Original 106 pins for legacy profiles and CSV v2 with the current private response checks.
     for opts, bundle, manifest in [
-        ({}, 'aad156adbdd0b2447fc120f16ea3d74e5e23a3fcb55dce30bd0c8fd0fe06fcea',
-         '358bc29e75750f4f7218325451d49b395b3c5a970bf43a6d3615af38bdafc13f'),
+        ({}, '4a4c87f37402b12296011c3b8dbba2c0e592ceffae5cd220ed3c0832d4d8e026',
+         '658b975a529a7c7c6740653ec19db048ddde4a35e0b5a70f244d6e9752a05636'),
         (dict(include_analysis_batch_start=True),
-         'aef711f46d8fb2ac5082d3f58bb4046be08a0dc51b181ee67d3415cc0f8793ab',
-         '56aed1fc000ee410d4cbcb6bc102a259005f74d9a046cc4cc47c9cbff718439f'),
+         '32e0010d6efd68dad4e35cd2e0f04a669d12649adff70ebeff4dc8e69c36438e',
+         'a772819538c433210ff69311e5af8f18e62845fca721fa59bc26a3c5fae793e6'),
         (dict(include_analysis_batch_start=True, include_row_model=True, include_row_model_v2=True),
-         'e48f396ead5353049f6bc1f4d35c630a9600a94c0aba8f1604256ba8f9fe1dd9',
-         'cfc589a1af61cf1faef524020d020cb11e407807bef3c05ba4aa19457589b5e4'),
+         '46180fdf2b67120e4310ee44d33b653024639beaa6d135df7eed8a91b7cea521',
+         '8f11b1362601d103c10c613052673937268abbb7a17f03fc7c14411639b947db'),
     ]:
         gw.generate(tmp_path, *ARGS, **opts)
         payload = (tmp_path / 'bundle.json').read_bytes()
@@ -264,6 +264,49 @@ def test_authorization_wait_without_evidence(status, fault):
     connection.request.assert_called_once()
 
 
+@pytest.mark.parametrize('status', [408, 425, 429, 503])
+def test_owner_wait_without_reading_body(status):
+    endpoint, connection = transport(status=status)
+    response = connection.getresponse.return_value
+    response.getheader.return_value = '2678400'
+    response.read.side_effect = AssertionError('waited for optional owner details')
+    assert endpoint.send('/semantic', b'{}', {}, 4096) == (status, b'', {'Retry-After': '2678400'})
+    connection.close.assert_called_once()
+
+
+def test_dispatch_shares_remaining_time_between_control_and_owner(monkeypatch):
+    now = [1000.]
+    monkeypatch.setattr(service.time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(service.threading, 'Timer', Mock())
+    endpoint, connection = transport()
+    endpoint.timeout = 15
+    control, admission = transport()
+
+    def handle(*args):
+        control.post('/admit', b'{}', {}, 4096, 'control')
+        now[0] += 4
+        return endpoint.send('/semantic', b'{}', {}, 4096)
+
+    handler = SimpleNamespace(server=SimpleNamespace(api=SimpleNamespace(handle=handle)), reply=Mock())
+    service.Handler.run_action(handler, 'dispatch', b'{}', 'mcp', None)
+    assert admission.timeout == 3 and connection.timeout == 11
+    assert [call.args[0] for call in service.threading.Timer.call_args_list] == [3, 11]
+    endpoint.send('/semantic', b'{}', {}, 4096)
+    assert connection.timeout == 15
+
+
+def test_exhausted_dispatch_stays_transient_without_sending():
+    endpoint, connection = transport()
+    token = service.DISPATCH_DEADLINE.set(0)
+    try:
+        with pytest.raises(Denied) as rejected:
+            endpoint.send('/semantic', b'{}', {}, 4096)
+        assert rejected.value.status == 503
+        connection.connect.assert_not_called()
+    finally:
+        service.DISPATCH_DEADLINE.reset(token)
+
+
 def ready(server):
     handler = SimpleNamespace(server=server, path='/health/ready', reply=Mock())
     service.Handler.do_GET(handler)
@@ -487,6 +530,13 @@ def local_config(monkeypatch):
     monkeypatch.setattr(service, 'credential', lambda _, key, env: digest(key.encode()))
     monkeypatch.setattr(service, 'Listener', lambda address, api, *args: SimpleNamespace(api=api))
     return cfg
+
+
+def test_semantic_timeout_is_independent_of_control_timeout(local_config):
+    service.application(local_config)
+    assert service.HTTPS.call_args.args == (local_config['semantic'], 15)
+    assert service.HTTPS.call_args_list[0].args == (local_config['mcpState'], 3)
+    assert service.Authorization.call_args.args == (local_config['authorization'], 3)
 
 
 def test_closed_context_and_readiness(local_config):

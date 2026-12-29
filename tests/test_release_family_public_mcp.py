@@ -41,7 +41,7 @@ def test_frozen_predecessor(artifact):
     resources = json.loads((artifact / 'bundle.json').read_bytes())['resources']
     retained = [item for item in resources if item['id'] in BASELINE_3D69CB4_IDS]
     assert len(retained) == 31
-    assert sha256(canonical_json(pre_geopackage_resources(retained))) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
+    assert sha256(canonical_json(pre_geopackage_resources(retained))) == '118d32dfc55908a94cfe950138257d3ca89eceaade8661328419209ad1fd7118'
 
 
 def check_delegation_lua(installed, released):

@@ -62,7 +62,7 @@ def family_routes(runtime, managed, secret_ref, delegation, owner, installation)
                 'DELEGATION_KEY_ENV': 'gateway.delegationKeyEnv', 'OWNER_KEY_ENV': 'gateway.sourceRevisionOwnerKeyEnv'}
     for route_id in (*ONBOARDING_DISPATCH, UPLOAD_ID):
         binding = bindings[route_id]
-        # Revision read shares profile's non-Arguments envelope and 3-second upstream.
+        # Revision read shares the profile envelope and read budget.
         template_id = 'mcp-managed-file-profile' if route_id == 'mcp-source-revision-read' else route_id
         route = copy.deepcopy(existing[template_id])
         cap = binding['x-ouf-capability']['capabilityId']

@@ -203,10 +203,10 @@ def semantic_candidate_cases():
     page = dict(legacy, projection='COMPACT', limit=64, cursor='A' * 88, includeState=True)
     return (
         [legacy, dict(legacy, includeState=True), dict(legacy, projection='COMPACT'),
-         dict(legacy, cursor=page['cursor']), dict(legacy, limit=1), page],
+         dict(legacy, cursor=page['cursor']), dict(legacy, limit=1), page, dict(page, cursor='next.page=')],
         [dict(legacy, includeState='true'), {'includeState': True}, {'projection': 'COMPACT'},
          dict(page, analysisId='a' * 64), dict(page, limit=0), dict(page, limit=65),
-         dict(page, limit=1.5), dict(page, projection='FULL'), dict(page, cursor='A' * 87),
+         dict(page, limit=1.5), dict(page, projection='FULL'), dict(page, cursor='A' * 257),
          dict(page, cursor='A' * 87 + '\n')],
     )
 

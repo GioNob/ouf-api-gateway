@@ -8,6 +8,7 @@ from tools.mcp_dispatch_contract import (
     EXECUTE_PATH, SEARCH_SCOPE, SEARCH_BINDINGS, capability_contracts, dispatch_input_schema, envelope_refs,
     search_batch_contract,
 )
+from tools.owner_timeouts import read_seconds
 from tools.r2b_limits import rate_limit_profile
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -79,7 +80,7 @@ end''')
         timeout = policy['timeoutSeconds']
         route['upstream'] = {'type': 'roundrobin', 'scheme': 'http', 'retries': 0,
                              'nodes': {f"{backend['service']}:{backend['port']}": 1},
-                             'timeout': dict(connect=timeout, send=timeout, read=timeout)}
+                             'timeout': dict(connect=timeout, send=timeout, read=read_seconds(route_id, timeout))}
         yield route
 
 
@@ -114,6 +115,6 @@ def materialize(existing,installation,delegation_key_env,semantic_key_env,semant
         r['upstream']=copy.deepcopy(semantic_upstream)
         r.pop('service_id',None)
         r['upstream']['retries']=0
-        r['upstream']['timeout']={'connect':3,'send':3,'read':3}
+        r['upstream']['timeout']={'connect':3,'send':3,'read':read_seconds('mcp-semantic-' + name, 3)}
         result['routes'].append(r)
     return result

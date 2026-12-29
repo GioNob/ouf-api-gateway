@@ -57,7 +57,7 @@ def test_train_predecessor_and_dedicated_dispatch():
     assert len(predecessor) == 97
     # Baseline 5fcb9b7 plus the extraction/upload, review batch and discovery changes through f0ed442.
     restored = pre_geopackage_resources(predecessor)
-    assert digest(canonical(restored)) == '699b2483c4facd0169c94865c0dfb09397070591d86ebc6de9cbfb7dba56b1f3'
+    assert digest(canonical(restored)) == '5643d358c4370c13761ca177fdf6c10af5bce9b72c81838497ab06b56118d620'
     routes = {r['id']: r['body'] for r in rows if r['id'] in DEDICATED_IDS}
     assert routes.keys() == DEDICATED_IDS
     assert set(placeholder_names(rows)) == set(placeholder_names(predecessor))
@@ -71,7 +71,7 @@ def test_train_predecessor_and_dedicated_dispatch():
         assert route['uri'] == '/internal/capabilities/v1/execute/' + cap and route['methods'] == ['POST']
         assert route['upstream']['nodes'] == [{'host': {'$installation': 'services.bindings.' + backend},
                                                'port': {'$installation': 'services.ports.' + backend}, 'weight': 1}]
-        assert route['upstream']['timeout'] == {'connect': 3, 'send': 3, 'read': 12 if key == 'mcp-related-search' else 3}
+        assert route['upstream']['timeout'] == {'connect': 3, 'send': 3, 'read': 15 if key == 'mcp-related-search' else 3}
         assert route['labels']['ouf-owner-key-env'] == {'$installation': key_env}
         assert route['labels']['ouf-mcp-workload'] == {'$installation': 'iam.workloadClients.mcpServer'}
         quota = route['plugins']['limit-count']
@@ -89,7 +89,7 @@ def test_predecessor_and_adopted_ids(artifact):
     """GW-60d-01. Pin the explicit predecessor independently of future families."""
     rows = resources(artifact)
     baseline = [r for r in rows if r['id'] in BASELINE_51M_IDS]
-    assert digest(canonical(pre_geopackage_resources(baseline))) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
+    assert digest(canonical(pre_geopackage_resources(baseline))) == '118d32dfc55908a94cfe950138257d3ca89eceaade8661328419209ad1fd7118'
     assert {r['id'] for r in rows}.issuperset(READ_OPERATIONS_IDS)
     assert set(READ_OPERATIONS_IDS) == ROUTES.keys()
     # GW-60d-c-01. DN-L3-3: one contract, the owner limit, adopted on the live ID.
@@ -118,7 +118,7 @@ def test_recursive_schema_drift(artifact, key):
     if key == INCIDENTS:
         assert set(args['properties']) == {'limit', 'sourceId', 'since', 'state', 'coverage', 'snapshot', 'cursor', 'resumeFrom'}
         assert len(args['oneOf']) == 6
-        del args['oneOf'][4]['properties']['cursor']['not']
+        del args['oneOf'][4]['properties']['cursor']['maxLength']
     elif key == 'mcp-ingestion-status':
         assert 'since' not in args['properties']
         args['properties']['since'] = {'type': 'string'}

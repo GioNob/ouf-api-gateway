@@ -70,7 +70,7 @@ else
 -- END CSV
 if type(a) ~= 'table' or type(a.type) ~= 'string' or #a.type == 0 or #a.type > 128
     or a.type:find('[*%%%c]') or (a.pageSize ~= nil and (type(a.pageSize) ~= 'number' or a.pageSize % 1 ~= 0 or a.pageSize < 1 or a.pageSize > 100))
-    or (a.cursor ~= nil and (type(a.cursor) ~= 'string' or #a.cursor == 0 or #a.cursor > 128 or a.cursor:find('[^%w_-]'))) then return fail(400) end
+    or (a.cursor ~= nil and (type(a.cursor) ~= 'string' or #a.cursor == 0 or a.cursor:find('%c') or #a.cursor:gsub('[\128-\191]', '') > 128)) then return fail(400) end
 for k,_ in pairs(a) do
     if k ~= 'type' and k ~= 'pageSize' and k ~= 'cursor' and k ~= 'publicationRef' and k ~= 'practiceRef' then return fail(400) end
 end

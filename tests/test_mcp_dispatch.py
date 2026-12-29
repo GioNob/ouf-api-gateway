@@ -26,11 +26,27 @@ def test_mcp_pairwise_dispatches_only_to_published_udp_binding():
     upstream=FakeUpstream(); result=dispatcher(upstream).dispatch(body(),headers(),identity())
     assert result.status==200 and len(upstream.calls)==1
     service,path,payload,forwarded,timeout=upstream.calls[0]
-    assert (service,path,timeout)==("ouf-udp-object-resolution","/api/udp/v1/objects/related-search",12)
+    assert (service,path,timeout)==("ouf-udp-object-resolution","/api/udp/v1/objects/related-search",15)
     assert json.loads(payload)==fixture()["Arguments"]
     assert forwarded["X-OUF-Capability-ID"]=="urban.object.related_search"
     assert forwarded["X-OUF-Authorization-Decision-Ref"]=="decision-1"
     assert forwarded["X-OUF-Actor-Type"]=="HUMAN"
+
+
+def test_related_continuation_from_validated_arguments_only():
+    upstream = FakeUpstream()
+    current = dispatcher(upstream)
+    value = fixture()
+    supplied = {**headers(), 'X-OUF-Continuation': 'forged'}
+    current.dispatch(body(value), supplied, identity())
+    assert 'X-OUF-Continuation' not in upstream.calls[-1][3]
+    value['Arguments']['continuation'] = 'valid_-'
+    current.dispatch(body(value), supplied, identity())
+    assert upstream.calls[-1][3]['X-OUF-Continuation'] == 'valid_-'
+    value['Arguments']['continuation'] = 'illegal\n'
+    with pytest.raises(DispatchError):
+        current.dispatch(body(value), supplied, identity())
+    assert len(upstream.calls) == 2
 
 
 def test_related_search_request_size_boundary():

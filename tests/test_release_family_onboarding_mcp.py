@@ -45,7 +45,7 @@ def test_baseline_and_snapshot(artifact):
     resources = json.loads((artifact / 'bundle.json').read_bytes())['resources']
     baseline = [r for r in resources if r['id'] in BASELINE_3D69CB4_IDS]
     assert {r['id'] for r in baseline} == BASELINE_3D69CB4_IDS
-    assert sha256(canonical_json(pre_geopackage_resources(baseline))) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
+    assert sha256(canonical_json(pre_geopackage_resources(baseline))) == '118d32dfc55908a94cfe950138257d3ca89eceaade8661328419209ad1fd7118'
     snapshot = json.loads(ONBOARDING_MANIFEST.read_bytes())
     assert sha256(canonical_json(snapshot['capabilities'])) == '79b0639a09acd77deca7e463842d040b1447aeecfc22d61b55a2d3c4a8e4e0d6'
     assert snapshot['provenance']['commit'] == '4b395686ab1dccb80e37e63d26a8228b472d05ac'

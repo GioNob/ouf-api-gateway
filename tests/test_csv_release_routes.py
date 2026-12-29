@@ -249,9 +249,9 @@ def test_without_csv_access_unchanged(tmp_path):
     gw.generate(tmp_path, '1' * 40, '.github/workflows/ci.yml', '152')
     # Unmodified 19fa9bf, identical source and workflow metadata.
     assert {name: sha256(data).hexdigest() for name, data in historical_ths_bundle(tmp_path).items()} == {
-        'bundle.json': '9a4bd518ec23ed4bea322b087ba838cd13465cc6dcca22203a6378620d37e61c',
-        'manifest.json': '1a9099130be06e1f0883e80fff8704254ee9035b173966281a4692e326d2ca8e',
-        'SHA256SUMS': 'c37be63747a50644a851517b98cbaef1497b6b44bfb1598f818568522e4c843f',
+        'bundle.json': 'af3e366cb32bc30d3c2ea244837a7030bf8988e0b7665d97067fd9a52bf3a6b1',
+        'manifest.json': '65ce844a09db1c0f3014ae97a57490ccaa6aa96f96b14dd646e5573f578cad13',
+        'SHA256SUMS': '5f26f245a83470547bc9bf73f9567767c9f863a2c2e79581b71067be365a0cdd',
     }
 
 

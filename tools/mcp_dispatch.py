@@ -156,6 +156,8 @@ class MCPDispatcher:
             "X-OUF-Tenant-ID": identity.tenant_id,
             "X-OUF-Authorization-Decision-Ref": envelope["AuthorizationDecisionRef"],
         }
+        if capability["capabilityId"] == "urban.object.related_search" and "continuation" in envelope["Arguments"]:
+            downstream_headers["X-OUF-Continuation"] = envelope["Arguments"]["continuation"]
         response = self.upstream.execute(route["service_id"], route["plugins"]["proxy-rewrite"]["uri"], json.dumps(envelope["Arguments"], separators=(",", ":")).encode(), downstream_headers, read_seconds(route["id"], policy["timeoutSeconds"]))
         safe_headers = {name: value for name, value in response.headers.items() if name.lower() in self.FORWARDED_RESPONSE_HEADERS}
         for name in list(safe_headers):

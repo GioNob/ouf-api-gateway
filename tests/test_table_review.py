@@ -114,6 +114,7 @@ def test_selectors_and_read_limits(routes):
     claims = dict(human(), scope=PREFIX + 'read', azp=CLIENT)
     invoke(route, BASE + ID, claims, body=b'')
     invoke(route, BASE + ID, claims, '?limit=1&maxBytes=1', b'')
+    invoke(route, BASE + ID, claims, PAGE + '&cursor=next.page%3D', b'')
     for query in ('?limit=9&maxBytes=8192', '?limit=8&maxBytes=8193', PAGE + '&cursor=',
                   PAGE + '&limit=1', PAGE + '&cursor=x&other=y', PAGE + '&cursor=%00'):
         with pytest.raises(Denied, match='400'):

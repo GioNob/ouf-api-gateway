@@ -12,7 +12,6 @@ from tests import test_row_model_gateway as gw, test_row_model_v2_gateway as v2
 from tests.release_bundle_fixture import before_csv_policy, before_request_alignment, canonical_json, historical_ths_bundle
 from tests.test_dispatch_schema_contract import wave2_dispatch_cases
 from tests.test_execute_delegation import Denied, Engine, KEY, envelope, human, proof, workload
-from tools.owner_timeouts import read_seconds
 from tools.analysis_batch_mandate import DISCOVERY_BINDING_HEADER
 from tools.analysis_batch_protocol import Denied as BatchDenied
 from tools.analysis_batch_protocol import arguments, digest, exact, parse, table_arguments, verify_binding, wire
@@ -683,8 +682,9 @@ def test_outage_restart_revocation_and_historical_binding(routes):
 
 def test_container_has_worker_schemas():
     root = Path(__file__).resolve().parents[1]
-    for action in ('request-v1', 'assess-v1', 'assess-v2', 'row-classes-v1'):
-        name = f'schemas/semantic-table-{action}.json'
+    inputs = ['tools/owner_timeouts.py'] + [f'schemas/semantic-table-{action}.json'
+                                          for action in ('request-v1', 'assess-v1', 'assess-v2', 'row-classes-v1')]
+    for name in inputs:
         assert (root / name).is_file()
         assert name in (root / 'deploy/authority/Dockerfile').read_text()
         assert '!' + name in (root / 'deploy/authority/Dockerfile.dockerignore').read_text()
@@ -753,8 +753,8 @@ def test_discovery_limits_untrusted_fields_and_inactive_start(routes):
     assert not peers.sent
 
 @pytest.mark.parametrize('enabled,sha', [
-    (False, '5dbdbed87518e001a38fd87f6675f275d98b9e977c835e6fd5b54bd3b963d0e7'),
-    (True, 'd6bbf18d858e1ef5ec533f49206a79e77fd6d03b96b8be9893037396bc777520'),
+    (False, '82a0ca0a1c986d00d09b2c222bcbc7d48e04f692fb859959f68b2123f7dffc8f'),
+    (True, '991b28eee770a458feddbf2e83abc239c270f86a2e514f8cea016df76df8820d'),
 ])
 def test_pre_csv_bundle_bytes(tmp_path, enabled, sha):
     gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
@@ -1084,8 +1084,8 @@ def test_reader_enabled_bytes(tmp_path_factory):
     frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
     # Reader profile with the verified chat projection. Retirements stay frozen.
     assert manifest['retiredSha256'] == frozen['bundles']['enabled']['retiredSha256']
-    assert manifest['resourcesSha256'] == '8ce44f313fc39920cba654b86571f0797997145b3e38686b0bc110e43eccab79'
-    assert manifest['bundleSha256'] == '21b80ea369a07e246c596c7a738b94ce9c6501630b225d166805011647c1ef34'
+    assert manifest['resourcesSha256'] == '7c5f9f966fefcbb69891cb6ce5ab84284ff9a091dd2c03e2b0fae2d23159220d'
+    assert manifest['bundleSha256'] == '4e69aeacfcd7742597549c2a0dadff0797fad9259e8f357e4798882e0295f824'
 
 
 def test_reader_disabled_bytes(tmp_path):
@@ -1093,7 +1093,7 @@ def test_reader_disabled_bytes(tmp_path):
                 include_row_model=True, include_row_model_v2=True, csv_reader_proofs=False)
     raw = historical_ths_bundle(tmp_path)['bundle.json']
     # CSV baseline with the public projection even when typed readers are off.
-    assert digest(raw) == '5643f9b44ef57d127e8251cd81920508f962e43513b904d8b7d2843a0cc49de9'
+    assert digest(raw) == 'bea0057949ad4aa504ec148195f6881f041ccc5fb5f32857cef048308740502b'
 
 
 @pytest.mark.parametrize('caller', ['mcp', 'semantic'])
@@ -1160,10 +1160,7 @@ def test_reader_heads(tmp_path, drain):
         assert route['methods'] == ['HEAD']
         assert route['plugins']['proxy-rewrite'] == {'uri': base['uri']}
         assert route['labels']['ouf-caller'] == base['labels']['ouf-caller']
-        # Only the full operation gets the longer owner read timeout after cloning.
-        expected = copy.deepcopy(route['upstream'])
-        expected['timeout']['read'] = read_seconds(base['id'], expected['timeout']['read'])
-        assert route['host'] == base['host'] and base['upstream'] == expected
+        assert route['host'] == base['host'] and base['upstream'] == route['upstream']
         assert route['plugins']['openid-connect']['required_scopes'] == [scope]
         assert route['plugins']['client-control'] == base['plugins']['client-control']
         assert route['plugins']['limit-count']['key'] == base['plugins']['limit-count']['key']
@@ -1343,7 +1340,7 @@ def test_reader_drain(tmp_path, typed_routes):
     gw.generate(tmp_path, *base, include_analysis_batch_start=True, include_row_model=True,
                 include_row_model_v2=True, csv_reader_drain=True)
     assert digest(historical_ths_bundle(tmp_path)['bundle.json']) == (
-        'f38dd99d9ad769063c09e85194e368ef2e550c626e07223b42ceeac969cb5c43')
+        'db0be8d43cf32edfac68c16f56f55bb2c901f47278f7a1837ff732c0e9836e58')
     drain = gw.resolve_routes(tmp_path, base, v2=True, exchange=False)
     assert {key for key in drain if drain[key] != typed_routes[key]} == {'row-model-create'}
     _, cap, args, _ = PRIVATE_CSV_CASES[0]
@@ -1580,7 +1577,7 @@ def test_reader_frozen_inputs(typed_routes):
     # 1058 binds the reduced batch to the authenticated Onboarding profile.
     # 1109/1116 preserve service waits and validate the final owner projection.
     frozen['authorityInputsLF']['tools/analysis_batch_service.py'] = (
-        'c6073d45d8f0333740802506af90c539e9025160482025d48f69db09c6e38148')
+        '5acc8bd568ad32099152c2251651b15be08388df17f8631934b4a32dd346ca90')
     frozen['authorityInputsLF']['tools/delegation_functions.py'] = (
         '8036bb3f87329b12c7506d365b3edea0a7737013b7a2006a9b495af57b8fe9cb')
     frozen['authorityInputsLF']['tools/analysis_batch_mandate.py'] = (
@@ -1588,11 +1585,11 @@ def test_reader_frozen_inputs(typed_routes):
     frozen['authorityInputsLF']['tools/analysis_batch_protocol.py'] = (
         'ab940505edda1cf7493fc41eb5a413e9eb76d663b70a7188428573b1f1ae3ba6')
     frozen['authorityInputsLF']['tools/mcp_dispatch_contract.py'] = (
-        'bbdf21b4f1d7e4a35b7c3a8489205c0bf060bd6c0a32edc6e63c73eea65312c7')
+        '08a24c4b0f632c49b12f7967e77caa1fa328313eeae800cdd6db78197c409d6e')
     frozen['authorityInputsLF']['deploy/authority/Dockerfile'] = (
-        '2b8aeeedd001f50851cd8319f0c56afd9e6da098c7efcef68b296707adbe22dd')
+        '66fc82024f8dcc1a8c0ad8838066d76319d66887c726ead342de3fee1a98ea55')
     frozen['authorityInputsLF']['deploy/authority/Dockerfile.dockerignore'] = (
-        '012f1ca0a684758028528d4f1f161f18efd41208ba0b36dc597b6f821d9a4c2d')
+        '78426707b021e637178a947a26c8621e45a5de25a17f23d5eb17cc2d443f2703')
     frozen['authorityInputsLF']['tools/csv_chat.py'] = (
         '3fb91ee3b4ba67d04116165d647e4736728ab6e2c78498cd24acc86d4ed69c5a')
     frozen['authorityInputsLF']['tools/shared_contracts.py'] = (
@@ -1601,6 +1598,12 @@ def test_reader_frozen_inputs(typed_routes):
         'a1c6743f65ac335e9ea6926a87da423baa89763905a1764ab9874e4efb40445d')
     frozen['authorityInputsLF']['schemas/mcp-gateway-semantic-proposals-v1.json'] = (
         'bbb6cde18aa4d74d3e542e509266220fd459ec87b3e713e72a4d55975b0c6ccd')
+    frozen['authorityInputsLF']['tools/owner_timeouts.py'] = (
+        'c320d8358071c4239f1ca75f921cd211e451f2bd2aa80014fd55884469e202d5')
+    frozen['authorityInputsLF']['schemas/mcp-gateway-semantic-discovery-candidates-dispatch-v1.json'] = (
+        '06a40fd8bf82285bca4632074973d825265c895c4840a94094294ad63751f8c2')
+    frozen['schemasLF']['schemas/mcp-gateway-semantic-discovery-candidates-dispatch-v1.json'] = (
+        '06a40fd8bf82285bca4632074973d825265c895c4840a94094294ad63751f8c2')
     assert reader_schema_hashes() == frozen['schemasLF']
     labels = typed_routes['row-model-discovery-assess']['labels']
     assert sorted(value for name, value in labels.items() if name.startswith('ouf-schema-')) == sorted(

@@ -34,9 +34,9 @@ def test_portable_bodies_and_predecessors(artifact):
     resources = json.loads((artifact / 'bundle.json').read_bytes())['resources']
     base_60u = BASE_5ED88C8
     for ids, expected_size, expected_digest in (
-        (BASE_3D69CB4, 31, 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'),
-        (base_60u, 74, 'aea36cbfcf8f846fe19bedbdc5357c5cac0189770d5b0621e597b999f3473468'),
-        (ONBOARDING_REST_IDS, 10, '6965ddabd5f19a5517d36e1db6eb0d96c08903c5333cb76f1c93c79a4430511a'),
+        (BASE_3D69CB4, 31, '118d32dfc55908a94cfe950138257d3ca89eceaade8661328419209ad1fd7118'),
+        (base_60u, 74, '99f4901c137e63c55c0dbec7ddf6a869637229c69219c54e677a126b6b472457'),
+        (ONBOARDING_REST_IDS, 10, '9790864872e523622d1e7da8ca41c8c037d2be9d2eed98ae90c4bd75433e704a'),
     ):
         subset = [route for route in resources if route['id'] in ids]
         assert len(subset) == len(ids) == expected_size

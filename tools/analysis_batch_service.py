@@ -8,6 +8,7 @@ import ssl
 import threading
 import time
 import uuid
+from contextvars import ContextVar
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,6 +16,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from tools.retry_after import retry_seconds
+from tools.owner_timeouts import SEMANTIC_READ_SECONDS
 from tools.analysis_batch_clock import discipline
 from tools.analysis_batch_mandate import (
     AUTHORIZATION_INVALID, AUTHORIZATION_TLS, AUTHORIZATION_UNAVAILABLE, DISCOVERY_BINDING_HEADER,
@@ -32,6 +34,9 @@ LOG = logging.getLogger(__name__)
 ROUTES = {BASE + action: action for action in ('prepare', 'issue', 'dispatch', 'expire', 'revoke', 'read')}
 AUTHORIZATION_PATH = '/api/internal/v1/authorization/analysis-mandates/'
 AUTHORIZATION_LIMIT = 16_384
+# Each handler runs in its own context. Shared HTTPS clients keep their
+# configured limits even when another dispatch has almost expired.
+DISPATCH_DEADLINE = ContextVar('dispatch_deadline', default=None)
 AUTHORIZATION_ERRORS = {
     400: {'INVALID_REQUEST'},
     401: {'GATEWAY_AUTHENTICATION_REQUIRED', 'HUMAN_AUTHENTICATION_REQUIRED'},
@@ -74,12 +79,16 @@ class HTTPS:
             connection.close()
 
     def post(self, path, body, headers, limit, failure, *, invalid=None, tls_failure=None, before_send=None):
-        connection = self.connection()
         started = time.monotonic()
+        deadline = DISPATCH_DEADLINE.get()
+        timeout = self.timeout if deadline is None else min(self.timeout, deadline - started)
+        require(timeout > 0, 503, failure)
+        connection = self.connection()
+        connection.timeout = timeout
         timer = None
         try:
             connection.connect()
-            remaining = self.timeout - (time.monotonic() - started)
+            remaining = timeout - (time.monotonic() - started)
             require(remaining > 0, 503, failure)
             peer_socket = connection.sock
 
@@ -103,9 +112,12 @@ class HTTPS:
                 retry = retry_seconds(response.getheader('Retry-After'), time.time())
                 if retry:
                     safe['Retry-After'] = str(retry)
+                    if status in (408, 425, 429, 503):
+                        # Deliver the owner's pacing even if the body stalls.
+                        return status, b'', safe
                 try:
                     data = response.read(limit + 1)
-                    require(time.monotonic() - started < self.timeout, 503, failure)
+                    require(time.monotonic() - started < timeout, 503, failure)
                     require(len(data) <= limit and response.length in (0, None)
                             and not 300 <= status < 400, 502 if invalid else 503, invalid or failure)
                 except (Denied, OSError, http.client.HTTPException):
@@ -344,11 +356,17 @@ class Handler(BaseHTTPRequestHandler):
                 slot.release()
 
     def run_action(self, action, body, peer, bearer):
+        token = None
+        if action == 'dispatch':
+            token = DISPATCH_DEADLINE.set(time.monotonic() + SEMANTIC_READ_SECONDS)
         try:
             status, result, headers = self.server.api.handle(action, body, peer, bearer)
         except Denied as error:
             self.problem(error)
             return
+        finally:
+            if token is not None:
+                DISPATCH_DEADLINE.reset(token)
         self.reply(status, result, headers)
 
     def reject(self, action, error):
@@ -426,7 +444,7 @@ def application(config):
     audit = BatchMandateAudit(config['store'], settings.installation) if 'store' in config else None
     api = BatchMandates(settings, audit, Authorization(config['authorization'], timeout),
                         None if local else HTTPS(config['rights'], timeout), HTTPS(config['mcpState'], timeout),
-                        HTTPS(config['semantic'], timeout, origin=True),
+                        HTTPS(config['semantic'], SEMANTIC_READ_SECONDS, origin=True),
                         Clock(skew, synchronized=probe, holdover_ms=holdover_ms))
     server = Listener((listener['host'], port), api, tls_context(listener, server=True),
                       {listener['mcpCertSha256']: 'mcp', listener['humanRelayCertSha256']: 'human'}, timeout, capacity)

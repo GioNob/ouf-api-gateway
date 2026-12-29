@@ -1,6 +1,8 @@
 """Release the owner-facing HUMAN APIs from RouteBindings and installed recovery contracts."""
 from copy import deepcopy
 
+from tools.mcp_dispatch_contract import opaque_cursor
+from tools.ths_queries import CURSOR
 from tools.oidc_availability import oidc_options
 from tools.materialize_r4a_identity_preflight import materialize as preflight
 from tools.published_data import CAPABILITY, REQUEST_BYTES, protect
@@ -40,15 +42,15 @@ REQUIRE_HUMAN = (
 )
 
 
-JOB_QUERY = """return function()
+JOB_QUERY = """return function()""" + CURSOR + """
     local query = ngx.var.args
     if not query then return end
-    local limit, cursor
+    local limit, seen_cursor
     for pair in (query .. '&'):gmatch('(.-)&') do
         local n = pair:match('^limit=(%d%d?)$')
-        local token = pair:match('^cursor=([%w_%-]+)$')
+        local token = pair:match('^cursor=([%w._~*+%%-]+)$')
         if n and not limit and tonumber(n) >= 1 and tonumber(n) <= 50 then limit = n
-        elseif token and not cursor then cursor = token
+        elseif token and not seen_cursor and cursor(token) then seen_cursor = true
         else return ngx.exit(400) end
     end
 end"""
@@ -156,16 +158,18 @@ def open_data_preview(route):
     plugins['proxy-rewrite']['uri'] = path
     route['labels'].update({'ouf-capability': CAPABILITY, 'ouf-surface': 'TRUSTED_HUMAN_OPEN_DATA',
                             'ouf-owner-response-limit': '3145728'})
-    plugins['client-control'] = {'max_body_size': 4096}
+    # Leave space for the selectors alongside Onboarding's 4096-character cursor.
+    request_bytes = 8192
+    plugins['client-control'] = {'max_body_size': request_bytes}
     plugins['response-rewrite'] = {'headers': {'set': {'Cache-Control': 'no-store'}}}
     validation = plugins['request-validation']
-    validation['max_req_body_size'] = 4096
+    validation['max_req_body_size'] = request_bytes
     schema = validation['body_schema']
     fields = schema['properties']
     del fields['pageSize']
     fields.update(contract={'enum': ['ouf.open-data.v1']}, part={'enum': ['FILE', 'HELD', 'OUT']},
                   draftHash={'type': 'string', 'pattern': '^sha256:[0-9a-f]{64}$'},
-                  cursor={'oneOf': [{'type': 'null'}, {'type': 'string', 'pattern': '^' + UUID + r'\.[a-f0-9]{64}$'}]})
+                  cursor={'oneOf': [{'type': 'null'}, opaque_cursor(4096)]})
     schema['required'] = list(fields)
     plugins['serverless-post-function']['functions'].insert(
         0, "return function(conf, ctx) if ngx.var.request_uri ~= ctx.matched_route.value.uri "

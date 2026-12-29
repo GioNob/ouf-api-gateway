@@ -17,8 +17,11 @@ return function(conf, ctx)
         local path, query = raw:match('^([^?]+)%?(.+)$')
         if path ~= ngx.var.uri then return ngx.exit(400) end
         local size, rest = query:match('^limit=[1-8]&maxBytes=([1-9]%d?%d?%d?)(.*)$')
-        if not size or tonumber(size) > 8192 or (rest ~= '' and
-            (#rest > 8192 + 8 or not rest:match('^&cursor=[%w_%-]+$'))) then return ngx.exit(400) end
+        if not size or tonumber(size) > 8192 then return ngx.exit(400) end
+        if rest ~= '' then
+            local token = rest:match('^&cursor=([%w._~*+%%-]+)$')
+            if not token or not cursor(token,8192) then return ngx.exit(400) end
+        end
     else
         if raw ~= ngx.var.uri then return ngx.exit(400) end
         if headers['content-type'] ~= 'application/json' then return ngx.exit(415) end

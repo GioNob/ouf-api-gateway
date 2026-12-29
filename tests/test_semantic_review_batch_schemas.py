@@ -111,4 +111,4 @@ def test_predecessor_compiled_config():
         fields['Arguments'] = arguments
     del compiled['configurationSha256']
     # Baseline a1fd81c with the discovery candidates Arguments from f0ed442.
-    assert digest(canonical(compiled)) == '0a257ec471b59a38c6792eb4217e6c148bd0038aeea50bcbe4b94ad3734b4afe'
+    assert digest(canonical(compiled)) == '6f3b334c90f86cec992ec5301f125004ff2ef53c122802e7a053032faed063df'

@@ -220,6 +220,17 @@ def upstream(env):
     return env.vertical.requests[0]
 
 
+def test_opaque_cursor_is_one_encoded_parameter():
+    parameters = items_parameters(cursor='a b&n=1#%')
+    body = dict(bindingRef=REF, parameters=parameters, correlationId='3f2c8a0e-6d2b-4c47-9a51-0a1b2c3d4e5f')
+    assert sa.target_of(sa.parse_request(json.dumps(body).encode())).endswith('&cursor=a%20b%26n%3D1%23%25')
+    for bad in ('', 'x'*4097, 'a\r\nb', '\ud800', 1, None):
+        parameters['cursor'] = bad
+        with pytest.raises(sa.SourceFailure) as invalid:
+            sa.parse_request(json.dumps(body).encode())
+        assert invalid.value.status == 400
+
+
 def test_items_cursor_reaches_registered_origin_with_bearer_and_bytes_unchanged(env):
     reply = fx.Reply.json(fx.items())
     env.vertical.plan = lambda path: reply
@@ -316,11 +327,9 @@ SSRF_VECTORS = [
     ('free url', {'resource': 'COLLECTIONS', 'url': 'https://evil.example.invalid/'}),
     ('caller headers', {'resource': 'COLLECTIONS', 'headers': {'Authorization': 'Bearer x'}}),
     ('crlf in token', items_parameters(cursor='abc\r\nX-Injected: 1')),
-    ('url in token', items_parameters(cursor='https://evil.example.invalid/x')),
-    ('query delimiter in token', items_parameters(cursor='a&admin=1')),
-    ('percent in token', items_parameters(cursor='a%2Fadmin')),
-    ('fragment in token', items_parameters(cursor='a#b')),
-    ('space in token', items_parameters(cursor='a b')),
+    ('empty token', items_parameters(cursor='')),
+    ('oversize token', items_parameters(cursor='a'*4097)),
+    ('invalid unicode token', items_parameters(cursor='\ud800')),
     ('control in afterId', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'WATERMARK',
                             'changedSince': '2026-11-24T22:05:00Z', 'afterId': 'E\u0000'}),
     ('afterId without changedSince', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'WATERMARK',

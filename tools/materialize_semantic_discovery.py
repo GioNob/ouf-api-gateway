@@ -94,7 +94,7 @@ def _route(existing, template, mode, route_id, installation, delegation_key, own
     post = function(kind, installation, delegation_key, owner_key, use_route_labels=use_route_labels,
                     discovery_mode=mode)
     plugins['serverless-post-function'] = {'phase': 'access', 'functions': [post]}
-    route['upstream'] = {**copy.deepcopy(upstream), 'retries': 0, 'timeout': dict(connect=3, send=3, read=read_seconds(route_id, 3))}
+    route['upstream'] = {**copy.deepcopy(upstream), 'retries': 0, 'timeout': dict(connect=3, send=3, read=read_seconds('mcp-semantic-discovery-' + mode, 3))}
     return route
 
 

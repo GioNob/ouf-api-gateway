@@ -154,11 +154,11 @@ def test_job_pagination(release):
     lua.execute('ngx={var={},exit=function(code) return code end}')
     check = lua.execute(jobs['plugins']['serverless-post-function']['functions'][-1])
     cursor = 'cursor=Ab_-' + '1' * 71
-    for query in (None, 'limit=1', cursor, 'limit=50&' + cursor, cursor + '&limit=20'):
+    for query in (None, 'limit=1', cursor, 'limit=50&' + cursor, cursor + '&limit=20', 'cursor=v2.page%3D'):
         lua.globals().ngx.var.args = query
         assert check() is None and lua.globals().ngx.var.args == query
     for query in ('limit=0', 'limit=51', 'limit=two', 'limit=2&limit=1', 'cursor=', 'cursor=x&cursor=y',
-                  'tenant=other', 'limit=5&', 'cursor=a#b'):
+                  'tenant=other', 'limit=5&', 'cursor=a#b', 'cursor=%00', 'cursor=' + 'a'*4097):
         lua.globals().ngx.var.args = query
         assert check() == 400
 
@@ -167,10 +167,10 @@ def test_predecessor_and_adopted_ids(release):
     """GW-60h-01 / GW-60h-08. Freeze both explicit predecessors independently of other families."""
     resources = json.loads((release / 'bundle.json').read_bytes())['resources']
     old = [r for r in resources if r['id'] in BASE_3D69CB4_IDS]
-    assert sha256(canonical_json(pre_geopackage_resources(old))) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
+    assert sha256(canonical_json(pre_geopackage_resources(old))) == '118d32dfc55908a94cfe950138257d3ca89eceaade8661328419209ad1fd7118'
     first_pass = BASE_3D69CB4_IDS.union(THS_OWNER_IDS)
     previous = [r for r in resources if r['id'] in first_pass]
-    assert sha256(canonical_json(pre_geopackage_resources(previous))) == '169f20ac68e7cdd3040349b0dcc39981bd216762bfa4c49643f31835ecddec0a'
+    assert sha256(canonical_json(pre_geopackage_resources(previous))) == 'dd1f32c30602b4db81f427c164b0ff8ba5e6c4e42bfcc54676b4961bc311c108'
     ids = {r['id'] for r in resources}
     assert first_pass.union(THS_RECOVERY_IDS) <= ids
 
@@ -184,10 +184,10 @@ def test_verified_owner_route_bodies(release):
         'trusted-human-ingestion-onboarding-readiness': '5e73b850914144185fd950496a331d76cf6c3754a07ea7c7ed3b3d8da3a91a81',
         'ths-identity-preflight-read': '239f1d0681afdcdcd5966474af1d680abde866af43f5c5bd83b49327f722bb6f',
         'ths-identity-preflight-create': '36071d474df859be4ee2bfca2cc5e64df79c24198290e8143e40dc8d1721355d',
-        'r4a-ingestion-human-quarantine-read': '46e9a35fd3b98777ab9025cf2df8b47b191536f68a32ce976db862d8f6bbf9c9',
-        'r4a-ingestion-human-quarantine-retry': 'ecf2b476685fd11c9e548dc9c4ac7e892e178fdb6cd921677edf6bcfb39f0f26',
-        'r4a-udp-human-materialization-review': 'a4ca9c5dbcb871006942bed451d23f2b02c9e62e68ce41092b332fcd2b6c42ec',
-        'r4a-udp-human-materialization-retry': '956630d291b48929b6197ce555b3d6f6fa5c5d6d5ea5ff367c3d239cb8cf5177',
+        'r4a-ingestion-human-quarantine-read': '0702ff5f62911066fa86da9906d509f6f24556bda28b8125b0d01e2a0ce13c5a',
+        'r4a-ingestion-human-quarantine-retry': '42d0860fc9491ece74a682d9fb9d894af8d0d7425bded7383fb281191fb4713f',
+        'r4a-udp-human-materialization-review': '7c6cf09c65d03f02268c89f7b0d4d355c568baf8f44d60805d63b1b1adcd15e9',
+        'r4a-udp-human-materialization-retry': '6c623f8fa492602db845b28f3a6ad1ea47ca36eb1302723965f79db73ac7f766',
     }
     resources = json.loads((release / 'bundle.json').read_bytes())['resources']
     assert {r['id']: sha256(canonical_json(before_ths_queries(r['id'], r['body'])))

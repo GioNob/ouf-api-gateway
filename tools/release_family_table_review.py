@@ -8,10 +8,11 @@ from tools.materialize_apisix_runtime import trusted_post_function
 from tools.materialize_semantic_human_runtime import CLIENT_GUARD
 from tools.materialize_trusted_human_onboarding_runtime import human_guard
 from tools.release_family_ths_owner_api import recovery_filter
+from tools.ths_queries import CURSOR
 
 BASE = '/api/internal/v1/mcp/table-review/'
 UUID = '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
-REQUEST = Path(__file__).with_name('lua').joinpath('table_review.lua').read_text(encoding='utf-8')
+REQUEST = CURSOR + Path(__file__).with_name('lua').joinpath('table_review.lua').read_text(encoding='utf-8')
 SCOPE_GUARD = """
     local wanted = labels['ouf-capability']
     if type(claims.scope) == 'string' then

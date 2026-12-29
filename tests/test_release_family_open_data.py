@@ -42,16 +42,32 @@ generate(Path('baseline'), '1' * 40, '.github/workflows/ci.yml', '246', **%r)
     assert hashlib.sha256(previous['bundle.json']).hexdigest() == (
         'cc4370f6cd8f974bf596031aab61096109d5a2f7e5c485818d824bc410ec0c80')
     assert hashlib.sha256(current['bundle.json']).hexdigest() == (
-        '3704917019701109aea0d73867718f7a00df927b8fece3553d2dc47c6868a7f0')
+        'c11467701429d635491bfc04db3c907dac4877e6d65c06c50e725cad4f85212e')
     old, new = (json.loads(files['bundle.json']) for files in (previous, current))
     assert [r['id'] for r in old['resources']] == [r['id'] for r in new['resources']]
+    from tools.plan_semantic_search import changed_paths
+    from tools.owner_timeouts import OWNER_READ_SECONDS
+
+    args = '/body/plugins/request-validation/body_schema/properties/Arguments/'
+    hooks = '/body/plugins/serverless-'
     for before, after in zip(old['resources'], new['resources']):
-        if before['id'] == 'mcp-managed-file-review-read':
-            # The practice read follows the CSV chain deadline. Nothing else moved.
-            assert after['body']['upstream']['timeout'].pop('read') == 35
-            assert before['body']['upstream']['timeout'].pop('read') == 3
-        if before != after:
-            assert before['id'].startswith(('codelist-', 'row-model-')) or before['id'] == 'onboarding-managed-file-read'
+        name = before['id']
+        if name.startswith(('codelist-', 'row-model-')):
+            continue
+        for path in changed_paths(before, after):
+            if path in ('/body/upstream/timeout', '/body/upstream/timeout/read'):
+                assert after['body']['upstream']['timeout']['read'] == OWNER_READ_SECONDS[name]
+            elif name == 'mcp-related-search':
+                assert path.startswith(args) or path == hooks + 'post-function/functions/0'
+            elif name in ('execute-ouf.ingestion.operations.incidents', 'execute-ouf.operations.incidents',
+                          'mcp-semantic-discovery-candidates'):
+                assert path.startswith(args) and '/properties/cursor/' in path
+            elif name == 'execute-urban-object-search':
+                assert path in (args + 'oneOf/0/properties/cursor/pattern', hooks + 'post-function/functions/1',
+                                hooks + 'pre-function/functions/0')
+            else:
+                assert (name, path) in {('mcp-operations-explain', hooks + 'post-function/functions/0'),
+                                        ('onboarding-managed-file-read', hooks + 'post-function/functions/1')}
 
 
 def test_switch_and_unchanged_routes():
@@ -158,13 +174,19 @@ def test_session_and_human_preview():
     assert route['uri'] == plugins['proxy-rewrite']['uri'] == '/api/udp/v1/open-data/preview'
     assert plugins['openid-connect'] == original['openid-connect']
     assert plugins['serverless-post-function']['functions'][1:] == original['serverless-post-function']['functions']
-    assert plugins['client-control']['max_body_size'] == plugins['request-validation']['max_req_body_size'] == 4096
+    assert plugins['client-control']['max_body_size'] == plugins['request-validation']['max_req_body_size'] == 8192
     validator = Draft7Validator(plugins['request-validation']['body_schema'])
     event = json.loads(Path('tests/fixtures/open-data.json').read_bytes())['cases'][0]['body']
     doc = dict(contract='ouf.open-data.v1', publicationRef=event['bundleRef'], sourceId=event['sourceId'],
                canonicalType='sample', practiceRef=event['decisionRef'], draftHash=event['baseHash'], cursor=None)
     for part in ('HELD', 'FILE', 'OUT'):
         validator.validate(dict(doc, part=part))
+        for token in ('Ab_-' * 15, 'future.cursor=', 'x'*4096):
+            page = dict(doc, part=part, cursor=token)
+            assert len(json.dumps(page).encode()) <= plugins['client-control']['max_body_size']
+            validator.validate(page)
+        for bad in ('', 'x'*4097, 'bad\n'):
+            assert not validator.is_valid(dict(doc, part=part, cursor=bad))
     for bad in (doc, dict(doc, part='ALL'), dict(doc, part='OUT', pageSize=50), dict(doc, part='OUT', cursor=1)):
         assert not validator.is_valid(bad)
 

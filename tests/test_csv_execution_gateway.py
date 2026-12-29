@@ -213,6 +213,15 @@ def search(bundle, args=SELECTOR, *, raw=None, scope='urban.object.search', acto
     return response
 
 
+def test_public_denial_only_on_csv_receipt(bundle):
+    public = b'{"code":"UDP_READ_NOT_AUTHORIZED"}'
+    assert search(bundle)(403, public[:-1] + b',"detail":"private"}') == public
+    for data in (b'{"code":"PRIVATE"}', b'{"code":"PRIVATE",' + public[1:], b' '*4096 + public):
+        assert search(bundle)(403, data) == b''
+    for status in (401, 404, 408, 425, 429, 503):
+        assert search(bundle)(status, public) == b''
+
+
 def test_csv_original_bytes_and_human(bundle):
     raw = json.dumps(SELECTOR, indent=3).replace('prisma', r'prism\u0061').encode()
     send = search(bundle, raw=raw)

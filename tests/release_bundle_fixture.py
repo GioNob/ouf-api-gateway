@@ -282,7 +282,7 @@ def before_ths_queries(route_id, body):
                         "local n=k:lower(); if n:sub(1,6)=='x-ouf-' or n=='authorization' "
                         "then ngx.req.clear_header(k) end end end")
         if route_id == 'trusted-human-published-data':
-            assert sha256(hooks.pop(-2).encode()) == 'a4dca2ae8fa075181b9cbc6edf1f44ebb35aefb678b158078e4f3030aca27594'
+            assert sha256(hooks.pop(-2).encode()) == '2add91e4df6a50180eb5d543db831d5f01ca81098376b96508af7e0b287e26cd'
     return restored
 
 
@@ -307,11 +307,11 @@ def before_csv_policy(source):
     assert source.count(b'import copy\nimport json\n') == 1
     source = source.replace(b'import copy\nimport json\n', b'import json\n')
     for start, end, expected in (
-        (b'def permission_change_schema', b'def owner_request_schema',
+        (b'def permission_change_schema', b'def opaque_cursor',
          '799134eaa705a040e4e03c47f17c79134e608e24eecd23a6cbf6b8a8d899c020'),
-        (b'def install_csv_policy', b'def owner_request_schema',
+        (b'def install_csv_policy', b'def opaque_cursor',
          '2499619220cc7ce9d71d18c8d8c49d44838e3c0345ba30f7ebee78517fd95c36'),
-        (b"    if capability == 'authorization.permissions.propose':", b'    if capability not in (DISCOVERY_SCOPE',
+        (b"    if capability == 'authorization.permissions.propose':", b"    if capability == 'ouf.operations.incidents':",
          '7497ae311afe1190778b37d9ec478c8c01a1d65746377f1bcf3d5fa5dbb68cc6'),
     ):
         left = source.index(start)

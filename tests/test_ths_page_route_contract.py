@@ -154,15 +154,15 @@ def test_picker_continuation(owner, routes):
 
 
 @pytest.mark.parametrize("endpoint,prefix,valid,invalid", [
-    ("table-review/api/{id}", "cursor=", ["A_-" + "x"*8189], ["a"*8193, "a.b", "%41"]),
+    ("table-review/api/{id}", "cursor=", ["A_-" + "x"*8189, "a.b", "%41"], ["a"*8193, "%00", "%ZZ"]),
     ("onboarding/api/{id}/values", "from=", ["0", "9999"], ["00", "10000", "-1"]),
     ("onboarding/api/{id}/rows", "line=", ["1", "999999999"], ["0", "01", "1000000000"]),
     ("onboarding/api/practices/{id}/rows", "line=", ["1"], ["0", "01", "1000000000"]),
     ("codelist-doubts/api/page", "list={id}&page=", ["1", "1000000"], ["0", "01", "1000001"]),
     ("published-data/api/rows", "practice={id}&cursor=", ["a"*4096, "a+b%3D"],
-     ["a"*4097, "%0A", "%ZZ", "x/y", "a"*106+"&version=2", "a"*257+"&version=2"]),
-    ("published-data/api/rows", "practice={id}&groupCursor=", ["a"*107, "a"*256],
-     ["a"*106, "a"*257, "."*107, "a"*107+"&version=2"]),
+     ["a"*4097, "%0A", "%ZZ", "x/y", "a"*257+"&version=2"]),
+    ("published-data/api/rows", "practice={id}&groupCursor=", ["a"*107, "a"*256, "a.b%3D"],
+     ["", "a"*257, "%00", "a"*107+"&version=2"]),
     ("authorization/api/permissions", "policyRef=policy%3A1&after=", ["g"*128, "a%3Ab"],
      ["g"*129, "%00", "%ZZ", "a+b"]),
 ])
@@ -261,7 +261,7 @@ def test_browser_request_has_route(routes, surface, method, path):
     if surface == "table-review":
         invalid.update({"cursor=bad%", "cursor=bad%xx"})
         if suffix == "api/{id}":
-            assert run("cursor=a%2Bb%2Fc%3D") == 400
+            assert run("cursor=a%2Bb%2Fc%3D") is None
     for query in valid:
         assert run(query or None) is None, query
         if query:

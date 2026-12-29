@@ -5,7 +5,7 @@ import json
 from tools.csv_lua import lua_source
 from tools.delegation_functions import ROOT as LUA, operational_source
 from tools.materialize_operational_execute import CAPABILITIES, dispatch_schema
-from tools.mcp_dispatch_contract import EXECUTE_PATH, capability_contracts, envelope_refs, owner_request_schema
+from tools.mcp_dispatch_contract import EXECUTE_PATH, capability_contracts, envelope_refs, owner_request_schema, related_arguments
 
 SNAPSHOT = LUA.parents[1] / 'contracts/mcp-read_operations_mcp-capabilities.json'
 STATUS = 'ouf.system.status'
@@ -53,7 +53,10 @@ def arguments(capability, *, csv=False):
         if capability in capability_contracts():
             raise ValueError('producer acquired a tool declaration; review the owner contract: ' + capability)
         return dispatch_schema(capability)['properties']['Arguments']
-    schema = owner_request_schema(capability, declarations()[capability]['inputSchema'])
+    original = declarations()[capability]['inputSchema']
+    if capability == RELATED:
+        return envelope_refs(related_arguments(original, csv=csv))
+    schema = owner_request_schema(capability, original)
     fields = schema['properties']
     if capability in ACQUISITIONS or capability == EXPLAIN:
         for value in fields.values():

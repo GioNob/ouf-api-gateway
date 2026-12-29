@@ -39,10 +39,10 @@ CASES = projected(OWNER_CASES)
 # Then the search receipt began to carry the rows in quarantine (D-202).
 # Task 1052 adds the public CSV projection. Reproduce the earlier fingerprints separately.
 INTEGRATED = {
-    False: ('0ebdf79f00afd225dd948928119fd4f26f50bf5bea563a94f5e0376bc087e606',
-            '5c2bd3ca0c9b2ab0bd2649dddc675febc4b78438cf62e713d3672c89283f7464'),
-    True: ('d91cc04af4a9064cd9f92e30c692ede896d597d9293a2310e5f292f73073582b',
-           'c1aaa9e28a1494eb7c0e82c7138df1b0de01cb9eaf3cff4f59823a18025427b1'),
+    False: ('1d48d06720f514cf908e68803a9a2351135c10cc1f184ff385e270a7cd139530',
+            'bea0057949ad4aa504ec148195f6881f041ccc5fb5f32857cef048308740502b'),
+    True: ('fe6aedc828d68bf539c9a6976c8c97a472b619911a19b1599a36356f37b770d4',
+           '38fbd134d678544ac995ba749f509f44783afa4d8e9dc782811c31d098849784'),
 }
 
 

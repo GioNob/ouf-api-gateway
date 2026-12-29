@@ -25,9 +25,9 @@ class PublishedDataTest(unittest.TestCase):
     def test_disabled(self):
         baseline = bundle()
         self.assertEqual({name: hashlib.sha256(data).hexdigest() for name, data in historical_ths_bundle(baseline).items()}, {
-            'bundle.json': '9a4bd518ec23ed4bea322b087ba838cd13465cc6dcca22203a6378620d37e61c',
-            'manifest.json': '311cea72959af4103b4bb728973af8158e7716e8fddc1973812342971079a76d',
-            'SHA256SUMS': '749b6705cfefa2cc2d08292e5c94e8525876ad0ae813871fdb3d5df80d5cd922',
+            'bundle.json': 'af3e366cb32bc30d3c2ea244837a7030bf8988e0b7665d97067fd9a52bf3a6b1',
+            'manifest.json': '8f9fe0b858e96c634661b6d2b1e140aabe665d175d771216917ef9d0eb4c47cc',
+            'SHA256SUMS': 'e113fc5af0f15e4ba9b25499cbd1159abb338b2cb5db84f462df478b7c04652b',
         })
         self.assertEqual(baseline, bundle(publishedData=False))
         self.assertNotIn(PAGE.encode(), baseline['bundle.json'])

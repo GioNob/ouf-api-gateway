@@ -67,9 +67,6 @@ COLLECTION = re.compile(r'[a-z][a-z0-9_-]{0,62}')
 LABEL = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
 ORIGIN = re.compile(r'https://(' + LABEL + r'(?:\.' + LABEL + r')*)(?::([1-9][0-9]{0,4}))?')
 TENANT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}')
-# Opaque source tokens are always percent-encoded query values; this alphabet covers
-# base64, base64url, hex and UUID tokens and excludes every URL delimiter but '/'.
-TOKEN = re.compile(r'[A-Za-z0-9._~+/=-]{1,4096}')
 BEARER = re.compile(r'[A-Za-z0-9._~+/-]{16,4096}=*')
 CORRELATION = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}')
 OPAQUE = re.compile(r'[A-Za-z0-9._:-]{1,128}')
@@ -552,7 +549,7 @@ def parse_request(body):
         raise invalid('PARAMETERS')
     if 'limit' in parameters and not _int(parameters['limit'], 1, 1000):
         raise invalid('LIMIT')
-    if 'cursor' in parameters and (not isinstance(parameters['cursor'], str) or not TOKEN.fullmatch(parameters['cursor'])):
+    if 'cursor' in parameters and (not _text(parameters['cursor'], 4096) or not _utf8_length(parameters['cursor'])):
         raise invalid('TOKEN')
     if 'fields' in parameters:
         parameters['fields'] = _fields_value(parameters['fields'])

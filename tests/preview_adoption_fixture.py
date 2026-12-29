@@ -41,5 +41,7 @@ def assert_preview_adoption(before, after):
     default_limit = geometry['properties']['limit'].pop('default')
     assert default_limit == 1
     args['oneOf'].extend([inventory, page, cursor, geometry])
+    assert expected['upstream']['timeout']['read'] == 10
+    expected['upstream']['timeout']['read'] = 15
     route_diff = list(changed_paths(expected, before_oidc_availability(after)))
     assert not route_diff, f'preview route differs at {route_diff}'

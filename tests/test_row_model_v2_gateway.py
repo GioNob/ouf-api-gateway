@@ -61,12 +61,18 @@ def inventory():
 
 
 def pre_csv_access_route(route_id, body):
-    """Remove only task 129 additions before comparing frozen releases."""
+    """Restore the pre-CSV envelope before comparing the two release profiles."""
     from tools.materialize_trusted_human_onboarding_runtime import (
         ACCESS_OWNER_GUARD, ACCESS_PAGE_GUARD, ACCESS_PAGE_RESTORE,
     )
 
-    if route_id == 'mcp-semantic-search-batch':
+    if route_id == 'mcp-related-search':
+        fields = body['plugins']['request-validation']['body_schema']['properties']
+        fields['Arguments'], publication = fields['Arguments']['oneOf']
+        assert publication['additionalProperties'] is False
+        assert set(publication['required']) == publication['properties'].keys() == {
+            'sourceId', 'canonicalType', 'practiceRef', 'publicationRef'}
+    elif route_id == 'mcp-semantic-search-batch':
         fields = body['plugins']['request-validation']['body_schema']['properties']['Arguments']['properties']
         assert fields.pop('publicationSetId') == {
             'type': 'string', 'format': 'uuid', 'maxLength': 36,
@@ -892,4 +898,4 @@ def test_reader_disabled_bundle(tmp_path):
     gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
                 include_row_model=True, include_row_model_v2=True)
     assert sha256(historical_ths_bundle(tmp_path)['bundle.json']).hexdigest() == (
-        '5c2bd3ca0c9b2ab0bd2649dddc675febc4b78438cf62e713d3672c89283f7464')
+        'bea0057949ad4aa504ec148195f6881f041ccc5fb5f32857cef048308740502b')

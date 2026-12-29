@@ -33,7 +33,11 @@ def validator(capability, kind='inputSchema'):
     ({'view': 'STATUS', 'limit': 1}, False),
     ({'view': 'SUMMARY', 'cursor': CURSOR, 'limit': 8}, False),
     ({'view': 'SUMMARY', 'batchId': BATCH}, False),
-    ({'view': 'SUMMARY', 'cursor': 'c' * 31}, False),
+    ({'view': 'SUMMARY', 'cursor': 'a.b='}, True),
+    ({'view': 'CANDIDATES', 'batchId': BATCH, 'ordinal': 0, 'cursor': 'x'}, True),
+    ({'view': 'SUMMARY', 'cursor': ''}, False),
+    ({'view': 'SUMMARY', 'cursor': 'c' * 1025}, False),
+    ({'view': 'SUMMARY', 'cursor': 'c' * 32 + '\n'}, False),
     ({'view': 'UNKNOWN'}, False),
     ({'cursor': CURSOR}, False),
 ])
