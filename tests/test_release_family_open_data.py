@@ -42,7 +42,7 @@ generate(Path('baseline'), '1' * 40, '.github/workflows/ci.yml', '246', **%r)
     assert hashlib.sha256(previous['bundle.json']).hexdigest() == (
         'cc4370f6cd8f974bf596031aab61096109d5a2f7e5c485818d824bc410ec0c80')
     assert hashlib.sha256(current['bundle.json']).hexdigest() == (
-        'f1dacb9acd34cc4d435993dd3cb72c52f82d822abd783a8f7e8ab20899d542e1')
+        'bf3a9a8817c30181269028d378439f0b045b226c4cc412d4ade9e5c010cfb3ce')
     old, new = (json.loads(files['bundle.json']) for files in (previous, current))
     assert [r['id'] for r in old['resources']] == [r['id'] for r in new['resources']]
     for before, after in zip(old['resources'], new['resources']):

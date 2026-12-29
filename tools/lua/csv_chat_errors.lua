@@ -44,6 +44,30 @@ local reader_reason = {
     CSV_TYPED_NOT_NEGOTIATED='La lettura richiesta non è abilitata per questa pratica. Verifica la versione del contratto.',
 }
 
+-- resty.http removes chunk framing. Require EOF without an error, even
+-- after a complete JSON value, and never trust conflicting framing.
+local function error_body(limit)
+    local length, transfer = h['Content-Length'], h['Transfer-Encoding']
+    if not response.body_reader or h['Content-Encoding'] then return end
+    if length ~= nil then
+        if transfer or type(length) ~= 'string' or not length:match('^[1-9]%d*$')
+            or tonumber(length) > limit then return end
+        length = tonumber(length)
+    elseif type(transfer) ~= 'string' or transfer:lower() ~= 'chunked' then return end
+    local parts, size = {}, 0
+    local maximum = length or limit
+    while size <= maximum do
+        local part, err = response.body_reader(math.min(16384, maximum + 1 - size))
+        if err then return end
+        if not part or #part == 0 then
+            if not length or length == size then return table.concat(parts) end
+            return
+        end
+        size = size + #part
+        parts[#parts+1] = part
+    end
+end
+
 -- ManagedMcpErrorObservation adds these three members together. Older owners
 -- omit the group. A partial group or a different observation is not evidence.
 local function owner_error(raw)

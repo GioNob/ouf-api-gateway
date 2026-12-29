@@ -34,6 +34,50 @@ return function(conf, ctx)
     local validators = (oidc.claim_validator or {}).issuer
     local issuer = validators and validators.valid_issuers[1]
     local prefix = 'ouf:oidc:1:' .. url
+    -- One deadline per configured discovery endpoint, independent of kid and
+    -- snapshot TTL. Consult disk only on a miss during refresh or handoff.
+    local pause = prefix .. ':pause'
+    local function checkpoint()
+        local dir = os.getenv('OUF_OIDC_WAIT_DIR') or '/usr/local/apisix/logs'
+        return dir .. '/ouf-oidc-' .. ngx.md5(url) .. '.wait'
+    end
+    local function blocked(raw)
+        if not raw then return false end
+        local code, deadline = raw:match('^(%d%d%d) (%d+)$')
+        code, deadline = tonumber(code), tonumber(deadline)
+        if not deadline or deadline > 9999999999999 or not (code == 408 or code == 425 or code == 429
+            or code >= 500 and code <= 599) then
+            ngx.log(ngx.ERR, 'invalid OIDC wait checkpoint')
+            return true
+        end
+        local left = deadline - math.floor(ngx.now()*1000)
+        if left <= 0 then return false end
+        wait_status, delay = code, tostring(math.ceil(left/1000))
+        return true
+    end
+    local function paused()
+        local raw = keys:get(pause)
+        if raw then return blocked(raw) end
+        local file, _, err = io.open(checkpoint(), 'rb')
+        if not file then
+            if err == 2 then return false end -- ENOENT on the first refresh
+            ngx.log(ngx.ERR, 'cannot read OIDC wait checkpoint')
+            return true
+        end
+        raw = file:read(32)
+        file:close()
+        if not blocked(raw or '') then return false end
+        if raw then keys:safe_set(pause, raw, tonumber(delay)) end
+        return true
+    end
+    local function save(raw)
+        local path = checkpoint()
+        local file = io.open(path .. '.next', 'wb')
+        if not file then return false end
+        local written = file:write(raw)
+        return file:close() and written and os.rename(path .. '.next', path)
+    end
+    local pending
     local function get(uri)
         local http = require('resty.http').new()
         http:set_timeout(2000)
@@ -47,7 +91,11 @@ return function(conf, ctx)
             local hint = res.headers and res.headers['Retry-After']
             if res.status == 408 or res.status == 425 or res.status == 429 or res.status >= 500 and res.status <= 599 then
                 wait_status = res.status
-                delay = retry_after(hint, delay)
+                local seconds = retry_after(hint)
+                if seconds then
+                    delay = seconds
+                    pending = string.format('%d %.0f', wait_status, math.ceil(ngx.now()*1000) + seconds*1000)
+                end
             end
             http:close()
             return nil
@@ -96,28 +144,41 @@ return function(conf, ctx)
         local gate = prefix .. ':refresh'
         local start = ngx.now()
         local cooldown = prefix .. ':early'
-        if (not s or not keys:get(cooldown)) and keys:safe_add(gate, start, 15) then
-            local success, fresh = pcall(fetch)
+        local held = blocked(keys:get(pause))
+        if not held and (not s or not keys:get(cooldown)) and keys:safe_add(gate, start, 15) then
+            -- Recheck after acquisition: a concurrent refresh may just have published a wait.
+            held = paused()
+            local success, fresh
+            if not held then success, fresh = pcall(fetch) end
             if keys:get(gate) ~= start then return unavailable() end
-            if success and fresh then
+            if pending then
+                local shared = keys:safe_set(pause, pending, tonumber(delay))
+                local saved = save(pending)
+                if not shared or not saved then ngx.log(ngx.ERR, 'cannot publish OIDC wait checkpoint') end
+                held = true
+            elseif success and fresh then
                 if not keys:safe_set(prefix, json.encode(fresh), ttl) then return unavailable() end
                 keys:delete(cooldown)
             end
-            if early then
+            if early and not held then
                 if not keys:safe_set(cooldown, success and fresh and 'ok' or 'wait', 30) then
                     return unavailable()
                 end
             end
             keys:delete(gate)
-        elseif not s then
+        elseif not held and not s then
             -- Another request is asking: wait for its answer instead of refusing this one.
             for _ = 1, 100 do
                 ngx.sleep(0.05)
                 s = current()
                 if s or not keys:get(gate) then break end
             end
+            -- safe_set can fail under pressure. The leader publishes the
+            -- checkpoint before releasing the gate, so waiters can recover it.
+            if not s and not keys:get(gate) then held = paused() end
         end
         s = current()
+        if (held or blocked(keys:get(pause))) and (not s or not known(s)) then return unavailable() end
     end
     if not s then return unavailable() end
     if not known(s) then

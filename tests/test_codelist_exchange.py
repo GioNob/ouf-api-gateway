@@ -39,10 +39,10 @@ CASES = projected(OWNER_CASES)
 # Then the search receipt began to carry the rows in quarantine (D-202).
 # Task 1052 adds the public CSV projection. Reproduce the earlier fingerprints separately.
 INTEGRATED = {
-    False: ('e7c8f7132bc5fea7c27306bb2a8495a193ea17435d7d3b3416134b2eda339f43',
-            'fae4e9e663926ec3a19c969d5f0e9d08752250c4398eb3f9b3d15a510bce8cd5'),
-    True: ('9a81da0f39987175011731f20c121f39d9db2cfdfc984fd752621ae87dbf9bdc',
-           '1322357e908920d4eba1017d545f8dd95e335b18799ac1b1db58daa372fe23f1'),
+    False: ('0ebdf79f00afd225dd948928119fd4f26f50bf5bea563a94f5e0376bc087e606',
+            '5c2bd3ca0c9b2ab0bd2649dddc675febc4b78438cf62e713d3672c89283f7464'),
+    True: ('d91cc04af4a9064cd9f92e30c692ede896d597d9293a2310e5f292f73073582b',
+           'c1aaa9e28a1494eb7c0e82c7138df1b0de01cb9eaf3cff4f59823a18025427b1'),
 }
 
 
@@ -58,7 +58,8 @@ def test_release_fingerprints(tmp_path):
         assert (b'ouf.codelist-exchange.v1' in raw) == enabled
         # Both profiles use client TLS to validate the owner before sending headers.
         assert b'OUF_CODELIST_CLIENT_CERT' in raw
-        assert (pins['ownerManifest'].encode() in raw) == enabled
+        manifest_hash = hashlib.sha256((PACKAGE / 'manifest.json').read_bytes()).hexdigest()
+        assert (manifest_hash.encode() in raw) == enabled
 
 
 def test_original_release_fingerprints(tmp_path):
@@ -88,7 +89,7 @@ for enabled in (False, True):
 
 def test_owner_bytes():
     manifest = (PACKAGE / 'manifest.json').read_bytes()
-    assert hashlib.sha256(manifest).hexdigest() == 'da4d8704c46e654e672a374adfec8951e4d3a9564f8d7960ab66325b33681a03'
+    assert hashlib.sha256(manifest).hexdigest() == '1f8b1d0ca0c9384190e4e715f1d2481539ac3b1e533a80b1351d2665722cd5db'
     assert json.loads(manifest)['files'] == {
         p.name: 'sha256:' + hashlib.sha256(p.read_bytes()).hexdigest()
         for p in PACKAGE.iterdir() if p.name != 'manifest.json'}
@@ -181,7 +182,7 @@ def preserve_nulls(engine):
 
 def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, certificate=None, token=None,
            delegated=True, owner_raw=None, registry=None, mtls=True, outage=False, refused=None,
-           pem=(b'gateway', b'private'), cases=CASES, mounted=None, subject='operator'):
+           pem=(b'gateway', b'private'), cases=CASES, mounted=None, subject='operator', reader=None):
     q = request or cases[name]['request']
     s = response or cases[name]['response']
     route = select(routes, q)
@@ -252,7 +253,7 @@ def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, cer
         if outage:
             return None
         return engine.lua.table_from({b'status': s['status'], b'headers': convert(answer_headers),
-                                      b'body_reader': stream.read})
+                                      b'body_reader': reader or stream.read})
 
     engine.modules[b'resty.http'] = engine.lua.table_from({b'new': lambda: engine.lua.table_from({
         b'set_timeouts': lambda *_: None, b'close': lambda *_: None,

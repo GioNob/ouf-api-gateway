@@ -81,7 +81,6 @@ CONTROL = re.compile('[\u0000-\u001f\u007f-\u009f]')
 MAX_REGISTRY_BYTES = 1048576
 MAX_CREDENTIAL_BYTES = 8192
 MAX_ERROR_BYTES = 65536
-MAX_RETRY_AFTER = 31 * 86400
 PUBLICATIONS_SCHEMA = 'ouf.source-api-active-publications.v1'
 MAX_PUBLICATION_LEASE_SECONDS = 30
 MAX_FIELDS = 1024
@@ -755,9 +754,7 @@ def _retry_after(headers):
     values = headers.get('Retry-After', [])
     if len(values) != 1:
         return None
-    seconds = retry_seconds(values[0], time.time())
-    # Same credibility horizon as Onboarding RowRetry.credible.
-    return 86400 if seconds > MAX_RETRY_AFTER else seconds or None
+    return retry_seconds(values[0], time.time()) or None
 
 
 def _opaque(value):

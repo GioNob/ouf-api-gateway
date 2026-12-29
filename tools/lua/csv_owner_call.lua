@@ -34,20 +34,10 @@ if status >= 400 and status <= 599 then
         local after = h['Retry-After']
         ngx.header['Retry-After'] = retry_after(after, '5')
     end
-    if (status == 400 or status == 403 or status == 409 or status == 422) and response.body_reader
-        and not h['Content-Encoding'] and not h['Transfer-Encoding'] then
+    if status == 400 or status == 403 or status == 409 or status == 422 then
         __CSV_CHAT_ERRORS__
         local function reason()
-            local length = tonumber(h['Content-Length'])
-            if not length or length < 1 or length > 65536 then return end
-            local chunks, size = {}, 0
-            while size < length do
-                local chunk, err = response.body_reader(length - size)
-                if err or not chunk or #chunk == 0 then return end
-                size = size + #chunk
-                chunks[#chunks+1] = chunk
-            end
-            local doc = size == length and owner_error(table.concat(chunks))
+            local doc = owner_error(error_body(65536))
             if status == 403 and not denied_by_owner(doc) then return end
             if status == 422 and doc and doc.state == 'RETURNED' then
                 local envelope = ctx.ouf_source_api_envelope

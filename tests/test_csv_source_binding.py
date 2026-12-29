@@ -536,7 +536,7 @@ def reader_server(typed_routes, action, caller, *, search=False):
     response = post['functions'].pop()
     headers = {}
     if caller == 'mcp':
-        headers['X-OUF-Delegation'] = proof(dict(human(), tenant_id=draft.TENANT, scope=draft.PIN_READ))
+        headers['X-OUF-Delegation'] = proof(dict(human(), tenant_id=draft.TENANT, scope=draft.PREVIEW))
     unit = draft.VECTOR['transport']['unitProfileRef']
     target = route['uri'] + f"?profileId={unit['profileId']}&profileVersion={unit['profileVersion']}"
     if action == 'pin':

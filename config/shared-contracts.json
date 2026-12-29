@@ -82,9 +82,9 @@
     "sha256": {
       "ouf.codelist-exchange.v1/CONTRATTO.md": "69c164ef0193ca7b9d3dea080a525377a46fd8f025d585316cf172c5bd8df643",
       "ouf.codelist-exchange.v1/exchange.schema.json": "576aad2ab447b96a40d9a2e9264034d29f9fe9e42d3eb94fd8fe6a8aa390e640",
-      "ouf.codelist-exchange.v1/manifest.json": "da4d8704c46e654e672a374adfec8951e4d3a9564f8d7960ab66325b33681a03",
+      "ouf.codelist-exchange.v1/manifest.json": "1f8b1d0ca0c9384190e4e715f1d2481539ac3b1e533a80b1351d2665722cd5db",
       "ouf.codelist-exchange.v1/native-vectors.json": "916d753c3c8fd89ff72f4867ea49861be7d93cf80c6775e5640e8cde60fd7583",
-      "ouf.codelist-exchange.v1/routes.json": "a30856a902018fc9f90b5de3bf4dadd49439dc994f9ded22dd0e4a04bb47efc0",
+      "ouf.codelist-exchange.v1/routes.json": "582b323964b9efb6784da3cbc10f7f07798ef73a6cc2592b567ff390420c79cd",
       "ouf.codelist-exchange.v1/vectors.json": "e78e7d48e65c9b7b873159f474b20823db26be847794685dd159bbea0436b405",
       "ouf.codelist-exchange.v1/verify.mjs": "56a9b4ca89b38bf3ac3fcd5172c7c504fbce62fa66dfdace0662128e1017c49c"
     }
@@ -94,11 +94,11 @@
     "sha256": {
       "ouf.codelist-exchange.v2/CONTRATTO.md": "8e498a7b4020779f10f3b3891c78ecc21df6938cd2bec7085dddffad2a656db5",
       "ouf.codelist-exchange.v2/exchange.schema.json": "33a7f1fede539544c465f17948ab2cb4324b9825247b1e4fb81b8197ef96fe97",
-      "ouf.codelist-exchange.v2/manifest.json": "8747645d8d3826927cb0b4d9d4c16bdc95e9ed72268ba4aa51d09bb8e351cea2",
+      "ouf.codelist-exchange.v2/manifest.json": "613e2d61cef011d936b28f6ce8049764a256576cb3b98f354b90c35dbc915f49",
       "ouf.codelist-exchange.v2/native-vectors.json": "455a556e9ad5626f6dceaeb926da0cc93d54afeb7d2681840fb0c679879c731b",
       "ouf.codelist-exchange.v2/routes.json": "68347096df5abf8387320b7ffc9c0ae1ffdd8743a320ba50ed026ba8ec5fe185",
       "ouf.codelist-exchange.v2/vectors.json": "1d6344ef0845a0ce257a49bf4132a3d344e3e8bb8ae559d9c58456f02abac267",
-      "ouf.codelist-exchange.v2/verify.mjs": "f1901d19334b7d4496605b62c574750463431c0406d664d1b17b8f53efc7757a"
+      "ouf.codelist-exchange.v2/verify.mjs": "5130e8745c687b944d10abe0602102865d9017b09e8412b60c972989d50abafd"
     }
   },
   "ouf.codelist-exchange.v3": {
@@ -106,11 +106,11 @@
     "sha256": {
       "ouf.codelist-exchange.v3/CONTRATTO.md": "6ff8044ba4325eff83439cb9e3c6c543b1d7885998212b1618b9ade59beebedf",
       "ouf.codelist-exchange.v3/exchange.schema.json": "411c395dabc9cc590a094de74159d70b725c5079d20b46893addd560e078bc3b",
-      "ouf.codelist-exchange.v3/manifest.json": "8dfe15a079c5c7427935812b6816dce853a717578b28ec4987299099c43ca78a",
+      "ouf.codelist-exchange.v3/manifest.json": "e3d4a105b153ac2aadfe0f6140592ee9c10c0524c5909a19ac647606fd9b9e90",
       "ouf.codelist-exchange.v3/native-vectors.json": "75969c21f3f8d23aa1719da8fee2aa94717b1927167d218187d8170eafae0c71",
       "ouf.codelist-exchange.v3/routes.json": "31019651f1fb05824c02e5fc012ba587e09dbba0411a1d9acaa7661d6ad7d55c",
       "ouf.codelist-exchange.v3/vectors.json": "69dfae83996a90b5d977d43c34a8c8925e4a3a396b4a7e6f69e22339d6bcc222",
-      "ouf.codelist-exchange.v3/verify.mjs": "71da6b1554f64022183dd244a8414219f254d0aa5a7b2c331dc19f4ea353f46f"
+      "ouf.codelist-exchange.v3/verify.mjs": "0fd4387ec25258feb8f70b11bad5efc9a6a02d1062470cdbeaff5b1a507849d7"
     }
   },
   "ouf.csv-reader-proofs.v1": {

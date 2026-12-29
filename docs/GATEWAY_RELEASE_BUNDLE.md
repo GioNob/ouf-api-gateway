@@ -1,5 +1,28 @@
 # Rilascio Gateway D-081
 
+## Attese HTTP e rinnovo delle chiavi OIDC
+
+I lettori comuni Python e Lua convertono `Retry-After` da secondi decimali o data
+HTTP. Il tetto di prudenza è 31 giorni (2.678.400 secondi), anche per una data
+più lontana o un numero molto lungo. Il rinvio non rinnova permessi o budget.
+I servizi chiamanti conservano le scadenze dei propri lavori.
+
+Per OIDC il Gateway conserva lo stato HTTP transitorio e la scadenza assoluta
+in millisecondi per URL di discovery, anche quando il rinvio arriva da JWKS.
+I worker di una stessa istanza condividono l'attesa. Prima di rilasciare il
+rinnovo, il worker salva il termine con sostituzione atomica del file
+`ouf-oidc-<impronta>.wait`. Non salva token, chiavi o identità della persona.
+Una chiave ancora valida resta utilizzabile fino alla scadenza originaria.
+
+Montare una directory locale persistente, privata e scrivibile dal worker
+APISIX. Il percorso predefinito è `/usr/local/apisix/logs`. Per separarlo dai
+log impostare `OUF_OIDC_WAIT_DIR` e includerla in `nginx_config.envs`.
+Escludere questi file dalla rotazione. Senza volume persistente la sostituzione
+del container perde i termini. Un errore di scrittura viene segnalato nel log
+e la scadenza in memoria resta valida. Una lettura fallita o un file corrotto
+sospendono il rinnovo e richiedono verifica dello stato. Il controllo coordina
+una singola istanza APISIX.
+
 ## Esposizione delle rotte APISIX
 
 Ogni risorsa `routes` del bundle v3 deve dichiarare `body.labels["ouf-exposure"]`

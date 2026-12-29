@@ -32,9 +32,9 @@ def test_examples():
 
 @pytest.mark.parametrize('profile,expected', enumerate([
     'b794c931311db319b2438f63655a9ed45e774f86fbd508bab8dba7a810be633a',
-    '59315017ba375dc667252f24b27f04376710f80a194e1321b54323ac89deb931',
-    '9b92c57c955689b644150a9e9977cfb6a451e87fb266528691668fb35b4c7724',
-    'acdc90dbb5fbc3e670f974e61a28a5faed46629e83522153924a8b47a80015df',
+    '7ecab2e1d714820907261928a4ed190800ba237bc50210524ff6ff6733bab348',
+    'eb5a8657125c3c93d3f9929b15c81adcea013817ec4cd89c23c21a3087a44a45',
+    '07af8a201c330987e16294ea10edeb6116c5365fba77e2f6c7a52854e1fe96ca',
 ]))
 def test_disabled_bytes(tmp_path, profile, expected):
     options = dict(CSV, include_row_model_exchange=True, codelist_v2=profile == 2,
@@ -129,7 +129,7 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
 
     with pytest.raises(Denied, match=str(expected)) as error:
         send(route, body, setup=setup)
-    assert len(calls) == (expected not in (400, 403) and connected)
+    assert len(calls) == ((status == 403 or expected not in (400, 403)) and connected)
     if 'rowCount' not in args and expected in (403, 503):
         assert not connections
     if expected == 200:
@@ -144,6 +144,7 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
 
 @pytest.mark.parametrize('status,code', [
     (422, 'SEM_BATCH_RESULT_TOO_LARGE'), (413, 'SEM_BATCH_REQUEST_TOO_LARGE'),
+    (403, 'SEM_READ_RECEIPT_OR_POLICY_DENIED'),
     (429, 'SEM_BATCH_RATE_LIMITED'), (409, 'SEM_BATCH_CATALOG_CHANGED'),
     (409, 'CATALOG_CHANGED'), (409, 'SEM_ASSESS_BINDING_STALE'), (404, 'SEMANTIC_REFERENCE_NOT_FOUND'),
 ])
@@ -287,6 +288,9 @@ def test_results(route):
 
 @pytest.mark.parametrize('status,raw,expected', [
     (422, b'{"code":"SEM_BATCH_RESULT_TOO_LARGE","detail":"private"}', 'SEM_BATCH_RESULT_TOO_LARGE'),
+    (403, b'{"code":"SEM_READ_RECEIPT_OR_POLICY_DENIED","detail":"private"}', 'SEM_READ_RECEIPT_OR_POLICY_DENIED'),
+    (403, b'{"code":"SEM_DISCOVERY_RECEIPT_OR_POLICY_DENIED"}', 'SEMANTIC_REQUEST_FAILED'),
+    (409, b'{"code":"SEM_READ_RECEIPT_OR_POLICY_DENIED"}', 'SEMANTIC_REQUEST_FAILED'),
     (409, b'', 'SEM_BATCH_CATALOG_CHANGED'),
     (429, b'{"code":"SEM_BATCH_RATE_LIMITED"}', 'SEM_BATCH_RATE_LIMITED'),
 ])
@@ -296,6 +300,22 @@ def test_mandate_diagnostic(enabled, status, raw, expected):
     peers.settings.column_meaning = True
     peers.send = lambda *args, **kwargs: (status, raw, {})
     assert peers.dispatch(SEARCH, REQUEST, status) == {'code': expected}
+
+
+@pytest.mark.parametrize('operation,args,context', [
+    (csv.ASSESS, csv.ARGS, dict(tableContext=csv.CONTEXT)), (csv.CLASS, csv.CLASSES, {}),
+])
+@pytest.mark.parametrize('status,code', [
+    (403, 'SEM_DISCOVERY_RECEIPT_OR_POLICY_DENIED'),
+    (409, 'SEM_DISCOVERY_RECEIPT_OR_POLICY_DENIED'),
+    (403, 'SEM_READ_RECEIPT_OR_POLICY_DENIED'),
+])
+def test_discovery_diagnostic(enabled, operation, args, context, status, code):
+    peers = csv.Peers()
+    peers.start((None, enabled))
+    peers.send = lambda *a, **kw: (status, json.dumps(dict(code=code, detail='private')).encode(), {})
+    expected = code if status == 403 and code.startswith('SEM_DISCOVERY_') else 'SEMANTIC_REQUEST_FAILED'
+    assert peers.dispatch(operation, args, status, **context) == {'code': expected}
 
 
 def test_mandate(enabled):

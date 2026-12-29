@@ -37,7 +37,12 @@ def load_exchange(package=PACKAGE, manifest=MANIFEST):
     # Ingestion CodelistExchange applies this transport amendment after manifest verification.
     # A full 4096-character cursor must fit alongside the signed context and JSON framing.
     contract = json.loads(files['routes.json'])
-    contract['routes']['PROBE_SNAPSHOT']['responseBytes'] = 65536
+    probe = contract['routes']['PROBE_SNAPSHOT']
+    if contract['contract'] == 'ouf.codelist-exchange.v1':
+        if probe['responseBytes'] != 65536:
+            raise ValueError('unexpected v1 snapshot probe limit')
+    else:
+        probe['responseBytes'] = 65536
     return contract, json.loads(files['exchange.schema.json'])['$defs']
 
 

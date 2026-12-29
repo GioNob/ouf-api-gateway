@@ -676,24 +676,16 @@ local probing = head or kind:match('^probe') ~= nil
 local function waiting()
     return reply(503,nil,{['Retry-After']=positive(after) and after or '5'})
 end
-__CSV_CHAT_ERRORS__
--- Read a refusal only once. Never use a partial document to override an HTTP wait.
-local function error_body(limit)
-    local length = h['Content-Length']
-    if not response.body_reader or h['Content-Encoding'] or length and (h['Transfer-Encoding']
-        or not positive(length) or tonumber(length) > limit) then return end
-    local parts, size = {}, 0
-    while size <= limit do
-        local part, err = response.body_reader(math.min(16384,limit+1-size))
-        if err then return end
-        if not part or #part == 0 then
-            if not length or tonumber(length) == size then return table.concat(parts) end
-            return
-        end
-        size = size + #part
-        parts[#parts+1] = part
-    end
+-- BEGIN CSV_VERSION
+-- Versioned OPEN and CHECK use the owner's typed WAITING code below.
+--[[ LEGACY
+-- A delay in the body must not hide an already authoritative wait.
+if status == 408 or status == 425 or status == 429 then
+    return reply(status,nil,{['Retry-After']=after or (status == 408 and '5' or nil)})
 end
+--]]
+-- END CSV_VERSION
+__CSV_CHAT_ERRORS__
 local problem
 if role == 'mcp' and status >= 400 and status < 500
     and includes({'application/json','application/problem+json'}, h['Content-Type']) then
@@ -757,12 +749,14 @@ local function set_published_apart(b)
     if publishable(fields) then return true end
     return false, {}
 end
+-- END CODELIST_V3
 local function refusal(b)
     local code, step = b and b.code, b and b.next
     if type(code) ~= 'string' or #code < 3 or #code > 80 or not code:match('^[A-Z][A-Z0-9_]*$')
         or code == 'CODELIST_ABSTAIN' then return end
     if not public_codes[code] then return canonical({code='ONB_REQUEST_FAILED'}) end
     local out = {code=code}
+-- BEGIN CODELIST_V3
     if type(step) == 'table' and step.contract == 'ouf.next-step.v1' and step.action == 'BLOCKED'
         and step.reasonCode == code and includes({'AGENT','HUMAN','OPERATOR'},step.actor)
         and array(step.alternatives) and #step.alternatives == 0
@@ -775,12 +769,15 @@ local function refusal(b)
     if b.rowOutcome and matches(row_outcome,b.rowOutcome) then out.rowOutcome = b.rowOutcome end
     -- Private counts and owner diagnostics never cross in an error.
     local answer = canonical(out)
-    return #answer <= room and answer or canonical({code=code})
+    if #answer <= room then return answer end
+-- END CODELIST_V3
+    return canonical({code=code})
 end
 if problem then
     local answer = refusal(problem)
     if answer then return reply(includes(policy.permanent,status) and status or 409,answer) end
 end
+-- BEGIN CODELIST_V3
 -- Without its reason a wrong proposal looks like a fault between services, and the caller waits for nothing.
 -- Only the code of a verification crosses, rebuilt here. Any other text from the owner stays behind.
 if rule.version == 3 and includes(policy.permanent,status) and not abstain and response.body_reader

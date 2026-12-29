@@ -16,7 +16,7 @@ from tests.test_gateway_1109 import stop, csv, ask
 from tools import source_api_adapter as adapter
 
 
-@pytest.mark.parametrize('seconds,expected', [(172800, 172800), (2678400, 2678400), (2678401, 86400)])
+@pytest.mark.parametrize('seconds,expected', [(172800, 172800), (2678400, 2678400), (2678401, 2678400), (2764800, 2678400)])
 @pytest.mark.parametrize('date', [False, True])
 def test_source_wait(monkeypatch, seconds, expected, date):
     monkeypatch.setattr(adapter.time, 'time', lambda: 1000)
@@ -110,7 +110,8 @@ def test_owner_work(review, checkout, source, pattern, names):
     if not root:
         pytest.skip('Owner sources required')
     module = {1063: 'ONBOARDING', 937: 'UDP', 927: 'SEMANTIC', 1005: 'INGESTION'}[checkout]
-    tree = Path(os.getenv(f'OUF_{module}_CHECKOUT', Path(root).parent / f'wt-{checkout}'))
+    folder = 'wt-937r' if module == 'UDP' else f'wt-{checkout}'
+    tree = Path(os.getenv(f'OUF_{module}_CHECKOUT', Path(root).parent / folder))
     path, = (tree/'src/main').rglob(source+'.java')
     seconds = max(map(int, re.findall(pattern, path.read_text('utf8'))))
     if source == 'ManagedFilePickerPage':

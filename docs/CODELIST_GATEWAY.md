@@ -7,7 +7,7 @@ aggiungere `--codelist-v3` oppure impostare `OUF_GATEWAY_INCLUDE_CODELIST_V3=tru
 in CI. Il valore esatto `true` abilita tutti e tre i profili sulle stesse 24
 coppie metodo/percorso. Il flag v2 può restare impostato. Il generatore
 verifica i tre pacchetti e fissa il manifesto v3 a
-`122e04b69df7d9a391b6f62bda585563655d6c963fcc798cc7549c3431f3d818`.
+`e3d4a105b153ac2aadfe0f6140592ee9c10c0524c5909a19ac647606fd9b9e90`.
 
 Ogni scambio deve essere valido per intero in un solo profilo. La scelta avviene
 sui corpi, incluse le attestazioni INSTALL. Il chiamante conserva il profilo
@@ -41,7 +41,30 @@ bundle resta identico. In CI la scheda si accende con
 `OUF_GATEWAY_CSV_MEANING_REVIEW=true`, le prove dei lettori con
 `OUF_GATEWAY_CSV_READER_PROOFS=true`: vale solo il valore esatto `true`.
 
+### Letture e scadenze
+
+Per `pin` e `source` delegati, anche fuori dallo scambio, il servizio usa
+`ouf.onboarding.row-model.pin.read` e la delega della persona deve comprendere
+`ouf.managed-source.preview`. La ricevuta distingue i due permessi.
+
+`tools/owner_timeouts.py` fissa 35 secondi per lettura della pratica, pin,
+sorgente, riconciliazione e proposta, 50 per la valutazione. MCP deve prevedere
+altri 5 secondi, anche per le prenotazioni. Onboarding deve rispondere entro 30
+secondi, con al massimo 20 per il catalogo in lettura e 5 per la valutazione
+sincrona della proposta registrata. Se la verifica prosegue in coda, risponde
+`VERIFYING`. Questi tempi non estendono la validità delle ricevute.
+
+La risposta di `PROBE_SNAPSHOT` ammette 65.536 byte in tutti i profili,
+compreso il cursore di 4.096 caratteri. Per le sonde vale il
+[tetto comune di Retry-After](GATEWAY_RELEASE_BUNDLE.md#attese-http-e-rinnovo-delle-chiavi-oidc).
+
 ### Il motivo di un rifiuto
+
+Le rotte ordinarie e di scambio leggono al massimo 65.536 byte per un rifiuto,
+con lunghezza dichiarata o trasferimento a blocchi. Una risposta interrotta,
+compressa o con entrambe le intestazioni non prova un diniego. Sulla proposta,
+408, 425 e 429 restituiscono l'attesa appena arrivano le intestazioni.
+Anche nei pacchetti v1 e v1 con v2 passa il codice pubblico del rifiuto.
 
 Con v3 ogni rifiuto di Onboarding verso MCP attraversa lo scambio in una forma
 sola, qualunque sia il codice. Vale per proposta, lettura, piano, apertura e pin.
@@ -50,22 +73,21 @@ Il Gateway non inoltra il corpo ricevuto. Lo ricostruisce con questi membri.
 
 | Membro | Passa se |
 |---|---|
-| `code` | Da 3 a 80 caratteri, maiuscole, cifre e `_`. Senza codice il corpo resta vuoto |
-| `next` | Contratto `ouf.next-step.v1`, azione `BLOCKED`, `reasonCode` uguale a `code`, attore `AGENT`, `HUMAN` o `OPERATOR`, nessuna alternativa, `userMessage` da 1 a 4096 caratteri. I caratteri di controllo diventano spazi |
+| `code` | Codice pubblico ammesso. Un codice sconosciuto ben formato diventa `ONB_REQUEST_FAILED` |
+| `next` | Contratto `ouf.next-step.v1`, azione `BLOCKED`, `reasonCode` uguale a `code`, attore `AGENT`, `HUMAN` o `OPERATOR`, nessuna alternativa, `userMessage` da 1 a 4096 caratteri. Il Gateway sostituisce il messaggio con un testo pubblico |
 | `reviewUrl` | È la pagina THS della stessa pratica della richiesta: `https://<gateway.publicApiHost>[:porta]/trusted-human/onboarding/?practice=<practiceRef>` |
 | `rowOutcome` | Rispetta `contracts/ouf.csv-row-outcome.v1`, copia invariata del contratto di Onboarding |
 
 Un membro fuori forma resta fuori e gli altri passano. Se il risultato supera
 `MaxResultBytes` cade prima `rowOutcome`, poi tutto tranne il codice. Il corpo
-ricevuto può occupare fino al maggiore fra 64 KiB e `MaxResultBytes`.
+ricevuto può occupare fino a 64 KiB.
 La risposta è `application/json`. Lo stato è quello di Onboarding se il
 contratto lo elenca fra i permanenti, altrimenti 409 come prima.
 
 `CODELIST_ABSTAIN` conserva la sua forma completa, con i riepiloghi. Senza
-riepiloghi validi resta 422 senza corpo. Gli stati 401, 403, 404, 408, 425, 429
-e 5xx sono attese e restano senza corpo. Se la THS sta su un host diverso da
+riepiloghi validi resta 422 senza corpo. Il 403 con diniego esplicito mantiene il codice pubblico.
+Nel profilo v3 gli altri 403, i 401, 404, 408, 425, 429 e 5xx sono attese. Se la THS sta su un host diverso da
 `gateway.publicApiHost` il collegamento cade e il motivo passa.
-I pacchetti fissati e i bundle senza v3 non cambiano.
 
 Lo stato della pratica, con il suo `rowOutcome`, passa dalla rotta
 `managed.file/review-read`, che non modifica la risposta.
@@ -105,13 +127,12 @@ dell'installazione.
    pin, VERIFY e indice nei profili precedenti e il rifiuto di VERIFY v3.
    Riaprire il traffico con certificati, autorizzazioni e generazioni correnti.
 
-Con gli input di `test_previous_bundles`, le impronte SHA-256 di `bundle.json`
-prima e dopo l'estensione sono le seguenti.
+Impronte SHA-256 di `bundle.json` ricostruito da `test_previous_bundles`.
 
 | Rilascio | SHA-256 |
 |---|---|
-| v1 | `a58931ee9c0a9224a91af0ca4d8e1bff8397a1a66fcdd84dfcf0b5c2a292415e` |
-| v1 e v2 | `dd4ed6adb5ae71a305a2bbd5c5a9f6ac70c92f237b02887f4e236cbfef751df9` |
+| v1 | `c1aaa9e28a1494eb7c0e82c7138df1b0de01cb9eaf3cff4f59823a18025427b1` |
+| v1 e v2 | `65bd489507b6b9ea856ddd177c996e3159bddd124fe465697250c361ede62628` |
 
 ## Rilascio a due profili (D-181)
 
@@ -213,7 +234,7 @@ Il generatore verifica il manifesto del proprietario, compila i riferimenti loca
 ## Confini del contratto
 
 - OPEN_MIXED è la seconda variante di `open.properties.Arguments`. Richiede il contratto delle prove lettori e l'intero gruppo di selettori. Il vettore OPEN_MIXED qualifica la create su X.
-- I guasti passeggeri restano attese (D-174). 408, 429 e i 5xx del contratto passano invariati, ogni altro 5xx diventa 503. Un Retry-After valido si conserva, uno inutilizzabile si toglie. Un nodo non raggiungibile è 503. Solo un server con un nome diverso da quello atteso è un rifiuto, 409. Certificato scaduto o non ancora valido, catena incompleta e certificato client assente o illeggibile sono 503. Con TLS 1.3 il servizio respinge il certificato client dopo l'invio, quindi l'esito è incerto, 504. Nessun collegamento avviene senza verifica.
+- I guasti passeggeri restano attese (D-174). 425, 429 e i 5xx mantengono lo stato. Il 408 diventa 503 per evitare che nginx chiuda la connessione. Il Gateway normalizza un `Retry-After` valido in secondi. Un nodo non raggiungibile è 503. Solo un server con un nome diverso da quello atteso è un rifiuto, 409. Certificato scaduto o non ancora valido, catena incompleta e certificato client assente o illeggibile sono 503. Con TLS 1.3 il servizio respinge il certificato client dopo l'invio, quindi l'esito è incerto, 504. Nessun collegamento avviene senza verifica.
 - `CONTRATTO.md:77,83–88` assegna effetti e recupero al titolare del lavoro. Nessuna coda o migrazione Gateway. Ogni richiesta autorizzata effettua al massimo una chiamata. Un esito di trasporto incerto dopo l'invio richiede riconciliazione presso il titolare per i comandi. Il Gateway conserva la causa e Retry-After, verifica il 204 e inoltra l'epoch. Il confronto con l'epoch persistito, il limite orario, i 128 tentativi o 24 ore, la nuova sessione automatica e il fence restano presso il titolare. Le prove di riavvio usano un checkpoint del titolare simulato. Non attestano budget, concorrenza o riavvio di servizi reali.
 
 ## Evidenza locale

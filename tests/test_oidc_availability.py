@@ -25,6 +25,10 @@ def test_all_release_bearers(tmp_path):
 
 @pytest.fixture
 def iam():
+    return worker()
+
+
+def worker(*, directory=None):
     lua = LuaRuntime()
     g = lua.globals()
     g.guard = lua.execute(oidc_options()['_meta']['pre_function'])
@@ -35,6 +39,7 @@ def iam():
             return {
                 safe_set=function(_, k, v, ttl)
                     assert(ttl > 0)
+                    if cache_full and k:match(':pause$') then return false end
                     values[k] = {value=v, expires=now+ttl}
                     return true
                 end,
@@ -77,17 +82,36 @@ def iam():
         local ctx = {matched_route={value={plugins={['openid-connect']=oidc}}}}
         ngx = {shared={jwks=dictionary(),discovery=dictionary()}, now=function() return now end,
                exit=identity,sleep=function() if waiting then waiting() end end,req={get_headers=function() return {Authorization=auth} end}}
+        local disk = {}
+        local open_file, move_file = io.open, os.rename
+        function use_disk() io.open, os.rename = open_file, move_file end
+        log_errors = 0
+        ngx.log = function() log_errors = log_errors + 1 end
+        ngx.md5 = function(url) return url:gsub('%W','') end
+        function restart()
+            ngx.shared = {jwks=dictionary(), discovery=dictionary()}
+        end
+        io.open = function(path,mode)
+            if mode == 'rb' and not disk[path] then return nil, 'missing', 2 end
+            return {read=function() return disk[path] end,
+                    write=function(_,bytes) disk[path]=bytes return true end,
+                    close=function() return true end}
+        end
+        os.rename = function(src,dst) disk[dst],disk[src]=disk[src],nil return true end
         function probe(kid)
             ngx.header = {['WWW-Authenticate']='old'}
             auth = kid and 'Bearer '..kid
             local code = guard(oidc,ctx)
             if code == 503 then
-                assert(ngx.header['Retry-After']==(delay or '5') and not ngx.header['WWW-Authenticate'])
+                assert(ngx.header['Retry-After'] and not ngx.header['WWW-Authenticate'])
             end
             if code == 401 then assert(ngx.header['WWW-Authenticate']:find('^Bearer realm=')) end
             return code
         end
     """)
+    if directory is not None:
+        g.os.getenv = {'OUF_OIDC_WAIT_DIR': directory.as_posix()}.get
+        g.use_disk()
     return g
 
 
@@ -175,6 +199,69 @@ def test_first_requests_together_wait_for_the_one_that_asks(iam):
         assert iam.probe('one') is None
     iam.waiting = answered
     assert iam.probe('one') is None and iam.calls == 2
+
+
+@pytest.mark.parametrize('endpoint', ['doc', 'keys'])
+@pytest.mark.parametrize('cache_full', [False, True])
+def test_shared_deadline(iam, endpoint, cache_full):
+    iam.cache_full = cache_full
+    keys = iam.ngx.shared.jwks
+    gate = 'ouf:oidc:1:https://iam/doc:refresh'
+    keys.safe_add(keys, gate, 0, 15)
+    iam.failed, iam.status, iam.delay = 'https://iam/' + endpoint, 503, '137'
+
+    def first():
+        iam.waiting = None
+        keys.delete(keys, gate)
+        assert iam.probe('one') == 503
+        iam.now = 1.25
+
+    iam.waiting = first
+    assert iam.probe('one') == 503 and iam.ngx.header['Retry-After'] == '136'
+    assert iam.log_errors == int(cache_full)
+    calls = iam.calls
+    iam.failed, iam.now = None, 100
+    assert iam.probe('two') == 503 and iam.ngx.header['Retry-After'] == '37'
+    assert iam.calls == calls
+    iam.restart()
+    iam.now = 136.5
+    assert iam.probe('one') == 503 and iam.ngx.header['Retry-After'] == '1'
+    assert iam.calls == calls
+    iam.now = 137
+    assert iam.probe('one') is None and iam.calls == calls + 2
+
+
+def test_early_failure_never_renews_a_key(iam):
+    assert iam.probe('one') is None
+    iam.now, iam.failed, iam.status, iam.delay = 870, 'https://iam/keys', 429, '18000'
+    assert iam.probe('one') is None
+    iam.failed, iam.now = None, 899
+    assert iam.probe('one') is None
+    assert iam.probe('two') == 429 and iam.ngx.header['Retry-After'] == '17971'
+    iam.now = 900
+    assert iam.probe('one') == 429 and iam.calls == 4
+    iam.restart()
+    iam.now = 870 + 4 * 3600
+    assert iam.probe('one') == 429 and iam.ngx.header['Retry-After'] == '3600'
+    iam.now += 3600
+    assert iam.probe('one') is None and iam.calls == 6
+
+
+def test_new_worker_restores_only_the_deadline(tmp_path):
+    first = worker(directory=tmp_path)
+    first.failed, first.status, first.delay = 'https://iam/doc', 408, '2764800'
+    assert first.probe('one') == 503 and first.ngx.header['Retry-After'] == '2678400'
+    path, = tmp_path.iterdir()
+    assert path.read_bytes() == b'408 2678400000'
+    second = worker(directory=tmp_path)
+    second.now = 30 * 86400
+    assert second.probe('one') == 503 and second.ngx.header['Retry-After'] == '86400'
+    assert second.calls == 0
+    second.now += 86400
+    assert second.probe('one') is None and second.calls == 2
+    path.write_bytes(b'broken')
+    third = worker(directory=tmp_path)
+    assert third.probe('one') == 503 and third.calls == 0 and third.log_errors == 1
 
 
 def test_installation_ttl(monkeypatch):

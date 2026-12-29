@@ -130,6 +130,11 @@ La consegna e il rinnovo dell'evidenza sono parte dell'installazione governata.
   `X-Ouf-Catalog-Filtered: true`.
 
 ## Errori
+
+Per `Retry-After` valgono sia i secondi sia la data HTTP. Le attese oltre
+31 giorni vengono limitate a 2.678.400 secondi, il tetto di prudenza comune
+del Gateway. Il corpo e l'intestazione espongono la stessa attesa.
+
 Corpo chiuso `{"code","reason"?,"schemaVersion"?,"epoch"?,"retryAfter"?}`.
 
 | Causa | `code` | HTTP |

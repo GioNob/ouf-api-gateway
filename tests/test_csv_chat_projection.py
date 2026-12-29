@@ -242,7 +242,8 @@ def test_ordinary_practice(enabled):
         assert code == 502 and b'PRIVATE_SENTINEL' not in raw
 
 
-def test_ordinary_returned_rows(enabled):
+@pytest.mark.parametrize('framing', [None, {b'Transfer-Encoding': b'chunked'}])
+def test_ordinary_returned_rows(enabled, framing):
     from tests.test_csv_version import ask
     from tests.csv_chat_vectors import project_documents
     command = deepcopy(csv.PROPOSAL)
@@ -256,7 +257,7 @@ def test_ordinary_returned_rows(enabled):
                 reviewUrl='https://' + v3.THS_HOST + '/trusted-human/onboarding/?practice=' + practice)
     held['resume']['arguments'] = dict(sourceId=src['sourceId'], onboardingVersionId=practice)
     expected = v3.crossing(dict(status=422, body=held))[1]
-    assert ask(engine, engine.owner_hook, held, 422)[:2] == (422, exchange.wire(expected))
+    assert ask(engine, engine.owner_hook, held, 422, framing=framing)[:2] == (422, exchange.wire(expected))
     for changes in (dict(practiceRef=csv.gw.uid()), dict(reviewUrl='https://other.invalid'), dict(rows=['private'])):
         assert ask(engine, engine.owner_hook, dict(held, **changes), 422)[:2] == (
             422, exchange.wire({'code': held['code']}))

@@ -551,6 +551,8 @@ class BatchMandates:
             if columns:
                 allowed.update(key for key, expected in BATCH_DIAGNOSTICS.items() if expected == status)
             else:
+                if status == 403:
+                    allowed.add('SEM_DISCOVERY_RECEIPT_OR_POLICY_DENIED')
                 allowed.add('SEM_ASSESS_BINDING_STALE')
                 if name == ASSESS and status == 404:
                     allowed.add('SEM_ASSESS_PUBLISHED_TERM_NOT_FOUND')

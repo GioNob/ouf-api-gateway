@@ -193,7 +193,7 @@ def test_check_install(routes, case):
 IDENTITY = {b'OUF_CODELIST_CLIENT_CERT': b'certificate', b'OUF_CODELIST_CLIENT_KEY': b'key'}
 
 
-def ask(engine, script, body=b'', status=200, delay=None, *, broken=None, sent=1, identity=IDENTITY):
+def ask(engine, script, body=b'', status=200, delay=None, *, broken=None, sent=1, identity=IDENTITY, framing=None, reader=None):
     """Run the last hook against a synthetic owner. Return the status, the bytes and the delay given to the caller."""
     import io
     calls, output, logs = [], [], []
@@ -218,11 +218,14 @@ def ask(engine, script, body=b'', status=200, delay=None, *, broken=None, sent=1
             assert headers[receipt] and not headers[b'Authorization']
             if b'"targetStop"' in engine.body:
                 assert headers[b'Idempotency-Key'] == json.loads(engine.body)['IdempotencyKey'].encode()
+        if framing is not None:
+            del h[b'Content-Length']
+            h.update(framing)
         if broken == 'short':
             h[b'Content-Length'] = str(len(raw) + 1).encode()
         if broken == 'answer':
             return None
-        return lua.table_from({b'status': status, b'body_reader': io.BytesIO(raw).read, b'headers': lua.table_from(h)})
+        return lua.table_from({b'status': status, b'body_reader': reader or io.BytesIO(raw).read, b'headers': lua.table_from(h)})
 
     def connect(_, opts):
         assert opts[b'ssl_server_name'] == opts[b'host']
@@ -263,6 +266,7 @@ WAITING = dict(status='WAITING', code='CSV_SERVICE_WAIT')
 compact = large.proofs.exchange.wire
 # What the owner says, and what its caller reads: status, bytes, delay.
 FAILURES = [
+    (503, CHANGED, '9' * 10, (503, UNAVAILABLE, b'2678400')),
     (503, CHANGED, '7', (503, UNAVAILABLE, b'7')), (429, CHANGED, '7', (429, LIMITED, b'7')),
     (500, dict(CHANGED, status='WAITING'), None, (500, UNAVAILABLE, b'5')),
     (503, WAITING, '567', (503, compact(WAITING), b'567')), (408, b'', '137', (503, UNAVAILABLE, b'137')),
@@ -270,7 +274,7 @@ FAILURES = [
     (429, dict(status='WAITING', code='RATE_LIMITED'), '30', (429, LIMITED, b'30')),
     *((status, body, wrong, (status, known, b'5')) for status, body, known in (
         (503, WAITING, compact(WAITING)), (504, b'', UNAVAILABLE), (429, b'x', LIMITED))
-      for wrong in (None, '0', '-1', '1.5', 'domani', '9' * 10, '5, 6')),
+      for wrong in (None, '0', '-1', '1.5', 'domani', '5, 6')),
     (409, WAITING, '7', (503, compact(WAITING), b'7')), (422, WAITING, None, (503, compact(WAITING), b'5')),
     (409, CHANGED, '7', (409, compact(CHANGED), None)),
     *((status, dict(told, instruction='Testo del servizio.'), None, (status, compact(told), None))

@@ -14,6 +14,8 @@ OWNER_READ_SECONDS = {
     'onboarding-managed-file-read': 35,
     'row-model-managed-review-prepare': 35,
     'mcp-managed-file-review-prepare': 35,
+    # CSV owner replies within 30s (catalogue <=20s, synchronous proposal
+    # assessment <=5s then VERIFYING). MCP reserves the route read + 5s.
     'row-model-create': 35, 'row-model-read': 35, 'row-model-propose': 35,
     'row-model-project': 35, 'row-model-reconcile': 35, 'row-model-csv-evidence': 35,
     'row-model-pin': 35, 'row-model-source': 35,
@@ -36,8 +38,17 @@ BINDINGS = {
 }
 
 
+# Unlike minimum read times, these routes also have a fixed outer reservation.
+CSV_CHAIN = frozenset({
+    'row-model-pin', 'row-model-source', 'row-model-read', 'row-model-reconcile', 'row-model-propose',
+    'codelist-pin-csv', 'codelist-source-chat', 'codelist-propose', 'row-model-assess',
+})
+
+
 def read_seconds(route_id, current):
     seconds = OWNER_READ_SECONDS.get(BINDINGS.get(route_id, route_id))
+    if route_id in CSV_CHAIN:
+        return seconds
     if not seconds:
         return current
     # Row and vocabulary clones inherited the source adapter's installation placeholder.

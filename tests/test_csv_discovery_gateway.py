@@ -359,7 +359,7 @@ def test_private_pin(routes, action):
     if action == 'source':
         assert int(route['labels']['ouf-owner-response-limit']) == 2**21
     target = route['uri'] + SELECTORS
-    identity = dict(human(), tenant_id=TENANT, scope=PIN_READ)
+    identity = dict(human(), tenant_id=TENANT, scope=PREVIEW)
     delegation = proof(identity)
 
     def get(uri=target, caller='mcp', credential=delegation, headers=None, **kw):
@@ -368,7 +368,7 @@ def test_private_pin(routes, action):
             h['X-OUF-Delegation'] = credential
         return service(route, caller, PIN_READ, uri=uri, headers=h, source=None, **kw)
 
-    for bad in (None, delegation + 'x', proof(dict(identity, scope=CSV_READ)),
+    for bad in (None, delegation + 'x', proof(dict(identity, scope=CSV_READ)), proof(dict(identity, scope=PIN_READ)),
                 proof(dict(identity, tenant_id=gw.uid())), proof(dict(identity, ouf_actor_type='SERVICE')),
                 [delegation, delegation]):
         with pytest.raises(Denied):
@@ -396,6 +396,7 @@ def test_private_pin(routes, action):
                              'ouf-source-api-owner-v1', 'invalid')
     assert receipt['purpose'] == 'source-api-owner' and receipt['method'] == 'GET'
     assert receipt['path'] == target and receipt['bodyHash'] == digest(b'')
+    assert receipt['scope'] == PREVIEW
     assert receipt['capability'] == PIN_READ and receipt['subject'] == identity['sub']
     assert receipt['tenant'] == TENANT and receipt['workload'] == gw.MCP
     assert receipt['exp'] == 1030 and 'idempotencyKey' not in receipt
@@ -403,7 +404,7 @@ def test_private_pin(routes, action):
 
 def test_d147_get_owner_rechecks_source_rule_and_revocation(routes):
     route = routes[1]['row-model-source']
-    identity = dict(human(), tenant_id=TENANT, scope=PIN_READ)
+    identity = dict(human(), tenant_id=TENANT, scope=PREVIEW)
     a = route['uri'] + SELECTORS
     b = a.replace(UNIT['profileId'], gw.uid())
     registry = {a: gw.uid(), b: gw.uid()}
@@ -527,7 +528,7 @@ def test_d147_private_csv_dispatch(routes, action, cap, args, context):
 @pytest.mark.parametrize('action,caller', [('pin', 'mcp'), ('pin', 'semantic'), ('source', 'mcp')])
 def test_d147_get_identity(routes, action, caller):
     route = routes[1]['row-model-' + action]
-    headers = {'X-OUF-Delegation': proof(dict(human(), tenant_id=TENANT, scope=PIN_READ))} if caller == 'mcp' else {}
+    headers = {'X-OUF-Delegation': proof(dict(human(), tenant_id=TENANT, scope=PREVIEW))} if caller == 'mcp' else {}
     for bad in (dict(token=dict(scope=PIN_READ + ' extra')), dict(token=dict(scope=PIN_READ + ' ' + PIN_READ)),
                 dict(token=dict(scope=None)), dict(token=dict(aud='other')), dict(token=dict(tenant_id=None)),
                 dict(token=dict(client_id='other')), dict(token=dict(azp=route['labels']['ouf-onboarding-workload'])),
@@ -1083,8 +1084,8 @@ def test_reader_enabled_bytes(tmp_path_factory):
     frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
     # Reader profile with the verified chat projection. Retirements stay frozen.
     assert manifest['retiredSha256'] == frozen['bundles']['enabled']['retiredSha256']
-    assert manifest['resourcesSha256'] == '687987596037b2b04a22fa3905d5fcae63d6323cb0c35150a212c8a9636fcfc0'
-    assert manifest['bundleSha256'] == 'eb895d1bde5b31c7d30c8d73fc7b5de5b736f88985745ac3aca34d63a8687d77'
+    assert manifest['resourcesSha256'] == '6726e22ac8fdd0b9bec8647ca2db17d044b3badcaca795d5ed6aa83816c3bf16'
+    assert manifest['bundleSha256'] == '6da2d7ef56fbe75cc26e87fab8d4b5b8fdde22ae5c4d64530968871b7a234a3e'
 
 
 def test_reader_disabled_bytes(tmp_path):
@@ -1092,7 +1093,7 @@ def test_reader_disabled_bytes(tmp_path):
                 include_row_model=True, include_row_model_v2=True, csv_reader_proofs=False)
     raw = historical_ths_bundle(tmp_path)['bundle.json']
     # CSV baseline with the public projection even when typed readers are off.
-    assert digest(raw) == 'fae4e9e663926ec3a19c969d5f0e9d08752250c4398eb3f9b3d15a510bce8cd5'
+    assert digest(raw) == '5c2bd3ca0c9b2ab0bd2649dddc675febc4b78438cf62e713d3672c89283f7464'
 
 
 @pytest.mark.parametrize('caller', ['mcp', 'semantic'])
@@ -1101,7 +1102,7 @@ def test_reader_pin_query(typed_routes, caller):
     route['plugins']['serverless-post-function']['functions'].pop()  # owner response
     headers = {}
     if caller == 'mcp':
-        headers['X-OUF-Delegation'] = proof(dict(human(), tenant_id=TENANT, scope=PIN_READ))
+        headers['X-OUF-Delegation'] = proof(dict(human(), tenant_id=TENANT, scope=PREVIEW))
 
     def get(query):
         return service(route, caller, PIN_READ, uri=route['uri'] + query, headers=headers, source=None)
@@ -1182,11 +1183,14 @@ def test_reader_heads(tmp_path, drain):
                     head('mcp', uri=route['uri'] + query)
             with pytest.raises(Denied, match='403'):
                 head('mcp', headers={**ready, 'X-OUF-Delegation': 'invalid'})
-            delegated_headers = {**ready, 'X-OUF-Delegation': proof(dict(human(), tenant_id=TENANT, scope=scope))}
+            with pytest.raises(Denied, match='403'):
+                head('mcp', headers={**ready, 'X-OUF-Delegation': proof(dict(human(), tenant_id=TENANT, scope=scope))})
+            delegated_headers = {**ready, 'X-OUF-Delegation': proof(dict(human(), tenant_id=TENANT, scope=PREVIEW))}
             sent = head('mcp', headers=delegated_headers)
             receipt = verify_binding(sent.headers[b'x-ouf-source-api-receipt'].decode(), gw.OWNER_KEY.encode(),
                                      'ouf-source-api-owner-v1', 'invalid')
             assert receipt['path'] == route['uri'] + PIN_QUERY
+            assert receipt['scope'] == PREVIEW and receipt['capability'] == PIN_READ
             assert b'x-ouf-delegation' not in sent.headers
             assert route['plugins']['serverless-post-function']['functions'] == (
                 base['plugins']['serverless-post-function']['functions'][:-1])
@@ -1339,7 +1343,7 @@ def test_reader_drain(tmp_path, typed_routes):
     gw.generate(tmp_path, *base, include_analysis_batch_start=True, include_row_model=True,
                 include_row_model_v2=True, csv_reader_drain=True)
     assert digest(historical_ths_bundle(tmp_path)['bundle.json']) == (
-        'c827453802594d9a867a01f5e42cccc6abc1d254c9525644e20e903d7ca240b7')
+        'e51f48895e2c683ed20ba8ac667f3a513dd98ba0866837ae2fa28977dea22a71')
     drain = gw.resolve_routes(tmp_path, base, v2=True, exchange=False)
     assert {key for key in drain if drain[key] != typed_routes[key]} == {'row-model-create'}
     _, cap, args, _ = PRIVATE_CSV_CASES[0]
@@ -1580,9 +1584,9 @@ def test_reader_frozen_inputs(typed_routes):
     frozen['authorityInputsLF']['tools/delegation_functions.py'] = (
         '8036bb3f87329b12c7506d365b3edea0a7737013b7a2006a9b495af57b8fe9cb')
     frozen['authorityInputsLF']['tools/analysis_batch_mandate.py'] = (
-        '1820864fc8d57440cf44ffd4e26abcee51c72329e4be47b74a93b4a4c8b80058')
+        '679c9c39688ba68cd676fcb054a456cff7969b8b35471acef6182a269c7b680b')
     frozen['authorityInputsLF']['tools/analysis_batch_protocol.py'] = (
-        '1ac1171f97f9a2282002742ed3ee7ab48e3043bc996198434548747946f56b57')
+        'ab940505edda1cf7493fc41eb5a413e9eb76d663b70a7188428573b1f1ae3ba6')
     frozen['authorityInputsLF']['tools/mcp_dispatch_contract.py'] = (
         'bbdf21b4f1d7e4a35b7c3a8489205c0bf060bd6c0a32edc6e63c73eea65312c7')
     frozen['authorityInputsLF']['deploy/authority/Dockerfile'] = (
@@ -1594,7 +1598,7 @@ def test_reader_frozen_inputs(typed_routes):
     frozen['authorityInputsLF']['tools/shared_contracts.py'] = (
         '489976638902bf8debb0df2a94eaea677b951bb93ee7d2f8e9385d531785847a')
     frozen['authorityInputsLF']['config/shared-contracts.json'] = (
-        'df924e759e93160bebfc833a73628f3a5fc3b2e38488a275396cb755663949d9')
+        'a1c6743f65ac335e9ea6926a87da423baa89763905a1764ab9874e4efb40445d')
     frozen['authorityInputsLF']['schemas/mcp-gateway-semantic-proposals-v1.json'] = (
         'bbb6cde18aa4d74d3e542e509266220fd459ec87b3e713e72a4d55975b0c6ccd')
     assert reader_schema_hashes() == frozen['schemasLF']
@@ -1612,4 +1616,11 @@ def test_reader_frozen_inputs(typed_routes):
         source = (root / path).read_bytes().replace(b'\r\n', b'\n')
         if path == 'tools/mcp_dispatch_contract.py':
             source = before_csv_policy(source)
+        if path == 'tools/csv_chat.py':
+            # Reconstruct the frozen input only after verifying the exact 1147 addition.
+            added = (b"    # Links without a destination. Only their number crosses the chat boundary.\n"
+                     b"    summary['properties']['heldRelations'] = {'type': 'integer', 'minimum': 0, "
+                     b"'maximum': 9007199254740991}\n")
+            assert source.count(added) == 1
+            source = source.replace(added, b'')
         assert digest(source) == expected, path

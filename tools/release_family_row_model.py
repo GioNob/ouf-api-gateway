@@ -1023,12 +1023,11 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                 template = templates['mcp-source-api-read']['labels']
                 route['labels'].update({name: template[name] for name in INSTALLATION_LABELS.values()})
                 signer = lua_dispatch(INSTALLATION_LABELS, scope, 'onboarding', 'GET', path, csv_branch=True)
-                if exchange:
-                    # The pin capability belongs to the service and stays in the receipt.
-                    check = 'scope_has(p.scope, CAPABILITY)'
-                    if signer.count(check) != 1 or scope != 'ouf.onboarding.row-model.pin.read':
-                        raise ValueError('unexpected pin delegation signer')
-                    signer = signer.replace(check, "scope_has(p.scope, 'ouf.managed-source.preview')")
+                # The service capability stays in the receipt. The person grants preview.
+                check = 'scope_has(p.scope, CAPABILITY)'
+                if signer.count(check) != 1 or scope != 'ouf.onboarding.row-model.pin.read':
+                    raise ValueError('unexpected pin delegation signer')
+                signer = signer.replace(check, "scope_has(p.scope, 'ouf.managed-source.preview')")
                 functions.append(signer)
             if action in lots:
                 functions.append(source_guard('admit_csv_lot.lua', codelist=action == 'lot-preflight'))
