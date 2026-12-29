@@ -95,6 +95,7 @@ def ths_link_route(template, binding, installation, delegation_key_env, owner_ke
     route = copy.deepcopy(template)
     route.update(id=route_id, uri=uri, methods=['POST'])
     route['labels']['ouf-mediation'] = 'onboarding-review-v1'
+    route['labels']['ouf-exposure'] = binding['labels']['exposure']
     plugins = route['plugins']
     plugins['request-validation'] = binding['plugins']['request-validation']
     plugins['client-control'] = {'max_body_size': policy['maxRequestBytes']}
@@ -147,9 +148,9 @@ def materialize(existing, runtime, delegation_key_env, owner_key_env, *, use_rou
         route = copy.deepcopy(templates[0])
         route.update(id=route_id, uri=uri, methods=['POST'])
         route['labels']['ouf-mediation'] = 'onboarding-review-v1'
+        route['labels']['ouf-exposure'] = binding['labels']['exposure']
         if mode == 'review-prepare':
             route.update(priority=0, status=1)
-            route['labels']['ouf-exposure'] = binding['labels']['exposure']
             route['plugins']['request-validation'] = binding['plugins']['request-validation']
             route['plugins']['request-id'] = binding['plugins']['request-id']
         else:

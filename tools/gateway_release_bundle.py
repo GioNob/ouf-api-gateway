@@ -147,7 +147,7 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2,
                            release_template=True, publishedData=publishedData, csv_meaning_review=csv_meaning_review,
                            open_data=open_data):
-        resources.append(route_resource(route, 'ouf-onboarding', optional_labels='uris' in route))
+        resources.append(route_resource(route, 'ouf-onboarding'))
     for route in onboarding_rest(bindings, runtime['x-ouf-installation'], secret_ref):
         resources.append(route_resource(route, 'ouf-onboarding'))
     for route, service in owner_routes(runtime, secret_ref, routes, reviewed['routes'], publishedData=publishedData,
@@ -212,7 +212,7 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     return resources
 
 
-def route_resource(route, service, *, optional_labels=False):
+def route_resource(route, service):
     route = copy.deepcopy(route)
     route_id = route.pop('id')
     nodes = route['upstream']['nodes']
@@ -228,11 +228,13 @@ def route_resource(route, service, *, optional_labels=False):
         route['plugins']['openid-connect'].update(client_id=installation('gateway.requiredAudience'),
                                                   client_secret=installation('gateway.oidcClientSecretRef'),
                                                   discovery=installation('caddy.oidcDiscoveryUrl'))
-    if not optional_labels or 'labels' in route:
-        labels = route['labels']
+    labels = route.get('labels')
+    if not isinstance(labels, dict):
+        raise ValueError(f'{route_id}: missing ouf-exposure')
+    if 'ouf-installation' in labels:
         labels['ouf-installation'] = installation('installationId')
-        if 'ouf-installation-revision' in labels:
-            labels['ouf-installation-revision'] = installation('revision')
+    if 'ouf-installation-revision' in labels:
+        labels['ouf-installation-revision'] = installation('revision')
     return {'kind': 'routes', 'id': route_id, 'body': route}
 
 
@@ -266,17 +268,58 @@ def check_public_retirement_value(value, location):
             raise ValueError(f'{location}: installation IPv6 address is not public retirement metadata')
 
 
-def retirement_selector(body):
+def route_selector(body):
     uris = set(body.get('uris') or [])
     if body.get('uri'):
         uris.add(body['uri'])
-    host_values = list(body.get('hosts') or [])
-    if body.get('host'):
-        host_values.append(body['host'])
+    hosts = list(body.get('hosts') or [])
+    if body.get('host') is not None:
+        hosts.append(body['host'])
+    # A site-selected method (row-model v1) cannot prove disjointness.
+    methods = body.get('methods') or []
+    return uris, set(methods) if all(isinstance(m, str) for m in methods) else set(), hosts
+
+
+def requests_overlap(left, methods, right, other_methods):
+    if methods and other_methods and methods.isdisjoint(other_methods):
+        return False
+    # APISIX matches literal URIs and terminal prefix wildcards.
+    return any(a == b or (a.endswith('*') and b.startswith(a[:-1])) or (b.endswith('*') and a.startswith(b[:-1]))
+               for a in left for b in right)
+
+
+def validate_route_exposure(resources):
+    """Check the portable selectors before installation resolves host names."""
+    public_host = installation('gateway.publicApiHost')
+    public, internal = [], []
+    for item in resources:
+        if item['kind'] != 'routes':
+            continue
+        route_id, body = item['id'], item['body']
+        labels = body.get('labels')
+        if not isinstance(labels, dict) or labels.get('ouf-exposure') not in ('internal', 'public'):
+            raise ValueError(f'{route_id}: ouf-exposure must be internal or public')
+        uris, methods, hosts = route_selector(body)
+        if labels['ouf-exposure'] == 'public':
+            if any(host != public_host for host in hosts):
+                raise ValueError(f'{route_id}: public route requires gateway.publicApiHost or no host')
+            public.append((route_id, uris, methods))
+        elif not hosts or public_host in hosts or any(not h or isinstance(h, str) and '*' in h for h in hosts):
+            # A wildcard host cannot prove separation before site projection.
+            internal.append((route_id, uris, methods))
+
+    for route_id, uris, methods in internal:
+        for public_id, paths, verbs in public:
+            if requests_overlap(uris, methods, paths, verbs):
+                raise ValueError(f'{route_id}: internal route overlaps public route {public_id}')
+
+
+def retirement_selector(body):
+    uris, methods, host_values = route_selector(body)
     # A projected or wildcard host cannot prove two public selectors disjoint.
     hosts = {host.lower() for host in host_values} if all(
-        isinstance(host, str) and '*' not in host for host in host_values) else set()
-    return uris, set(body.get('methods') or []), hosts
+        isinstance(host, str) and host and '*' not in host for host in host_values) else set()
+    return uris, methods, hosts
 
 
 def check_obsolete_route(match, resources, location):
@@ -301,13 +344,9 @@ def check_obsolete_route(match, resources, location):
         if resource['kind'] != 'routes':
             continue
         other_uris, other_methods, other_hosts = retirement_selector(resource['body'])
-        if methods and other_methods and methods.isdisjoint(other_methods):
-            continue
         if hosts and other_hosts and hosts.isdisjoint(other_hosts):
             continue
-        # An APISIX trailing wildcard can cover the same request as a literal URI.
-        if any(a == b or (a.endswith('*') and b.startswith(a[:-1])) or (b.endswith('*') and a.startswith(b[:-1]))
-               for a in uris for b in other_uris):
+        if requests_overlap(uris, methods, other_uris, other_methods):
             raise ValueError(f'{location}: obsolete selector overlaps bundle route {resource["id"]}')
 
 
@@ -488,6 +527,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         admit_large_files(resources, csv_max_rows, csv_concurrency)
     if version:
         version.close_failures(resources)
+    validate_route_exposure(resources)
     encoded = canonical(resources)
     if b'bundle-input-' in encoded or b'BUNDLE_INPUT_' in encoded or b'installation://' in encoded:
         raise ValueError('unconverted installation input')

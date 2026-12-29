@@ -84,7 +84,7 @@ def test_contract_scope():
     [pytest.param(*row, id=" ".join(row)) for row in browser_requests()],
 )
 def test_browser_request_has_route(routes, surface, method, path):
-    assert any(covers(route, method, path) for route in routes), (
+    assert any(covers(route, method, path) and route["labels"]["ouf-exposure"] == "public" for route in routes), (
         f"No materialized APISIX route for {surface}: {method} {path}"
     )
 

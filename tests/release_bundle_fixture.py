@@ -69,6 +69,7 @@ def before_outbound_tls(route_id, hook):
 
 def before_ths_queries(route_id, body):
     """Undo fingerprinted additions for byte comparisons with frozen releases."""
+    body = before_route_exposure(route_id, body)
     if route_id.startswith('trusted-human-authorization-') and 'serverless-post-function' in body['plugins']:
         from tools.materialize_trusted_human_authorization_runtime import authorization_guard
         body = copy.deepcopy(body)
@@ -576,6 +577,7 @@ def load_release_routes(directory, commit, workflow_path, run_id, profile):
         assert set(item) == {'kind', 'id', 'body'} and item['kind'] == 'routes'
         assert re.fullmatch(r'[A-Za-z0-9._-]{1,64}', item['id'])
         assert isinstance(item['body'], dict) and not {'id', 'create_time', 'update_time'} & item['body'].keys()
+        assert item['body']['labels']['ouf-exposure'] in ('public', 'internal'), item['id']
         routes.append(dict(resolve(item['body']), id=item['id']))
     assert [r['id'] for r in routes] == sorted({r['id'] for r in routes})
     assert [entry['name'] for entry in bundle['placeholders']] == manifest['placeholders'] == sorted(used) == sorted(profile)
@@ -592,6 +594,39 @@ CODELIST_IDS = {'codelist-' + suffix for suffix in (
     'check-i', 'check-u', 'preflight', 'artifact-i-receipt', 'manifest-i', 'first-lot',
     'recheck', 'read', 'snapshot', 'mandate', 'ready-first-lot', 'ready-verify',
     'probe-recheck', 'probe-read', 'probe-mandate', 'probe-snapshot')}
+
+
+# Closed delta for historical release comparisons. Keep existing exposure labels in the digests.
+BROWSER_ROUTES = {
+    'authorization-ths-api', 'authorization-ths-login', 'authorization-ths-logout', 'authorization-ths-page',
+    'trusted-human-managed-file-picker', 'trusted-human-onboarding-review', 'trusted-human-semantic-review',
+    'trusted-human-ingestion-run-recovery', 'trusted-human-resolution-review',
+    'trusted-human-published-data', 'trusted-human-published-data-post',
+    'trusted-human-open-data', 'trusted-human-open-data-post',
+    'trusted-human-codelist-doubts', 'trusted-human-codelist-doubts-approve',
+}
+EXPOSURE_ADDITIONS = BROWSER_ROUTES | CODELIST_IDS | {
+    *THS_PAGES_IDS, *THS_OWNER_IDS, *THS_RECOVERY_IDS, *ONBOARDING_REST_IDS,
+    'trusted-human-ingestion-run-read', 'trusted-human-ingestion-run-resume', 'trusted-human-ingestion-run-abort',
+    'mcp-ingestion-run-recovery-link', 'mcp-managed-file-review-read', 'mcp-semantic-review-link',
+    'mcp-source-revision-prepare', 'onboarding-identity-preflight-read',
+    'semantic-approval-request', 'semantic-artifact-propose', 'semantic-artifact-search', 'semantic-rdf-import',
+    'semantic-revision-validate', 'semantic-human-terms', 'semantic-proposal-create', 'semantic-proposal-read',
+    'source-api-fetch', 'source-api-control-confirm', 'source-api-control-quota', 'source-api-control-resolve',
+    'source-api-schema-notice', 'ths-codelist-doubts-approve', 'ths-codelist-doubts-read',
+    'ths-open-data-preview', 'ths-published-data-read', 'ths-resolution-package-confirm', 'ths-resolution-package-read',
+}
+
+
+def before_route_exposure(route_id, body):
+    if route_id not in EXPOSURE_ADDITIONS or 'x-ouf-policy' in body:
+        return body  # Compiled RouteBindings precede APISIX materialization.
+    restored = dict(body, labels=body['labels'].copy())
+    expected = 'public' if route_id in BROWSER_ROUTES else 'internal'
+    assert restored['labels'].pop('ouf-exposure') == expected, route_id
+    if not restored['labels']:
+        del restored['labels']
+    return restored
 
 
 def row_model_profile(*, v2, exchange, lot_bulk=True):

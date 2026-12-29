@@ -382,6 +382,7 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
         route.update(name=route_id, host=installation('gateway.rowModel.exchangeHost'), uri=path,
                      methods=[method], vars=[['host', '~=', fetch['body']['host']]])
         labels = route['labels'] = {**workload, 'ouf-installation': installation('installationId'),
+                                    'ouf-exposure': 'internal',
                                     'ouf-contract-sha256': MANIFEST, 'ouf-mediation': contract['contract'],
                                     'ouf-owner-response-limit': str(max(v['responseBytes'] for v in variants.values()))}
         if any(v['from'] == 'M' for v in variants.values()):

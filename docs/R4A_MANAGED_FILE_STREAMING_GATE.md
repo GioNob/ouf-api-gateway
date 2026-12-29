@@ -60,8 +60,9 @@ and SHA-256 into an owner receipt, and never reads the request body in Lua.
 Onboarding independently hashes and counts the forwarded bytes. This route
 has `proxy-control.request_buffering=false` and is **not** included in the
 current APISIX installer. The same runtime streaming proof above applies to
-both the public HUMAN route and this internal route; the materializer and
-Lua unit tests cannot replace the proof on the pinned VPS image.
+both the HUMAN upload and the delegated MCP upload. In the release bundle both
+are internal. The browser sends the file to the [public picker](R4A_FIRST_PARTY_FILE_PICKER.md).
+The materializer and Lua unit tests cannot replace the proof on the pinned VPS image.
 
 The current candidate binds `ouf-onboarding:8080` on the lab backend network.
 An installation with Gateway and owner on different machines requires a

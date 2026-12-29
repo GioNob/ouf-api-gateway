@@ -70,6 +70,7 @@ def resources(installation):
         'methods': ['POST'],
         'status': 1,
         'labels': {
+            'ouf-exposure': 'internal',
             'ouf-installation': installation('installationId'),
             'ouf-ingestion-workload': installation('iam.workloadClients.ingestion'),
             'ouf-onboarding-workload': installation('iam.workloadClients.onboarding'),

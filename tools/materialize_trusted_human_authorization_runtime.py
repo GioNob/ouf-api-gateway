@@ -160,6 +160,7 @@ def materialize(runtime, oidc_secret_ref):
             "methods": [method],
             "labels": {
                 "ouf-managed": "true",
+                "ouf-exposure": "internal",
                 "ouf-installation": require_text(installation, "installationId"),
                 "ouf-installation-revision": str(installation.get("revision")),
                 "ouf-capability": CAPABILITY,

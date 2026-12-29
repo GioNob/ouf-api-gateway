@@ -48,6 +48,7 @@ def recovery_resources(installation):
             description = 'Governed HUMAN recovery; exact UUID action; owner authorization retained'
         quota = 'gateway.rateLimits.thsIngestionReadiness.'
         body = {
+            'labels': {'ouf-exposure': 'internal'},
             'name': route_id, 'desc': description, 'status': 1, **selectors,
             'methods': [method], 'uri': path + '*', 'vars': [['uri', '~~', '^' + path + UUID + suffix + '$']],
             'plugins': {

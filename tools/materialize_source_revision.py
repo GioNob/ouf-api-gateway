@@ -56,6 +56,7 @@ def materialize(existing, runtime, delegation_key_env, owner_key_env, *, use_rou
     route = copy.deepcopy(templates[0])
     route.update(id=route_id, uri=uri, methods=['POST'])
     route['labels']['ouf-mediation'] = 'source-revision-v1'
+    route['labels']['ouf-exposure'] = 'internal'
     schema = ROOT / 'schemas/mcp-gateway-source-revision-prepare-dispatch-v1.json'
     ceiling = policy['maxRequestBytes']
     route['plugins']['request-validation'] = dispatch_validation(json.loads(schema.read_bytes()), ceiling)

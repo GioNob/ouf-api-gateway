@@ -14,6 +14,87 @@ from tools.release_family_public_mcp import BATCH_START_KEY, ENDPOINT_ID
 from tests.release_bundle_fixture import MODULE_API_QUOTAS, READ_BACKENDS, READ_KEYS
 
 
+def test_site_selected_catalog_method_preserves_private_release(tmp_path):
+    generate(tmp_path, '1' * 40, '.github/workflows/ci.yml', '1023', include_row_model=True)
+    resources = json.loads((tmp_path / 'bundle.json').read_bytes())['resources']
+    catalog, = (r['body'] for r in resources if r['id'] == 'row-model-catalog')
+    assert catalog['methods'] == [{'$installation': 'gateway.rowModel.catalogMethod'}]
+    assert catalog['labels']['ouf-exposure'] == 'internal'
+
+
+def test_complete_release_exposure(tmp_path):
+    from tests.release_bundle_fixture import BROWSER_ROUTES, EXPOSURE_ADDITIONS, canonical_json, sha256
+
+    generate(tmp_path, '1' * 40, '.github/workflows/ci.yml', '1023',
+             include_schema_change=True, include_handoff_outcome_read=True, include_analysis_batch_start=True,
+             include_row_model_v2=True, include_row_model_exchange=True, csv_local_key=True,
+             csv_reader_proofs=True, publishedData=True, codelist_v2=True, codelist_v3=True, column_meaning=True,
+             csv_meaning_review=True, codelist_doubts=True, lot_bulk=True, csv_version=True, open_data=True)
+    payload = (tmp_path / 'bundle.json').read_bytes()
+    bundle = json.loads(payload)
+    manifest = json.loads((tmp_path / 'manifest.json').read_bytes())
+    assert manifest['bundleSha256'] == sha256(payload)
+    assert manifest['resourcesSha256'] == bundle['resourcesSha256'] == sha256(canonical_json(bundle['resources']))
+    routes = {r['id']: r['body'] for r in bundle['resources'] if r['kind'] == 'routes'}
+    assert len(routes) == 234
+    assert len(EXPOSURE_ADDITIONS) == 92
+    assert EXPOSURE_ADDITIONS <= routes.keys()
+    public = BROWSER_ROUTES | {'public-mcp-endpoint', 'public-mcp-oauth-protected-resource', 'public-open-data'}
+    assert {key: body['labels']['ouf-exposure'] for key, body in routes.items()} == {
+        **dict.fromkeys(routes.keys() - public, 'internal'), **dict.fromkeys(public, 'public')}
+
+
+@pytest.fixture(scope='module')
+def materialized_routes():
+    return gateway_release_bundle.release_resources()
+
+
+@pytest.mark.parametrize('route_id,changes,error', [
+    ('public-mcp-endpoint', {'labels': {}}, 'ouf-exposure'),
+    ('public-mcp-endpoint', {'labels': None}, 'ouf-exposure'),
+    ('semantic-human-terms', {'labels': {'ouf-exposure': 'external'}}, 'ouf-exposure'),
+    ('authorization-ths-page', {'host': ''}, 'publicApiHost'),
+    ('authorization-ths-page', {'host': {'$installation': 'gateway.sourceApi.internalHost'}}, 'publicApiHost'),
+    ('authorization-ths-login', {'hosts': [{'$installation': 'gateway.publicApiHost'}, 'other.invalid']},
+     'publicApiHost'),
+    ('semantic-human-terms', {'uri': '/login/oauth2/code/ouf-ths'}, 'authorization-ths-login'),
+    ('semantic-human-terms', {'uri': '/mcp', 'methods': [{'$installation': 'gateway.rowModel.catalogMethod'}]},
+     'public-mcp-endpoint'),
+    ('semantic-human-terms', {'uri': '/oauth2/authorization/*',
+                              'hosts': ['other.invalid', {'$installation': 'gateway.publicApiHost'}]},
+     'authorization-ths-login'),
+    ('semantic-human-terms', {'uri': '/trusted-human/*', 'host': {'$installation': 'gateway.publicApiHost'}},
+     'authorization-ths-'),
+    ('semantic-human-terms', {'uri': '/trusted-human/semantic/card', 'methods': None},
+     'trusted-human-semantic-review'),
+    ('semantic-human-terms', {'uri': None, 'uris': ['/other', '/trusted-human/onboarding/child/*']},
+     'trusted-human-onboarding-review'),
+])
+def test_bad_exposure_stops_release(tmp_path, monkeypatch, materialized_routes, route_id, changes, error):
+    routes = {item['id']: item['body'] for item in materialized_routes}
+    for key, value in changes.items():
+        if value is None:
+            monkeypatch.delitem(routes[route_id], key)
+        else:
+            monkeypatch.setitem(routes[route_id], key, value)
+    monkeypatch.setattr(gateway_release_bundle, 'release_resources', lambda **_: materialized_routes)
+    output = tmp_path / 'release'
+    with pytest.raises(ValueError, match=route_id + '.*' + error):
+        generate(output, '1' * 40, '.github/workflows/ci.yml', '1023')
+    assert not output.exists()
+
+
+@pytest.mark.parametrize('selector', [
+    {'methods': ['DELETE']},
+    {'host': {'$installation': 'gateway.rowModel.exchangeHost'}},
+    {'hosts': [{'$installation': 'gateway.sourceApi.internalHost'}]},
+])
+def test_disjoint_selectors_are_allowed(materialized_routes, selector):
+    internal = {'kind': 'routes', 'id': 'private', 'body': {
+        'uri': '/trusted-human/onboarding/example', 'labels': {'ouf-exposure': 'internal'}, **selector}}
+    gateway_release_bundle.validate_route_exposure([*materialized_routes, internal])
+
+
 def test_published_terms_release(tmp_path):
     """GW-60J-05. The CI reader resolves only the routes published as resources."""
     workflow = '.github/workflows/ci.yml'
@@ -172,7 +253,8 @@ def test_invalid_retirements_stop_bundle_generation(tmp_path, monkeypatch, entri
     config.write_text(json.dumps(entries), encoding='utf-8')
     monkeypatch.setattr(gateway_release_bundle, 'RETIRED_ROUTES_PATH', config)
     monkeypatch.setattr(gateway_release_bundle, 'release_resources', lambda **_: [
-        {'kind': 'routes', 'id': 'replacement', 'body': {'uri': '/current', 'methods': ['POST']}},
+        {'kind': 'routes', 'id': 'replacement', 'body': {'uri': '/current', 'methods': ['POST'],
+                                                       'labels': {'ouf-exposure': 'internal'}}},
         {'kind': 'services', 'id': 'service', 'body': {}},
     ])
 

@@ -118,7 +118,7 @@ def materialize(runtime, oidc_secret_ref, upstream_host, *, specs=SPECS, service
         routes.append({
             "id": route_id, "uri": path, "methods": [method],
             "labels": {"ouf-managed": "true", "ouf-installation": require(installation.get("installationId"), "installationId"),
-                       "ouf-capability": capability, "ouf-r4a": "identity-preflight",
+                       "ouf-exposure": "internal", "ouf-capability": capability, "ouf-r4a": "identity-preflight",
                        **({service_label: service_identity} if service_label else {})},
             "plugins": plugins,
             "upstream": {"type": "roundrobin", "scheme": "http", "nodes": {upstream_host + ":8080": 1},

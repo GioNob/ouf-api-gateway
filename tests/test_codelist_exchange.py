@@ -82,7 +82,11 @@ def test_original_release_fingerprints(tmp_path):
     exchange.write_text(before_tls_identity(lua_source('tls_identity.lua') + '\n' + exchange.read_text().replace(
         '__GATEWAY_CLIENT__', lua_source('codelist_client.lua').rstrip())))
     compiler = tmp_path / 'tools/release_family_codelist.py'
-    compiler.write_text(compiler.read_text().replace("'tls_identity.lua', ", ''))
+    source = compiler.read_text().replace("'tls_identity.lua', ", '')
+    # The original compiler predates explicit exposure on private exchange routes.
+    exposure = "'ouf-exposure': 'internal',"
+    assert source.count(exposure) == 1
+    compiler.write_text(source.replace(exposure, ''))
     subprocess.run([sys.executable, '-c', """
 from pathlib import Path
 from tools.gateway_release_bundle import generate

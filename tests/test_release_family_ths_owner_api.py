@@ -12,7 +12,7 @@ from ops.apisix.deploy_status_execute import apply_routes
 from tests.test_execute_delegation import Denied, Engine
 from tests.release_bundle_fixture import (
     BASE_3D69CB4_IDS, THS_OWNER_IDS, THS_RECOVERY_IDS, canonical_json, ci_profile, inventory_after_60u,
-    before_oidc_availability, load_release_routes, sha256,
+    before_oidc_availability, before_route_exposure, load_release_routes, sha256,
 )
 from tests.release_bundle_fixture import pre_geopackage_resources
 from tools.gateway_release_bundle import ROOT, generate
@@ -81,7 +81,7 @@ def test_predecessor_and_adopted_ids(release):
     assert first_pass.union(THS_RECOVERY_IDS) <= ids
 
 
-def test_verified_public_route_bodies(release):
+def test_verified_owner_route_bodies(release):
     """GW-60h-02 / GW-60h-06. Retain the verified field and placeholder shapes in export-free CI."""
     expected = {
         'semantic-human-card': '5ed7f48339cf0edf7d6ee75e97da4c0b413ad221fcfbe478315c674cd02d550f',
@@ -96,7 +96,7 @@ def test_verified_public_route_bodies(release):
         'r4a-udp-human-materialization-retry': '956630d291b48929b6197ce555b3d6f6fa5c5d6d5ea5ff367c3d239cb8cf5177',
     }
     resources = json.loads((release / 'bundle.json').read_bytes())['resources']
-    assert {r['id']: sha256(canonical_json(before_oidc_availability(r['body'])))
+    assert {r['id']: sha256(canonical_json(before_oidc_availability(before_route_exposure(r['id'], r['body']))))
             for r in resources if r['id'] in expected} == expected
 
 
@@ -229,7 +229,7 @@ def test_export_plan_readback_restore(release, filename, ids, oidc_fields):
         for field in oidc_fields:
             assert oidc[field] == '<redatto>'
             oidc[field] = desired[ref]['plugins']['openid-connect'][field]
-        assert list(changed_paths(installed, before_oidc_availability(target))) == ['/upstream/nodes'], key
+        assert list(changed_paths(installed, before_oidc_availability(before_route_exposure(key, target)))) == ['/upstream/nodes'], key
         address, = installed['upstream']['nodes']
         host, port = address.rsplit(':', 1)
         assert target['upstream']['nodes'] == [{'host': host, 'port': int(port),

@@ -220,6 +220,7 @@ def materialize_route(route,installation,oidc_secret_ref,streaming_runtime=False
         "methods":methods,
         "labels":{
             "ouf-managed":"true",
+            "ouf-exposure":"internal",
             "ouf-installation":text(installation,"installationId"),
             "ouf-installation-revision":str(installation.get("revision")),
             "ouf-capability":text(capability,"capabilityId"),

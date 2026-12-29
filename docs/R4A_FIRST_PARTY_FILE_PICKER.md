@@ -24,9 +24,10 @@ The `ouf-ths` OIDC client must be
 bound to the optional `ouf.managed-source.file.upload` scope and request that
 scope in its configured registration; its access token must have Gateway
 audience, HUMAN actor and the expected tenant. Existing `ouf-admin` policy
-grants alone do not add a scope to the THS client. The current public HUMAN upload route and session cookie configuration remain
-prerequisites. The picker installer installs the exact OIDC authorization and
-callback routes together with the UI route. A fresh login and live upload with
+grants alone do not add a scope to the THS client. The session cookie and the
+HUMAN upload route remain prerequisites. In the [release bundle](GATEWAY_RELEASE_BUNDLE.md#esposizione-delle-rotte-apisix)
+the picker, OIDC authorization and callback are public. The adapter calls the
+internal upload route with the person's bearer. A fresh login and live upload with
 the actual client are required for release acceptance after activation.
 
 The Onboarding rollout script reads the THS registration (YAML or JSON form),

@@ -69,6 +69,7 @@ def add_to_existing(existing, runtime, delegation_key_env, semantic_owner_key_en
         if any(r.get('id') == route['id'] or r.get('uri') == route['uri'] for r in result['routes']):
             raise ValueError('semantic proposal route already exists; reconcile before materialization')
         route['labels']['ouf-mediation'] = 'semantic-proposal-v1'
+        route['labels']['ouf-exposure'] = binding['labels']['exposure']
         body_schema = next(s for s in schemas if s['properties']['CapabilityID']['const'] == cap)
         if mode in ('validate', 'review'):
             body_schema['properties']['Arguments'] = envelope_refs(dispatch_input_schema(cap, capability_contracts()[cap]['inputSchema']))

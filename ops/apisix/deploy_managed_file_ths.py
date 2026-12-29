@@ -17,6 +17,7 @@ def select(doc):
     route = next(r for r in routes if r['id'] == ROUTE_ID)
     if (route.get('id') != ROUTE_ID or route.get('uri') != URI
             or route.get('methods') != ['GET', 'POST']
+            or route.get('labels', {}).get('ouf-exposure') != 'public'
             or route.get('labels', {}).get('ouf-surface') != 'TRUSTED_HUMAN_MANAGED_FILE'
             or route.get('plugins', {}).get('proxy-control') != {'request_buffering': False}
             or route.get('plugins', {}).get('client-control') != {'max_body_size': 10485760}
@@ -31,7 +32,8 @@ def select_login(doc):
     plugins = route.get('plugins', {})
     pre = plugins.get('serverless-pre-function', {})
     functions = pre.get('functions', [])
-    if (set(route) != {'id', 'uris', 'methods', 'plugins', 'upstream'} or
+    if (set(route) != {'id', 'uris', 'methods', 'plugins', 'upstream', 'labels'} or
+            route['labels'] != {'ouf-exposure': 'public'} or
             route.get('uris') != LOGIN_URIS or route.get('methods') != ['GET'] or
             set(plugins) != {'client-control', 'serverless-pre-function'} or
             plugins.get('client-control') != {'max_body_size': 65536} or

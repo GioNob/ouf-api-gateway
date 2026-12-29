@@ -75,6 +75,7 @@ def materialize(installation, oidc_secret_ref):
             "methods": [method],
             "labels": {
                 "ouf-managed": "true",
+                "ouf-exposure": "internal",
                 "ouf-installation": installation_id,
                 "ouf-installation-revision": str(installation.get("revision")),
                 "ouf-surface": "TRUSTED_HUMAN",

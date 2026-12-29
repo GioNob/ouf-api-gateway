@@ -1,5 +1,32 @@
 # Rilascio Gateway D-081
 
+## Esposizione delle rotte APISIX
+
+Ogni risorsa `routes` del bundle v3 deve dichiarare `body.labels["ouf-exposure"]`
+nel materializzatore della rotta o nel modello della sua famiglia. Il generatore
+rifiuta valori mancanti o diversi da `public` e `internal` prima di calcolare le
+impronte di risorse, pacchetto e manifest. La scelta dipende dal chiamante diretto.
+
+- `public` comprende le richieste del [browser THS](THS_PAGE_ROUTE_CONTRACT.md),
+  inclusi accesso, callback, uscita e API di sessione, il punto di ingresso MCP,
+  i metadati OAuth e i download open data abilitati.
+- `internal` comprende il dispatch del server MCP, lo scambio privato, le API
+  operative e le chiamate ai servizi effettuate da Onboarding per conto della
+  persona. Ad esempio il browser usa il picker e il server inoltra il file
+  [con il bearer della persona](R4A_FIRST_PARTY_FILE_PICKER.md).
+
+Il campo `spec.exposure` dei RouteBinding resta parte del contratto sorgente.
+Un'API HUMAN classificata `public` in quel contratto può essere chiamata solo
+dal server THS o da un operatore. Il filtro Internet usa la dichiarazione APISIX
+del bundle. I controlli OIDC, le deleghe e le autorizzazioni restano invariati.
+
+Per una rotta pubblica il vincolo host deve essere assente o riferirsi a
+`gateway.publicApiHost`. Il generatore confronta i metodi e i percorsi
+(`uri`, `uris`, jolly finale) delle rotte pubbliche con le interne senza
+vincolo host o applicabili all'host pubblico. Un metodo omesso o scelto in fase
+di installazione viene confrontato con tutti i metodi. Priorità e condizioni `vars` non escludono una sovrapposizione.
+L'installazione deve ripetere il controllo sui nomi host risolti.
+
 ## Unità di estrazione e upload XLSX (F1–F2, task-62d)
 
 La famiglia Onboarding MCP del bundle v3 pubblica le rotte POST esistenti `mcp-managed-file-profile` e

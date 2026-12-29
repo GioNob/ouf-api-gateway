@@ -34,7 +34,8 @@ def materialize(runtime,oidc_secret_ref,delegation_key_env,owner_key_env):
         ('api',['/trusted-human/authorization/api/proposals/*'],['GET','POST']),
         ('login',['/oauth2/authorization/ouf-ths','/login/oauth2/code/ouf-ths'],['GET']),
     ]:
-        result['routes'].append({'id':'authorization-ths-'+suffix,'uris':uris,'methods':methods,'plugins':{'client-control':{'max_body_size':65536},'serverless-pre-function':{'phase':'rewrite','functions':["return function() local h=ngx.req.get_headers(0); for k,_ in pairs(h) do if k:lower():sub(1,6)=='x-ouf-' or k:lower()=='authorization' then ngx.req.clear_header(k) end end end"]}},'upstream':{'type':'roundrobin','nodes':{'ouf-onboarding:8080':1},'retries':0,'timeout':{'connect':3,'send':3,'read':10}}})
+        result['routes'].append({'id':'authorization-ths-'+suffix, 'labels': {'ouf-exposure': 'public'},
+                                 'uris':uris,'methods':methods,'plugins':{'client-control':{'max_body_size':65536},'serverless-pre-function':{'phase':'rewrite','functions':["return function() local h=ngx.req.get_headers(0); for k,_ in pairs(h) do if k:lower():sub(1,6)=='x-ouf-' or k:lower()=='authorization' then ngx.req.clear_header(k) end end end"]}},'upstream':{'type':'roundrobin','nodes':{'ouf-onboarding:8080':1},'retries':0,'timeout':{'connect':3,'send':3,'read':10}}})
         hooks = result['routes'][-1]['plugins']['serverless-pre-function']['functions']
         if suffix in ('api', 'logout'):
             hooks.append("""return function()
