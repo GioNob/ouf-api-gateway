@@ -201,9 +201,21 @@ archivi esistenti (D-065). L'installazione usa i valori già previsti.
 | `trusted-human-resolution-review` | `GET`, `POST /trusted-human/resolution/*` | `resolution.issue.read` (label della pagina con sessione Onboarding) | `ouf-onboarding:8080`, stesso percorso |
 | `ths-resolution-package-read` | `GET /api/udp/v1/governance/resolution/issues/package` | `resolution.issue.read` | `ouf-udp-object-resolution:8080`, stesso percorso |
 | `ths-resolution-package-confirm` | `POST /api/udp/v1/governance/resolution/issues/package/confirm` | `resolution.match.approve` | `ouf-udp-object-resolution:8080`, stesso percorso |
+| `ths-table-review-read` | `GET /api/internal/v1/mcp/table-review/{tableReviewId}` | `ouf.source.analysis.table-review.read` | `ouf-mcp-server`, interno, stesso percorso |
+| `ths-table-review-patch` | `POST /api/internal/v1/mcp/table-review/{tableReviewId}/patch` | `ouf.source.analysis.table-review.patch` | `ouf-mcp-server`, interno, stesso percorso |
+| `ths-table-review-submit` | `POST /api/internal/v1/mcp/table-review/{tableReviewId}/submit` | `ouf.source.analysis.table-review.submit` | `ouf-mcp-server`, interno, stesso percorso |
+| `ths-table-review-confirm` | `POST /api/internal/v1/mcp/table-review/{tableReviewId}/confirm` | `ouf.source.analysis.table-review.confirm` | `ouf-mcp-server`, interno, stesso percorso |
 | `semantic-proposal-create` | `POST /internal/capabilities/v1/execute/semantic/create` | `ouf.semantic.propose` | `ouf-semantic-registry:8080/api/semantic/v1/proposal-commands/create` |
 | `mcp-managed-file-create` | `POST /internal/capabilities/v1/execute/managed.file/create` | `ouf.managed-source.onboarding.create` | `ouf-onboarding:8080/api/internal/v1/onboarding/managed-file-mcp/create` |
 | `mcp-source-revision-prepare` | `POST /internal/capabilities/v1/execute/source.revision/prepare` | `ouf.onboarding.revision.prepare` | `ouf-onboarding:8080/api/internal/v1/onboarding/source-revision-mcp/prepare` |
+
+Le quattro rotte `ths-table-review-*` sono opzionali. Con `--table-review` l'inventario
+dell'installatore deve accettare per ciascuna il selettore `/api/internal/v1/mcp/table-review/*`
+senza vincolo Host, sul solo ingresso privato. Una condizione `vars` limita il percorso
+all'UUID canonico e al suffisso della singola azione. Sul lato pubblico
+`trusted-human-onboarding-review` aggiunge `/trusted-human/table-review/*` al prefisso
+Onboarding esistente. Il [contratto THS](THS_PAGE_ROUTE_CONTRACT.md#revisione-delle-tabelle)
+descrive i due passaggi e i permessi Semantic.
 
 La rotta dei termini semantici richiede un bearer OIDC con attore `HUMAN` e scope
 `ouf.semantic.review`. APISIX confronta il solo percorso con il selettore
@@ -266,9 +278,9 @@ python -m tools.gateway_release_bundle --output generated/gateway-release-bundle
 python -m pytest -q tests/test_gateway_release_bundle.py tests/test_semantic_human_routes.py tests/test_resolution_ths.py
 ```
 
-## Client THS per l'accesso alle colonne CSV
+## Client THS per le colonne CSV e la revisione delle tabelle
 
-Con `--include-row-model-v2` il pacchetto comune dichiara il segnaposto
+Con `--include-row-model-v2` o `--table-review` il pacchetto comune dichiara il segnaposto
 `iam.thsClientId` di tipo stringa. Sul sito valorizzare in
 `/opt/ouf-a2/profile.json` la chiave letterale `iam.thsClientId` dentro
 `gateway.values`, accanto a `iam.workloadClients.mcpServer`. Esempio di estratto
@@ -279,8 +291,10 @@ con un client di fantasia da sostituire con il `client_id` IAM della THS.
 ```
 
 Il valore deve corrispondere per intero a `[A-Za-z0-9._-]{1,256}`, senza spazi o
-normalizzazioni. L'esecutore risolve il segnaposto nella label
-`ouf-ths-client-id` della sola rotta `trusted-human-onboarding-approvals-post`.
+normalizzazioni. L'esecutore risolve il segnaposto nella label `ouf-ths-client-id`.
+Il profilo CSV la usa per `trusted-human-onboarding-approvals-post` e i comandi
+`semantic-human-proposal-*`. Il profilo tabelle la usa per le quattro rotte MCP
+e `semantic-human-proposal-read`, anche senza CSV.
 Il valore resta un dato JSON separato dal codice Lua. Per `/review/access`
 la guardia richiede `azp` uguale al client e, se presente, `client_id` uguale
 allo stesso client. Restano obbligatori HUMAN e lo scope della rotta.

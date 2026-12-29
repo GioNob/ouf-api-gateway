@@ -24,6 +24,43 @@ Con `OUF_ONBOARDING_CHECKOUT` il test confronta i mapping Spring e i prefissi di
 
 Senza checkout vengono saltati solo i controlli delle sorgenti esterne. Il [test locale](../tests/test_ths_page_route_contract.py) genera i pacchetti base e completo, verifica i selettori `uri`, `uris` e `vars`, i metodi, la destinazione e `ouf-exposure: public`. Nei prefissi condivisi confronta anche le azioni ammesse in [ths_browser.py](../tools/ths_browser.py) e prova le funzioni Lua di rewrite con query valide e non valide. I test delle famiglie verificano separatamente i corpi dei comandi di autorizzazione, accesso e significati CSV. Le [regole del bundle](GATEWAY_RELEASE_BUNDLE.md#esposizione-delle-rotte-apisix) tengono interne le API chiamate dal server THS con il bearer della persona.
 
+## Revisione delle tabelle
+
+Con `--table-review` il browser apre `/trusted-human/table-review/?tableReviewId=…`.
+Onboarding mantiene sessione, CSRF e bearer. Nel contratto JSON la sezione
+`ownerRoutes` elenca per ID le chiamate server di Onboarding, in ordine di metodo,
+percorso e scope. Tutte passano dall'ingresso privato. Impostare
+`ouf.workflow.table-review.mcp-url` sull'origine privata del Gateway seguita da
+`/api/internal/v1/mcp/table-review`.
+
+Il segmento variabile è il `tableReviewId`, un UUID canonico minuscolo.
+MCP restituisce nella scheda anche `analysisId`, un digest di 64 cifre esadecimali
+che Onboarding usa come `reviewContextRef`. La GET senza corpo ammette i valori
+predefiniti di MCP o `limit=1…8&maxBytes=1…8192` con `&cursor=…` facoltativo.
+I POST JSON di modifica, invio e conferma accettano fino a 32 KiB, come
+il lettore HTTP di MCP. Onboarding pu? imporre un limite inferiore con
+`commandBytes` e limita separatamente le ricevute MCP a 128 KiB.
+
+Il Gateway verifica firma OIDC, issuer, audience, attore `HUMAN`, client
+`iam.thsClientId` e scope dell'azione. Elimina le intestazioni di identità ricevute
+e sostituisce il bearer con il contesto verificato e la delega firmata per MCP.
+La quota usa `gateway.rateLimits.thsApprovals`. Il percorso e il corpo originale
+con `commandKey` e `expectedRevision` arrivano a MCP, che verifica permessi,
+mandato e revisione. Il chatbot non riceve strumenti o scope di revisione.
+
+Per il contesto e le pagine Semantic, Onboarding invia POST a
+`/api/semantic/v1/proposal-commands/read` con `ouf.semantic.proposal.read`.
+Per la scheda usa GET su `/api/trusted-human/v1/semantic-approval-challenges/{id}`
+con `ouf.semantic.review`. Per decidere invia POST sullo stesso percorso con
+suffisso `/decision` e `ouf.semantic.approve`. Il limite della decisione dal
+browser è 60 KiB. Le tre rotte esistenti conservano il bearer verso Semantic.
+
+Il Gateway effettua un solo inoltro. Sulle quattro rotte MCP, 408, 425, 429,
+502, 503 e 504 producono 503 con il `Retry-After` ricevuto o 5 secondi in sua
+assenza. Resta escluso l'avvio dichiarato invalido. Dopo un esito ambiguo
+rileggere la bozza prima di decidere se ripetere il comando con la stessa chiave.
+[Prove offline del bundle e degli hook Lua](../tests/test_table_review.py)
+
 ## Superficie di risoluzione
 
 Il Gateway materializza e distribuisce le tre rotte di risoluzione. `trusted-human-resolution-review` inoltra a Onboarding le cinque richieste browser sotto `/trusted-human/resolution/`, preservando il percorso e la sessione della pagina. Per le chiamate da Onboarding a UDP, `ths-resolution-package-read` richiede lo scope `resolution.issue.read` e `ths-resolution-package-confirm` richiede `resolution.match.approve`. Entrambe verificano il bearer OIDC dell’attore HUMAN. [Inventario del bundle](GATEWAY_RELEASE_BUNDLE.md)

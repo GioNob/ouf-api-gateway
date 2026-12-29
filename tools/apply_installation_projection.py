@@ -19,7 +19,7 @@ class ProjectionError(RuntimeError):
 
 def require_ths_client_id(value):
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,256}", value):
-        raise ProjectionError(f"CSV column access requires {THS_CLIENT_FIELD} matching [A-Za-z0-9._-]{{1,256}}")
+        raise ProjectionError(f"THS requires {THS_CLIENT_FIELD} matching [A-Za-z0-9._-]{{1,256}}")
     return value
 
 def canonical(value):

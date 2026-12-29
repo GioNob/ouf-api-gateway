@@ -38,7 +38,7 @@ from tests.test_release_family_handoff_outcomes import NOT_FOUND, RATE_PROFILE, 
 from tests.test_release_family_onboarding_mcp import check_onboarding_http, reply_onboarding_owner
 from tests.test_release_family_semantic_mcp import check_denied_dispatch, check_owner_receipt
 from tests.release_bundle_fixture import (ONBOARDING_IDS, READ_OPERATIONS_IDS, SEMANTIC_MCP_IDS, R2B_ROUTE_IDS,
-                                          RELEASE_ROUTE_IDS, SEARCH_IDS, THS_OWNER_IDS, THS_RECOVERY_IDS,
+                                          RELEASE_ROUTE_IDS, SEARCH_IDS, THS_OWNER_IDS, THS_RECOVERY_IDS, TABLE_REVIEW_IDS,
                                           ci_profile, load_release_routes, row_model_profile, source_api_profile)
 from tests.public_mcp_fixture import LEGACY_METADATA_PROBE, check_public_mcp_http
 from tools.release_family_public_mcp import oauth_profile_values
@@ -77,6 +77,7 @@ R2B_CASES = {
 REGISTRATION_ENDPOINT = 'https://catalogue.example.invalid'
 REGISTRATION_REF = 'gateway://sources/conversation-lab'
 BATCH_START_HEADER = 'X-OUF-Analysis-Batch-Start'
+TABLE_REVIEW = '/api/internal/v1/mcp/table-review/'
 
 
 def source_bundle_options(bundle, *, conversation, schema_change):
@@ -100,6 +101,8 @@ def source_bundle_options(bundle, *, conversation, schema_change):
     public = routes.get('public-open-data')
     extra = dict(open_data=True, open_data_prefix=public['uri'].removesuffix('/*'),
                  open_data_file_stem=public['labels']['ouf-file-stem']) if public else {}
+    if 'ths-table-review-read' in routes:
+        extra['table_review'] = True
     if version:
         labels = routes['codelist-open']['labels']
         readers = 'row-model-assess-ready' in routes
@@ -121,6 +124,31 @@ def source_bundle_options(bundle, *, conversation, schema_change):
                 lot_bulk='lot-bulk-group' in routes,
                 csv_version=version, csv_max_rows=rows,
                 csv_local_key='"LOCAL_KEY"' in json.dumps(assess))
+
+
+def check_table_review_http(request, token, client, calls):
+    root = TABLE_REVIEW + str(uuid4())
+    for action in ('read', 'patch', 'submit', 'confirm'):
+        scope = 'ouf.source.analysis.table-review.' + action
+        read = action == 'read'
+        path = root + ('?limit=8&maxBytes=8192&cursor=next_1' if read else '/' + action)
+        body = None if read else b'{"commandKey":"same","expectedRevision":1}'.ljust(32768)
+        method = 'GET' if read else 'POST'
+        bearer = token(azp=client, scope=scope)
+        status, _ = request(method, path, body, bearer, 'forged')
+        assert status == 200
+        assert calls.pop() == (method, path, body or b'', client, scope, True)
+        assert request(method, path, body, token(azp=client))[0] == 403
+        assert request(method, path, body, token(scope=scope))[0] == 403
+        assert request(method, path, body, token('AI_AGENT', azp=client, scope=scope))[0] == 403
+        if not read:
+            assert request(method, path, body + b' ', bearer)[0] == 413
+        assert not calls
+        status, _, headers = request(method, path, body, bearer, with_headers=True,
+                                     extra_headers={'X-Test-Disconnect': '1'})
+        assert status == 503 and headers['Retry-After'] == '5'
+        assert len(calls) == 1
+        calls.clear()
 
 
 def check_doubts_http(request, token):
@@ -808,8 +836,24 @@ def test_real_apisix_oidc_delegation_and_execute():
     exercise_iam = os.environ.get('OUF_OIDC_AVAILABILITY_TEST') == '1'
     iam = SimpleNamespace(failed=None, calls=0, kid='fixture', jwk=jwk)
 
+    table_calls = []
+
     class Fixture(BaseHTTPRequestHandler):
+        def table_review(self, body):
+            proof = self.headers.get('X-OUF-Delegation')
+            verified = bool(proof and proof != 'forged' and self.headers.get('X-OUF-Gateway-Verified') == 'true'
+                            and self.headers.get('X-OUF-Actor-Type') == 'HUMAN'
+                            and not self.headers.get('Authorization') and not self.headers.get('X-OUF-Unknown'))
+            table_calls.append((self.command, self.path, body, self.headers.get('X-OUF-Service-Principal'),
+                                self.headers.get('X-OUF-Granted-Scopes'), verified))
+            if self.headers.get('X-Test-Disconnect'):
+                self.close_connection = True
+                return
+            self.reply({})
+
         def do_GET(self):
+            if self.path.startswith(TABLE_REVIEW):
+                return self.table_review(b'')
             if self.path == admin_path + '/' + proposal_id:
                 return self.reply(receipt_body)
             if self.path == card:
@@ -860,6 +904,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             else:self.send_error(404)
         def do_POST(self):
             body=self.rfile.read(int(self.headers.get('Content-Length','0')))
+            if self.path.startswith(TABLE_REVIEW):
+                return self.table_review(body)
             if self.path == admin_path:
                 if not self.headers.get('Authorization') or self.headers.get('Idempotency-Key') != 'idem':
                     return self.reply({}, 422)
@@ -1121,7 +1167,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             review = os.environ.get('OUF_GATEWAY_CSV_MEANING_REVIEW_TEST') == '1'
             columns = columns or review
             generate(bundle_path, commit, workflow, run_id, include_analysis_batch_start=columns,
-                     csv_meaning_review=review,
+                     csv_meaning_review=review, table_review=True,
                      include_row_model=columns, include_row_model_v2=columns, column_meaning=columns,
                      codelist_doubts=os.environ.get('OUF_GATEWAY_CODELIST_DOUBTS_TEST') == '1')
         base_profile = ci_profile(installation, server.server_port)
@@ -1132,6 +1178,8 @@ def test_real_apisix_oidc_delegation_and_execute():
         exercise_schema_change = includes_schema_change or os.environ.get('OUF_GATEWAY_SCHEMA_CHANGE_TEST') == '1'
         exercise_conversation = includes_conversation or bool(bundle_dir) or exercise_schema_change
         options = source_bundle_options(bundle, conversation=exercise_conversation, schema_change=exercise_schema_change)
+        if options.get('table_review'):
+            profile['iam.thsClientId'] = 'cometa-ths_2.demo'
         profile.update(oauth_profile_values(installation, {'requiredScope': 'mcp.connect'},
                                             codelist_doubts=options['codelist_doubts']))
         if options.get('open_data'):
@@ -1232,6 +1280,8 @@ def test_real_apisix_oidc_delegation_and_execute():
         read_uris = {r['uri'] for r in reads}
         doc['routes'] = [r for r in doc['routes'] if r.get('uri') not in read_uris]
         optional_ids = [r['id'] for r in release if r['id'] in THS_LINK_DISPATCH_CASES]
+        if options.get('table_review'):
+            optional_ids.extend(TABLE_REVIEW_IDS)
         if options['publishedData']:
             optional_ids.extend(published_ids)
         if options.get('open_data'):
@@ -1256,7 +1306,7 @@ def test_real_apisix_oidc_delegation_and_execute():
                                  or route['id'] in access_routes or route['id'] in permission_ids or route['id'] in published_ids
                                  or route['id'] in R2B_ROUTE_IDS or route['id'] in ONBOARDING_IDS
                                  or route['id'] == HANDOFF_OUTCOME_ID or route['id'] in conversation_ids
-                                 or route['id'] in DOUBT_IDS
+                                 or route['id'] in DOUBT_IDS or route['id'] in TABLE_REVIEW_IDS
                                  or route['id'] in PUBLIC_IDS or route['id'] in THS_OWNER_IDS + THS_RECOVERY_IDS)
         wrong_name = copy.deepcopy(fetch)
         wrong_name.update(id='source-api-fetch-tls-negative', host='wrong-adapter-name.invalid')
@@ -1330,6 +1380,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             if exercise_iam:
                 check_iam_availability(request, token, iam, installation)
                 return
+            if options.get('table_review'):
+                check_table_review_http(request, token, profile['iam.thsClientId'], table_calls)
             status_call = dict(jsonrpc='2.0', id=1, method='tools/call',
                                params=dict(name='ouf.system.status', arguments={}))
             assert request('POST', '/mcp', status_call)[0] == 401

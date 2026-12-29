@@ -74,7 +74,7 @@ def query_value(template):
     return template.format(value="item-1", cursor="next_1", number=2, encoded="val%3A1")
 
 
-def guard(route, method, uri, *, cookie="session", csrf="csrf"):
+def guard(route, method, uri, *, cookie="session", csrf="csrf", length=None):
     """Run the release rewrite hooks. Validated JSON commands have separate body/CSRF tests."""
     lua = LuaRuntime()
     lua.execute("""
@@ -87,6 +87,7 @@ def guard(route, method, uri, *, cookie="session", csrf="csrf"):
     headers.Cookie, headers["X-CSRF-TOKEN"] = cookie, csrf
     var = lua.globals().ngx.var
     var.uri, var.request_method = uri, method
+    var.content_length = length
     functions = [lua.execute(source) for source in route["plugins"]["serverless-pre-function"]["functions"]]
 
     def run(query=None):
@@ -222,12 +223,43 @@ def test_browser_request_has_route(routes, surface, method, path):
 ])
 def test_independent_profile_switches(tmp_path, flag, enabled, disabled):
     selected = bundle(tmp_path, **{flag: True})
+    expected = {"ths-table-review-" + action for action in ("read", "patch", "submit", "confirm")}
+    assert {r["id"] for r in selected if r["id"].startswith("ths-table-review-")} == (
+        expected if flag == "table_review" else set())
     for name, method, path in browser_requests():
         if name in (enabled, disabled):
             assert [r["id"] for r in selected if covers(r, method, path)] == (
                 ["trusted-human-onboarding-review"] if name == enabled else [])
     with pytest.raises(ValueError, match="boolean"):
         bundle(tmp_path, **{flag: "false"})
+
+
+def test_table_review_owner_contract(routes):
+    owners = CONTRACT["surfaces"]["table-review"]["ownerRoutes"]
+    assert len(owners) == 7
+    for name, (method, path, scope) in owners.items():
+        route, = (r for r in routes if covers(r, method, path))
+        assert route["id"] == name
+        assert route["labels"]["ouf-exposure"] == "internal"
+        assert route["plugins"]["openid-connect"]["required_scopes"] == [scope]
+        mcp = name.startswith("ths-table-review-")
+        service = "ouf-mcp-server" if mcp else "ouf-semantic-registry"
+        node, = route["upstream"]["nodes"]
+        assert node["host"] == {"$installation": "services.bindings." + service}
+        assert node["port"] == {"$installation": "services.ports." + service}
+        if mcp or name == "semantic-human-proposal-read":
+            assert route["labels"]["ouf-ths-client-id"] == {"$installation": "iam.thsClientId"}
+        if mcp:
+            assert "ouf-analysis-start-key-env" not in route["labels"]
+
+
+@pytest.mark.parametrize("action", ["patch", "submit", "confirm", "semantic/decision"])
+def test_table_review_browser_limits(routes, action):
+    uri = sample("/trusted-human/table-review/api/{id}/" + action)
+    page, = (r for r in routes if covers(r, "POST", uri))
+    limit = 61440 if action == "semantic/decision" else 32768
+    assert guard(page, "POST", uri, length=str(limit))() is None
+    assert guard(page, "POST", uri, length=str(limit + 1))() == 413
 
 
 def test_disabled_and_wrong_methods(routes, tmp_path):
@@ -443,7 +475,9 @@ def test_query_builders_match_onboarding_scripts(owner):
 
     source = script("table-review.js")
     assert "get('tableReviewId')" in source and "constapi='api/'+encodeURIComponent(id)" in source
-    assert "request(api+(cursor?'?cursor='+encodeURIComponent(cursor):''))" in source
+    # The optional fetch settings do not change the URL built by the page.
+    cursor_url = "request(api+(cursor?'?cursor='+encodeURIComponent(cursor):'')"
+    assert any(cursor_url + suffix in source for suffix in (")", ",options)"))
     assert "request(api+'/semantic')" in source and "request(api+'/'+action,{" in source
     assert surfaces["table-review"]["getQueries"]["api/{id}"] == ["", "cursor={cursor}"]
     for path in surfaces["table-review"]["api"]["POST"]:

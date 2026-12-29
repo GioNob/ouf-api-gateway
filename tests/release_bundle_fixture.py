@@ -598,6 +598,7 @@ OLD_RECOVERY_IDS = ('r4a-ingestion-human-quarantine-read', 'r4a-ingestion-human-
 NEW_RECOVERY_IDS = ('r4a-ingestion-human-quarantine-list', 'r4a-udp-human-materialization-list',
                     'semantic-discovery-operations-read', 'semantic-discovery-operations-resume')
 THS_RECOVERY_IDS = OLD_RECOVERY_IDS + NEW_RECOVERY_IDS
+TABLE_REVIEW_IDS = tuple('ths-table-review-' + action for action in ('read', 'patch', 'submit', 'confirm'))
 LATER_THS_IDS = ('authorization-ths-logout', *HUMAN_COMMAND_IDS, *NEW_RECOVERY_IDS)
 RELEASE_ROUTE_IDS = sorted({*RELEASE_ROUTE_IDS, *THS_OWNER_IDS, *THS_RECOVERY_IDS})
 THS_QUOTAS = ('thsSemantic', 'thsIngestionReadiness', 'thsIdentityPreflight')

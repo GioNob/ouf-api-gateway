@@ -29,14 +29,15 @@ def test_complete_release_exposure(tmp_path):
              include_schema_change=True, include_handoff_outcome_read=True, include_analysis_batch_start=True,
              include_row_model_v2=True, include_row_model_exchange=True, csv_local_key=True,
              csv_reader_proofs=True, publishedData=True, codelist_v2=True, codelist_v3=True, column_meaning=True,
-             csv_meaning_review=True, codelist_doubts=True, lot_bulk=True, csv_version=True, open_data=True)
+             csv_meaning_review=True, codelist_doubts=True, lot_bulk=True, csv_version=True, open_data=True,
+             table_review=True)
     payload = (tmp_path / 'bundle.json').read_bytes()
     bundle = json.loads(payload)
     manifest = json.loads((tmp_path / 'manifest.json').read_bytes())
     assert manifest['bundleSha256'] == sha256(payload)
     assert manifest['resourcesSha256'] == bundle['resourcesSha256'] == sha256(canonical_json(bundle['resources']))
     routes = {r['id']: r['body'] for r in bundle['resources'] if r['kind'] == 'routes'}
-    assert len(routes) == 242
+    assert len(routes) == 246
     recoveries = [r for r in bundle['resources'] if r['id'] in THS_RECOVERY_IDS]
     assert sha256(canonical_json(recoveries)) == 'cb7e21c7b3d06716a2cadf0a54eeaafacb20337ceab2bb7c7c369755c92c6fe1'
     assert len(EXPOSURE_ADDITIONS) == 96

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "onboardingRevision": "923ca2a7aa7fc0e7fc7a5b9424fd4c1d0bb58fc6",
+  "onboardingRevision": "796c1e86bca14d189c431bebc1a303277a3c5e8b",
   "oidc": {
     "GET": ["/oauth2/authorization/ouf-ths", "/login/oauth2/code/ouf-ths"]
   },
@@ -85,6 +85,15 @@
       "html": "table-review.html",
       "page": "/trusted-human/table-review/",
       "pageQueries": ["tableReviewId={value}"],
+      "ownerRoutes": {
+        "ths-table-review-read": ["GET", "/api/internal/v1/mcp/table-review/{tableReviewId}", "ouf.source.analysis.table-review.read"],
+        "ths-table-review-patch": ["POST", "/api/internal/v1/mcp/table-review/{tableReviewId}/patch", "ouf.source.analysis.table-review.patch"],
+        "ths-table-review-submit": ["POST", "/api/internal/v1/mcp/table-review/{tableReviewId}/submit", "ouf.source.analysis.table-review.submit"],
+        "ths-table-review-confirm": ["POST", "/api/internal/v1/mcp/table-review/{tableReviewId}/confirm", "ouf.source.analysis.table-review.confirm"],
+        "semantic-human-proposal-read": ["POST", "/api/semantic/v1/proposal-commands/read", "ouf.semantic.proposal.read"],
+        "semantic-human-card": ["GET", "/api/trusted-human/v1/semantic-approval-challenges/{id}", "ouf.semantic.review"],
+        "semantic-human-decision": ["POST", "/api/trusted-human/v1/semantic-approval-challenges/{id}/decision", "ouf.semantic.approve"]
+      },
       "scripts": ["review.js"],
       "stylesheets": ["review.css"],
       "getQueries": {

@@ -79,6 +79,12 @@ CSV = """
 """
 
 TABLE = """
+    if method == 'POST' and path:match('^table%-review/api/') then
+        local limit = path:match('/semantic/decision$') and 61440 or 32768
+        local length = tonumber(ngx.var.content_length)
+        if (length and length > limit) or (ngx.var.http_transfer_encoding
+            and not require('apisix.core').request.get_body(limit)) then return ngx.exit(413) end
+    end
     if method == 'GET' and path:match('^table%-review/api/[^/]+$') then
         if query and not matches("cursor=[%w._~!'()*%%%-]+") then return ngx.exit(400) end
         return

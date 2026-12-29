@@ -38,6 +38,7 @@ from tools.release_family_codelist_doubts import resources as codelist_doubt_res
 from tools.large_files import DEFAULT as CSV_ROWS, DEFAULT_CONCURRENCY, MOST_ROWS as MOST_CSV_ROWS, admit_large_files
 from tools.release_family_lot_bulk import custody_route, lot_bulk_routes
 from tools.release_family_ths_owner_api import owner_routes, recovery_resources
+from tools.release_family_table_review import resources as table_review_resources
 from tools.release_family_source_api import conversation_resources, extend_revision_prepare, resources as source_api_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
 from tools import release_family_semantic_mcp as semantic_mcp
@@ -160,7 +161,8 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
         resources.append(route_resource(route, service))
     resources.extend(recovery_resources(installation))
     for route, service in module_api_routes(runtime, bindings, routes, reviewed['routes'], clients, secret_ref, installation):
-        if include_row_model_v2 and route['id'].startswith('semantic-human-proposal-'):
+        if (include_row_model_v2 and route['id'].startswith('semantic-human-proposal-')
+                or table_review and route['id'] == 'semantic-human-proposal-read'):
             route['labels']['ouf-ths-client-id'] = installation(THS_CLIENT_FIELD)
         resources.append(route_resource(route, service))
     for route in reviewed['routes']:
@@ -212,12 +214,15 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     resources.extend(read_operations(runtime, generic, route_resource, installation, csv=include_row_model_v2))
     if include_row_model_exchange:
         resources.append(recovery_resource(installation, bindings, resources))
-    resources.extend(public_mcp_resources(managed, runtime['x-ouf-installation'], installation, route_resource,
-                                          policy=bindings['public-mcp-endpoint']['x-ouf-policy'],
-                                          codelist_doubts=codelist_doubts,
-                                          include_analysis_batch_start=include_analysis_batch_start,
-                                          analysis_batch_contract=analysis_batch_contract, csv_version=csv_version,
-                                          include_row_model=include_row_model, include_row_model_v2=include_row_model_v2))
+    endpoint, metadata = public_mcp_resources(
+        managed, runtime['x-ouf-installation'], installation, route_resource,
+        policy=bindings['public-mcp-endpoint']['x-ouf-policy'], codelist_doubts=codelist_doubts,
+        include_analysis_batch_start=include_analysis_batch_start,
+        analysis_batch_contract=analysis_batch_contract, csv_version=csv_version,
+        include_row_model=include_row_model, include_row_model_v2=include_row_model_v2)
+    resources.extend((endpoint, metadata))
+    if table_review:
+        resources.extend(table_review_resources(installation, runtime['x-ouf-installation'], delegation, endpoint['body']))
     return resources
 
 
@@ -577,7 +582,8 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--workflow-path', required=True)
     parser.add_argument('--run-id', required=True)
-    parser.add_argument('--table-review', action='store_true', help='Onboarding table review configured')
+    parser.add_argument('--table-review', action='store_true',
+                        help='Onboarding table review page and private MCP routes (requires iam.thsClientId)')
     parser.add_argument('--certificate-settings', action='store_true', help='Onboarding certificate settings enabled')
     parser.add_argument('--include-source-api', action='store_true',
                         help='include fetch for a profile provisioned for the source API')
@@ -596,7 +602,7 @@ def main():
     parser.add_argument('--include-row-model-v2', action='store_true',
                         help='publish the private v1/v2 routes and CSV column access (requires iam.thsClientId at the site)')
     parser.add_argument('--check-site-profile', type=Path,
-                        help='validate the CSV THS client in the private executor profile before writing the portable bundle')
+                        help='validate the THS client in the private executor profile before writing the portable bundle')
     parser.add_argument('--csv-meaning-review', action='store_true',
                         help='enable CSV column review with --include-row-model-v2')
     parser.add_argument('--column-meaning', action='store_true',
@@ -650,7 +656,7 @@ def main():
         parser.error('--csv-max-rows requires --include-row-model-v2')
     if args.include_row_model_exchange and not args.include_row_model_v2:
         parser.error('--include-row-model-exchange requires --include-row-model-v2')
-    if args.include_row_model_v2 and args.check_site_profile:
+    if (args.include_row_model_v2 or args.table_review) and args.check_site_profile:
         try:
             profile = json.loads(args.check_site_profile.read_bytes())
         except (OSError, ValueError):
@@ -658,7 +664,7 @@ def main():
         try:
             require_ths_client_id(profile['gateway']['values'][THS_CLIENT_FIELD])
         except (KeyError, TypeError):
-            parser.error(f'CSV column access requires gateway.values["{THS_CLIENT_FIELD}"] in the site profile')
+            parser.error(f'THS requires gateway.values["{THS_CLIENT_FIELD}"] in the site profile')
         except ProjectionError as exc:
             parser.error(str(exc))
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()

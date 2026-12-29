@@ -221,13 +221,14 @@ def test_invalid_installed_client_denied_even_if_azp_matches(routes, bad):
         gw.execute(denied, dict(route, labels=labels), ['serverless-post-function'])
 
 
-def test_csv_site_profile_checked_before_writing_portable_bundle(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize('option', ['--include-row-model-v2', '--table-review'])
+def test_csv_site_profile_checked_before_writing_portable_bundle(tmp_path, monkeypatch, capsys, option):
     from tools import gateway_release_bundle
 
     profile, output = tmp_path / 'profile.json', tmp_path / 'release'
     monkeypatch.setattr('sys.argv', ['gateway_release_bundle', '--output', str(output),
                                     '--workflow-path', '.github/workflows/ci.yml', '--run-id', '152',
-                                    '--include-row-model-v2', '--check-site-profile', str(profile)])
+                                    option, '--check-site-profile', str(profile)])
     for values in ({}, {'iam.thsClientId': ''}, {'iam.thsClientId': "secret'\n"}, {'iam.thsClientId': 'x'*257}):
         profile.write_text(json.dumps({'gateway': {'values': values}}))
         with pytest.raises(SystemExit) as exc:
