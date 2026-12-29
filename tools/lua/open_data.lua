@@ -7,7 +7,7 @@ return function(conf, ctx)
     local messages = __TEXTS__
     local function reject(status, retry, range)
         if ngx.headers_sent then return ngx.exit(ngx.ERROR) end
-        local message = messages[status]
+        local message = messages[status] or messages[503]
         for _, name in ipairs(allowed) do
             if name ~= 'Access-Control-Allow-Origin' then ngx.header[name] = nil end
         end
@@ -117,7 +117,10 @@ return function(conf, ctx)
             and type(media) == 'string' and media:find('^text/html') ~= nil
         if status ~= 200 and status ~= 206 and status ~= 304 and not withdrawn then
             client:close()
-            if status ~= 400 and status ~= 404 and status ~= 410 and status ~= 416 then status = 503 end
+            if status ~= 400 and status ~= 404 and status ~= 410 and status ~= 416
+                and status ~= 408 and status ~= 425 and status ~= 429 and (status < 500 or status > 599) then
+                status = 503
+            end
             local retry = headers['Retry-After']
             if type(retry) ~= 'string' or not (retry:match('^%d+$') or ngx.parse_http_time(retry)) then
                 retry = nil
@@ -164,6 +167,6 @@ return function(conf, ctx)
     ngx.thread.kill(timer)
     if ok and status == true then return ngx.exit(ngx.HTTP_OK) end
     if not ok then status, retry, range = 503, nil, nil end
-    if status == 503 then retry = retry or '5' end
+    if status == 408 or status == 425 or status == 429 or status >= 500 then retry = retry or '5' end
     return reject(status, retry, range)
 end

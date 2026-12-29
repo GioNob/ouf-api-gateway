@@ -119,16 +119,18 @@ class SourceFailure(Exception):
         'ONB_API_PLAINTEXT_FORBIDDEN': 422,
     }
 
-    def __init__(self, code, *, reason=None, schema_version=None, epoch=None, retry_after=None, log=None):
+    def __init__(self, code, *, reason=None, schema_version=None, epoch=None, retry_after=None, log=None,
+                 upstream_status=None):
         if code not in self.STATUS:
             raise ValueError('SOURCE_CODE_UNKNOWN')
         super().__init__(code)
         self.code, self.reason, self.schema_version, self.epoch = code, reason, schema_version, epoch
         self.retry_after, self.log = retry_after, log or code
+        self.upstream_status = upstream_status
 
     @property
     def status(self):
-        return self.STATUS[self.code]
+        return self.upstream_status or self.STATUS[self.code]
 
     def body(self):
         value = {'code': self.code}
@@ -772,8 +774,9 @@ def interpret(request, binding, upstream):
                                  epoch=_opaque(document.get('epoch')))
         if status == 429:
             return SourceFailure('SOURCE_RATE_LIMITED', schema_version=version, retry_after=_retry_after(headers))
-        if status == 503:
-            return SourceFailure('SOURCE_UNAVAILABLE', schema_version=version, retry_after=_retry_after(headers))
+        if status in (408, 425) or 500 <= status <= 599:
+            return SourceFailure('SOURCE_UNAVAILABLE', schema_version=version, retry_after=_retry_after(headers),
+                                 upstream_status=status)
         if status in (401, 403):
             return SourceFailure('SOURCE_CREDENTIAL_REJECTED')
         if status in (400, 404, 409):

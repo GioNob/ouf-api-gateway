@@ -489,10 +489,10 @@ def test_pause_restart_probe(routes, name, cause):
         error = dict(status=429, headers={'Retry-After': after}, body=None)
         code, _, h, _, _ = invoke(routes, name, request=q, response=error)
         assert code == 429 and b'Retry-After' not in h
-    for status in (501, 507):
+    for status in (425, 501, 507):
         error = dict(status=status, headers={'Retry-After': '7200'}, body={'token': 'diagnostic'})
         code, body, h, _, _ = invoke(routes, name, request=q, response=error)
-        assert code == 503 and not body and h[b'Retry-After'] == b'7200'
+        assert code == status and not body and h[b'Retry-After'] == b'7200'
     assert invoke(routes, name, request=q, outage=True)[0] == 504
     assert not invoke(routes, name, request=q, mtls=False)[3]
     assert invoke(routes, name, request=q, response=s)[0] == 204

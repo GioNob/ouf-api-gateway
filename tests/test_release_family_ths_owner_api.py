@@ -135,7 +135,7 @@ def test_recovery_transients(release):
                 ngx = lua.globals().ngx
                 ngx.status, ngx.header['Retry-After'] = status, hint
                 run(None, None)
-                assert ngx.status == (503 if transient else status)
+                assert ngx.status == status
                 assert ngx.header['Retry-After'] == (hint or ('5' if transient else None))
         ngx.status, ngx.header = 502, lua.table_from({'X-OUF-Startup': 'invalid'})
         run(None, None)

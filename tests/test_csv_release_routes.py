@@ -377,7 +377,7 @@ def test_recovery_policy(routes):
 
 
 def recovery(routes, *, claims=None, changes=None, correlation='correlation-recovery-1',
-             status=200, body=b'', read_error=False):
+             status=200, body=b'', read_error=False, delay=None):
     route = routes[RECOVERY]
     query = json.loads((FIXTURES / 'mcp-recovery-request.json').read_bytes())
     query.update(changes or {})
@@ -402,7 +402,8 @@ def recovery(routes, *, claims=None, changes=None, correlation='correlation-reco
         calls.append(options)
         if status is None:
             return None, b'timeout'
-        return engine.lua.table_from({b'status': status, b'body_reader': read})
+        return engine.lua.table_from({b'status': status, b'body_reader': read,
+                                      b'headers': engine.lua.table_from({b'Retry-After': delay})})
 
     def read(limit):
         if read_error:

@@ -70,10 +70,10 @@ def schema(route):
     return route['plugins']['request-validation']['body_schema']
 
 
-def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=True, profile=None):
+def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=True, profile=None, delay=None):
     body = dict(dispatch_body(schema(route), args), MaxResultBytes=limit)
     Draft202012Validator(schema(route)).validate(body)
-    calls, connections = [], []
+    calls, connections, responses = [], [], []
 
     def setup(engine):
         lua = engine.lua
@@ -102,7 +102,9 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
             payload = signed.split(b'.')[0]
             assert json.loads(base64.urlsafe_b64decode(payload + b'==='))['bodyHash'] == hashlib.sha256(engine.body).hexdigest()
             chunks = iter([raw[:100], raw[100:], None])
-            return table(status=status, headers=lua.table(), body_reader=lambda n: next(chunks))
+            responses.append(ngx[b'header'])
+            return table(status=status, headers=lua.table_from({b'Retry-After': delay}),
+                         body_reader=lambda n: next(chunks))
 
         engine.modules[b'apisix.core'][b'schema'] = table(check=check)
         getenv = lua.globals()[b'os'][b'getenv']
@@ -130,10 +132,17 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
         assert not connections
     if expected == 200:
         assert error.value.response_body == raw
-    if expected == 502:
+    if expected == 502 and status != 502:
         assert json.loads(error.value.response_body)['code'] == protocol.INVALID_BATCH
+    if delay:
+        assert responses[0][b'Retry-After'] == delay
     if status >= 400 and expected == status:
         assert json.loads(error.value.response_body) == {'code': 'SEM_BATCH_REQUEST_FAILED'}
+
+
+def test_wait_response(route):
+    for status in (408, 425, 429, 500, 502, 503, 504, 599):
+        invoke(route, REQUEST, b'{}', status, status=status, delay=b'137')
 
 
 def test_verified_https(route):

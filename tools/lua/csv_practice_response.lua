@@ -10,6 +10,9 @@ __MEANING_TARGETS__
 local function valid(raw)
     local doc = document(raw)
     if not doc or not matches(defs[answer],doc) or not valid_targets(doc) then return false end
+    if answer == 'proposed' and (args.targetStop or doc.targetStop) then
+        return doc.requestId == args.commandKey and doc.targetStop == args.targetStop
+    end
     if doc.resume then
         local ref = doc.resume.arguments
         if doc.onboardingVersionId ~= doc.practiceRef or ref.onboardingVersionId ~= doc.practiceRef
@@ -37,4 +40,5 @@ local request = {method='POST', path=route.plugins['proxy-rewrite'].uri, body=ct
     headers={Accept='application/json', ['Content-Type']='application/json',
         ['X-OUF-Source-Api-Receipt']=headers['x-ouf-source-api-receipt'],
         ['X-OUF-Managed-File-Receipt']=headers['x-ouf-managed-file-receipt']}}
+if answer == 'proposed' and args.targetStop then request.headers['Idempotency-Key'] = envelope.IdempotencyKey end
 __CSV_OWNER_CALL__

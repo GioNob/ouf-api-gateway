@@ -61,7 +61,7 @@ def iam():
                 calls = calls + 1
                 if url == failed then
                     if status == 0 then return nil, 'timeout' end
-                    return {status=status, headers={['Retry-After']='bad'}}
+                    return {status=status, headers={['Retry-After']=delay or 'bad'}}
                 end
                 if url == 'https://iam/doc' then
                     return {status=200,body={issuer='iam',jwks_uri='https://iam/keys'}}
@@ -79,7 +79,7 @@ def iam():
             auth = kid and 'Bearer '..kid
             local code = guard(oidc,ctx)
             if code == 503 then
-                assert(ngx.header['Retry-After']=='5' and not ngx.header['WWW-Authenticate'])
+                assert(ngx.header['Retry-After']==(delay or '5') and not ngx.header['WWW-Authenticate'])
             end
             if code == 401 then assert(ngx.header['WWW-Authenticate']:find('^Bearer realm=')) end
             return code
@@ -93,11 +93,21 @@ def iam():
 def test_cold_failure_and_recovery(iam, status, endpoint):
     iam.failed, iam.status = 'https://iam/' + endpoint, status
     assert iam.probe(None) is None and iam.calls == 0  # native 401
-    assert iam.probe('one') == 503
+    assert iam.probe('one') == (status or 503)
+    assert iam.ngx.header['Retry-After'] == '5'
     iam.now = 4 * 3600
-    assert iam.probe('one') == 503
+    assert iam.probe('one') == (status or 503)
     iam.failed = None
     assert iam.probe('one') is None  # proceed to native verification
+
+
+@pytest.mark.parametrize('status', [408, 425, 429, 500, 502, 503, 504])
+@pytest.mark.parametrize('endpoint', ['doc', 'keys'])
+def test_owner_delay(iam, status, endpoint):
+    iam.failed, iam.status, iam.delay = 'https://iam/' + endpoint, status, '137'
+    assert iam.probe('one') == status
+    assert iam.ngx.header['Retry-After'] == '137'
+    assert not iam.ngx.header['WWW-Authenticate']
 
 
 def test_deadline_and_rotation(iam):
@@ -121,7 +131,8 @@ def test_deadline_and_rotation(iam):
 def test_unknown_kids_share_one_refresh(iam):
     assert iam.probe('one') is None
     iam.failed, iam.status = 'https://iam/keys', 429
-    for i in range(5000):
+    assert iam.probe('0') == 429  # Only this request actually called IAM.
+    for i in range(1, 5000):
         assert iam.probe(str(i)) == 503
     assert iam.calls == 4 and iam.probe('one') is None
     iam.now, iam.failed = 30, None

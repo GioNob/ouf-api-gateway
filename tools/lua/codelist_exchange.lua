@@ -146,7 +146,12 @@ if not rule then return reply(allowed and 400 or 403) end
 local kind = rule.request
 local send = {Accept='application/json'}
 if limit > 0 then send['Content-Type'] = 'application/json' end
-if headers['idempotency-key'] ~= (policy.keyed and hash(a) or nil) then return reply(400) end
+local stopping = kind == 'propose' and a.Arguments.targetStop
+if stopping then
+    if #raw > 65536 then return reply(413) end
+    if claims.source_id ~= nil then return reply(403) end
+end
+if headers['idempotency-key'] ~= (stopping and a.IdempotencyKey or policy.keyed and hash(a) or nil) then return reply(400) end
 send['Idempotency-Key'] = headers['idempotency-key']
 local cause, ready = headers['ouf-ready-cause'], headers['ouf-ready-scope']
 if head then
@@ -342,7 +347,7 @@ if rule.version == 2 and a then
         for _,proposal in ipairs(a.Arguments.codelistProposals or {}) do
             if not proposed(proposal) then return reply(400) end
         end
-    elseif kind == 'propose' then
+    elseif kind == 'propose' and not stopping then
         for _,leaf in ipairs(a.Arguments.basis.plan.leaves) do
             if leaf.codelist and not proposed(leaf.codelist) then return reply(400) end
         end
@@ -438,6 +443,9 @@ __CSV_CHAT__
 __MEANING_TARGETS__
 __PROFILE_BINDING__
 local function response_ok(b,status)
+    if kind == 'propose' and (stopping or b.targetStop) then
+        return status == 200 and b.requestId == a.Arguments.commandKey and b.targetStop == stopping
+    end
     if kind == 'readSummary' and not valid_targets(b) then return false end
     if rule.response == 'pinCsvAnswer' and b.pin then
         if role ~= 'semantic' or not semantic_projection(b) then return false end
@@ -687,10 +695,10 @@ if status >= 400 then
     end
 end
 -- END CSV_VERSION
--- A temporary failure stays temporary. An unusable delay is dropped, an unlisted 5xx becomes 503.
-if includes(policy.transient,status) or status >= 500 then
-    if probing and status >= 500 and not positive(after) then return waiting() end
-    return reply(includes(policy.transient,status) and status or 503,nil,{['Retry-After']=positive(after) and after or nil})
+-- Preserve the owner status even on the original exchange profile.
+if includes(policy.transient,status) or status == 425 or status >= 500 then
+    if probing and status >= 500 and not positive(after) then return reply(status,nil,{['Retry-After']='5'}) end
+    return reply(status,nil,{['Retry-After']=positive(after) and after or nil})
 end
 -- An explicit refusal still belongs to the owner. Never manufacture one
 -- from an unrecognized success or an incomplete pending receipt.

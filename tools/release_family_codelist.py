@@ -447,6 +447,13 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
             defs = probe_responses(defs, rows)
             if any(row['caller'] == 'mcp' for row in rows):
                 defs = exchange_chat(defs, readers)
+            if any(row['request'] == 'propose' for row in rows):
+                from tools.release_family_row_model import STOP_ARGUMENTS, STOP_RESPONSE
+                proposal = copy.deepcopy(defs['propose'])
+                fields = proposal['properties']
+                fields['Arguments'] = {'oneOf': [fields['Arguments'], STOP_ARGUMENTS]}
+                defs['propose'] = proposal
+                defs['proposed']['oneOf'].append(STOP_RESPONSE)
             names = [r[k] for r in rows for k in ('request', 'response')]
             return definitions(defs, names + [first.get('abstention')], local_key)
 

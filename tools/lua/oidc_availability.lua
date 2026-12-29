@@ -1,9 +1,10 @@
 return function(conf, ctx)
     local oidc = ctx.matched_route.value.plugins['openid-connect']
+    local wait_status, delay = 503, '5'
     local function unavailable()
         ngx.header['WWW-Authenticate'] = nil
-        ngx.header['Retry-After'] = '5'
-        return ngx.exit(503)
+        ngx.header['Retry-After'] = delay
+        return ngx.exit(wait_status)
     end
     -- Same challenge as the standard plugin: without it a client cannot sign in again.
     local function refused()
@@ -35,7 +36,17 @@ return function(conf, ctx)
         local http = require('resty.http').new()
         http:set_timeout(2000)
         local res = http:request_uri(uri, {ssl_verify=oidc.ssl_verify ~= false})
-        if not res or res.status ~= 200 then return nil end
+        if not res then return nil end
+        if res.status ~= 200 then
+            local hint = res.headers and res.headers['Retry-After']
+            if res.status == 408 or res.status == 425 or res.status == 429 or res.status >= 500 and res.status <= 599 then
+                wait_status = res.status
+                if type(hint) == 'string' and (hint:match('^%d+$') or ngx.parse_http_time and ngx.parse_http_time(hint)) then
+                    delay = hint
+                end
+            end
+            return nil
+        end
         local data = json.decode(res.body)
         if type(data) == 'table' then return data end
     end

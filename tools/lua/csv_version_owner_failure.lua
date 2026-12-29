@@ -8,7 +8,6 @@ local instructions = {
 local function owner_failure(status, after, raw)
     local doc = raw and document(raw)
     if doc and not matches(failure,doc) then doc = nil end
-    if status == 408 then status = 503 end -- nginx closes the connection on 408 without sending the answer
     if waits(status) then
         return status, doc and doc.status == 'WAITING' and canonical(doc) or plain_failure(status), delay(after)
     end

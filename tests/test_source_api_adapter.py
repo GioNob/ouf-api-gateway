@@ -530,7 +530,7 @@ def test_source_errors_map_to_the_typed_table(env, reply, expected):
     env.vertical.plan = lambda path: reply
     failure = env.failure(items_parameters(cursor='a'))
     assert json.loads(failure.body()) == expected
-    assert failure.status == sa.SourceFailure.STATUS[expected['code']]
+    assert failure.status == (reply.status if 500 <= reply.status <= 599 else sa.SourceFailure.STATUS[expected['code']])
     assert len(env.vertical.requests) == 1  # one attempt, redirects never followed
     if 'retryAfter' in expected:
         assert failure.headers() == {'Retry-After': str(expected['retryAfter'])}

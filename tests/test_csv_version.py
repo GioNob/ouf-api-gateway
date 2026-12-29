@@ -216,6 +216,8 @@ def ask(engine, script, body=b'', status=200, delay=None, *, broken=None, sent=1
         else:
             receipt = b'X-OUF-Managed-File-Receipt' if b'x-ouf-managed-file-receipt' in engine.headers else b'X-OUF-Source-Api-Receipt'
             assert headers[receipt] and not headers[b'Authorization']
+            if b'"targetStop"' in engine.body:
+                assert headers[b'Idempotency-Key'] == json.loads(engine.body)['IdempotencyKey'].encode()
         if broken == 'short':
             h[b'Content-Length'] = str(len(raw) + 1).encode()
         if broken == 'answer':
@@ -263,7 +265,7 @@ compact = large.proofs.exchange.wire
 FAILURES = [
     (503, CHANGED, '7', (503, UNAVAILABLE, b'7')), (429, CHANGED, '7', (429, LIMITED, b'7')),
     (500, dict(CHANGED, status='WAITING'), None, (500, UNAVAILABLE, b'5')),
-    (503, WAITING, '567', (503, compact(WAITING), b'567')), (408, b'', None, (503, UNAVAILABLE, b'5')),
+    (503, WAITING, '567', (503, compact(WAITING), b'567')), (408, b'', '137', (408, UNAVAILABLE, b'137')),
     (429, dict(status='WAITING', code='RATE_LIMITED'), '30', (429, LIMITED, b'30')),
     *((status, body, wrong, (status, known, b'5')) for status, body, known in (
         (503, WAITING, compact(WAITING)), (504, b'', UNAVAILABLE), (429, b'x', LIMITED))

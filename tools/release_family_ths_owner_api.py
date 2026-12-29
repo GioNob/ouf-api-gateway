@@ -62,7 +62,6 @@ def recovery_filter(*, browser=False):
     local s = ngx.status
     if ngx.header['X-OUF-Startup'] == 'invalid' then return end
     if s == 408 or s == 425 or s == 429 or s == 502 or s == 503 or s == 504 then
-        ngx.status = 503
         if not ngx.header['Retry-After'] then ngx.header['Retry-After'] = '5' end
     end
 end"""]}

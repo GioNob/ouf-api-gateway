@@ -74,7 +74,11 @@ if labels['ouf-csv-scope'] or scope then
     if route.name == 'row-model-managed-review-prepare' and claims.source_id ~= nil
         and args.sourceId ~= claims.source_id then return ngx.exit(403) end
     if not scope and envelope.CapabilityID == labels['ouf-csv-scope'] then
-        if route.name == 'row-model-propose' then
+        if route.name == 'row-model-propose' and args.targetStop ~= nil then
+            -- Only the owner can resolve the practice to a source. Never discard a narrower bearer.
+            if claims.source_id ~= nil then return ngx.exit(403) end
+            if #body > 65536 then return ngx.exit(413) end
+        elseif route.name == 'row-model-propose' then
             local model = args.basis
             if type(model) ~= 'table' or type(model.source) ~= 'table'
                 or type(model.source.unitProfileRef) ~= 'table' or model.source.mode ~= 'CSV'

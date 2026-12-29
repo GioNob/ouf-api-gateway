@@ -61,7 +61,14 @@ local response = client:request({
     headers={Accept='application/json', ['X-Correlation-ID']=query.CorrelationID,
              ['X-OUF-Capability-ID']=query.CapabilityID, ['X-OUF-Recovery-For']=id}
 })
-if not response or response.status ~= 200 then return unavailable() end
+if not response then return unavailable() end
+local status = response.status
+if status == 408 or status == 425 or status == 429 or status >= 500 and status <= 599 then
+    local after = response.headers['Retry-After']
+    ngx.header['Retry-After'] = type(after) == 'string' and after:match('^%d+$') or '5'
+    return reply(status, '{"code":"OWNER_RECOVERY_UNAVAILABLE"}')
+end
+if status ~= 200 then return unavailable() end
 if not response.body_reader then return invalid() end
 local chunks, size = {}, 0
 while true do

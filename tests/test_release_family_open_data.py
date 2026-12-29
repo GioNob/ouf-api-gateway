@@ -239,7 +239,7 @@ def test_lua_stream_headers_and_errors():
         run()
         assert (env.ngx.status, env.output) == (410, 'abc' if passes else TEXTS[410])
         assert env.ngx.header['Set-Cookie'] is None
-    for status in (204, 302, 401, 403, 429, 500, 599):
+    for status in (204, 302, 401, 403):
         env, run = handler()
         env.response.status = status
         run()

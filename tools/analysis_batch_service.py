@@ -115,7 +115,7 @@ class HTTPS:
         headers = {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}
         status, raw, headers = self.post(self.path or '/', body, headers, MAX_REQUEST, UNAVAILABLE,
                                          before_send=before_send)
-        if status in (429, 503):
+        if status in (408, 425, 429) or 500 <= status <= 599:
             raise Denied(status, UNAVAILABLE, headers.get('Retry-After'))
         if status in (401, 403):
             raise Denied(403, 'ANALYSIS_EVIDENCE_CHANNEL_DENIED')
@@ -156,6 +156,9 @@ class Authorization(HTTPS):
                                                   AUTHORIZATION_LIMIT, AUTHORIZATION_UNAVAILABLE,
                                                   invalid=AUTHORIZATION_INVALID, tls_failure=AUTHORIZATION_TLS,
                                                   before_send=before_send)
+        if status in (408, 425, 429) or 500 <= status <= 599 and status not in AUTHORIZATION_ERRORS:
+            # A transport wait gives no authority. Never relay an unrecognized owner document.
+            raise Denied(status, AUTHORIZATION_UNAVAILABLE, response_headers.get('Retry-After'))
         try:
             view = parse(raw)
         except Denied as exc:
@@ -163,7 +166,7 @@ class Authorization(HTTPS):
         if status != 200:
             require(exact(view, 'code') and isinstance(view['code'], str)
                     and view['code'] in AUTHORIZATION_ERRORS.get(status, ()), 502, AUTHORIZATION_INVALID)
-            raise Denied(status, view['code'], response_headers.get('Retry-After') if status == 503 else None)
+            raise Denied(status, view['code'], response_headers.get('Retry-After') if status >= 500 else None)
         fields = 'mandateRef generation version state analysisId expiresAtMs'
         if isinstance(view, dict) and 'tableDiscoveryVersion' in view:
             require(type(view['tableDiscoveryVersion']) is int and view['tableDiscoveryVersion'] == 1,

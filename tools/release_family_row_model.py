@@ -460,6 +460,13 @@ def meaning_offers(root='#/$defs/', leaf='#/$defs/leaf'):
                   ruleVersion=text(256), rowClassRef={'$ref': root + 'iri'}, columns=array(column, 1024, 1))
 
 
+STOP_REASON = {'enum': ['INCOMPATIBLE', 'CATALOG_CHANGED', 'VERIFICATION_FAILED']}
+STOP_ARGUMENTS = closed(**BATCH, practiceRef=UUID, expectedVersion=POSITIVE, commandKey=UUID,
+                        originRevision=POSITIVE, originBasisHash=BATCH['batchId'], targetStop=STOP_REASON)
+STOP_RESPONSE = closed(state={'const': 'TARGET_STOPPED'}, requestId=UUID, targetStop=STOP_REASON,
+                       owner={'const': 'HUMAN_THS'}, replacementChallengeId=UUID)
+
+
 def proposal_validation(api, *, csv_local_key=False, csv_meaning_review=False):
     csv = copy.deepcopy(api)
     fields = csv['properties']
@@ -473,6 +480,7 @@ def proposal_validation(api, *, csv_local_key=False, csv_meaning_review=False):
     fields['Arguments'] = closed(**BATCH, practiceRef=UUID, expectedVersion=COUNTER, commandKey=UUID, basis=basis)
     if csv_meaning_review:
         fields['Arguments']['properties']['meaningOffers'] = meaning_offers()
+    fields['Arguments'] = {'oneOf': [fields['Arguments'], STOP_ARGUMENTS]}
     limit = CSV_LIMIT + (1024 * 1024 if csv_meaning_review else 0)
     return dispatch_validation({'oneOf': [api, csv], '$defs': definitions}, limit)
 
@@ -747,6 +755,8 @@ def practice_response_guard(route, action, version):
         version.exchange(owner, 1)
     from tools.release_family_codelist import MANIFEST_V2, MANIFEST_V3, PACKAGE_V2, PACKAGE_V3
     definitions = exchange_chat(owner, False)
+    if action == 'propose':
+        definitions['proposed']['oneOf'].append(STOP_RESPONSE)
     if action == 'read':
         summaries = [definitions['summary']]
         for package, manifest in ((PACKAGE_V2, MANIFEST_V2), (PACKAGE_V3, MANIFEST_V3)):

@@ -110,6 +110,60 @@ def before_recoveries(route_id, body):
     return restored
 
 
+def before_target_stop(body):
+    """Project the previous CSV wire contract only for the frozen release comparisons."""
+    from tools.release_family_codelist import literal
+    from tools.release_family_row_model import STOP_ARGUMENTS, STOP_RESPONSE
+
+    def previous(graph):
+        if 'propose' in graph:
+            fields = graph['propose']['properties']
+            fields['Arguments'], stop = fields['Arguments']['oneOf']
+            assert stop == STOP_ARGUMENTS
+        if 'proposed' in graph:
+            assert graph['proposed']['oneOf'].pop() == STOP_RESPONSE
+
+    def restore(match):
+        graph = json.loads(match[1])
+        for item in graph if isinstance(graph, list) else [graph]:
+            previous(item)
+        return 'local defs = json.decode(' + literal(graph) + ')'
+
+    plugins = body.get('plugins', {})
+    schema = plugins.get('request-validation', {}).get('body_schema', {})
+    if body.get('name') == 'row-model-propose' and 'oneOf' in schema:
+        fields = schema['oneOf'][1]['properties']
+        fields['Arguments'], stop = fields['Arguments']['oneOf']
+        assert stop == STOP_ARGUMENTS
+    for phase in ('serverless-pre-function', 'serverless-post-function'):
+        hooks = plugins.get(phase, {}).get('functions', [])
+        for i, hook in enumerate(hooks):
+            if 'TARGET_STOPPED' in hook:
+                hook = re.sub(r'local defs = json.decode\(\[==\[(.*?)\]==\]\)', restore, hook)
+            hook = re.sub(r"if route.name == 'row-model-propose' and args.targetStop .*?elseif route.name",
+                          'if route.name', hook, flags=re.S)
+            hook = re.sub(r"local stopping = kind == 'propose'.*?if headers\['idempotency-key'\] ~= \(stopping and a.IdempotencyKey or ",
+                          "if headers['idempotency-key'] ~= (", hook, flags=re.S)
+            hook = re.sub(r"    if (?:kind == 'propose' and \(stopping|answer == 'proposed' and \(args.targetStop).*?\n    end\n",
+                          '', hook, flags=re.S)
+            hook = re.sub(r"if answer == 'proposed' and args.targetStop then request.headers.*\n", '', hook)
+            hook = hook.replace(' and e.Arguments.targetStop == nil then', ' then').replace(
+                "elseif kind == 'propose' and not stopping then", "elseif kind == 'propose' then")
+            if body.get('name') == 'mcp-generic-recovery':
+                hook = re.sub(r'if not response then return unavailable\(\) end\nlocal status = response.status.*?if status ~= 200 then',
+                              'if not response or response.status ~= 200 then', hook, flags=re.S)
+            hook = hook.replace(
+                '-- Preserve the owner status even on the original exchange profile.\n'
+                'if includes(policy.transient,status) or status == 425 or status >= 500 then',
+                '-- A temporary failure stays temporary. An unusable delay is dropped, an unlisted 5xx becomes 503.\n'
+                'if includes(policy.transient,status) or status >= 500 then').replace(
+                    "return reply(status,nil,{['Retry-After']=positive(after)",
+                    "return reply(includes(policy.transient,status) and status or 503,nil,{['Retry-After']=positive(after)")
+            hooks[i] = hook.replace("if probing and status >= 500 and not positive(after) then return reply(status,nil,{['Retry-After']='5'}) end",
+                                    "if probing and status >= 500 and not positive(after) then return waiting() end")
+    return body
+
+
 def before_ths_queries(route_id, body):
     """Undo fingerprinted additions for byte comparisons with frozen releases."""
     body = before_route_exposure(route_id, before_recoveries(route_id, body))
@@ -145,7 +199,7 @@ def before_ths_queries(route_id, body):
             hooks = plugins['serverless-post-function']['functions']
             hooks[0] = hooks[0].replace("local body = require('apisix.core').request.get_body(65536)",
                                         "ngx.req.read_body()\nlocal body = ngx.req.get_body_data()")
-    body = before_oidc_availability(body)
+    body = before_target_stop(copy.deepcopy(before_oidc_availability(body)))
     for phase in ('serverless-pre-function', 'serverless-post-function'):
         hooks = body.get('plugins', {}).get(phase, {}).get('functions', [])
         for i, hook in enumerate(hooks):

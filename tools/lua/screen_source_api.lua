@@ -26,7 +26,7 @@ end
 -- BEGIN CSV
 -- Only the keys of the two frozen column maps are data. Still inspect all values.
 local columns = {}
-if ctx.ouf_csv then
+if ctx.ouf_csv and e.Arguments.targetStop == nil then
     local src = e.Arguments.basis.source
     for _, part in ipairs({'observed', 'projection'}) do
         local map = type(src[part]) == 'table' and src[part].columns
