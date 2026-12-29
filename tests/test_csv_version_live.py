@@ -12,7 +12,7 @@ from tests import test_large_files as large
 from tests.test_codelist_exchange import INVALID as INVALID_CODELIST
 from tests.test_codelist_exchange_live import SERVICE, Bench, der, pytestmark, wire
 from tests.test_codelist_triple import CASES
-from tests.test_csv_version import BLOCKED, FAILURES, INVALID, LIMITED, REPLACE, UNAVAILABLE, versioned_exchange
+from tests.test_csv_version import FAILURES, INVALID, LIMITED, REPLACE, UNAVAILABLE, versioned_exchange
 
 FINISH, GROUP, DIFFERENCES = ('row-model-csv-version-' + op for op in ('finish', 'group', 'differences'))
 ARGUMENTS = b'{"code":"ROW_ARGUMENTS","status":"REJECTED"}'
@@ -98,7 +98,7 @@ def test_failures_through_apisix(bench):
             assert exchange(200, {}) == (502, INVALID_CODELIST, None, 1)
             assert exchange(503, dict(status='REJECTED', code='CSV_BASE_CHANGED')) == (503, UNAVAILABLE, '5', 1)
             assert exchange(409, dict(status='WAITING', code='CSV_SERVICE_WAIT'), {'Retry-After': '9'}) == (
-                409, BLOCKED, None, 1)
+                503, b'{"code":"CSV_SERVICE_WAIT","status":"WAITING"}', '9', 1)
             wrong = deepcopy(body)
             (wrong['Arguments'] if name == 'OPEN' else wrong['asset'])['extra'] = True
             body = wrong
