@@ -12,7 +12,17 @@ grep -q '"x-ouf-recovery-binding"' generated/apisix-routes.json
 # Pin the southbound provider grammar while checking for domain/storage logic.
 # canonicalType is only the closed selector of the CSV search and of the published-data page. Its value stays opaque here.
 # semanticMapping appears only to check that CHECK and INSTALL name the same opaque types.
+# live_gate.py keeps only local call counters and pauses, never catalogue answers or requests.
 allowed=$(cat <<'EOF'
+tools/live_gate.py:            db.execute('DELETE FROM calls WHERE started<=?', (now - 60,))
+tools/live_gate.py:            pause = db.execute('SELECT until,status FROM pause WHERE catalog=?', (key,)).fetchone()
+tools/live_gate.py:                'SELECT count(*), min(started), count(*) FILTER (WHERE active_until>?), '
+tools/live_gate.py:            token = db.execute('INSERT INTO calls(catalog,started,active_until) VALUES(?,?,?)',
+tools/live_gate.py:            changed = db.execute('UPDATE calls SET active_until=NULL WHERE id=? AND catalog=? AND active_until>?',
+tools/live_gate.py:                    db.execute('DELETE FROM pause WHERE catalog=? AND until<=?', (catalog.id, now))
+tools/live_gate.py:            row = db.execute('SELECT level,until FROM pause WHERE catalog=?', (catalog.id,)).fetchone()
+tools/live_gate.py:            db.execute('INSERT OR REPLACE INTO pause VALUES(?,?,?,?)', (catalog.id, level, until, status))
+tools/live_http.py:                    db.execute('SELECT catalog FROM pause LIMIT 1')
 tools/lua/admit_row_model_service.lua:        local source_type, object_type = pub.semanticMapping.sourceType, pub.objectTypes[1]
 tools/lua/admit_row_model_service.lua:            or not matches(pub.semanticMapping) or not matches(evidence.manifest)
 tools/lua/execute_object_search.lua:if type(a) == 'table' and a.canonicalType ~= nil then
