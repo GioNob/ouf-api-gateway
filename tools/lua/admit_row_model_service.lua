@@ -137,9 +137,9 @@ elseif method == 'GET' and action ~= 'catalog' then
         local target = 'profileId=' .. args.profileId .. '&profileVersion=' .. args.profileVersion
         required = {profileId=true, profileVersion=true}
         if raw_query == target then
-            -- Only Semantic searches before a practice is selected.
-            if method ~= 'GET' or action ~= 'pin'
-                or (claims.azp or claims.client_id) ~= labels['ouf-semantic-workload'] then return fail(400) end
+            -- MCP reads the frozen source by profile. Semantic alone searches for a technical pin.
+            if method ~= 'GET' or (action == 'pin'
+                and (claims.azp or claims.client_id) ~= labels['ouf-semantic-workload']) then return fail(400) end
         else
             local revision = args.expectedRevision
             if not uuid(args.practiceRef) or not uuid(args.analysisId)
@@ -151,7 +151,6 @@ elseif method == 'GET' and action ~= 'catalog' then
                 .. '&analysisId=' .. args.analysisId .. '&expectedRevision=' .. revision
             if raw_query ~= target then return fail(400) end
         end
-        ctx.ouf_pin_selectors = args
 --[[ LEGACY
         required = {profileId=true, profileVersion=true}
         if not text(args.profileId) or not text(args.profileVersion)
@@ -161,6 +160,8 @@ elseif method == 'GET' and action ~= 'catalog' then
             then return fail(400) end
 --]]
 -- END READER_PROOFS
+        ctx.ouf_pin_selectors = args
+        ctx.ouf_profile_tenant = claims.tenant_id
         -- The header allowlist below removes both caller-supplied proofs and receipts.
         if (claims.azp or claims.client_id) == labels['ouf-mcp-workload'] then
             ctx.ouf_get_delegation = headers['x-ouf-delegation']

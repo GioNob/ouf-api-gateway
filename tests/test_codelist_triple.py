@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.csv_chat_vectors import projected
+
 from tests import test_codelist_dual as v2
 from tests import test_codelist_exchange as old
 from tests import test_codelist_ordinary as ordinary
@@ -17,7 +19,7 @@ from tests.test_codelist_dual import dual, legacy
 from tests.test_execute_delegation import Denied
 
 PACKAGE = old.PACKAGE.with_name('ouf.codelist-exchange.v3')
-CASES = json.loads((PACKAGE / 'vectors.json').read_bytes())
+CASES = projected(json.loads((PACKAGE / 'vectors.json').read_bytes()))
 
 
 @pytest.fixture(scope='module')
@@ -73,14 +75,13 @@ def test_summary_ordinal(triple):
         summaries.extend(dict(deepcopy(summaries[0]), field=f'c{n}') for n in range(3))
         assert old.invoke(triple, 'SUMMARY', cases=CASES, response=answer)[0] == 200
         i = rng.randrange(len(summaries))
-        if field == 'missing':
-            summaries[i]['rows'].update(total=4, positive=3, missing=1)
-            summaries[i]['distinct'].update(total=3, positive=1, missing=2)
-        else:
+        if field == 'status':
             del summaries[i][field]
+        else:
+            summaries[i][field] = {'total': 4}
         status, body, headers, *_ = old.invoke(triple, 'SUMMARY', cases=CASES, response=answer)
         assert status == 502 and not headers.get(b'Retry-After')
-        assert json.loads(body) == dict(code='CODELIST_RESPONSE_INVALID', summaryOrdinal=i)
+        assert json.loads(body) == dict(json.loads(old.INVALID_SUMMARY), summaryOrdinal=i)
 
 
 def test_opt_in(tmp_path):
@@ -101,18 +102,12 @@ def test_frequencies(triple, category):
     def submit():
         return old.invoke(triple, 'SUMMARY', cases=CASES, response=answer)[:2]
 
-    assert submit()[0] == 200
-    for side in ('rows', 'distinct'):
-        counts = summary[side]
-        previous = counts[category]
-        counts['total'] -= previous
-        counts[category] = 0
-        assert submit() == (502, old.INVALID_SUMMARY)
-        counts[category] = previous
-        counts['total'] += previous
-    summary['distinct'][category] = 3
-    summary['distinct']['total'] += 2
     assert submit() == (502, old.INVALID_SUMMARY)
+    for side in ('rows', 'distinct'):
+        reduced = {key: value for key, value in summary.items() if key not in ('rows', 'distinct')}
+        reduced[side] = {category: 0}
+        answer['body']['codelistSummaries'] = [reduced]
+        assert submit() == (502, old.INVALID_SUMMARY)
 
 
 @pytest.mark.parametrize('name', ['VERIFY', 'VERIFY_PAGE', 'CHECK_I', 'CATALOG', 'MANIFEST_U', 'PAGE_I', 'FIRST_LOT'])
@@ -124,8 +119,8 @@ def test_cross_profile(triple, name):
 
 def test_previous_bundles(tmp_path):
     for enabled, expected in (
-        (False, '5d843558bebb3e8e7f6cbc21c811d1be48062722289016ad9f190ed92816e712'),
-        (True, '2a6409bfc1015c9ef62bcbe7bda938512bee2efc50a7b8283404547fa1a56688'),
+        (False, 'eed4db57167a346b4a7010395de0c95f43afa78438dad96358809334d94ae7e8'),
+        (True, 'f6ae7d7dc7016bbf03f62601a8068fee9745cf270eb2000ee923069bb7a27311'),
     ):
         gw.generate(tmp_path, *v2.ARGS, include_analysis_batch_start=True, include_row_model=True,
                     include_row_model_v2=True, include_row_model_exchange=True, codelist_v2=enabled)
@@ -180,7 +175,7 @@ THS_HOST = '127.0.0.1'
 MEDIATED = [n for n in CASES if old.ROUTES[n]['from'] == 'M']
 
 
-def blocked(code, message='Correggi la proposta.', actor='AGENT', **more):
+def blocked(code, message='Controlla la richiesta in ouf.', actor='AGENT', **more):
     """As the Onboarding controller writes it: SourceApiNext.blocked beside the code."""
     return {'code': code, 'next': {'contract': 'ouf.next-step.v1', 'action': 'BLOCKED', 'reasonCode': code,
                                    'userMessage': message, 'actor': actor, 'alternatives': []}, **more}
@@ -197,10 +192,12 @@ def refused(triple, name, body, status=422, kind='application/json', raw=None):
 @pytest.mark.parametrize('name', MEDIATED)
 def test_every_refusal_says_its_reason(triple, name):
     for body in (blocked('KEY_UNIQUENESS_OR_MINIMALITY', 'Con la chiave «sigla» entrano 1 righe su 4.'),
-                 blocked('NODE_KEY'), blocked('A_CODE_OF_TOMORROW', actor='OPERATOR'),
+                 blocked('NODE_KEY'), blocked('ROW_ARGUMENTS', actor='OPERATOR'),
                  blocked('CSV_ROW_NUMBER_MIXED'), blocked('CSV_ROW_NUMBER_USAGE')):
-        assert refused(triple, name, body) == (422, body)
-        assert refused(triple, name, {**body, 'message': 'private', 'rows': [{'cell': 'private'}]}) == (422, body)
+        safe = blocked(body['code'], actor=body['next']['actor'])
+        assert refused(triple, name, body) == (422, safe)
+        assert refused(triple, name, {**body, 'message': 'private', 'rows': [{'cell': 'private'}]}) == (422, safe)
+    assert refused(triple, name, blocked('PRIVATE_SENTINEL')) == (422, {'code': 'ONB_REQUEST_FAILED'})
     # The other handler of the owner names the code in a problem document.
     problem = {'type': 'about:blank', 'title': 'X', 'status': 409, 'detail': 'private', 'code': 'CSV_CONFLICT'}
     assert refused(triple, name, problem, 409, 'application/problem+json') == (409, {'code': 'CSV_CONFLICT'})
@@ -227,13 +224,14 @@ def test_a_refusal_out_of_form_stays_behind(triple, name):
         assert refused(triple, name, {**good, 'next': {**good['next'], **change}}) == (422, {'code': 'GROUP_MISSING'})
     assert refused(triple, name, {**good, 'next': {**good['next'], 'tool': 'x', 'arguments': {}}}) == (422, good)
     text = blocked('GROUP_MISSING', 'Colonna «a\nb\x7f\x85c»')
-    assert refused(triple, name, text) == (422, blocked('GROUP_MISSING', 'Colonna «a b  c»'))
+    assert refused(triple, name, text) == (422, good)
 
 
 def test_the_link_is_only_the_card_of_the_same_practice(triple):
     practice = CASES['PROPOSE']['request']['body']['Arguments']['practiceRef']
     page = '/trusted-human/onboarding/?practice='
     held = blocked('CSV_ALL_ROWS_QUARANTINED', 'Nessuna riga di questo file può entrare così com\'è.', 'HUMAN')
+    held['next']['userMessage'] = 'Controlla la richiesta in ouf.'
     for origin in ('https://' + THS_HOST, 'https://' + THS_HOST + ':59443'):
         body = {**held, 'reviewUrl': origin + page + practice}
         assert refused(triple, 'PROPOSE', body) == (422, body)
@@ -250,7 +248,7 @@ def test_the_link_is_only_the_card_of_the_same_practice(triple):
 
 def test_a_small_budget_keeps_the_code(triple):
     request = deepcopy(CASES['PROPOSE']['request'])
-    request['body']['MaxResultBytes'] = 200
+    request['body']['MaxResultBytes'] = 120
     body = blocked('KEY_INCOMPLETE', 'x' * 100)
     assert len(old.wire(body)) > 200
     answer = old.invoke(triple, 'PROPOSE', cases=CASES, request=request, response=dict(
@@ -270,7 +268,12 @@ def crossing(refusal):
     status, body = refusal['status'], refusal['body']
     if status in (401, 403, 404) or status >= 500 or body['code'] == 'CODELIST_ABSTAIN':
         return status, b''
-    return status, {k: v for k, v in body.items() if k in ('code', 'next', 'reviewUrl', 'rowOutcome')}
+    public = {k: deepcopy(v) for k, v in body.items() if k in ('code', 'next', 'reviewUrl')}
+    if 'next' in public:
+        public['next']['userMessage'] = (
+            'La tabella o i numeri superano i limiti della lettura proposta.'
+            if body['code'] == 'CSV_READER_LIMIT' else 'Controlla la richiesta in ouf.')
+    return status, public
 
 
 @pytest.mark.parametrize('cause', REFUSALS)
@@ -289,7 +292,9 @@ def published(case):
     """The members of one real answer, moved to the practice and to the installation of the tests."""
     practice = CASES['SUMMARY']['request']['body']['Arguments']['practiceRef']
     text = json.dumps(PUBLISHED['answers'][case])
-    return json.loads(text.replace(PUBLISHED['origin'], 'https://' + THS_HOST).replace(PUBLISHED['practiceRef'], practice))
+    projected = json.loads(text.replace(PUBLISHED['origin'], 'https://' + THS_HOST).replace(PUBLISHED['practiceRef'], practice))
+    projected.pop('openData', None)  # CodelistChatProjection.workflow
+    return projected
 
 
 def reading(routes, more, answer=None):
@@ -325,7 +330,7 @@ def test_v3_publication_time_with_offset(triple):
 
 
 def opened(**changes):
-    return altered(openData={**published('held')['openData'], **changes})
+    return altered(openData={**PUBLISHED['answers']['held']['openData'], **changes})
 
 
 @pytest.mark.parametrize('more', [
@@ -337,7 +342,7 @@ def opened(**changes):
           ('https://' + THS_HOST + ':1@other.invalid', published('held')['publishedDataUrl'][-36:], ''),
           ('https://' + THS_HOST, '10000000-0000-4000-8000-0000000000ff', ''),
           ('https://' + THS_HOST, published('held')['publishedDataUrl'][-36:], '&x=1'))),
-    {**opened(rule={}), 'publicColumns': -1}, altered(publicColumns=-1), altered(publicColumns='1'),
+    altered(publicColumns=-1), altered(publicColumns='1'),
     altered(closedByOther='ieri'), altered(publishedDataUrl=None),
     *(altered(publicColumns=2, publicColumnOrdinals=value)
       for value in ([0, 0], [-1, 1], [0, 1024], [0, '1'], [False, 1], None, {})),
@@ -353,19 +358,18 @@ def test_a_published_member_out_of_form_never_stops_the_reading(triple, more):
     opened(reviewUrl='https://other.invalid' + published('held')['publishedDataUrl'].split(THS_HOST)[1]),
     opened(url='http://dati.example.org/a'), opened(url='https://u:p@dati.example.org/a'), opened(status='X'),
     opened(rows=-1), opened(rule={}), opened(excludedByPerson=-1), opened(excludedByRule='1'), altered(openData=None)])
-def test_a_summary_of_the_internet_file_out_of_form_stays_behind_alone(triple, more):
+def test_open_data_is_not_a_chat_field(triple, more):
     status, body, _ = reading(triple, more)
-    kept = {name: value for name, value in more.items() if name != 'openData'}
-    assert (status, body) == (200, {**CASES['SUMMARY']['response']['body'], **kept})
+    assert status == 502 and body['code'] == 'CODELIST_RESPONSE_INVALID'
 
 
 @pytest.mark.parametrize('counts', [{}, {'toDecide': 0}, {'excludedByPerson': 1}, {
     'toDecide': 0, 'excludedByPerson': 1, 'excludedByRule': 3}])
-def test_the_reasons_of_the_rows_outside_cross_when_the_owner_knows_them(triple, counts):
-    more = altered(openData={**{name: value for name, value in published('held')['openData'].items()
+def test_publication_counts_stay_behind(triple, counts):
+    more = altered(openData={**{name: value for name, value in PUBLISHED['answers']['held']['openData'].items()
                                if name != 'toDecide'}, 'status': 'ACTIVE', **counts})
     status, body, sent = reading(triple, more)
-    assert (status, body) == (200, sent)
+    assert status == 502 and body['code'] == 'CODELIST_RESPONSE_INVALID'
 
 
 def test_other_members_still_close_the_reading(triple):
@@ -378,11 +382,11 @@ def with_rows(rows, code='KEY_UNIQUENESS_OR_MINIMALITY'):
 
 
 @pytest.mark.parametrize('example', ROWS)
-def test_the_counts_of_the_rows_cross_whole(triple, example):
+def test_private_row_counts_stay_behind(triple, example):
     for name in ('PROPOSE', 'PROPOSE_MIXED'):
         for code in ('KEY_UNIQUENESS_OR_MINIMALITY', 'KEY_INCOMPLETE', 'CSV_ALL_ROWS_QUARANTINED'):
             body = with_rows(ROWS[example], code)
-            assert refused(triple, name, body) == (422, body)
+            assert refused(triple, name, body) == (422, blocked(code))
 
 
 @pytest.mark.parametrize('path,value', [
@@ -404,7 +408,7 @@ def test_the_counts_give_way_before_the_reason(triple):
     request = deepcopy(CASES['PROPOSE']['request'])
     body = with_rows(ROWS['otherKey'])
     reason = blocked('KEY_UNIQUENESS_OR_MINIMALITY')
-    for budget, seen in ((4096, body), (500, reason), (60, {'code': 'KEY_UNIQUENESS_OR_MINIMALITY'})):
+    for budget, seen in ((4096, reason), (500, reason), (60, {'code': 'KEY_UNIQUENESS_OR_MINIMALITY'})):
         request['body']['MaxResultBytes'] = budget
         status, answer = old.invoke(triple, 'PROPOSE', cases=CASES, request=request, response=dict(
             status=422, headers={'Content-Type': 'application/json'}, body=body))[:2]

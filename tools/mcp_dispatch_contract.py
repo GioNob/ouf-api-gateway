@@ -106,7 +106,19 @@ READER_TYPES = {name: reader['type'] for readers in READER_PROOFS.values() for n
 
 
 def column_contract():
-    return json.loads(SEARCH_BATCH_CONTRACT.with_name('semantic-search-batch-v2.json').read_bytes())
+    from hashlib import sha256
+    from tools.csv_chat import column_projection
+    from tools.shared_contracts import expected
+    path = SEARCH_BATCH_CONTRACT.with_name('semantic-search-batch-v2.json')
+    raw = path.read_bytes().replace(b'\r\n', b'\n')
+    if sha256(raw).hexdigest() != expected(path):
+        raise ValueError('MCP column contract drift')
+    return column_projection(json.loads(raw), proposal_arguments())
+
+
+def proposal_arguments():
+    path = MANIFEST.parents[1] / 'schemas/mcp-gateway-semantic-proposals-v1.json'
+    return json.loads(path.read_bytes())['oneOf'][0]['properties']['Arguments']
 
 
 def reader_transports():
@@ -246,6 +258,23 @@ def dispatch_input_schema(capability, schema):
     removed from the owner command (MCP orchestration, withoutDraftContext).
     commandKey of source.file.profile stays MCP context (kernel removes it before dispatch).
     """
+    if capability == 'ouf.semantic.propose':
+        # The MCP delivery is pinned unchanged. Project only D-219, checking
+        # that removing the added clauses recovers the delivered schema.
+        from copy import deepcopy
+        projected = proposal_arguments()
+        baseline = deepcopy(projected)
+        del baseline['allOf']
+        fields = baseline['properties']['definition']['anyOf'][1]['properties']
+        del fields['unit'], fields['notation']
+        if baseline != envelope_refs(schema):
+            raise ValueError('semantic proposal snapshot drift')
+        proposal = deepcopy(schema)
+        proposal['allOf'] = projected['allOf']
+        for field in ('unit', 'notation'):
+            proposal['properties']['definition']['anyOf'][1]['properties'][field] = (
+                projected['properties']['definition']['anyOf'][1]['properties'][field])
+        return proposal
     local = set()
     if (capability == SEARCH_SCOPE or capability in DISCOVERY_REVIEW_SCHEMAS
             or capability in semantic_mcp.CAPABILITIES.values() or capability in REVIEW_BATCH_CAPABILITIES):

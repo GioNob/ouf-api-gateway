@@ -50,12 +50,15 @@ if route.name == 'row-model-discovery-assess' or route.name == 'row-model-adopt'
             local hash = reader.args.proofHash
             if reader.version ~= 1 or kinds[reader.id] ~= p.dataType
                 -- A partial column has a few invalid values. Only Semantic reads the proof that says so.
-                or p.nonNullCount < 1 or p.invalidCount >= p.nonNullCount
+                or p.nonNullCount and (p.nonNullCount < 1 or p.invalidCount >= p.nonNullCount)
                 or type(hash) ~= 'string' or #hash ~= 71 or not hash:match('^sha256:[0-9a-f]+$')
                 then return fail(400) end
         end
 -- END READER_PROOFS
-        if p.invalidCount > p.nonNullCount or t.subjectRef ~= p.subjectRef or t.ordinal ~= p.ordinal
+        if p.nonNullCount == nil and t.transform.id == 'IDENTITY' and p.dataType ~= 'STRING' then return fail(400) end
+        if (p.invalidCount == nil) ~= (p.nonNullCount == nil)
+            or p.invalidCount and p.invalidCount > p.nonNullCount
+            or t.subjectRef ~= p.subjectRef or t.ordinal ~= p.ordinal
             or fingerprint(p) ~= c.targetContextDigest then return fail(400) end
     end
 end

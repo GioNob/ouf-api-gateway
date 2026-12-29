@@ -94,12 +94,10 @@ class CsvVersion:
         defs = self.defs.copy()
         if op == 'destinations':
             item = {'type': 'object', 'additionalProperties': False,
-                    'required': ['name', 'destination', 'visibleSince', 'visibleRows'],
-                    'properties': {'name': {'type': 'string'},
-                                   'destination': self.schema('destination')['oneOf'][1],
+                    'required': ['destination', 'visibleSince'],
+                    'properties': {'destination': self.schema('destination')['oneOf'][1],
                                    'visibleSince': {'type': 'string',
-                                                    'pattern': r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$'},
-                                   'visibleRows': self.schema('counter')}}
+                                                    'pattern': r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$'}}}
             answer = {'type': 'array', 'items': item}
         elif op in ('differences', 'lists'):
             answer = defs['page' if op == 'differences' else 'listGroup']

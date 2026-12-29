@@ -273,7 +273,7 @@ def typed_assess(envelope, transform, binding):
             and all(profile[k] == binding['unitProfileRef'][k] for k in ('profileId', 'profileVersion', 'unitRef'))
             and target['dataType'] == READER_TYPES[transform['id']]
             # A partial column has a few invalid values. Only Semantic reads the proof that says so.
-            and target['invalidCount'] < target['nonNullCount']
+            and ('invalidCount' not in target or target['invalidCount'] < target['nonNullCount'])
             and context['targetContextDigest'] == digest(canonical(target))
             and all(target[k] == args['target'][k] for k in ('ordinal', 'subjectRef')),
             400, 'CSV_READER_CONTEXT_MISMATCH')
@@ -307,10 +307,11 @@ def table_arguments(name, args, context, binding, *, csv_reader_proofs=False, co
     if name == ROW_CLASSES:
         summary = args['profileSummary']
         for i, column in enumerate(summary['columns']):
-            require(column['ordinal'] == i and column['nonNullCount'] <= summary['rowCount'], 400, code)
+            require(column['ordinal'] == i and ('rowCount' not in summary
+                    or column['nonNullCount'] <= summary['rowCount']), 400, code)
     if name == ASSESS:
         target = context['targetProfile']
-        require(target['invalidCount'] <= target['nonNullCount']
+        require(('invalidCount' not in target or target['invalidCount'] <= target['nonNullCount'])
                 and context['targetContextDigest'] == digest(canonical(target))
                 and all(target[k] == args['target'][k] for k in ('ordinal', 'subjectRef')), 400, code)
     return digest(canonical(args))
@@ -335,7 +336,7 @@ def arguments(name, args, *, csv=False, column_meaning=False):
         intents = args['intents']
         require(len({row['intentId'] for row in intents}) == len(intents), 400, code)
         for row in intents:
-            if args['contract'] == BATCH_V2:
+            if args['contract'] == BATCH_V2 and 'rowCount' in args:
                 require(valid_counts(row['summary'], args['rowCount']), 400, code)
             languages = row['preferredLanguages']
             require(len({lang.lower() for lang in languages}) == len(languages) and row['intent'].strip(), 400, code)
@@ -401,9 +402,12 @@ def batch_response(args, raw, limit):
         hits = result['hits']
         check(len(hits) <= args['limitPerIntent'])
         check(not result['hasMore'] or len(hits) == args['limitPerIntent'])
-        known = READER_PROOFS[reader_contract(intent['summary'].get('readers'))]
+        readers = intent['summary'].get('readers')
+        known = (READER_PROOFS[reader_contract(readers)] if 'rowCount' in args
+                 else {readers['reader']} if readers else set())
         seen, previous = set(), None
         for hit in hits:
+            check(args.get('includeTermDetails') is True or not {'unit', 'vocabularyRef'}.intersection(hit))
             # The answer reads the column only with a reader of its own contract.
             check(hit['reader'] == 'IDENTITY' or hit['reader'] in known)
             path = hit['path']

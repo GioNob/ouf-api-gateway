@@ -16,6 +16,7 @@ from tests.test_csv_discovery_gateway import routes, typed_routes
 from tests.test_csv_source_binding import PIN_PRACTICE, reader_server
 from tests.test_execute_delegation import Denied
 from tools import analysis_batch_protocol as protocol
+from tests.csv_chat_vectors import project_documents
 from tools.mcp_dispatch_contract import READER_PROOFS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -149,13 +150,17 @@ def test_responses(typed_routes, action, caller, document):
 
     for date in DATES:
         doc = document(proof_of(date))
-        answer(doc, 200)
+        if action == 'source':
+            answer(doc, 502)
+            answer(project_documents({'typedColumns': {}}, deepcopy(doc))[1], 200)
+        else:
+            answer(doc, 200)
         for bad in broken_columns(date['transportColumn']):
             answer(document(dict(doc['readerProofs'], columns=[bad])), 502)
     v1 = json.loads((ROOT / 'contracts' / V1 / '01.json').read_bytes())['transport']
     for proof, other in ((v1, V2), (VECTOR['transport'], V1)):
         doc = document(proof)
-        answer(doc, 200)
+        answer(doc, 502 if action == 'source' else 200)
         mark, inside = MARKS[action], ('readerProofs',)
         for places in ((mark,), (inside,), (mark, inside)):
             answer(declared(doc, other, *places), 502)
@@ -178,7 +183,7 @@ def test_compact_pin(typed_routes):
     serve, _ = reader_server(typed_routes, 'pin', 'mcp')
     doc = pin_document(VECTOR['transport'])
     serve(exchange.wire(doc), 502)
-    del doc['readerProofs']
+    doc, _ = project_documents(doc, source_document(VECTOR['transport']))
     serve(exchange.wire(doc), 200)
     doc['typedColumns']['contract'] = UNKNOWN
     serve(exchange.wire(doc), 502)
@@ -288,6 +293,9 @@ def test_apisix_validator(tmp_path, typed_routes, route):
     for action, document in (('pin', pin_document), ('source', source_document)):
         for proof in (v1, *map(proof_of, DATES)):
             doc = document(proof)
+            if action == 'source':
+                cases.append((action, deepcopy(doc), False, 'private'))
+                doc = project_documents({'typedColumns': {}}, doc)[1]
             cases.append((action, doc, True, 'valid'))
         for proof, other in ((v1, V2), (VECTOR['transport'], V1)):
             for places in ((MARKS[action],), (('readerProofs',),), (MARKS[action], ('readerProofs',))):
@@ -329,6 +337,9 @@ def restated(case, contract=V2, proof=None):
     """A typed exchange with another proof. Hashes are recomputed as the owners do."""
     case = deepcopy(case)
     body = case['response']['body']
+    if proof is None and 'source' in body:
+        body['contract'] = body['readerProofs']['contract'] = contract
+        return case
     if proof is None and 'readerProofs' in body:
         proof = deepcopy(body['readerProofs'])
         for column in proof['columns']:
@@ -351,9 +362,11 @@ def restated(case, contract=V2, proof=None):
         body['source']['projection'].update(header=header, columns={
             name: dict(type='string', nullable=column['nullCount'] > 0)
             for name, column in zip(header, proof['columns'])})
-        body['source']['observed'].update(rowCount=proof['rowCount'], columns={
+        body['source']['observed'] = dict(rowCount=proof['rowCount'], columns={
             name: dict(nullCount=column['nullCount'], distinctCount=0)
             for name, column in zip(header, proof['columns'])})
+        if 'rowCount' in proof and all('ordinal' in c for c in proof['columns']):
+            _, case['response']['body'] = project_documents({'typedColumns': {}}, deepcopy(body))
     sent = (case['request']['body'] or {}).get('Arguments')
     if sent:
         if 'readerProofsContract' in sent:
@@ -406,13 +419,15 @@ def test_exchange_refusals(door, name):
     original = door[1][name]
     v1 = original['response']['body']['readerProofs']
     date = DATES[8]
-    for column in broken_columns(date['transportColumn']):
+    for column in broken_columns(date['transportColumn']) if name == 'PIN_CSV_MIXED' else []:
         case = restated(original, proof=dict(v1, contract=V2, rowCount=len(date['cells']), columns=[column]))
         status, body, *_ = ask(door, name, case)
         assert exchange.rejected(status, body), column
     mark = MARKS['pin' if name.startswith('PIN') else 'source']
     for case, other in ((original, V2), (restated(original), V1)):
         for places in ((mark,), (('readerProofs',),), (mark, ('readerProofs',))):
+            if name == 'SOURCE_CHAT_MIXED' and len(places) == 2:
+                continue  # Both declarations change together, no counts distinguish v1 and v2.
             bad = deepcopy(case)
             body = bad['response']['body'] = declared(case['response']['body'], other, *places)
             if 'typedColumns' in body:

@@ -49,6 +49,12 @@ def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_read
     source = _select(name, source, 'READER_PROOFS', csv_reader_proofs)
     source = _select(name, source, 'CSV_LOCAL_KEY', csv_local_key)
     source = _select(name, _select(name, source, 'CSV', csv), 'M8', batch_v3)
+    if '__CSV_OWNER_CALL__' in source:
+        source = source.replace('__CSV_OWNER_CALL__', lua_source('csv_owner_call.lua').rstrip())
+    if '__CSV_CHAT_ERRORS__' in source:
+        source = source.replace('__CSV_CHAT_ERRORS__', lua_source('csv_chat_errors.lua').rstrip())
+    if '__CSV_CHAT__' in source:
+        source = source.replace('__CSV_CHAT__', lua_source('csv_chat.lua').rstrip())
     if '__GATEWAY_CLIENT__' in source:
         source = source.replace('__GATEWAY_CLIENT__', lua_source('codelist_client.lua').rstrip())
     if '__READER_COUNTS__' in source:

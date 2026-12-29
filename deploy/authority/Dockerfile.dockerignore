@@ -4,6 +4,10 @@
 !tools/analysis_batch_*.py
 !tools/authority_credentials.py
 !tools/mcp_dispatch_contract.py
+!tools/csv_chat.py
+!tools/shared_contracts.py
+!config/shared-contracts.json
+!schemas/mcp-gateway-semantic-proposals-v1.json
 !tools/large_files.py
 !tools/release_family_semantic_mcp.py
 !tools/delegation_functions.py

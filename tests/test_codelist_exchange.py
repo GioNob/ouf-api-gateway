@@ -11,6 +11,8 @@ from urllib.parse import urlencode
 
 import pytest
 
+from tests.csv_chat_vectors import projected
+
 from tests.release_bundle_fixture import before_csv_policy, before_tls_identity, historical_ths_bundle
 
 from tests import test_execute_delegation as lua
@@ -18,29 +20,29 @@ from tests import test_row_model_gateway as gw
 
 ROOT = Path(__file__).resolve().parents[1]
 INVALID = b'{"code":"CODELIST_RESPONSE_INVALID"}'
-INVALID_SUMMARY = b'{"code":"CODELIST_RESPONSE_INVALID","summaryOrdinal":0}'
+INVALID_SUMMARY = b'{"code":"CODELIST_RESPONSE_INVALID","reason":"Riepilogo della pratica non conforme.","summaryOrdinal":0}'
 
 
 def rejected(status, body):
     if status == 502:
-        return body in (INVALID, INVALID_SUMMARY)
+        return json.loads(body)['code'] == 'CODELIST_RESPONSE_INVALID'
     return status >= 400 and not body
 
 
 PACKAGE = ROOT / 'contracts/ouf.codelist-exchange.v1'
 ROUTES = json.loads((PACKAGE / 'routes.json').read_bytes())['routes']
-CASES = json.loads((PACKAGE / 'vectors.json').read_bytes())
+OWNER_CASES = json.loads((PACKAGE / 'vectors.json').read_bytes())
+CASES = projected(OWNER_CASES)
 
 
 # Integration changed the THS approval guard and the new attestation of a lot (D-166) after the v1 evidence was sealed.
 # Then the search receipt began to carry the rows in quarantine (D-202).
-# Compare the live build against the unmodified integration branch, and separately
-# reproduce both original fingerprints on the exact historical base.
+# Task 1052 adds the public CSV projection. Reproduce the earlier fingerprints separately.
 INTEGRATED = {
-    False: ('efd9aa306e99b0f54e9fe83b7075f22db07fcf7044726e20109dd064877d2cf8',
-            'b1f4dd2bfc058072eb4211f7b41f23de7ff0815cd559c40ce8e8d827509c80f5'),
-    True: ('ca5369b04b518d9e6854913d33d28e15fa7f023f7ca7dd2dda371b1dba641561',
-           '5d843558bebb3e8e7f6cbc21c811d1be48062722289016ad9f190ed92816e712'),
+    False: ('66b1e21ce4cc29902414d051e0a6c990d63746bb982bf5861c443bd6c3ce9d5f',
+            '79e5286b5fdf5bc2257bcb84be12ba7e27766b83091270229fefdc364da220ae'),
+    True: ('3bb7711414f31716c5d32620e0bbda9bd169ff8906c44731c882322b79e41bd9',
+           'eed4db57167a346b4a7010395de0c95f43afa78438dad96358809334d94ae7e8'),
 }
 
 
@@ -54,12 +56,13 @@ def test_release_fingerprints(tmp_path):
         assert (manifest['resourcesSha256'], manifest['bundleSha256']) == INTEGRATED[enabled]
         assert manifest['retiredSha256'] == pins['exchange' if enabled else 'disabled']['retiredSha256']
         assert (b'ouf.codelist-exchange.v1' in raw) == enabled
-        assert (b'OUF_CODELIST_' in raw) == enabled
+        # Both profiles use client TLS to validate the owner before sending headers.
+        assert b'OUF_CODELIST_CLIENT_CERT' in raw
         assert (pins['ownerManifest'].encode() in raw) == enabled
 
 
 def test_original_release_fingerprints(tmp_path):
-    """Run today's codelist compiler on the original release inputs, never deploy this fixture."""
+    """Reproduce the pre-chat compiler on the original release inputs, never deploy this fixture."""
     revision = '10cd2ca145c4741620fbf154a28da0ff32fbcb5a'
     if subprocess.run(['git', 'cat-file', '-e', revision], cwd=ROOT, capture_output=True).returncode:
         pytest.skip('original release requires full Git history')
@@ -68,15 +71,21 @@ def test_original_release_fingerprints(tmp_path):
                                        'vendor', 'deploy', 'helm'], cwd=ROOT)
     with zipfile.ZipFile(io.BytesIO(archive)) as files:
         files.extractall(tmp_path)
+    # The historical snapshots predate the public projection and D-219.
+    compiler_revision = '818ee0f6c3662238f54270ddbd8cc8108fde1327'
+
+    def historical(path):
+        return subprocess.check_output(['git', 'show', compiler_revision + ':' + path], cwd=ROOT)
+
     for name in ('release_family_codelist.py', 'csv_lua.py', 'large_files.py', 'apisix_request_schema.py',
                  'mcp_dispatch_contract.py', 'shared_contracts.py'):
-        source = (ROOT / 'tools' / name).read_bytes()
+        source = historical('tools/' + name)
         if name == 'mcp_dispatch_contract.py':
             source = before_csv_policy(source.replace(b'\r\n', b'\n'))
         (tmp_path / 'tools' / name).write_bytes(source)
-    (tmp_path / 'config/shared-contracts.json').write_bytes((ROOT / 'config/shared-contracts.json').read_bytes())
+    (tmp_path / 'config/shared-contracts.json').write_bytes(historical('config/shared-contracts.json'))
     for path in (ROOT / 'tools/lua').glob('codelist*.lua'):
-        (tmp_path / 'tools/lua' / path.name).write_bytes(path.read_bytes())
+        (tmp_path / 'tools/lua' / path.name).write_bytes(historical('tools/lua/' + path.name))
     from tools.csv_lua import lua_source
     exchange = tmp_path / 'tools/lua/codelist_exchange.lua'
     exchange.write_text(before_tls_identity(lua_source('tls_identity.lua') + '\n' + exchange.read_text().replace(
@@ -325,7 +334,7 @@ def mutate(name, change, *, cases=CASES):
     *path, key = change['path'].split('/')[1:]
     node = vector
     for part in path:
-        node = node[int(part) if isinstance(node, list) else part]
+        node = node[int(part)] if isinstance(node, list) else node.setdefault(part, {})
     node[key] = change['set']
     return vector
 
@@ -348,7 +357,7 @@ def test_source_projection_has_its_own_hash(routes):
     response['body']['schemaHash'] = 'sha256:' + 'a'*64
     assert response['body']['unitProfileRef']['schemaHash'] != response['body']['schemaHash']
     status, body, _, calls, _ = invoke(routes, 'SOURCE_CHAT', response=response)
-    assert (status, body, len(calls)) == (200, wire(response['body']), 1)
+    assert rejected(status, body) and len(calls) == 1
 
 
 GROUP = ('practiceRef', 'batchId', 'analysisId', 'expectedRevision')
@@ -367,7 +376,6 @@ RECIPIENT = {
 CONSUMER = {
     'OPEN_MIXED': {'/response/body/onboardingVersionId'},
     'PIN_CHAT_MIXED': {'/response/body/typedColumns/proofHash'},
-    'SOURCE_CHAT_MIXED': {'/response/body/readerProofs/profileHash', '/response/body/readerProofs/fileHash'},
     'PIN_CSV': {'/response/body/profileHash'}, 'PIN_API': {'/response/body/profileHash'},
     'PAGE_I': {'/response/body/concepts/0/iri'}, 'PAGE_U': {'/response/body/concepts/0/iri'},
     'SNAPSHOT': {'/response/body/page/inputHash'}, 'SUMMARY': {'/response/body/basisHash', '/response/body/version'}}
@@ -411,7 +419,7 @@ def test_mutations(routes, name):
         if name == 'PIN_CHAT_MIXED' and path in (
                 '/request/query/profileVersion', '/request/query/practiceRef', '/request/query without group'):
             # Valid selectors, but the returned pin cannot answer this query.
-            assert status == 409 and len(calls) == 1
+            assert status == 502 and len(calls) == 1
             continue
         if path.startswith('/request/'):
             assert not calls, (name, path)
@@ -431,7 +439,7 @@ def reader_context_matches(routes, changed=None, answer=None):
     return (opened['onboardingVersionId'] == pin['practiceRef']
             and opened['sourceId'] == pin['sourceId'] == envelope['source']['sourceId']
             and opened['profileHash'] == pin['profileHash'] == proof['profileHash']
-            and pin['unitProfileRef'] == proof['unitProfileRef']
+            and pin['unitProfileRef'] == envelope['source']['unitProfileRef']
             and pin['typedColumns']['proofHash'] == digest(proof))
 
 
@@ -448,7 +456,7 @@ def test_reader_context(routes):
 def test_nested_reader_context(routes, path, value):
     name = 'SOURCE_CHAT_MIXED'
     v = mutate(name, dict(path='/response/body/'+path, set=value))
-    assert invoke(routes, name, response=v['response'])[:2] == (409, b'')
+    assert rejected(*invoke(routes, name, response=v['response'])[:2])
 
 
 @pytest.mark.parametrize('name', CASES)
@@ -599,7 +607,8 @@ def test_framing_and_safe_diagnostics(routes):
         s['headers']['Content-Encoding'] = 'gzip'
         assert invoke(routes, name, response=s)[:2] == (409, b'')
         body = wire(s['body'])
-        assert invoke(routes, name, owner_raw=b'{"extra":1,"extra":2,'+body[1:])[:2] == (409, b'')
+        assert invoke(routes, name, owner_raw=b'{"extra":1,"extra":2,'+body[1:])[0] == (
+            502 if '_CHAT' in name else 409)
     for status in (400, 401, 403, 404, 409, 410, 413, 415, 422):
         s = dict(status=status, headers={}, body={'debug': 'private'})
         assert invoke(routes, 'PROPOSE', response=s)[:2] == (status, b'')
@@ -655,7 +664,7 @@ def test_exchange_crossed_paths_and_raw_keys(routes):
                           ('PROBE_MANDATE', 'PROBE_SNAPSHOT'), ('FIRST_LOT', 'RECHECK')]:
         assert not invoke(routes, first, token=dict(scope=CASES[second]['request']['scope']))[3]
     for name, crossed in [('PIN_CHAT', 'PIN_CSV'), ('PIN_CSV', 'PIN_CHAT')]:
-        assert invoke(routes, name, response=CASES[crossed]['response'])[:2] == (409, b'')
+        assert invoke(routes, name, response=CASES[crossed]['response'])[0] == (502 if name == 'PIN_CHAT' else 409)
     for name in ('FIRST_LOT', 'PREFLIGHT'):
         q = CASES[name]['request']
         raw = json.dumps(q['body'], indent=1).encode()
@@ -665,7 +674,7 @@ def test_exchange_crossed_paths_and_raw_keys(routes):
         q = dict(CASES[name]['request'], query=CASES['PIN_CSV_MIXED']['request']['query'])
         status, body, _, calls, _ = invoke(routes, name, request=q)
         # Both pin callers support extended selectors. The source route only accepts short ones.
-        assert status >= 400 and not body and len(calls) == (name != 'SOURCE_CHAT')
+        assert rejected(status, body) and len(calls) == (name != 'SOURCE_CHAT')
 
 
 @pytest.mark.parametrize('name', [n for n in CASES if CASES[n]['request']['method'] != 'HEAD'])
@@ -675,7 +684,7 @@ def test_source_claim_follows_the_services(routes, name):
         # The request names no source. Onboarding refuses the claim, the answer must still agree with it.
         answer = CASES[name]['response']['body']
         assert invoke(routes, name, token=dict(source_id=answer.get('source', answer)['sourceId']))[0] == 200
-        assert invoke(routes, name, token=dict(source_id='other'))[:2] == (409, b'')
+        assert invoke(routes, name, token=dict(source_id='other'))[0] == (502 if '_CHAT' in name else 409)
         return
     if not source:
         return

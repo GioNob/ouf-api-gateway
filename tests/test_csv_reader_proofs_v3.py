@@ -83,9 +83,13 @@ def test_responses(typed_routes, action, caller, document):
         serve(italian.exchange.wire(doc), expected)
 
     for proof in (TRANSPORT, OLDER, *map(proof_of, VECTORS)):
-        answer(document(proof), 200)
+        doc = document(proof)
+        if action == 'source':
+            answer(doc, 502)
+            doc = italian.project_documents({'typedColumns': {}}, doc)[1]
+        answer(doc, 200)
     for _, proof, accepted in NEGATIVES:
-        answer(document(proof), 200 if accepted else 502)
+        answer(document(proof), 200 if accepted and action == 'pin' else 502)
     for bad in italian.broken_columns(TRANSPORT['columns'][2]):
         answer(document(dict(TRANSPORT, columns=[*TRANSPORT['columns'][:2], bad, *TRANSPORT['columns'][3:]])), 502)
     mark, inside = italian.MARKS[action], ('readerProofs',)
@@ -113,7 +117,7 @@ def test_compact_pin(typed_routes):
     serve, _ = reader_server(typed_routes, 'pin', 'mcp')
     doc = italian.pin_document(TRANSPORT)
     serve(italian.exchange.wire(doc), 502)
-    del doc['readerProofs']
+    doc, _ = italian.project_documents(doc, italian.source_document(TRANSPORT))
     serve(italian.exchange.wire(doc), 200)
 
 
@@ -260,8 +264,13 @@ def test_apisix_validator(tmp_path, typed_routes, route):
     cases = []
     for action, document in (('pin', italian.pin_document), ('source', italian.source_document)):
         cases.extend((action, document(proof), False, i) for i, proof in enumerate(generated_proofs()))
-        cases.extend((action, document(proof_of(vector)), True, vector['id']) for vector in VECTORS)
-        cases.extend((action, document(proof), accepted, f'negative {number}')
+        for vector in VECTORS:
+            doc = document(proof_of(vector))
+            if action == 'source':
+                cases.append((action, deepcopy(doc), False, 'private'))
+                doc = italian.project_documents({'typedColumns': {}}, doc)[1]
+            cases.append((action, doc, True, vector['id']))
+        cases.extend((action, document(proof), accepted and action == 'pin', f'negative {number}')
                      for number, proof, accepted in NEGATIVES)
     cases.extend(('search', search.dispatch_body(schemas['search'], search_request(vector)), True, vector['id'])
                  for vector in VECTORS)
@@ -276,11 +285,11 @@ def test_apisix_validator(tmp_path, typed_routes, route):
 def test_exchange(door, name):
     original = door[1][name]
     bound = {key: original['response']['body']['readerProofs'][key]
-             for key in ('fileHash', 'profileHash', 'unitProfileRef')}
+             for key in ('fileHash', 'profileHash', 'unitProfileRef')} if name == 'PIN_CSV_MIXED' else {}
     for vector in VECTORS:
         case = italian.restated(original, V3, dict(proof_of(vector), **bound))
         assert italian.ask(door, name, case)[:2] == (200, italian.exchange.wire(case['response']['body'])), vector['id']
-    for number, proof, accepted in NEGATIVES:
+    for number, proof, accepted in NEGATIVES if name == 'PIN_CSV_MIXED' else []:
         case = italian.restated(original, proof['contract'], dict(proof, **bound))
         status, body, *_ = italian.ask(door, name, case)
         assert (status == 200 and body) if accepted else italian.exchange.rejected(status, body), number
@@ -288,6 +297,8 @@ def test_exchange(door, name):
     mark = italian.MARKS['pin' if name.startswith('PIN') else 'source']
     for version, other in ((V3, V1), (V3, V2), (V2, V3)):
         for places in ((mark,), (('readerProofs',),), (mark, ('readerProofs',))):
+            if name == 'SOURCE_CHAT_MIXED' and len(places) == 2:
+                continue
             bad = italian.restated(original, version)
             body = bad['response']['body'] = italian.declared(bad['response']['body'], other, *places)
             if 'typedColumns' in body:

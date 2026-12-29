@@ -32,9 +32,9 @@ def test_examples():
 
 @pytest.mark.parametrize('profile,expected', enumerate([
     'b794c931311db319b2438f63655a9ed45e774f86fbd508bab8dba7a810be633a',
-    '16a3219b564564407022f938f784eac1692d755a066ec9a93f471eff398c7598',
-    '199775d5ef4e665a995035ce57e1751b822b61f42d3f808fd953f26096fc7a14',
-    'b4354f2dc58836789ba9c8929eb0569d177a85dcbf4bb810c7ebd06e5c8da0a3',
+    'd89fa7a93b65cbebf9a95da5b1bd21dbe2b60dd5d64fdd14f5dcc69199ad7c20',
+    '4b94bd526b2b946d37d58c04fe19bf46a5171145aef4e8228cb35beea5d4f280',
+    '89cd38fb2ec01f75238028dcbde94f82b8ac20779435b1e5f78dd8e8ae93e380',
 ]))
 def test_disabled_bytes(tmp_path, profile, expected):
     options = dict(CSV, include_row_model_exchange=True, codelist_v2=profile == 2,
@@ -124,6 +124,8 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
         assert error.value.response_body == raw
     if expected == 502:
         assert json.loads(error.value.response_body)['code'] == protocol.INVALID_BATCH
+    if status >= 400 and expected == status:
+        assert json.loads(error.value.response_body) == {'code': 'SEM_BATCH_REQUEST_FAILED'}
 
 
 def test_verified_https(route):

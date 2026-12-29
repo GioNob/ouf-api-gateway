@@ -17,12 +17,12 @@ end
 local function invalid()
     ngx.status = 400
     ngx.header.content_type = 'application/json'
-    ngx.say('{"code":"SEM_BATCH_ARGUMENTS_INVALID"}')
+    ngx.say('{"code":"SEM_BATCH_ARGUMENTS_INVALID","reason":"Contratto o riepiloghi delle colonne incoerenti."}')
     return ngx.exit(400)
 end
 if a.contract ~= 'ouf.semantic.published-batch.v2' or not unique_members(cjson, body, nil, true) then return invalid() end
 for _, intent in ipairs(a.intents) do
-    if not counts(intent.summary) then return invalid() end
+    if a.rowCount and not counts(intent.summary) then return invalid() end
 end
 
 local function ordered(left, right)
@@ -58,10 +58,13 @@ local function valid(raw)
         local hits = result.hits
         if result.intentId ~= a.intents[index].intentId or getmetatable(hits) ~= json.array_mt
             or #hits > a.limitPerIntent or (result.hasMore and #hits < a.limitPerIntent) then return false end
-        local known = READER_PROOFS[reader_contract(a.intents[index].summary.readers)]
+        local readers = a.intents[index].summary.readers
+        local known = a.rowCount and READER_PROOFS[reader_contract(readers)]
+            or readers and {[readers.reader]=true} or {}
         local seen = {}
         for j, hit in ipairs(hits) do
             local path = hit.path
+            if (hit.unit or hit.vocabularyRef) and a.includeTermDetails ~= true then return false end
             -- The answer reads the column only with a reader of its own contract.
             if hit.reader ~= 'IDENTITY' and not known[hit.reader] then return false end
             if not distinct(path) or not distinct(hit.reasons)
@@ -87,7 +90,7 @@ local function reply(status, data)
     return ngx.exit(status)
 end
 local function malformed()
-    return reply(502, '{"code":"SEM_BATCH_RESPONSE_INVALID"}')
+    return reply(502, '{"code":"SEM_BATCH_RESPONSE_INVALID","reason":"Risultati non conformi agli intenti, ai lettori o ai dettagli richiesti."}')
 end
 local function unavailable()
     return reply(503, '{"code":"SEM_BATCH_UNAVAILABLE"}')
@@ -129,6 +132,8 @@ if status == 200 then
     local ok, accepted = pcall(valid, data)
     if not ok or not accepted then return malformed() end
 else
-    ngx.header['Retry-After'] = h['Retry-After']
+    local after = h['Retry-After']
+    if type(after) == 'string' and after:match('^[1-9]%d*$') then ngx.header['Retry-After'] = after end
+    data = '{"code":"SEM_BATCH_REQUEST_FAILED"}'
 end
 return reply(status, data)

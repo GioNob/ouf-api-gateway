@@ -136,14 +136,11 @@ def test_destinations(routes):
     assert route['uri'] == '/api/internal/v2/onboarding/row-model/destinations'
     sent = request({})
     assert b'x-ouf-source-api-receipt' in sent.headers
-    item = {'name': 'Elenco', 'destination': REPLACE['create']['destination'],
-            'visibleSince': '2026-01-11T00:00:00Z', 'visibleRows': 0}
+    item = {'destination': REPLACE['create']['destination'], 'visibleSince': '2026-01-11T00:00:00Z'}
     answer(sent, response, [item])
-    for rows in (100000, 100001, 2**53 - 1):
-        answer(sent, response, [dict(item, visibleRows=rows)])
-    rng = random.Random(775)
-    for rows in rng.sample(range(100002, 200001), 4):
-        answer(sent, response, [item, dict(item, visibleRows=rows)])
+    answer(sent, response, [item, dict(item, name='PRIVATE')], expected=502)
+    for rows in (0, 100000, 100001, 2**53 - 1):
+        answer(sent, response, [dict(item, visibleRows=rows)], expected=502)
     for field in item:
         answer(sent, response, [{k: v for k, v in item.items() if k != field}], expected=502)
     for rows in (-1, 2**53, 1.5, True, '1', None):
@@ -217,7 +214,8 @@ def ask(engine, script, body=b'', status=200, delay=None, *, broken=None, sent=1
             assert headers[b'X-OUF-Source-Binding'] == b'OWNER'
             assert headers[b'Authorization'] == engine.headers[b'authorization']
         else:
-            assert headers[b'X-OUF-Source-Api-Receipt'] and not headers[b'Authorization']
+            receipt = b'X-OUF-Managed-File-Receipt' if b'x-ouf-managed-file-receipt' in engine.headers else b'X-OUF-Source-Api-Receipt'
+            assert headers[receipt] and not headers[b'Authorization']
         if broken == 'short':
             h[b'Content-Length'] = str(len(raw) + 1).encode()
         if broken == 'answer':

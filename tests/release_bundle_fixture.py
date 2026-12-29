@@ -67,9 +67,10 @@ def before_outbound_tls(route_id, hook):
         assert sha256(hook[start:end].encode()) == '8be434212f6aa37a9b164d50a60e5a5e95459da73840d10c77b5b7eac4da46f7'
         previous = 'if not client:connect({scheme=upstream.scheme, host=node.host, port=node.port, ssl_verify=true}) then\n'
     else:
-        assert route_id in ('row-model-pin', 'row-model-source')
+        assert route_id in ('row-model-pin', 'row-model-source', 'row-model-create', 'row-model-propose',
+                            'row-model-read', 'row-model-reconcile')
         start = hook.index('do\n    local reply = unavailable')
-        end = hook.index('local headers = ngx.req', start)
+        end = hook.index('local response = client:request(request)', start)
         assert sha256(hook[start:end].encode()) == '09bb3e5cb3d513000191db937a61704f165c0a42166f8d947c33f754c93bc370'
         previous = ("if not client:connect({scheme='https', host=node.host, port=node.port, ssl_verify=true}) then\n"
                     "    return unavailable()\nend\n")
@@ -79,6 +80,21 @@ def before_outbound_tls(route_id, hook):
 def before_ths_queries(route_id, body):
     """Undo fingerprinted additions for byte comparisons with frozen releases."""
     body = before_route_exposure(route_id, body)
+    if route_id == 'semantic-proposal-create':
+        # Reconstruct the frozen pre-D-219 input only after comparing the
+        # whole projected schema with the independently pinned MCP delivery.
+        from tools.mcp_dispatch_contract import MANIFEST, envelope_refs
+        from tools.apisix_request_schema import inline_dispatch_schema
+        body = copy.deepcopy(body)
+        args = body['plugins']['request-validation']['body_schema']['properties']['Arguments']
+        if 'allOf' in args:
+            del args['allOf']
+            fields = args['properties']['definition']['anyOf'][1]['properties']
+            del fields['unit'], fields['notation']
+            owner = next(row for row in json.loads(MANIFEST.read_bytes())['capabilities']
+                         if row['capabilityId'] == 'ouf.semantic.propose')
+            assert args == inline_dispatch_schema({'properties': {
+                'Arguments': envelope_refs(owner['inputSchema'])}})['properties']['Arguments']
     if route_id == 'authorization-ths-page':
         body = copy.deepcopy(body)
         assert body['uris'].pop() == '/trusted-human/authorization/session.js'
@@ -183,9 +199,9 @@ def before_response_alignment(hook, *, codelist):
 """, ''),
             ('local invalid_summary, summary_ordinal = false, nil', 'local invalid_summary = false'),
             ("""        for i,s in ipairs(b.codelistSummaries) do
-            if not counts(s) or seen[s.field] then summary_ordinal = i - 1; return false end""",
+            if seen[s.field] then summary_ordinal = i - 1; return false end""",
              """        for _,s in ipairs(b.codelistSummaries) do
-            if not counts(s) or seen[s.field] then return false end"""),
+            if seen[s.field] then return false end"""),
             ('-- Only classify an incompatible document after the entire body has arrived.',
              '-- A malformed 200 from a v2 service is a wait at the caller, not a drift verdict.'),
             ("length ~= '0' and not positive(length)", 'not positive(length)'),

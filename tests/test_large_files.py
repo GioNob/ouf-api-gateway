@@ -183,19 +183,19 @@ def test_search_of_meanings(large, usual, rows, admitted):
 def test_answers_of_onboarding(ordinary_door, action, caller, document, rows, admitted):
     for routes, accepted in zip(ordinary_door, (admitted, False)):
         serve, _ = reader_server(routes, action, caller)
-        serve(proofs.exchange.wire(document(proof(rows))), 200 if accepted else 502)
+        serve(proofs.exchange.wire(document(proof(rows))), 200 if accepted and caller == 'semantic' else 502)
 
 
 @pytest.mark.parametrize('rows,admitted', SIZES)
 @pytest.mark.parametrize('name', ['PIN_CSV_MIXED', 'SOURCE_CHAT_MIXED'])
 def test_answers_on_the_exchange(large, usual, name, rows, admitted):
     original = triple.CASES[name]
-    bound = {key: original['response']['body']['readerProofs'][key] for key in ('fileHash', 'profileHash', 'unitProfileRef')}
+    bound = {key: original['response']['body']['readerProofs'][key] for key in ('fileHash', 'profileHash', 'unitProfileRef')} if name == 'PIN_CSV_MIXED' else {}
     case = proofs.restated(original, proofs.V2, dict(proof(rows), **bound))
     if name == 'SOURCE_CHAT_MIXED':
-        case['response']['body']['source']['observed']['rowCount'] = rows
+        case['response']['body']['source']['observed'] = dict(rowCount=rows)
     for routes, accepted in ((large, admitted), (usual, False)):
-        assert (proofs.ask((routes, triple.CASES), name, case)[0] == 200) == accepted
+        assert (proofs.ask((routes, triple.CASES), name, case)[0] == 200) == (accepted and name == 'PIN_CSV_MIXED')
 
 
 @pytest.mark.parametrize('rows,admitted', SIZES)

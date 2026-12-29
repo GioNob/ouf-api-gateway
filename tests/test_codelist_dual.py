@@ -6,6 +6,8 @@ from functools import partial
 
 import pytest
 
+from tests.csv_chat_vectors import projected
+
 from tests import test_codelist_exchange as old
 from tests import test_codelist_ordinary as ordinary
 from tests import test_row_model_gateway as gw
@@ -13,7 +15,7 @@ from tests.test_execute_delegation import Denied, Engine
 from tools import release_family_codelist as generator
 
 PACKAGE = old.PACKAGE.with_name('ouf.codelist-exchange.v2')
-CASES = json.loads((PACKAGE / 'vectors.json').read_bytes())
+CASES = projected(json.loads((PACKAGE / 'vectors.json').read_bytes()))
 LIMIT = 2 ** 21
 ARGS = ('1' * 40, '.github/workflows/ci.yml', '11')
 
@@ -136,6 +138,8 @@ def shape_validator(version, names):
                     else (PACKAGE, generator.MANIFEST_V2) if version == 2
                     else (generator.PACKAGE_V3, generator.MANIFEST_V3))
     _, schema = generator.load_exchange(package, pin)
+    if 'pinChat' in names:
+        schema = generator.exchange_chat(schema, False)
     graph = generator.definitions(schema, names, False)
     engine = Engine({})
     old.preserve_nulls(engine)
@@ -356,8 +360,8 @@ def test_summary_can_carry_the_published_page(dual):
 def test_summary_counts(dual, rows, distinct):
     answer = deepcopy(CASES['SUMMARY']['response'])
     s = answer['body']['codelistSummaries'][0]
-    s['rows'].update(total=4, matched=rows, unmatched=4 - rows)
-    s['distinct'].update(total=2, matched=distinct, unmatched=2 - distinct)
+    s['rows'] = dict(total=4, matched=rows, unmatched=4 - rows)
+    s['distinct'] = dict(total=2, matched=distinct, unmatched=2 - distinct)
     assert invoke(dual, 'SUMMARY', response=answer)[:2] == (502, old.INVALID_SUMMARY)
 
 
@@ -384,7 +388,7 @@ def test_summary_free_text(dual, field, limit):
     s = answer['body']['codelistSummaries'][0]
     for text in ('Z', 'Una frase libera!', 'è' * limit):
         s[field] = text
-        assert invoke(dual, 'SUMMARY', response=answer)[:2] == (200, old.wire(answer['body']))
+        assert invoke(dual, 'SUMMARY', response=answer)[:2] == (502, old.INVALID_SUMMARY)
     for text in ('', 'x' * (limit + 1), 'a\nb', 'a\x00b', 'a\x7fb', 'a\x85b'):
         s[field] = text
         status, body = invoke(dual, 'SUMMARY', response=answer)[:2]

@@ -466,6 +466,10 @@ def proposal_validation(api, *, csv_local_key=False, csv_meaning_review=False):
     fields['CapabilityID'] = {'const': CSV_PREPARE}
     fields['GatewayBindingRef'] = {'const': 'capability://' + CSV_PREPARE}
     basis, definitions = model_schema(basis=True, csv_only=True, csv_local_key=csv_local_key)
+    from tools.csv_chat import source_schema
+    original = definitions['source']
+    compact = source_schema(definitions['unitProfileRef'], original['properties']['sourceId'])
+    definitions['source'] = {'oneOf': [original, compact]}
     fields['Arguments'] = closed(**BATCH, practiceRef=UUID, expectedVersion=COUNTER, commandKey=UUID, basis=basis)
     if csv_meaning_review:
         fields['Arguments']['properties']['meaningOffers'] = meaning_offers()
@@ -532,7 +536,9 @@ def private_arguments(action, *, csv_reader_proofs=False, csv_reader_create=Fals
         if csv_reader_proofs:
             typed = json.loads(path.with_name('semantic-table-assess-v2.json').read_bytes())['properties']
             fields['Arguments'] = {'oneOf': [fields['Arguments'], typed['Arguments']]}
-            # The legacy profile is a superset. Lua enforces the typed profile after branch selection.
+            # Select the data type in Lua against the actual transform.
+            target = fields['TableContext']['properties']['targetProfile']
+            del target['oneOf'][1]['properties']
         return {**fields,
                 'CapabilityID': {'const': cap}, 'GatewayBindingRef': {'const': 'capability://' + cap},
                 'MaxResultBytes': {'type': 'integer', 'minimum': 1, 'maximum': 131072}}
@@ -682,21 +688,10 @@ def reader_response_schema(action):
                             'typedColumns': closed(contract={'const': contract}, proofHash=HASH)}}
             for contract, proofs in transports.items())]}
 
-    count = {'type': 'integer', 'minimum': 0, 'maximum': 10000}
-
-    def columns(**properties):
-        return {'type': 'object', 'minProperties': 1, 'maxProperties': 512,
-                'additionalProperties': closed(**properties)}
-
-    projection = closed(encoding={'const': 'UTF-8'}, delimiter={'enum': [',', ';']}, quote={'const': '"'},
-                        header={'type': 'array', 'items': text, 'minItems': 1, 'maxItems': 512},
-                        columns=columns(type={'const': 'string'}, description=text, nullable={'type': 'boolean'}))
-    observed = closed(fileHash=HASH, rowCount=transport['properties']['rowCount'],
-                      columns=columns(nullCount=count, distinctCount=count, frequenciesHash=HASH))
-    source = closed(mode={'const': 'CSV'}, sourceId=source_id, schemaVersion=text, schemaHash=HASH,
-                    unitProfileRef=unit, projection=projection, observed=observed)
-    return {'oneOf': [source, *(closed(contract={'const': contract}, source=source, readerProofs=proofs)
-                              for contract, proofs in transports.items())]}
+    from tools.csv_chat import proofs, source_schema
+    source = source_schema(unit, source_id)
+    return {'oneOf': [source, *(closed(contract={'const': contract}, source=source, readerProofs=proofs(contract))
+                              for contract in transports)]}
 
 
 READER_PROBES = {'pin', 'csv-evidence', 'attest', 'catalog', 'assess'}
@@ -719,17 +714,63 @@ def reader_probe(route, guard):
     return {'kind': 'routes', 'id': probe['name'], 'body': probe}
 
 
-def reader_response_guard(route):
+def reader_response_guard(route, readers):
+    from tools.csv_chat import pin_schema
+    from tools.release_family_codelist import document_guard
     plugins = route['plugins']
-    route['labels']['ouf-owner-response-limit'] = str(2 * 1024 * 1024)
-    if route['labels']['ouf-action'] == 'pin':
+    route['labels']['ouf-owner-response-limit'] = str(CSV_LIMIT)
+    action = route['labels']['ouf-action']
+    # APISIX reaches this hook after the quota and the delegation signer.
+    plugins['limit-count'].setdefault('_meta', {})['priority'] = -1999
+    schema = reader_response_schema(action)
+    if action == 'pin':
         route['labels']['ouf-mcp-response-limit'] = '65536'
-    # This access chain now terminates the request. Run the route quota first.
-    plugins['limit-count']['_meta']['priority'] = -1999
-    schema = apisix_dialect(reader_response_schema(route['labels']['ouf-action']), csv_local_key=True)
-    guard = lua_guard('source_api_json.lua', 'reader_response.lua', csv_reader_proofs=True)
+        pins = schema['oneOf']
+        schema = {'oneOf': pins + [pin_schema(pin) for pin in pins]}
+    schema = apisix_dialect(schema, csv_local_key=True)
+    guard = document_guard({}, [], True, 'reader_response.lua')
+    if not readers:
+        guard = guard.replace('local compact =', 'if ctx.ouf_technical_pin then return end\nlocal compact =')
     plugins['serverless-post-function']['functions'].append(
         guard.replace('__READER_SCHEMA__', json.dumps(schema, separators=(',', ':'))))
+
+
+def practice_response_guard(route, action, version):
+    from tools.csv_chat import exchange_chat
+    from tools.release_family_codelist import document_guard, load_exchange
+    _, owner = load_exchange()
+    if version and action == 'create':
+        version.exchange(owner, 1)
+    from tools.release_family_codelist import MANIFEST_V2, MANIFEST_V3, PACKAGE_V2, PACKAGE_V3
+    definitions = exchange_chat(owner, False)
+    if action == 'read':
+        summaries = [definitions['summary']]
+        for package, manifest in ((PACKAGE_V2, MANIFEST_V2), (PACKAGE_V3, MANIFEST_V3)):
+            _, profile = load_exchange(package, manifest)
+            summary = exchange_chat(profile, False)['summary']
+            for branch in summary['oneOf']:
+                branch['properties']['field'] = profile['profile']['$defs']['field']
+            summaries.append(summary)
+        definitions['summary'] = {'oneOf': summaries}
+    if action == 'reconcile':
+        # RowCsvPractice.reconciled and reconciliation bind the original command.
+        result = copy.deepcopy(definitions['proposed']['oneOf'][1])
+        fields = result['properties']
+        fields.update(requestHash=HASH, status={'const': 'SUCCEEDED'})
+        result['required'].extend(['requestHash', 'status'])
+        unknown = closed(requestHash=HASH, status={'const': 'UNKNOWN'}, terminal={'const': False},
+                         next={'const': dict(contract='ouf.next-step.v1', action='BLOCKED',
+                               reasonCode='CSV_COMMAND_UNKNOWN', actor='AGENT', alternatives=[],
+                               userMessage='Verifica la richiesta originale con la stessa chiave e la stessa impronta. '
+                                           'Non avviare un nuovo comando.')})
+        pending = copy.deepcopy(result)
+        pending['properties'].update(unknown['properties'], state={'const': 'UNKNOWN'})
+        definitions['reconcile'] = {'oneOf': [result, unknown, pending]}
+    name = {'read': 'chat', 'create': 'opened', 'propose': 'proposed', 'reconcile': 'reconcile'}[action]
+    guard = document_guard(definitions, [name], True, 'csv_practice_response.lua')
+    plugins = route['plugins']
+    plugins['limit-count'].setdefault('_meta', {})['priority'] = -1999
+    plugins['serverless-post-function']['functions'].append(guard.replace('__ANSWER__', name))
 
 
 def row_model_resources(installation, resources, *, v2=False, exchange=False, csv_local_key=False,
@@ -1016,10 +1057,12 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             pre['functions'].append(version.guard('close'))
         if comparison or action == 'destinations':
             route['labels'].setdefault('ouf-owner-response-limit', '65536')
-            plugins['limit-count']['_meta']['priority'] = -1999
+            plugins['limit-count'].setdefault('_meta', {})['priority'] = -1999
             plugins['serverless-post-function']['functions'].append(version.response_guard(comparison or action))
-        if csv_reader_proofs and action in ('pin', 'source'):
-            reader_response_guard(route)
+        if v2 and action in ('pin', 'source'):
+            reader_response_guard(route, csv_reader_proofs)
+        if v2 and action in ('create', 'propose', 'read', 'reconcile'):
+            practice_response_guard(route, action, version)
         yield {'kind': 'routes', 'id': route_id, 'body': route}
 
 

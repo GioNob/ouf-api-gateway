@@ -64,67 +64,110 @@
           "maxLength": 64
         },
         "profileSummary": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "rowCount",
-            "columns"
-          ],
-          "properties": {
-            "rowCount": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
-            },
-            "columns": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "ordinal",
-                  "dataType",
-                  "nonNullCount",
-                  "name"
-                ],
-                "properties": {
-                  "ordinal": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 511
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "rowCount",
+                "columns"
+              ],
+              "properties": {
+                "rowCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "ordinal",
+                      "dataType",
+                      "nonNullCount",
+                      "name"
+                    ],
+                    "properties": {
+                      "ordinal": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 511
+                      },
+                      "dataType": {
+                        "type": "string",
+                        "enum": [
+                          "STRING",
+                          "INTEGER",
+                          "DECIMAL",
+                          "BOOLEAN",
+                          "DATE",
+                          "DATETIME",
+                          "TIME",
+                          "URI",
+                          "IRI",
+                          "UNKNOWN"
+                        ]
+                      },
+                      "nonNullCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048,
+                        "pattern": "\\S"
+                      }
+                    }
                   },
-                  "dataType": {
-                    "type": "string",
-                    "enum": [
-                      "STRING",
-                      "INTEGER",
-                      "DECIMAL",
-                      "BOOLEAN",
-                      "DATE",
-                      "DATETIME",
-                      "TIME",
-                      "URI",
-                      "IRI",
-                      "UNKNOWN"
-                    ]
-                  },
-                  "nonNullCount": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 2048,
-                    "pattern": "\\S"
-                  }
+                  "minItems": 1,
+                  "maxItems": 512
                 }
-              },
-              "minItems": 1,
-              "maxItems": 512
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "columns"
+              ],
+              "properties": {
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "ordinal",
+                      "dataType",
+                      "name"
+                    ],
+                    "properties": {
+                      "ordinal": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 511
+                      },
+                      "dataType": {
+                        "const": "STRING"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048,
+                        "pattern": "\\S"
+                      }
+                    }
+                  },
+                  "minItems": 1,
+                  "maxItems": 512
+                }
+              }
             }
-          }
+          ]
         },
         "hints": {
           "type": "array",

@@ -128,7 +128,7 @@ def plain(status='PASS', **changes):
     analysis = CASES['SUMMARY']['request']['body']['Arguments']['analysisId']
     digest = 'sha256:' + '1'*64
     body.update(state=status, model=dict(contract='ouf.row-model.v2', analysisId=analysis, revision=2, result=dict(
-        status=status, binding=dict(basisHash=digest, planHash=digest, profileHash=digest))))
+        status=status, binding=dict(basisHash=digest, profileHash=digest))))
     body.update(changes)
     return answer
 

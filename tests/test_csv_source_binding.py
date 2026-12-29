@@ -537,7 +537,8 @@ def reader_server(typed_routes, action, caller, *, search=False):
     headers = {}
     if caller == 'mcp':
         headers['X-OUF-Delegation'] = proof(dict(human(), tenant_id=draft.TENANT, scope=draft.PIN_READ))
-    target = route['uri'] + draft.SELECTORS
+    unit = draft.VECTOR['transport']['unitProfileRef']
+    target = route['uri'] + f"?profileId={unit['profileId']}&profileVersion={unit['profileVersion']}"
     if action == 'pin':
         unit = draft.VECTOR['transport']['unitProfileRef']
         target = route['uri'] + f"?profileId={unit['profileId']}&profileVersion={unit['profileVersion']}"
@@ -593,9 +594,9 @@ def reader_server(typed_routes, action, caller, *, search=False):
             assert output == [raw]
         else:
             if expected == 502 and status == 200:
-                assert json.loads(output[0]) == {'code': 'INVALID_OWNER_EVIDENCE'}
+                assert json.loads(output[0])['code'] == 'INVALID_OWNER_EVIDENCE'
                 assert not ngx[b'header'][b'Retry-After']
-            assert set(json.loads(output[0])) == {'code'} and b'0012' not in output[0]
+            assert set(json.loads(output[0])) in ({'code'}, {'code', 'reason'}) and b'0012' not in output[0]
 
     return serve, ngx
 
@@ -626,7 +627,16 @@ def test_reader_response_limit(typed_routes, action, caller, limit, version):
         bad = deepcopy(doc)
         bad['source']['observed']['columns']['c0']['value'] = '0012'
         serve(draft.wire(bad), 502)
-    serve(draft.wire(legacy), 502 if action == 'pin' else 200)
+    serve(draft.wire(legacy), 502)
+    if caller == 'mcp':
+        from tests.csv_chat_vectors import project_documents
+        serve(draft.wire(doc), 502)
+        pin = doc if action == 'pin' else {'typedColumns': {}}
+        src = dict(contract=transport['contract'], source=vector['source'], readerProofs=transport)
+        pin, src = project_documents(pin, src)
+        doc = pin if action == 'pin' else src
+        if action == 'source':
+            serve(draft.wire(src['source']), 200)
     raw = draft.wire(doc)
     serve(raw, 200)
     serve(raw.ljust(limit), 200)
@@ -636,7 +646,7 @@ def test_reader_response_limit(typed_routes, action, caller, limit, version):
     if 'readerProofs' in doc:
         for field in ('min','max','example','cell'):
             bad = deepcopy(doc)
-            bad['readerProofs']['columns'][0]['INTEGER_V1'][field] = '0012'
+            bad['readerProofs']['columns'][0].setdefault('INTEGER_V1', {})[field] = '0012'
             serve(draft.wire(bad), 502)
         serve(raw.replace(b'"ordinal":0', b'"ordinal":0.0'), 502)
         serve(raw.replace(b'"readerProofs":{', b'"readerProofs":{' + b' '*262144), 502)

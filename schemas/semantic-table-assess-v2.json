@@ -218,9 +218,7 @@
           "required": [
             "ordinal",
             "dataType",
-            "nonNullCount",
-            "subjectRef",
-            "invalidCount"
+            "subjectRef"
           ],
           "properties": {
             "ordinal": {
@@ -254,7 +252,31 @@
               "minimum": 0,
               "maximum": 9007199254740991
             }
-          }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "nonNullCount",
+                "invalidCount"
+              ]
+            },
+            {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "nonNullCount"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "invalidCount"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
         }
       }
     }

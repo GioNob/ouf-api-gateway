@@ -10,7 +10,7 @@ import pytest
 
 from tests import test_row_model_gateway as gw
 from tests import test_row_model_v2_gateway as v2
-from tests.test_codelist_exchange import CASES, digest, routes
+from tests.test_codelist_exchange import OWNER_CASES as CASES, digest, routes
 from tests.test_csv_source_binding import send
 from tests.test_execute_delegation import Denied, workload
 

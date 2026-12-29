@@ -432,11 +432,27 @@ local function reader_counts(proof,src)
     end
     return true
 end
+__CSV_CHAT__
 local function response_ok(b,status)
+    if b.resume and not bound(b) then return false end
+    if b.resume then
+        local args, ref = a.Arguments, b.resume.arguments
+        if b.practiceRef ~= b.onboardingVersionId or ref.onboardingVersionId ~= b.practiceRef
+            or ref.sourceId ~= b.sourceId or status ~= 422 and not equal(b.next,b.resume)
+            or args.practiceRef and args.practiceRef ~= b.practiceRef
+            or args.basis and (b.sourceId ~= args.basis.source.sourceId or b.profileHash ~= hash(args.basis.source))
+            or b.receiptRef and b.verifiedReceiptRef and b.receiptRef ~= b.verifiedReceiptRef then return false end
+        if kind == 'readSummary' then
+            local model = b.model
+            if not b.codelistSummaries then return b.analysisId == args.batchId and (not model or model.analysisId == args.analysisId
+                and model.revision == b.revision and model.result.status == b.state
+                and same_fields(model.result.binding,b,{'profileHash','basisHash'})) end
+        end
+    end
     if status == 422 then
         local args = a.Arguments
         local s = b.codelistSummaries[1]
-        if not counts(s) or s.status:match('^VERIFIED') then return false end
+        if s.status:match('^VERIFIED') then return false end
         for _,item in ipairs(args.codelistProposals or args.basis.plan.leaves) do
             local proposal = args.codelistProposals and item or item.codelist
             if proposal and proposal.field == s.field then return true end
@@ -453,15 +469,10 @@ local function response_ok(b,status)
 -- END CSV_VERSION
     if get then
         if not same_fields(src.unitProfileRef,a,{'profileId','profileVersion'}) then return false end
-        if rule.response == 'sourceWithReaders' then
-            local proof = b.readerProofs
-            return proof.contract == b.contract and equal(proof.unitProfileRef,src.unitProfileRef)
-                and #canonical(proof) <= 262144 and reader_counts(proof,src)
+        if role == 'mcp' then
+            if rule.response == 'sourceWithReaders' or rule.response == 'source' then return chat_source(b) end
+            return chat_pin(b) and (not a.practiceRef or b.practiceRef == a.practiceRef)
         end
-        -- The two schema hashes cover different documents: the projection and the unit structure.
-        if rule.response == 'source' then return true end
-        -- MCP receives only the commitment here and compares it with the separate source read.
-        if rule.response == 'pinChatWithReaders' then return b.practiceRef == a.practiceRef end
 -- BEGIN CODELIST_V2
         -- A search has no scope yet but may receive the proofs. A scoped request must always receive them.
 -- BEGIN CODELIST_V3
@@ -580,10 +591,10 @@ local function response_ok(b,status)
         local seen = {}
 -- BEGIN CODELIST_V2
         for i,s in ipairs(b.codelistSummaries) do
-            if not counts(s) or seen[s.field] then summary_ordinal = i - 1; return false end
+            if seen[s.field] then summary_ordinal = i - 1; return false end
 --[[ LEGACY
         for _,s in ipairs(b.codelistSummaries) do
-            if not counts(s) or seen[s.field] then return false end
+            if seen[s.field] then return false end
 --]]
 -- END CODELIST_V2
             seen[s.field] = true
@@ -682,7 +693,7 @@ local function received(limit)
     end
 end
 -- The person's agent must read why it was refused, or it waits for nothing. One form for every refusal of the owner:
--- a code, one blocked step, the link to the card of this same practice and the counts of its rows. All of it is
+-- a known code, one blocked step, the same practice link and the public row decision. All of it is
 -- rebuilt here. A member out of form stays behind and leaves the rest. Without a code nothing crosses. An abstention
 -- has its own form, checked below.
 local row_outcome = json.decode(__ROW_OUTCOME__)
@@ -696,43 +707,40 @@ local function own_page(link,path)
     return (port == '' or port:match('^:%d+$') and #port <= 6) and link == origin .. port .. page
 end
 -- What Onboarding adds to a published practice. It informs the person and proves nothing about the table, so it is
--- checked apart: out of form it stays behind whole, and the reading goes on. A summary of the internet file out of form
--- stays behind alone: the person keeps the link to the page.
+-- checked apart: out of form it stays behind whole, and the reading goes on.
 local published = json.decode(__PUBLISHED_PRACTICE__)
 local function publishable(fields)
     local path = '/trusted-human/published-data/'
     return matches(published,fields) and own_page(fields.publishedDataUrl,path)
         and (not fields.visibilityUrl or own_page(fields.visibilityUrl,path))
-        and (not fields.openData or own_page(fields.openData.reviewUrl,path))
 end
 local function set_published_apart(b)
     local fields = {}
     for name in pairs(published.properties) do fields[name], b[name] = b[name], nil end
     if next(fields) == nil then return true end
     if publishable(fields) then return true end
-    fields.openData = nil
-    return false, publishable(fields) and fields or {}
+    return false, {}
 end
+__CSV_CHAT_ERRORS__
 local function refusal(body)
     local b = body and document(body)
     local code, step = b and b.code, b and b.next
     if type(code) ~= 'string' or #code < 3 or #code > 80 or not code:match('^[A-Z][A-Z0-9_]*$')
         or code == 'CODELIST_ABSTAIN' then return end
+    if not public_codes[code] then return canonical({code='ONB_REQUEST_FAILED'}) end
     local out = {code=code}
     if type(step) == 'table' and step.contract == 'ouf.next-step.v1' and step.action == 'BLOCKED'
         and step.reasonCode == code and includes({'AGENT','HUMAN','OPERATOR'},step.actor)
         and array(step.alternatives) and #step.alternatives == 0
         and matches({type='string',minLength=1,maxLength=4096},step.userMessage) then
-        -- A column name quoted in the message may hold a line break.
-        local message = step.userMessage:gsub('%c',' '):gsub('\194[\128-\159]',' ')
+        local message = reader_reason[code] or 'Controlla la richiesta in ouf.'
         out.next = {contract=step.contract,action=step.action,reasonCode=code,actor=step.actor,
             alternatives=step.alternatives,userMessage=message}
     end
     if own_page(b.reviewUrl,'/trusted-human/onboarding/') then out.reviewUrl = b.reviewUrl end
     if b.rowOutcome and matches(row_outcome,b.rowOutcome) then out.rowOutcome = b.rowOutcome end
-    -- Under a small budget the counts give way first, then all but the code.
+    -- Private counts and owner diagnostics never cross in an error.
     local answer = canonical(out)
-    if #answer > room then answer = canonical(out,'rowOutcome') end
     return #answer <= room and answer or canonical({code=code})
 end
 if role == 'mcp' and status >= 400 and response.body_reader and not h['Content-Encoding']
@@ -833,6 +841,7 @@ local ok, valid = pcall(function()
 -- END CODELIST_V2
 -- BEGIN CODELIST_V3
     if kind == 'readSummary' then
+        if b.openData ~= nil then return false end
         local whole, kept = set_published_apart(b)
         if not whole then
             for name, value in pairs(kept) do b[name] = value end
@@ -886,6 +895,12 @@ end)
 -- BEGIN CODELIST_V2
 if not ok or not valid then
     if oversized then return reply(413) end
+    if role == 'mcp' and (get or summary_ordinal ~= nil) then
+        local reason = get and (route.uri:match('source$') and 'Sorgente o prove dei lettori incoerenti.'
+            or 'Profilo o decisioni sulle colonne incoerenti.') or 'Riepilogo della pratica non conforme.'
+        ctx.ouf_response_invalid = true
+        return reply(502,canonical({code='CODELIST_RESPONSE_INVALID',reason=reason,summaryOrdinal=summary_ordinal}))
+    end
     local failure = matched and not invalid_summary and invalid_status or malformed_status
     if failure == 502 then
         ctx.ouf_response_invalid = true
@@ -894,7 +909,14 @@ if not ok or not valid then
     return reply(failure)
 end
 --[[ LEGACY
-if not ok or not valid then return reply(abstain and 422 or 409) end
+if not ok or not valid then
+    if role == 'mcp' and (get or kind == 'readSummary') then
+        local reason = get and (route.uri:match('source$') and 'Sorgente o prove dei lettori incoerenti.'
+            or 'Profilo o decisioni sulle colonne incoerenti.') or 'Riepilogo della pratica non conforme.'
+        return reply(502,canonical({code='CODELIST_RESPONSE_INVALID',reason=reason}))
+    end
+    return reply(abstain and 422 or 409)
+end
 --]]
 -- END CODELIST_V2
 return reply(status,body)

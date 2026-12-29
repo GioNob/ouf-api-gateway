@@ -67,7 +67,7 @@ local function invalid()
     return reply(502, '{"code":"CSV_VERSION_RESPONSE_INVALID","status":"REJECTED"}')
 end
 if search then
-    -- CsvVersionDestinations.list returns an array. Keep only the closed selector and display name.
+    -- CodelistChatProjection.destinations exposes the selector and visibility instant only.
     if not ngx.re.find(raw, [[\A.*\z]], 'jsu') then return invalid() end
     local items = json.decode(raw)
     if type(items) ~= 'table' or not array(items) or not unique_members(json,raw,nil,true)

@@ -360,6 +360,11 @@ def mediate(route, claims, body, headers, *, uri=None, tls=True, mtls=True, raw=
     phases = ('serverless-pre-function', 'serverless-post-function')
     if plugins['serverless-pre-function']['phase'] in ('header_filter', 'body_filter'):
         phases = ('serverless-post-function',)
+    # Exercise terminating owner calls separately with an in-memory upstream.
+    hooks = plugins.get('serverless-post-function', {}).get('functions', [])
+    if hooks and 'local response = client:request(request)' in hooks[-1]:
+        route = copy.deepcopy(route)
+        engine.owner_hook = route['plugins']['serverless-post-function']['functions'].pop()
     execute(engine, route, phases,
             reencode='request-validation' in plugins and route['labels']['ouf-mediation'] == 'row-model-v2')
     assert engine.body == original

@@ -8,7 +8,10 @@ WORKDIR /app
 COPY deploy/authority/requirements-authority.txt .
 RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements-authority.txt
 COPY tools/analysis_batch_*.py tools/authority_credentials.py tools/mcp_dispatch_contract.py \
+     tools/csv_chat.py tools/shared_contracts.py \
      tools/large_files.py tools/release_family_semantic_mcp.py tools/delegation_functions.py tools/
+COPY config/shared-contracts.json config/
+COPY schemas/mcp-gateway-semantic-proposals-v1.json schemas/
 COPY contracts/semantic-search-batch-v1.json contracts/semantic-search-batch-v2.json contracts/
 COPY schemas/mcp-gateway-semantic-discovery-request-dispatch-v1.json \
      schemas/mcp-gateway-semantic-discovery-status-dispatch-v1.json \

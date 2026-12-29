@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from tools.csv_lua import lua_source
+from tools.csv_chat import exchange_chat, row_outcome as chat_outcome
 from tools.shared_contracts import expected
 from tools.delegation_functions import INSTALLATION_LABELS
 from tools.large_files import CANDIDATES
@@ -89,21 +90,12 @@ def row_outcome():
 
 
 def published_practice(v3):
-    """The members that RowCsvPractice.row adds once the data are visible. Keep the THS link and open data checks local."""
-    from tools.release_family_row_model import COUNTER, closed
+    """The members that RowCsvPractice.row adds once the data are visible. Check the THS link locally."""
+    from tools.release_family_row_model import closed
 
-    page = {'type': 'string', 'maxLength': 400}  # codelist_exchange.lua admits a single page.
-    count = {**COUNTER, 'minimum': 0}
-    internet = closed(
-        status={'enum': ['OFF', 'ACTIVE', 'HELD', 'STOPPED']}, reviewUrl=page, rows=count,
-        # Why some rows are not in the public file. Onboarding leaves out a count that it cannot attest.
-        toDecide=count, excludedByPerson=count, excludedByRule=count,
-        # The public address of the file, outside THS. MCP compares it with the one of the installation.
-        url={'type': ['string', 'null'], 'maxLength': 400, 'pattern': r'^https://[^/?#@\s]+/[^?#\s]+$'})
-    internet['required'] = ['status', 'reviewUrl', 'url', 'rows']
     summary = v3['chat']['oneOf'][1]['properties']
     fields = closed(**{name: summary[name] for name in
-                       ('publishedDataUrl', 'visibilityUrl', 'publicColumns', 'publicColumnOrdinals', 'closedByOther')}, openData=internet)
+                       ('publishedDataUrl', 'visibilityUrl', 'publicColumns', 'publicColumnOrdinals', 'closedByOther')})
     fields['required'] = ['publishedDataUrl']
     fields['dependentRequired'] = {**v3['chat']['oneOf'][1]['dependentRequired'], 'closedByOther': ['visibilityUrl']}
     return fields
@@ -286,8 +278,9 @@ def plain_answer(schema):
     for name in ('basisHash', 'revision', 'codelistSummaries'):
         del fields[name]
         plain['required'].remove(name)
+    digest = schema['pinChat']['properties']['profileHash']
     fields['model'] = closed(contract={'const': 'ouf.row-model.v2'}, analysisId=UUID, revision=revision,
-                             result=closed(status=fields['state'], binding={'$ref': '#/$defs/model/$defs/binding'}))
+                             result=closed(status=fields['state'], binding=closed(profileHash=digest, basisHash=digest)))
     plain['required'].append('model')
     return {**schema, 'chat': {'oneOf': [waiting, checked, plain]}}
 
@@ -368,7 +361,11 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
             source = source.replace('__SELECT_PROFILE__', 'local graphs = defs')
             source = source.replace('__VERIFY_V2__', lua_source('codelist_verify_v2.lua', triple=triple))
         if triple:
-            source = source.replace('__ROW_OUTCOME__', literal(row_outcome()))
+            public = chat_outcome()
+            reasons = row_outcome()['properties']['reasons']['items']['properties']['code']
+            if public['properties']['reasons']['items'] != reasons:
+                raise ValueError('row outcome reasons drift')
+            source = source.replace('__ROW_OUTCOME__', literal(public))
             source = source.replace('__PUBLISHED_PRACTICE__', literal(published_practice(additional[-1])))
         if versioned:
             source = source.replace('__VALID_ASSET__', version.asset_guard())
@@ -426,6 +423,8 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
                       transient=contract['transient'], permanent=contract['permanent'])
 
         def graph(defs, rows):
+            if any(row['caller'] == 'mcp' for row in rows):
+                defs = exchange_chat(defs, readers)
             names = [r[k] for r in rows for k in ('request', 'response')]
             return definitions(defs, names + [first.get('abstention')], local_key)
 

@@ -504,6 +504,19 @@ class BatchMandates:
         if columns:
             guard['columns'] = True
         status, data, headers = self.semantic.send(op.path, body, headers, limit, **guard)
+        if status >= 400 and (columns or name in (ASSESS, ROW_CLASSES)):
+            # An upstream problem document may include rejected arguments or private evidence.
+            try:
+                error = parse(data)
+            except Denied:
+                error = None
+            code = error.get('code') if isinstance(error, dict) else None
+            if code not in ('CSV_TYPED_NOT_NEGOTIATED', 'CSV_READER_PROOF_MISMATCH',
+                            'CSV_READER_PROOF_INVALID', 'CSV_READER_BINDING_MISMATCH',
+                            'SEM_ASSESS_BINDING_STALE', 'SEM_BATCH_ARGUMENTS_INVALID',
+                            'SEM_TERM_NOT_IN_RELEASE', 'SEM_BATCH_UNAVAILABLE'):
+                code = 'SEMANTIC_REQUEST_FAILED'
+            data = wire(dict(code=code))
         if columns and status < 400:
             require(status == 200, 502, INVALID_BATCH)
             batch_response(args, data, limit)

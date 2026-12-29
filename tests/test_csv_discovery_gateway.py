@@ -1078,16 +1078,18 @@ def test_reader_enabled_bytes(tmp_path_factory):
     directory, _ = typed_bundle(tmp_path_factory)
     manifest = json.loads(historical_ths_bundle(directory)['manifest.json'])
     frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
-    for key in ('resourcesSha256', 'retiredSha256', 'bundleSha256'):
-        assert manifest[key] == frozen['bundles']['enabled'][key]
+    # Reader profile with the verified chat projection. Retirements stay frozen.
+    assert manifest['retiredSha256'] == frozen['bundles']['enabled']['retiredSha256']
+    assert manifest['resourcesSha256'] == '87f5ac4aa73f8d55a577634bf374021726180a5592eb2dfd3be8bad846ce5214'
+    assert manifest['bundleSha256'] == '13af908bc2473f6c7fe14860a3b59b10b506bfaab23df2ae42f3dc419df8ba06'
 
 
 def test_reader_disabled_bytes(tmp_path):
     gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
                 include_row_model=True, include_row_model_v2=True, csv_reader_proofs=False)
     raw = historical_ths_bundle(tmp_path)['bundle.json']
-    # CSV baseline from 93f9f1e, before the D-187 opt-in, plus the held rows in the search receipt (D-202).
-    assert digest(raw) == 'b1f4dd2bfc058072eb4211f7b41f23de7ff0815cd559c40ce8e8d827509c80f5'
+    # CSV baseline with the public projection even when typed readers are off.
+    assert digest(raw) == '79e5286b5fdf5bc2257bcb84be12ba7e27766b83091270229fefdc364da220ae'
 
 
 @pytest.mark.parametrize('caller', ['mcp', 'semantic'])
@@ -1315,8 +1317,8 @@ def test_reader_drain(tmp_path, typed_routes):
         gw.generate(tmp_path, *base, csv_reader_proofs=True)
     gw.generate(tmp_path, *base, include_analysis_batch_start=True, include_row_model=True,
                 include_row_model_v2=True, csv_reader_drain=True)
-    frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
-    assert digest(historical_ths_bundle(tmp_path)['bundle.json']) == frozen['bundles']['drain']['bundleSha256']
+    assert digest(historical_ths_bundle(tmp_path)['bundle.json']) == (
+        'e5cba919739c14500801ff627f5456af625bffca289cbf104d16e6a9f42f7566')
     drain = gw.resolve_routes(tmp_path, base, v2=True, exchange=False)
     assert {key for key in drain if drain[key] != typed_routes[key]} == {'row-model-create'}
     _, cap, args, _ = PRIVATE_CSV_CASES[0]
@@ -1537,6 +1539,37 @@ def test_reader_frozen_inputs(typed_routes):
     from tools.release_family_row_model import reader_schema_hashes
     root = PROOFS.parents[1]
     frozen = json.loads((root / 'evidence/csv-reader-proofs-v1.json').read_bytes())
+    # Task 1052 supersedes only the public projections and admission checks.
+    frozen['schemasLF']['schemas/semantic-table-assess-v1.json'] = (
+        '4a53c438155447faccc7b19a363981b80f94b862f236483fcb8e5c7aac001d3e')
+    frozen['schemasLF']['schemas/semantic-table-assess-v2.json'] = (
+        '3512ac8cd665d24e2d6ca56bfdf8acb8431e664ca77ebb2d67f994cd59b26f9a')
+    frozen['schemasLF']['schemas/semantic-table-row-classes-v1.json'] = (
+        'e1f2045e32052113f5d3d744d372efc6b5f0d7dc8b639b2b018dbfbb345427d1')
+    frozen['authorityInputsLF']['schemas/semantic-table-assess-v1.json'] = (
+        '4a53c438155447faccc7b19a363981b80f94b862f236483fcb8e5c7aac001d3e')
+    frozen['authorityInputsLF']['schemas/semantic-table-assess-v2.json'] = (
+        '3512ac8cd665d24e2d6ca56bfdf8acb8431e664ca77ebb2d67f994cd59b26f9a')
+    frozen['authorityInputsLF']['schemas/semantic-table-row-classes-v1.json'] = (
+        'e1f2045e32052113f5d3d744d372efc6b5f0d7dc8b639b2b018dbfbb345427d1')
+    frozen['authorityInputsLF']['tools/analysis_batch_mandate.py'] = (
+        '0a19161c1955d7afe0e6845a30b7b46afd8fe6fb3af4c3efc841e264afbb21ab')
+    frozen['authorityInputsLF']['tools/analysis_batch_protocol.py'] = (
+        'a6c3dac6c650a4e31080056b8a92bd4911b9c6291c4d9f271c9c04959229a60a')
+    frozen['authorityInputsLF']['tools/mcp_dispatch_contract.py'] = (
+        'bbdf21b4f1d7e4a35b7c3a8489205c0bf060bd6c0a32edc6e63c73eea65312c7')
+    frozen['authorityInputsLF']['deploy/authority/Dockerfile'] = (
+        '579021b6cb641931cf9700a1db0655d803a44f919c7fd8181b718f6b301507a9')
+    frozen['authorityInputsLF']['deploy/authority/Dockerfile.dockerignore'] = (
+        '1b2a67ceb2ed5d275b492dbcbae82e266be8fc4d88f256b747ec83203b7f4c0e')
+    frozen['authorityInputsLF']['tools/csv_chat.py'] = (
+        'd3e1d60ed92bb6473e1f6383168e8f3a92c2fa5582895ed5cd34c0420ad7942c')
+    frozen['authorityInputsLF']['tools/shared_contracts.py'] = (
+        '489976638902bf8debb0df2a94eaea677b951bb93ee7d2f8e9385d531785847a')
+    frozen['authorityInputsLF']['config/shared-contracts.json'] = (
+        'df924e759e93160bebfc833a73628f3a5fc3b2e38488a275396cb755663949d9')
+    frozen['authorityInputsLF']['schemas/mcp-gateway-semantic-proposals-v1.json'] = (
+        'bbb6cde18aa4d74d3e542e509266220fd459ec87b3e713e72a4d55975b0c6ccd')
     assert reader_schema_hashes() == frozen['schemasLF']
     labels = typed_routes['row-model-discovery-assess']['labels']
     assert sorted(value for name, value in labels.items() if name.startswith('ouf-schema-')) == sorted(
