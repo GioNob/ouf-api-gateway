@@ -142,10 +142,10 @@ def test_model_without_vocabularies(review):
     model = plain()['body']['model']
     for changes in (dict(codelists=[]), dict(model=dict(model, plan={})), dict(model={})):
         assert read(plain(**changes)) == (502, old.INVALID)
-    # A closed answer about another table or with another verdict is drift, as for the summaries.
+    # A complete answer about another table or with another verdict breaks the contract and says so.
     for changes in (dict(state='BLOCKED'), dict(analysisId='a'*64),
                     dict(model=dict(model, analysisId='10000000-0000-4000-8000-000000000099'))):
-        assert read(plain(**changes)) == (409, b'')
+        assert read(plain(**changes)) == (502, old.INVALID)
     assert read(CASES['SUMMARY']['response'])[0] == 200
 
 
