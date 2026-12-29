@@ -488,6 +488,8 @@ jobs:
           (cd vendor/authorization-sdk && sha256sum -c SOURCE_SHA256SUMS)
           mvn -B -ntp -f vendor/authorization-sdk/pom.xml install
           mvn -B -ntp -f operational-owner/pom.xml package
+          # Each service compiles against its own vendored SDK, whatever version it pins.
+          mvn -B -ntp -f .pairwise/ingestion/vendor/authorization-sdk/pom.xml -DskipTests install
           mvn -B -ntp -f .pairwise/ingestion/pom.xml -DskipTests package
           (cd .pairwise/mcp && go build -o build/ouf-mcp ./cmd/ouf-mcp)
       - name: Summary and paginated incidents through real stack with revoked role
