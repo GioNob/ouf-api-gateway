@@ -138,7 +138,10 @@ def test_d213_permission_inventory(tmp_path):
              lot_bulk=True, open_data=True)
     resources = json.loads((tmp_path / 'bundle.json').read_bytes())['resources']
     routes = {r['id']: r['body'] for r in resources if r['kind'] == 'routes'}
-    assert len(routes) == len(resources) == 210
+    assert len(routes) == len(resources) == 214
+    for op in ('create', 'validate', 'review', 'read'):
+        labels = routes['semantic-human-proposal-' + op]['labels']
+        assert labels['ouf-ths-client-id'] == {'$installation': 'iam.thsClientId'}
     logout = routes['authorization-ths-logout']
     assert logout['methods'] == ['POST'] and logout['uris'] == ['/trusted-human/authorization/logout']
     assert not {'host', 'hosts'} & logout.keys()

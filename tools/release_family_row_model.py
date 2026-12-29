@@ -726,7 +726,11 @@ def reader_response_guard(route, readers):
     if action == 'pin':
         route['labels']['ouf-mcp-response-limit'] = '65536'
         pins = schema['oneOf']
-        schema = {'oneOf': pins + [pin_schema(pin) for pin in pins]}
+        compact = [pin_schema(pin) for pin in pins]
+        # Only the Semantic caller may consume this envelope. Keep the two
+        # projections and the private pin closed even on the ordinary route.
+        projection = closed(pin=schema, csvPin={'oneOf': compact}, csvSource=reader_response_schema('source'))
+        schema = {'oneOf': pins + compact + [projection]}
     schema = apisix_dialect(schema, csv_local_key=True)
     guard = document_guard({}, [], True, 'reader_response.lua')
     if not readers:

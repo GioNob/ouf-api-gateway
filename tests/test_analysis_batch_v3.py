@@ -28,7 +28,7 @@ LOCAL = dict(mode='linux-adjtimex', maxErrorMs=500)
 
 
 def test_branch_106_bundle_bytes(tmp_path):
-    # Original 106 pins for legacy profiles and post-129 CSV v2 with UUID-only adoption.
+    # Original 106 pins for legacy profiles and CSV v2 with the current private response checks.
     for opts, bundle, manifest in [
         ({}, 'aad156adbdd0b2447fc120f16ea3d74e5e23a3fcb55dce30bd0c8fd0fe06fcea',
          '358bc29e75750f4f7218325451d49b395b3c5a970bf43a6d3615af38bdafc13f'),
@@ -36,8 +36,8 @@ def test_branch_106_bundle_bytes(tmp_path):
          'aef711f46d8fb2ac5082d3f58bb4046be08a0dc51b181ee67d3415cc0f8793ab',
          '56aed1fc000ee410d4cbcb6bc102a259005f74d9a046cc4cc47c9cbff718439f'),
         (dict(include_analysis_batch_start=True, include_row_model=True, include_row_model_v2=True),
-         '6bad90a3ef50290a4386a1f0ce0d30c61d3894592b042d6b89ac478b0fed4fa2',
-         'cfcb789358a58cda0ed0c867e5f38f42887f89dd5cb270c3c712f1091b1d9e2e'),
+         'dd49e6020bef83df6b995c481ab563bb08f55f725b5995a1a9031fa9579d8a39',
+         '7237df84f4801a21e25921fdd88917ed6df1b74175a49a4e28a1cc3db471b0bf'),
     ]:
         gw.generate(tmp_path, *ARGS, **opts)
         payload = (tmp_path / 'bundle.json').read_bytes()

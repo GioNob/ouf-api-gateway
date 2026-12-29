@@ -13,7 +13,7 @@ import pytest
 
 from tests.csv_chat_vectors import projected
 
-from tests.release_bundle_fixture import before_csv_policy, before_tls_identity, historical_ths_bundle
+from tests.release_bundle_fixture import historical_ths_bundle
 
 from tests import test_execute_delegation as lua
 from tests import test_row_model_gateway as gw
@@ -39,10 +39,10 @@ CASES = projected(OWNER_CASES)
 # Then the search receipt began to carry the rows in quarantine (D-202).
 # Task 1052 adds the public CSV projection. Reproduce the earlier fingerprints separately.
 INTEGRATED = {
-    False: ('66b1e21ce4cc29902414d051e0a6c990d63746bb982bf5861c443bd6c3ce9d5f',
-            '79e5286b5fdf5bc2257bcb84be12ba7e27766b83091270229fefdc364da220ae'),
-    True: ('3bb7711414f31716c5d32620e0bbda9bd169ff8906c44731c882322b79e41bd9',
-           'eed4db57167a346b4a7010395de0c95f43afa78438dad96358809334d94ae7e8'),
+    False: ('e8a2ac4e5bfbe8d6e4fc2fcce5cf74232271ede453a441854c20738a7ce67173',
+            '9219b1301e8eb4f48626844bad6483f130de335110072275584f80ef21d7fb3c'),
+    True: ('64508735368eba569d06abf7590c5261d03a8bae557d7af02ba021b02b7b97a5',
+           '7e669807314a9ba0af0676229fba272f6fe2bbc01c2c8717b0b06307232cc94b'),
 }
 
 
@@ -71,31 +71,7 @@ def test_original_release_fingerprints(tmp_path):
                                        'vendor', 'deploy', 'helm'], cwd=ROOT)
     with zipfile.ZipFile(io.BytesIO(archive)) as files:
         files.extractall(tmp_path)
-    # The historical snapshots predate the public projection and D-219.
-    compiler_revision = '818ee0f6c3662238f54270ddbd8cc8108fde1327'
-
-    def historical(path):
-        return subprocess.check_output(['git', 'show', compiler_revision + ':' + path], cwd=ROOT)
-
-    for name in ('release_family_codelist.py', 'csv_lua.py', 'large_files.py', 'apisix_request_schema.py',
-                 'mcp_dispatch_contract.py', 'shared_contracts.py'):
-        source = historical('tools/' + name)
-        if name == 'mcp_dispatch_contract.py':
-            source = before_csv_policy(source.replace(b'\r\n', b'\n'))
-        (tmp_path / 'tools' / name).write_bytes(source)
-    (tmp_path / 'config/shared-contracts.json').write_bytes(historical('config/shared-contracts.json'))
-    for path in (ROOT / 'tools/lua').glob('codelist*.lua'):
-        (tmp_path / 'tools/lua' / path.name).write_bytes(historical('tools/lua/' + path.name))
-    from tools.csv_lua import lua_source
-    exchange = tmp_path / 'tools/lua/codelist_exchange.lua'
-    exchange.write_text(before_tls_identity(lua_source('tls_identity.lua') + '\n' + exchange.read_text().replace(
-        '__GATEWAY_CLIENT__', lua_source('codelist_client.lua').rstrip())))
-    compiler = tmp_path / 'tools/release_family_codelist.py'
-    source = compiler.read_text().replace("'tls_identity.lua', ", '')
-    # The original compiler predates explicit exposure on private exchange routes.
-    exposure = "'ouf-exposure': 'internal',"
-    assert source.count(exposure) == 1
-    compiler.write_text(source.replace(exposure, ''))
+    # Run the archived compiler with its own inputs, without mixing later revisions.
     subprocess.run([sys.executable, '-c', """
 from pathlib import Path
 from tools.gateway_release_bundle import generate
@@ -205,7 +181,7 @@ def preserve_nulls(engine):
 
 def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, certificate=None, token=None,
            delegated=True, owner_raw=None, registry=None, mtls=True, outage=False, refused=None,
-           pem=(b'gateway', b'private'), cases=CASES, mounted=None):
+           pem=(b'gateway', b'private'), cases=CASES, mounted=None, subject='operator'):
     q = request or cases[name]['request']
     s = response or cases[name]['response']
     route = select(routes, q)
@@ -218,7 +194,7 @@ def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, cer
     if role == 'mcp' and delegated:
         scope = 'ouf.managed-source.preview' if q['method'] == 'GET' else q['scope']
         tenant = CSV['tenant'] if claims['tenant_id'] is ABSENT else claims['tenant_id']
-        headers['X-OUF-Delegation'] = lua.proof(dict(lua.human(), tenant_id=tenant, sub='operator',
+        headers['X-OUF-Delegation'] = lua.proof(dict(lua.human(), tenant_id=tenant, sub=subject,
                                                    azp='mcp', acr='session', scope=scope))
     target = uri or q['path'] + ('?' + urlencode(q['query']) if 'query' in q else '')
     engine = lua.Engine({k: v for k, v in claims.items() if v is not ABSENT}, headers, uri=q['path'])
@@ -257,6 +233,7 @@ def invoke(routes, name, *, request=None, response=None, uri=None, raw=None, cer
         if k=='OUF_CODELIST_CLIENT_CERT' then return client_cert end
         if k=='OUF_CODELIST_CLIENT_KEY' then return client_key end
         if k=='OWNER' or k=='OWNER_KEY' then return owner_key end
+        if k=='READ_KEY' then return string.rep('56',32) end
         return TEST_KEY end""")
     # Synthetic preflight certificate digest is supplied by the TLS fixture.
     openssl = engine.modules[b'resty.openssl.digest']
@@ -527,7 +504,7 @@ def test_native_binding_and_polling(routes):
         assert not invoke(routes, name, token=dict(source_id='other'))[3]
     for name in ('FIRST_LOT', 'RECHECK'):
         v = CASES[name]
-        assert invoke(routes, name, response=dict(v['waiting'], headers={}))[0] == 409
+        assert invoke(routes, name, response=dict(v['waiting'], headers={}))[0] == 503
         for status in (429, 503):
             error = dict(status=status, headers={'Retry-After': '60'}, body={'diagnostic': 'private'})
             code, body, h, calls, _ = invoke(routes, name, response=error)
@@ -602,13 +579,12 @@ def test_framing_and_safe_diagnostics(routes):
                  'OPEN_MIXED', 'PIN_CHAT_MIXED', 'SOURCE_CHAT_MIXED'):
         s = deepcopy(CASES[name]['response'])
         s['headers']['Content-Length'] = str(ROUTES[name]['responseBytes']+1)
-        assert invoke(routes, name, response=s)[:2] == (413, b'')
+        assert invoke(routes, name, response=s)[:2] == (502, INVALID)
         s['headers'].pop('Content-Length')
         s['headers']['Content-Encoding'] = 'gzip'
-        assert invoke(routes, name, response=s)[:2] == (409, b'')
+        assert invoke(routes, name, response=s)[:2] == (502, INVALID)
         body = wire(s['body'])
-        assert invoke(routes, name, owner_raw=b'{"extra":1,"extra":2,'+body[1:])[0] == (
-            502 if '_CHAT' in name else 409)
+        assert invoke(routes, name, owner_raw=b'{"extra":1,"extra":2,'+body[1:])[0] == 502
     for status in (400, 401, 403, 404, 409, 410, 413, 415, 422):
         s = dict(status=status, headers={}, body={'debug': 'private'})
         assert invoke(routes, 'PROPOSE', response=s)[:2] == (status, b'')
@@ -664,7 +640,7 @@ def test_exchange_crossed_paths_and_raw_keys(routes):
                           ('PROBE_MANDATE', 'PROBE_SNAPSHOT'), ('FIRST_LOT', 'RECHECK')]:
         assert not invoke(routes, first, token=dict(scope=CASES[second]['request']['scope']))[3]
     for name, crossed in [('PIN_CHAT', 'PIN_CSV'), ('PIN_CSV', 'PIN_CHAT')]:
-        assert invoke(routes, name, response=CASES[crossed]['response'])[0] == (502 if name == 'PIN_CHAT' else 409)
+        assert invoke(routes, name, response=CASES[crossed]['response'])[0] == 502
     for name in ('FIRST_LOT', 'PREFLIGHT'):
         q = CASES[name]['request']
         raw = json.dumps(q['body'], indent=1).encode()
@@ -710,7 +686,7 @@ def test_request_and_answer_share_one_context(routes):
     for name in ('MANDATE', 'SNAPSHOT', 'READ', 'PROBE_READ', 'PROBE_RECHECK', 'ARTIFACT_I_receipt'):
         s = deepcopy(CASES[name]['response'])
         (s['body'].get('content') or s['body'])['generation'] = 'urn:other'
-        assert invoke(routes, name, response=s)[:2] == (409, b'')
+        assert invoke(routes, name, response=s)[:2] == (503 if name.startswith('PROBE_') else 409, b'')
 
 
 @pytest.mark.parametrize('reason,status', [

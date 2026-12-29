@@ -268,7 +268,7 @@ FAILURES = [
     *((status, body, wrong, (status, known, b'5')) for status, body, known in (
         (503, WAITING, compact(WAITING)), (504, b'', UNAVAILABLE), (429, b'x', LIMITED))
       for wrong in (None, '0', '-1', '1.5', 'domani', '9' * 10, '5, 6')),
-    (409, WAITING, '7', (409, BLOCKED, None)), (422, WAITING, None, (422, BLOCKED, None)),
+    (409, WAITING, '7', (503, compact(WAITING), b'7')), (422, WAITING, None, (503, compact(WAITING), b'5')),
     (409, CHANGED, '7', (409, compact(CHANGED), None)),
     *((status, dict(told, instruction='Testo del servizio.'), None, (status, compact(told), None))
       for status in (409, 422) for told in (RENAME, KEY)),
@@ -299,7 +299,8 @@ def test_failures(routes, op):
         assert ask(sent, script, body, status, delay) == expected, (status, body)
     assert ask(sent, script, compact(CHANGED).ljust(4097), 409) == (409, BLOCKED, None)
     assert ask(sent, script, b'{', broken='short') == (502, UNAVAILABLE, b'5')
-    assert ask(sent, script, b'{') == (502, INVALID, None)
+    assert ask(sent, script, b'{') == (503, UNAVAILABLE, b'5')
+    assert ask(sent, script, b'{}') == (502, INVALID, None)
     assert ask(sent, script, broken='timeout', sent=0) == (504, UNAVAILABLE, b'5')
     assert ask(sent, script, broken='refused', sent=0) == (502, UNAVAILABLE, b'5')
     assert ask(sent, script, broken='answer') == (504, UNAVAILABLE, b'5')
@@ -342,7 +343,7 @@ def test_exchange_failures(routes, name):
     assert owner(409, dict(code='UDP_STORE_FULL', detail='privato'), None) == (
         409, b'{"code":"UDP_STORE_FULL"}' if name == 'OPEN' else b'{"code":"UDP_STORE_FULL","status":"REJECTED"}', None)
     assert owner(409, dict(code='privato'), None) == (409, BLOCKED, None)
-    assert owner(302, b'', None) == (409, BLOCKED, None)
+    assert owner(302, b'', None) == (503, UNAVAILABLE, b'5')
     assert owner(200, b'{}', None) == (502, b'{"code":"CODELIST_RESPONSE_INVALID"}', None)
     assert owner(200, b'', None, outage=True) == (504, UNAVAILABLE, b'5')
     assert owner(200, b'', None, refused='timeout') == (504, UNAVAILABLE, b'5')

@@ -50,6 +50,14 @@ def materialize_governed(existing, runtime, delegation_key_env, semantic_key_env
         plugins['client-control'] = {'max_body_size': limit}
         if mode == 'search-batch':
             if column_meaning:
+                # Save only the detached evidence before the shared MCP header scrubber.
+                plugins['serverless-pre-function']['functions'].insert(0, '''return function(conf, ctx)
+    local h, err = ngx.req.get_headers(0)
+    if err then return ngx.exit(400) end
+    ctx.ouf_profile_binding = h['x-ouf-csv-profile-binding']
+    ctx.ouf_practice_ref = h['x-ouf-csv-practice-ref']
+    ctx.ouf_profile_hash = h['x-ouf-csv-profile-hash']
+end''')
                 from tools.release_family_row_model import reader_schema_hashes
                 schema = search_batch_contract(csv=csv, column_meaning=True)['inputSchema']
                 plugins['request-validation']['body_schema']['properties']['Arguments'] = apisix_dialect(

@@ -53,6 +53,10 @@ def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_read
         source = source.replace('__CSV_OWNER_CALL__', lua_source('csv_owner_call.lua').rstrip())
     if '__CSV_CHAT_ERRORS__' in source:
         source = source.replace('__CSV_CHAT_ERRORS__', lua_source('csv_chat_errors.lua').rstrip())
+    if '__MEANING_TARGETS__' in source:
+        source = source.replace('__MEANING_TARGETS__', lua_source('meaning_targets.lua').rstrip())
+    if '__PROFILE_BINDING__' in source:
+        source = source.replace('__PROFILE_BINDING__', lua_source('csv_profile_binding.lua').rstrip())
     if '__CSV_CHAT__' in source:
         source = source.replace('__CSV_CHAT__', lua_source('csv_chat.lua').rstrip())
     if '__GATEWAY_CLIENT__' in source:

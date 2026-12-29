@@ -32,9 +32,9 @@ def test_examples():
 
 @pytest.mark.parametrize('profile,expected', enumerate([
     'b794c931311db319b2438f63655a9ed45e774f86fbd508bab8dba7a810be633a',
-    'd89fa7a93b65cbebf9a95da5b1bd21dbe2b60dd5d64fdd14f5dcc69199ad7c20',
-    '4b94bd526b2b946d37d58c04fe19bf46a5171145aef4e8228cb35beea5d4f280',
-    '89cd38fb2ec01f75238028dcbde94f82b8ac20779435b1e5f78dd8e8ae93e380',
+    'b939354788bc6b56e62e04620efad57d6d1f8b48c176e7ca2710452228a2ad5d',
+    '1e94f0bfe3aba1ad045e082c4a92a0ef431b64a1c86a8f01bcbeffa9e2d98f76',
+    '6f9fbaa229aaf4ceb21ba8f0d0d1750fde9a61c1f8f5ca3a7245df4f71aca99b',
 ]))
 def test_disabled_bytes(tmp_path, profile, expected):
     options = dict(CSV, include_row_model_exchange=True, codelist_v2=profile == 2,
@@ -70,13 +70,15 @@ def schema(route):
     return route['plugins']['request-validation']['body_schema']
 
 
-def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=True):
+def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=True, profile=None):
     body = dict(dispatch_body(schema(route), args), MaxResultBytes=limit)
     Draft202012Validator(schema(route)).validate(body)
-    calls = []
+    calls, connections = [], []
 
     def setup(engine):
         lua = engine.lua
+        if profile:
+            engine.headers.update(profile)
         def table(**values):
             return lua.table_from({k.encode(): v for k, v in values.items()})
 
@@ -91,6 +93,11 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
         def request(_, req):
             calls.append(req[b'body'])
             assert req[b'body'] == engine.body
+            forwarded = json.loads(engine.body)
+            if 'rowCount' not in args:
+                assert forwarded.pop('verification') == 'PROFILE_VERIFIED'
+            assert forwarded == body
+            assert not any(key.lower().startswith(b'x-ouf-csv-') for key in req[b'headers'])
             signed = req[b'headers'][b'X-OUF-Semantic-Read-Receipt']
             payload = signed.split(b'.')[0]
             assert json.loads(base64.urlsafe_b64decode(payload + b'==='))['bodyHash'] == hashlib.sha256(engine.body).hexdigest()
@@ -101,7 +108,6 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
         getenv = lua.globals()[b'os'][b'getenv']
         client_env = {b'OUF_CODELIST_CLIENT_CERT': b'cert', b'OUF_CODELIST_CLIENT_KEY': b'key'}
         lua.globals()[b'os'][b'getenv'] = lambda name: client_env.get(name) or getenv(name)
-        connections = []
 
         def connect(_, opts):
             assert not connections
@@ -119,7 +125,9 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
 
     with pytest.raises(Denied, match=str(expected)) as error:
         send(route, body, setup=setup)
-    assert len(calls) == (expected != 400 and connected)
+    assert len(calls) == (expected not in (400, 403) and connected)
+    if 'rowCount' not in args and expected in (403, 503):
+        assert not connections
     if expected == 200:
         assert error.value.response_body == raw
     if expected == 502:

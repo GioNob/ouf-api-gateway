@@ -158,6 +158,7 @@ elseif cause or ready then return reply(403)
 else send.Authorization = headers.authorization end
 if role ~= 'mcp' and headers['x-ouf-delegation'] then return reply(403) end
 
+local pin_identity
 local function delegate()
     local token = headers['x-ouf-delegation']
     if type(token) ~= 'string' or #token > 16384 or not DELEGATION_KEY_ENV then return false end
@@ -189,6 +190,7 @@ local function delegate()
     local receipt = {v=1,purpose=purpose,method=method,path=target,bodyHash=digest(raw),capability=scope,
         iat=now,exp=math.min(now+30,p.exp,claims.exp),issuer=p.iss,audience=p.aud,workload=p.workload,
         subject=p.principal,tenant=p.tenant,acr=p.acr,roles=roles,scope=p.scope,idempotencyKey=a.IdempotencyKey}
+    if get then pin_identity = receipt end
     local encoded = encode64(json.encode(receipt))
     local signature = require('resty.openssl.hmac').new(key,'sha256'):final('ouf-'..purpose..'-v1.'..encoded)
     local header = kind == 'open' and 'X-OUF-Managed-File-Receipt' or 'X-OUF-Source-Api-Receipt'
@@ -433,7 +435,14 @@ local function reader_counts(proof,src)
     return true
 end
 __CSV_CHAT__
+__MEANING_TARGETS__
+__PROFILE_BINDING__
 local function response_ok(b,status)
+    if kind == 'readSummary' and not valid_targets(b) then return false end
+    if rule.response == 'pinCsvAnswer' and b.pin then
+        if role ~= 'semantic' or not semantic_projection(b) then return false end
+        b = b.pin
+    end
     if b.resume and not bound(b) then return false end
     if b.resume then
         local args, ref = a.Arguments, b.resume.arguments
@@ -471,7 +480,9 @@ local function response_ok(b,status)
         if not same_fields(src.unitProfileRef,a,{'profileId','profileVersion'}) then return false end
         if role == 'mcp' then
             if rule.response == 'sourceWithReaders' or rule.response == 'source' then return chat_source(b) end
-            return chat_pin(b) and (not a.practiceRef or b.practiceRef == a.practiceRef)
+            if not chat_pin(b) or a.practiceRef and b.practiceRef ~= a.practiceRef then return false end
+            profile_binding(b, a, pin_identity)
+            return true
         end
 -- BEGIN CODELIST_V2
         -- A search has no scope yet but may receive the proofs. A scoped request must always receive them.
@@ -574,7 +585,9 @@ local function response_ok(b,status)
         if b.requestHash ~= hash(subject) or a.fence ~= b.fence
             or b.generation ~= (subject.target or subject).generation then return false end
         if a.action == 'PROBE' then
-            return b.healthy == true and same_fields(a,b,{'operation','dependency','pin'})
+            -- Only these two closed schemas have a terminal branch.
+            return (b.healthy == true or (kind == 'probeREAD' or kind == 'probeMANDATE') and b.healthy == false)
+                and same_fields(a,b,{'operation','dependency','pin'})
         elseif kind == 'snapshot' then
             local page = b.page
             return equal(a.cursor,b.cursor) and (page.next == json.null) == page.snapshotComplete
@@ -647,6 +660,10 @@ local response = client:request({method=method,path=route.uri,query=get and targ
 if not response then return reply(504) end
 local status,h = response.status,response.headers
 local after = h['Retry-After']
+local probing = head or kind:match('^probe') ~= nil
+local function waiting()
+    return reply(503,nil,{['Retry-After']=positive(after) and after or '5'})
+end
 -- BEGIN CSV_VERSION
 if status >= 400 then
     local body = not h['Content-Encoding'] and whole(response.body_reader,65536)
@@ -672,11 +689,14 @@ end
 -- END CSV_VERSION
 -- A temporary failure stays temporary. An unusable delay is dropped, an unlisted 5xx becomes 503.
 if includes(policy.transient,status) or status >= 500 then
+    if probing and status >= 500 and not positive(after) then return waiting() end
     return reply(includes(policy.transient,status) and status or 503,nil,{['Retry-After']=positive(after) and after or nil})
 end
-if after and (status ~= 202 or not positive(after)) then return reply(409) end
+-- An explicit refusal still belongs to the owner. Never manufacture one
+-- from an unrecognized success or an incomplete pending receipt.
+if status < 400 and after and (status ~= 202 or not positive(after)) then return waiting() end
 if status == 202 then
-    if not policy.pending or not after then return reply(409) end
+    if not policy.pending or not after then return waiting() end
     return reply(202,nil,{['Retry-After']=after})
 end
 local abstain = status == 422 and policy.abstention ~= json.null
@@ -775,11 +795,11 @@ if head then
     if status ~= 204 or h['OUF-Ready-Scope'] ~= ready or h['OUF-Ready-Cause'] ~= cause
         or h['OUF-Ready-Profile'] ~= 'ouf.codelist.v1' or not positive(h['OUF-Ready-Epoch'])
         or h['Content-Length'] and h['Content-Length'] ~= '0' or h['Transfer-Encoding'] or h['Content-Encoding']
-        then return reply(409) end
+        then return waiting() end
     return reply(204,nil,{['OUF-Ready-Scope']=ready,['OUF-Ready-Cause']=cause,
         ['OUF-Ready-Profile']=h['OUF-Ready-Profile'],['OUF-Ready-Epoch']=h['OUF-Ready-Epoch']})
 end
-if status ~= 200 and not abstain then return reply(409) end
+if status ~= 200 and not abstain then return waiting() end
 local length = h['Content-Length']
 -- BEGIN CODELIST_V2
 local maximum = math.min(ceiling,a and a.MaxResultBytes or ceiling)
@@ -803,28 +823,40 @@ end
 local maximum = math.min(rule.limit,a and a.MaxResultBytes or rule.limit)
 --]]
 -- END CODELIST_V2
-if length and positive(length) and tonumber(length) > maximum then return reply(413) end
+local function invalid_transport()
+    if abstain then return reply(422) end
+    if probing then return waiting() end
+    return reply(502,canonical({code='CODELIST_RESPONSE_INVALID'}),{['Retry-After']='5'})
+end
+if length and positive(length) and tonumber(length) > maximum then return invalid_transport() end
 if h['Content-Encoding'] or h['Content-Type'] ~= 'application/json' or not response.body_reader
 -- BEGIN CODELIST_V2
-    or length and (length ~= '0' and not positive(length) or h['Transfer-Encoding']) then return reply(malformed_status) end
+    or length and (length ~= '0' and not positive(length) or h['Transfer-Encoding']) then return invalid_transport() end
 --[[ LEGACY
-    or length and (not positive(length) or h['Transfer-Encoding']) then return reply(abstain and 422 or 409) end
+    or length and (not positive(length) or h['Transfer-Encoding']) then return invalid_transport() end
 --]]
 -- END CODELIST_V2
 local size, chunks = 0, {}
 while true do
     local chunk, failure = response.body_reader(math.min(16384,maximum+1-size))
-    if failure then return reply(504) end
+    if failure then
+        if probing then return waiting() end
+        return reply(504)
+    end
     if not chunk or #chunk == 0 then break end
     size = size + #chunk
-    if size > maximum then return reply(413) end
+    if size > maximum then return invalid_transport() end
     chunks[#chunks+1] = chunk
 end
 -- BEGIN CODELIST_V2
-if length and size ~= tonumber(length) then return reply(504) end
+if length and size ~= tonumber(length) then
+    if probing then return waiting() end
+    return reply(504)
+end
 local matched, oversized = false, false
 --[[ LEGACY
-if length and size ~= tonumber(length) then return reply(409) end
+if length and size ~= tonumber(length) then return waiting() end
+local matched = false
 --]]
 -- END CODELIST_V2
 local body = table.concat(chunks)
@@ -886,21 +918,23 @@ local ok, valid = pcall(function()
 --[[ LEGACY
     if abstain then return matches(defs[policy.abstention],b) and response_ok(b,status) end
     for _,r in ipairs(rules) do
-        if matches(defs[r.response],b) then rule = r; return response_ok(b,status) end
+        if matches(defs[r.response],b) then matched = true; rule = r; return response_ok(b,status) end
     end
 --]]
 -- END CODELIST_V2
     return false
 end)
+if probing and (not ok or not valid) then return waiting() end
 -- BEGIN CODELIST_V2
 if not ok or not valid then
-    if oversized then return reply(413) end
-    if role == 'mcp' and (get or summary_ordinal ~= nil) then
+    if oversized then return invalid_transport() end
+    if role == 'mcp' and (get or kind == 'readSummary' and matched or summary_ordinal ~= nil) then
         local reason = get and (route.uri:match('source$') and 'Sorgente o prove dei lettori incoerenti.'
             or 'Profilo o decisioni sulle colonne incoerenti.') or 'Riepilogo della pratica non conforme.'
         ctx.ouf_response_invalid = true
         return reply(502,canonical({code='CODELIST_RESPONSE_INVALID',reason=reason,summaryOrdinal=summary_ordinal}))
     end
+    if not matched and not abstain and malformed_status ~= 502 then return invalid_transport() end
     local failure = matched and not invalid_summary and invalid_status or malformed_status
     if failure == 502 then
         ctx.ouf_response_invalid = true
@@ -915,6 +949,7 @@ if not ok or not valid then
             or 'Profilo o decisioni sulle colonne incoerenti.') or 'Riepilogo della pratica non conforme.'
         return reply(502,canonical({code='CODELIST_RESPONSE_INVALID',reason=reason}))
     end
+    if not matched and not abstain then return invalid_transport() end
     return reply(abstain and 422 or 409)
 end
 --]]

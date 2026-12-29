@@ -63,6 +63,8 @@ if status ~= 200 or not readable or length and (fields['Transfer-Encoding'] or t
 local raw, size = whole(response.body_reader, limit)
 if not raw or length and size ~= tonumber(length) then return reply(502) end
 local function invalid()
+    -- A broken transfer is not a verdict. Parsed contradictions remain readable.
+    if json.decode(raw) == nil then return reply(503, nil, fields['Retry-After']) end
     ctx.ouf_response_invalid = true
     return reply(502, '{"code":"CSV_VERSION_RESPONSE_INVALID","status":"REJECTED"}')
 end

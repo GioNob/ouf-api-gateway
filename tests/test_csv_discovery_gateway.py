@@ -155,6 +155,8 @@ class Peers(gw.Peers):
     def send(self, path, raw, headers, limit, *, columns=False):
         doc = parse(raw)
         assess = path.endswith('/assess')
+        if columns and 'rowCount' not in doc['Arguments']:
+            assert doc.pop('verification') == 'PROFILE_VERIFIED'
         assert exact(doc, 'GatewayBindingRef CapabilityID Owner OperationClass Arguments Identity '
                      'AuthorizationDecisionRef CorrelationID IdempotencyKey AttemptID RequestHash MaxResultBytes'
                      + (' TableContext' if assess else ''))
@@ -1080,8 +1082,8 @@ def test_reader_enabled_bytes(tmp_path_factory):
     frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
     # Reader profile with the verified chat projection. Retirements stay frozen.
     assert manifest['retiredSha256'] == frozen['bundles']['enabled']['retiredSha256']
-    assert manifest['resourcesSha256'] == '87f5ac4aa73f8d55a577634bf374021726180a5592eb2dfd3be8bad846ce5214'
-    assert manifest['bundleSha256'] == '13af908bc2473f6c7fe14860a3b59b10b506bfaab23df2ae42f3dc419df8ba06'
+    assert manifest['resourcesSha256'] == 'a0d0c2a441e6d7d22742ea69e938b2ef4d7e686d87919012a8b3a82b20d594df'
+    assert manifest['bundleSha256'] == '54d3e98be8b86750e13457e31f12426813d8a3a19741dea69d813099039da24d'
 
 
 def test_reader_disabled_bytes(tmp_path):
@@ -1089,7 +1091,7 @@ def test_reader_disabled_bytes(tmp_path):
                 include_row_model=True, include_row_model_v2=True, csv_reader_proofs=False)
     raw = historical_ths_bundle(tmp_path)['bundle.json']
     # CSV baseline with the public projection even when typed readers are off.
-    assert digest(raw) == '79e5286b5fdf5bc2257bcb84be12ba7e27766b83091270229fefdc364da220ae'
+    assert digest(raw) == '9219b1301e8eb4f48626844bad6483f130de335110072275584f80ef21d7fb3c'
 
 
 @pytest.mark.parametrize('caller', ['mcp', 'semantic'])
@@ -1318,7 +1320,7 @@ def test_reader_drain(tmp_path, typed_routes):
     gw.generate(tmp_path, *base, include_analysis_batch_start=True, include_row_model=True,
                 include_row_model_v2=True, csv_reader_drain=True)
     assert digest(historical_ths_bundle(tmp_path)['bundle.json']) == (
-        'e5cba919739c14500801ff627f5456af625bffca289cbf104d16e6a9f42f7566')
+        '3bd44003ae011d585ae3d70ca54c795373559b882b422030c5ff285c990a58ff')
     drain = gw.resolve_routes(tmp_path, base, v2=True, exchange=False)
     assert {key for key in drain if drain[key] != typed_routes[key]} == {'row-model-create'}
     _, cap, args, _ = PRIVATE_CSV_CASES[0]
@@ -1552,8 +1554,11 @@ def test_reader_frozen_inputs(typed_routes):
         '3512ac8cd665d24e2d6ca56bfdf8acb8431e664ca77ebb2d67f994cd59b26f9a')
     frozen['authorityInputsLF']['schemas/semantic-table-row-classes-v1.json'] = (
         'e1f2045e32052113f5d3d744d372efc6b5f0d7dc8b639b2b018dbfbb345427d1')
+    # 1058 binds the reduced batch to the authenticated Onboarding profile.
+    frozen['authorityInputsLF']['tools/delegation_functions.py'] = (
+        '6bef9ed1a9d36cc9c5cbfb2e5a0a7a94aa838c6ebbc204d05523a89e32b851f3')
     frozen['authorityInputsLF']['tools/analysis_batch_mandate.py'] = (
-        '0a19161c1955d7afe0e6845a30b7b46afd8fe6fb3af4c3efc841e264afbb21ab')
+        'e75f5676ed4ad5e73da265b8a3f9c8bf44823d203fbeceba7ea5936b0cb1a96e')
     frozen['authorityInputsLF']['tools/analysis_batch_protocol.py'] = (
         'a6c3dac6c650a4e31080056b8a92bd4911b9c6291c4d9f271c9c04959229a60a')
     frozen['authorityInputsLF']['tools/mcp_dispatch_contract.py'] = (
@@ -1563,7 +1568,7 @@ def test_reader_frozen_inputs(typed_routes):
     frozen['authorityInputsLF']['deploy/authority/Dockerfile.dockerignore'] = (
         '1b2a67ceb2ed5d275b492dbcbae82e266be8fc4d88f256b747ec83203b7f4c0e')
     frozen['authorityInputsLF']['tools/csv_chat.py'] = (
-        'd3e1d60ed92bb6473e1f6383168e8f3a92c2fa5582895ed5cd34c0420ad7942c')
+        '41deb1c09ff6e83e2449525d37a2100f74e198b507addd2b0527c55d5daaa0fd')
     frozen['authorityInputsLF']['tools/shared_contracts.py'] = (
         '489976638902bf8debb0df2a94eaea677b951bb93ee7d2f8e9385d531785847a')
     frozen['authorityInputsLF']['config/shared-contracts.json'] = (

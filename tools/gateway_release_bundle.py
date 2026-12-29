@@ -160,6 +160,8 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
         resources.append(route_resource(route, service))
     resources.extend(recovery_resources(installation))
     for route, service in module_api_routes(runtime, bindings, routes, reviewed['routes'], clients, secret_ref, installation):
+        if include_row_model_v2 and route['id'].startswith('semantic-human-proposal-'):
+            route['labels']['ouf-ths-client-id'] = installation(THS_CLIENT_FIELD)
         resources.append(route_resource(route, service))
     for route in reviewed['routes']:
         if route['id'] == RECOVERY_PAGE_ID:
@@ -516,6 +518,10 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                                               large=csv_max_rows != CSV_ROWS, version=version)))
         bind_row_model_raw(installation, resources)
         resources.append(bind_row_model_file(installation, resources))
+    if column_meaning:
+        for resource in resources:
+            if resource['id'] in ('row-model-pin', 'codelist-pin-csv'):
+                resource['body']['labels']['ouf-profile-key-env'] = installation('gateway.semanticReadOwnerKeyEnv')
     if lot_bulk:
         resources.extend(lot_bulk_routes(installation))
         resources.append(custody_route(resources))

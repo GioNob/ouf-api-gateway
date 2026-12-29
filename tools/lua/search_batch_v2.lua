@@ -93,6 +93,7 @@ local function malformed()
     return reply(502, '{"code":"SEM_BATCH_RESPONSE_INVALID","reason":"Risultati non conformi agli intenti, ai lettori o ai dettagli richiesti."}')
 end
 local function unavailable()
+    ngx.header['Retry-After'] = '5'
     return reply(503, '{"code":"SEM_BATCH_UNAVAILABLE"}')
 end
 local upstream = ctx.matched_route.value.upstream
@@ -133,7 +134,8 @@ if status == 200 then
     if not ok or not accepted then return malformed() end
 else
     local after = h['Retry-After']
-    if type(after) == 'string' and after:match('^[1-9]%d*$') then ngx.header['Retry-After'] = after end
+    if type(after) == 'string' and after:match('^[1-9]%d*$') then ngx.header['Retry-After'] = after
+    elseif status == 408 or status == 425 or status == 429 or status >= 500 then ngx.header['Retry-After'] = '5' end
     data = '{"code":"SEM_BATCH_REQUEST_FAILED"}'
 end
 return reply(status, data)

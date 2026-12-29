@@ -83,26 +83,43 @@ def test_batch(route):
     raw = json.dumps(hits).encode()
     protocol.table_arguments(batch.SEARCH, args, None, {}, column_meaning=True)
     protocol.batch_response(args, raw, 262144)
-    batch.invoke(route, args, raw, 200)
+    from tests.test_execute_delegation import human, workload
+    owner = human()
+    pin = dict(issuer=owner['iss'], audience=owner['aud'], workload=workload()['azp'], subject=owner['sub'],
+               tenant=owner['tenant_id'], iat=1000, exp=1030, practiceRef=csv.gw.uid(), profileHash=H(args),
+               publicationSetId=args['publicationSetId'])
+    def evidence(**changes):
+        signed = protocol.sign_binding(b'56' * 32, 'ouf-csv-profile-binding-v1', dict(pin, **changes))
+        return {b'x-ouf-csv-profile-binding': signed.encode(), b'x-ouf-csv-practice-ref': pin['practiceRef'].encode(),
+                b'x-ouf-csv-profile-hash': pin['profileHash'].encode()}
+
+    batch.invoke(route, args, raw, 503, connected=False)
+    batch.invoke(route, args, raw, 503, connected=False, profile=evidence(iat=970, exp=1000))
+    for key in ('tenant', 'subject', 'practiceRef', 'profileHash', 'publicationSetId', 'workload'):
+        batch.invoke(route, args, raw, 403, profile=evidence(**{key: 'other'}))
+    bad = evidence()
+    bad[b'x-ouf-csv-profile-binding'] += b'x'
+    batch.invoke(route, args, raw, 403, profile=bad)
+    batch.invoke(route, args, raw, 200, profile=evidence())
     with_vocabulary = deepcopy(hits)
     term = with_vocabulary['results'][0]['hits'][0]
     del term['unit']
     term['vocabularyRef'] = 'urn:example:scheme'
     detailed = json.dumps(with_vocabulary).encode()
     protocol.batch_response(args, detailed, 262144)
-    batch.invoke(route, args, detailed, 200)
-    batch.invoke(route, args, b'{"detail":"PRIVATE_SENTINEL"}', 422, status=422)
+    batch.invoke(route, args, detailed, 200, profile=evidence())
+    batch.invoke(route, args, b'{"detail":"PRIVATE_SENTINEL"}', 422, status=422, profile=evidence())
     unexpected = deepcopy(hits)
     unexpected['results'][0]['hits'][0]['reader'] = ('INTEGER_V1'
         if args['intents'][0]['summary']['readers']['reader'] != 'INTEGER_V1' else 'DATE_ISO_V1')
     other = json.dumps(unexpected).encode()
     with pytest.raises(protocol.Denied):
         protocol.batch_response(args, other, 262144)
-    batch.invoke(route, args, other, 502)
+    batch.invoke(route, args, other, 502, profile=evidence())
     del args['includeTermDetails']
     with pytest.raises(protocol.Denied):
         protocol.batch_response(args, raw, 262144)
-    batch.invoke(route, args, raw, 502)
+    batch.invoke(route, args, raw, 502, profile=evidence())
     args['intents'][0]['summary']['nullCount'] = 0
     with pytest.raises(protocol.Denied):
         protocol.table_arguments(batch.SEARCH, args, None, {}, column_meaning=True)

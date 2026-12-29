@@ -56,6 +56,15 @@ QUERIES = """
 """
 
 CSV = """
+    if path:match('^onboarding/api/[^/]+/term%-plan') then
+        local h = ngx.req.get_headers(0)
+        local cookie, csrf = h.cookie or h.Cookie, h['x-csrf-token'] or h['X-CSRF-TOKEN']
+        if type(cookie) ~= 'string' or cookie == '' then return ngx.exit(401) end
+        if method == 'POST' and (type(csrf) ~= 'string' or csrf == '') then
+            return ngx.exit(403)
+        end
+        return plain()
+    end
     if method == 'GET' and path:match('^onboarding/api/[^/]+/values$') then
         if not matches('from=%d+') then return ngx.exit(400) end
         return
@@ -106,6 +115,9 @@ def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=
     if csv:
         pages.append('onboarding/row-model/:id/lots/:id')
         read.append('onboarding/api/:id/values')
+        plan = 'onboarding/api/:id/term-plan'
+        read.append(plan)
+        write.extend([plan, plan + '/advance', plan + '/decision'])
         for path in ('onboarding/api/:id/rows', 'onboarding/api/practices/:id/rows'):
             read.extend([path, path + '/list'])
             write.append(path)

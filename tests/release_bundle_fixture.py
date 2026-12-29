@@ -94,7 +94,7 @@ def before_permission_validity(change):
 def before_ths_queries(route_id, body):
     """Undo fingerprinted additions for byte comparisons with frozen releases."""
     body = before_route_exposure(route_id, body)
-    if route_id == 'semantic-proposal-create':
+    if route_id in ('semantic-proposal-create', 'mcp-semantic-create'):
         # Reconstruct the frozen pre-D-219 input only after comparing the
         # whole projected schema with the independently pinned MCP delivery.
         from tools.mcp_dispatch_contract import MANIFEST, envelope_refs
@@ -267,7 +267,7 @@ def historical_ths_bundle(files):
         return {'bundle.json': payload, 'manifest.json': metadata, 'SHA256SUMS': sums}
 
     assert serialize() == files
-    bundle['resources'] = [r for r in bundle['resources'] if r['id'] != 'authorization-ths-logout']
+    bundle['resources'] = [r for r in bundle['resources'] if r['id'] not in ('authorization-ths-logout', *HUMAN_COMMAND_IDS)]
     for row in bundle['resources']:
         row['body'] = before_ths_queries(row['id'], row['body'])
         labels = row['body'].get('labels', {})
@@ -327,7 +327,7 @@ def pre_request_alignment(route_id, body):
 
 def before_request_alignment(resources):
     return [dict(row, body=pre_request_alignment(row['id'], row['body']))
-            for row in resources if row['id'] != 'authorization-ths-logout']
+            for row in resources if row['id'] not in ('authorization-ths-logout', *HUMAN_COMMAND_IDS)]
 
 
 def pre_geopackage_route(route_id, body):
@@ -365,7 +365,7 @@ def pre_geopackage_route(route_id, body):
 
 def pre_geopackage_resources(resources):
     return [dict(row, body=pre_geopackage_route(row['id'], row['body']))
-            for row in resources if row['id'] != 'authorization-ths-logout']
+            for row in resources if row['id'] not in ('authorization-ths-logout', *HUMAN_COMMAND_IDS)]
 
 
 # Closed inventory of release 3d69cb4, independent of future families.
@@ -550,7 +550,9 @@ MODULE_API_IDS = (
     'semantic-artifact-search', 'semantic-rdf-import', 'semantic-revision-validate',
 )
 
+HUMAN_COMMAND_IDS = tuple('semantic-human-proposal-' + suffix for suffix in ('create', 'validate', 'review', 'read'))
 RELEASE_ROUTE_IDS = sorted([
+    *HUMAN_COMMAND_IDS,
     *ONBOARDING_REST_IDS,
     *MODULE_API_IDS,
     *ONBOARDING_IDS,

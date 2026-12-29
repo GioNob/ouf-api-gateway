@@ -245,7 +245,7 @@ def check_limits(dual, cases):
             s['body']['number'] = ordinal
         raw = old.wire(s['body']).ljust(ceiling)
         assert call(dual, 'PAGE_I', request=q, owner_raw=raw)[0] == 200
-        assert call(dual, 'PAGE_I', request=q, owner_raw=raw+b' ')[:2] == (413, b'')
+        assert call(dual, 'PAGE_I', request=q, owner_raw=raw+b' ')[:2] == (502, old.INVALID)
         q['body']['ordinal'] += 1
         assert not call(dual, 'PAGE_I', request=q)[3]
         raw = old.wire(v['request']['body']).ljust(65536 if package is old.CASES else LIMIT)

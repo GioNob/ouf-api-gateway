@@ -100,6 +100,7 @@ local receipt = {v=1,purpose=PURPOSE,method='POST',path=OWNER_PATH,
 if OPERATION == 'GET' then
     receipt.method = 'GET'
     receipt.exp = math.min(receipt.exp, claims.exp)
+    ctx.ouf_pin_identity = receipt
 end
 --[[ LEGACY
     roles=roles,scope=p.scope,idempotencyKey=e.IdempotencyKey}

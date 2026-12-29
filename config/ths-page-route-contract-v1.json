@@ -103,7 +103,8 @@
     "onboarding": {
       "pageQueries": ["", "challenge={value}", "challenges={value},{value}", "practice={value}"],
       "profiles": {
-        "include_row_model_v2": ["api/{challengeId}/access", "api/{challengeId}/continue-visible", "api/{challengeId}/values", "api/{challengeId}/rows",
+        "include_row_model_v2": ["api/{challengeId}/term-plan", "api/{challengeId}/term-plan/advance", "api/{challengeId}/term-plan/decision",
+          "api/{challengeId}/access", "api/{challengeId}/continue-visible", "api/{challengeId}/values", "api/{challengeId}/rows",
           "api/{challengeId}/rows/list", "api/practices/{practiceId}/rows", "api/practices/{practiceId}/rows/list"],
         "csv_meaning_review": ["api/{challengeId}/meanings"]
       },
@@ -113,6 +114,7 @@
       "stylesheets": ["review.css"],
       "getQueries": {
         "api/{challengeId}": [""],
+        "api/{challengeId}/term-plan": [""],
         "api/{challengeId}/values": ["from={number}"],
         "api/{challengeId}/rows": ["", "line={number}"],
         "api/{challengeId}/rows/list": [""],
@@ -120,11 +122,14 @@
         "api/practices/{practiceId}/rows/list": [""]
       },
       "api": {
-        "GET": ["api/{challengeId}", "api/{challengeId}/values", "api/{challengeId}/rows", "api/{challengeId}/rows/list", "api/practices/{practiceId}/rows", "api/practices/{practiceId}/rows/list"],
+        "GET": ["api/{challengeId}", "api/{challengeId}/term-plan", "api/{challengeId}/values", "api/{challengeId}/rows", "api/{challengeId}/rows/list", "api/practices/{practiceId}/rows", "api/practices/{practiceId}/rows/list"],
         "POST": [
           "api/{challengeId}/access",
           "api/{challengeId}/continue-visible",
           "api/{challengeId}/meanings",
+          "api/{challengeId}/term-plan",
+          "api/{challengeId}/term-plan/advance",
+          "api/{challengeId}/term-plan/decision",
           "api/{challengeId}/rows",
           "api/practices/{practiceId}/rows",
           "api/{challengeId}/confirm",

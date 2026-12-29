@@ -315,6 +315,26 @@ def reader_versions(schema):
     return {**schema, 'readerProofs': proofs, 'propose': propose}
 
 
+def probe_responses(defs, rows):
+    """Extend only the response slot paired with its own PROBE request."""
+    for operation, states in (
+        ('READ', ['REVOKED', 'DELETED', 'SUPERSEDED', 'STALE_TARGET']),
+        ('MANDATE', ['REVOKED', 'EXPIRED']),
+    ):
+        name = 'ready' + operation
+        if not any(r['request'] == 'probe' + operation and r['response'] == name for r in rows):
+            continue
+        ready = defs[name]
+        terminal = copy.deepcopy(ready)
+        terminal['required'].append('contract')
+        fields = terminal['properties']
+        fields.update(contract={'const': f'ouf.codelist.probe-{operation.lower()}-terminal.v1'},
+                      status={'enum': states}, healthy={'const': False})
+        fields['fence']['minimum'] = 1
+        defs = {**defs, name: {'oneOf': [ready, terminal]}}
+    return defs
+
+
 def exchange_routes(installation, resources, *, local_key, dual=False, triple=False, meaning_review=False,
                     large=False, version=None):
     from tools.release_family_row_model import workload_bindings
@@ -413,7 +433,8 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
                 if any(v[k] != first[k] for k in ('to', 'path', 'method', 'success', 'pending', 'idempotencyKey')):
                     raise ValueError('ambiguous exchange route')
                 row = dict(caller=ROLES[v['from']], scope=v['scope'], request=v['request'] or '',
-                           response=v['response'] or '', limit=v['responseBytes'])
+                           response='pinCsvAnswer' if v['response'] == 'pinCsv' else v['response'] or '',
+                           limit=v['responseBytes'])
                 if dual:
                     row.update(version=index, requestLimit=v['requestBytes'])
                 if row not in rules:
@@ -423,6 +444,7 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
                       transient=contract['transient'], permanent=contract['permanent'])
 
         def graph(defs, rows):
+            defs = probe_responses(defs, rows)
             if any(row['caller'] == 'mcp' for row in rows):
                 defs = exchange_chat(defs, readers)
             names = [r[k] for r in rows for k in ('request', 'response')]

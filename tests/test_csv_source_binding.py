@@ -654,9 +654,9 @@ def test_reader_response_limit(typed_routes, action, caller, limit, version):
     serve(raw[:-1], 503, **{'Content-Length': str(len(raw))})
     assert ngx[b'header'][b'Retry-After'] == b'5'
     for length in (limit+1, None, 'invalid', len(raw)-1):
-        serve(raw, 413, **{'Content-Length': str(length) if length else None})
+        serve(raw, 503, **{'Content-Length': str(length) if length else None})
     for header in ('Content-Encoding', 'Transfer-Encoding'):
-        serve(raw, 413, **{header: 'gzip'})
+        serve(raw, 503, **{header: 'gzip'})
     serve(b'{}', 502, status=502)
     assert ngx[b'header'][b'Retry-After'] == b'5'
     serve(b'0012', 429, status=429, **{'Retry-After': '3600'})

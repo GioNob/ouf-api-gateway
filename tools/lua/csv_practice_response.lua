@@ -6,9 +6,10 @@ if not create and not ctx.ouf_csv then return end
 local envelope = ctx.ouf_source_api_envelope
 local args = envelope.Arguments
 local limit = math.min(envelope.MaxResultBytes, 2097152)
+__MEANING_TARGETS__
 local function valid(raw)
     local doc = document(raw)
-    if not doc or not matches(defs[answer],doc) then return false end
+    if not doc or not matches(defs[answer],doc) or not valid_targets(doc) then return false end
     if doc.resume then
         local ref = doc.resume.arguments
         if doc.onboardingVersionId ~= doc.practiceRef or ref.onboardingVersionId ~= doc.practiceRef

@@ -2,6 +2,7 @@
 from copy import deepcopy
 from hashlib import sha256
 import json
+import re
 import subprocess
 import sys
 
@@ -49,7 +50,8 @@ def test_cli_release(tmp_path):
         path = tmp_path / str(enabled)
         subprocess.run([*cli, '--output', str(path), *(['--csv-local-key'] if enabled else [])], check=True)
         bundle = json.loads((path / 'bundle.json').read_bytes())
-        changed = {r['id'] for r in bundle['resources'] if 'LOCAL_KEY' in json.dumps(r)}
+        # Error codes such as CSV_LOCAL_KEY_INVALID are public even with the feature off.
+        changed = {r['id'] for r in bundle['resources'] if re.search(r'\bLOCAL_KEY\b', json.dumps(r))}
         expected = {'row-model-' + name for name in ('propose', 'assess', 'attest', *CHECKS, INSTALL)}
         assert changed == (expected | EXCHANGE_LOCAL if enabled else set())
     explicit = tmp_path / 'explicit'

@@ -128,7 +128,7 @@ def enable_meanings(route, *, page):
     plugins['serverless-pre-function']['functions'].insert(0, guard + "end")
 
 
-def human_guard(*, approvals=False, csv_meaning_review=False):
+def human_guard(*, approvals=False, csv_meaning_review=False, client_guard=''):
     return (
         "return function(conf, ctx) "
         "local cjson=require('cjson.safe'); "
@@ -143,6 +143,7 @@ def human_guard(*, approvals=False, csv_meaning_review=False):
         "local claims=cjson.decode(ngx.decode_base64(payload) or ''); "
         "if type(claims)~='table' then return ngx.exit(401) end; "
         "if claims['ouf_actor_type']~='HUMAN' then return ngx.exit(403) end; "
+        + client_guard
         + (ACCESS_OWNER_GUARD if approvals else "")
         + (owner_guard('/meanings', meaning_limits()) if csv_meaning_review else "") + "end"
     )

@@ -76,7 +76,7 @@ def pin_schema(original):
     for name in ('fileHash', 'sharedLists', 'points', 'readerProofs'):
         fields.pop(name, None)
     fields.update(verification={'const': 'PROFILE_VERIFIED'}, columnCount=WIDTH, keyDecisions=decisions)
-    pin['required'] = [name for name in fields if name != 'accessPolicyRef']
+    pin['required'] = [name for name in fields if name not in ('accessPolicyRef', 'extensions')]
     return pin
 
 
@@ -107,7 +107,11 @@ def exchange_chat(schema, readers):
             item['properties']['schemeIri'] = {'type': 'string', 'maxLength': 2048,
                                                'pattern': r'^[A-Za-z][A-Za-z0-9+.-]*:\S+$'}
         variants.append(item)
-    return continuations(dict(schema, pinChat=pin, pinChatWithReaders=typed, source=source,
+    # Semantic alone can see the technical head alongside the public projections.
+    wrapped = closed(pin=schema['pinCsv'], csvPin={'oneOf': [pin, typed]},
+                     csvSource={'oneOf': [source, envelope]})
+    return continuations(dict(schema, pinCsvAnswer={'oneOf': [schema['pinCsv'], wrapped]},
+                              pinChat=pin, pinChatWithReaders=typed, source=source,
                               sourceWithReaders=envelope, summary={'oneOf': variants}))
 
 
@@ -124,6 +128,17 @@ def row_outcome():
                      questions=dict(type='array', maxItems=8, items=question), hasMoreQuestions=boolean)
     summary['properties']['keyOrdinals'] = ordinals
     return summary
+
+
+def meaning_targets():
+    uuid = {'type': 'string', 'pattern': '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$', 'maxLength': 36}
+    column = closed(ordinal=ORDINAL, revisionId=uuid,
+                    semanticId={'type': 'string', 'pattern': r'^[A-Za-z][A-Za-z0-9+.-]*:\S+$', 'maxLength': 2048},
+                    semanticVersion={'type': 'string', 'pattern': r'^\S+$', 'maxLength': 128})
+    return closed(contract={'const': 'ouf.csv.meaning-targets.v1'}, requestId=uuid,
+                  originRevision={'type': 'integer', 'minimum': 1, 'maximum': 2147483647},
+                  originBasisHash={'type': 'string', 'pattern': '^[a-f0-9]{64}$', 'maxLength': 64},
+                  publicationSetId=uuid, columns=dict(type='array', minItems=1, maxItems=100, items=column))
 
 
 def continuations(schema):
@@ -162,6 +177,9 @@ def continuations(schema):
                                   failedRules=dict(type='array', items=failed), rowOutcome=row_outcome())
     verified['oneOf'] = [{'required': ['model']}, {'required': ['codelistSummaries']}]
     schema['chat'] = {'oneOf': [*schema['chat']['oneOf'], pending, verified]}
+    for response in schema['chat']['oneOf']:
+        if 'revision' in response['properties']:
+            response['properties']['meaningTargets'] = meaning_targets()
     abstain = schema['abstention']
     returned = closed(**common, state={'const': 'RETURNED'}, code={'const': 'CODELIST_ABSTAIN'},
                       codelistSummaries=abstain['properties']['codelistSummaries'])

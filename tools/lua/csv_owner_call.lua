@@ -12,9 +12,6 @@ local function unavailable()
     ngx.header['Retry-After'] = '5'
     return reply(503, '{"code":"SOURCE_UNAVAILABLE"}')
 end
-local function size_error()
-    return reply(413, '{"code":"ROW_SIZE"}')
-end
 local upstream = route.upstream
 local node, timeout = upstream.nodes[1], upstream.timeout
 if not client or #upstream.nodes ~= 1 or upstream.scheme ~= 'https' then return unavailable() end
@@ -62,14 +59,14 @@ local length = h['Content-Length']
 if status ~= 200 or length == '0' then return reply(502, '{"code":"INVALID_OWNER_EVIDENCE"}') end
 if not response.body_reader then return unavailable() end
 if type(length) ~= 'string' or not length:match('^[1-9]%d*$') or tonumber(length) > limit
-    or h['Content-Encoding'] or h['Transfer-Encoding'] then return size_error() end
+    or h['Content-Encoding'] or h['Transfer-Encoding'] then return unavailable() end
 local chunks, size = {}, 0
 while true do
     local chunk, err = response.body_reader(math.min(16384, tonumber(length) + 1 - size))
     if err then return unavailable() end
     if not chunk or #chunk == 0 then break end
     size = size + #chunk
-    if size > tonumber(length) then return size_error() end
+    if size > tonumber(length) then return unavailable() end
     chunks[#chunks+1] = chunk
 end
 if size ~= tonumber(length) then return unavailable() end

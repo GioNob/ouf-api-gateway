@@ -36,7 +36,7 @@ def test_complete_release_exposure(tmp_path):
     assert manifest['bundleSha256'] == sha256(payload)
     assert manifest['resourcesSha256'] == bundle['resourcesSha256'] == sha256(canonical_json(bundle['resources']))
     routes = {r['id']: r['body'] for r in bundle['resources'] if r['kind'] == 'routes'}
-    assert len(routes) == 234
+    assert len(routes) == 238
     assert len(EXPOSURE_ADDITIONS) == 92
     assert EXPOSURE_ADDITIONS <= routes.keys()
     public = BROWSER_ROUTES | {'public-mcp-endpoint', 'public-mcp-oauth-protected-resource', 'public-open-data'}

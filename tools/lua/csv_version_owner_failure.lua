@@ -13,6 +13,10 @@ local function owner_failure(status, after, raw)
         return status, doc and doc.status == 'WAITING' and canonical(doc) or plain_failure(status), delay(after)
     end
     if doc then
+        -- A closed wait from a mixed release is not a terminal conflict.
+        if doc.status == 'WAITING' and (status == 409 or status == 422) then
+            return 503, canonical(doc), delay(after)
+        end
         if doc.status == 'WAITING' then return status, plain_failure(status) end
         doc.instruction = instructions[doc.code]
         return status, canonical(doc)

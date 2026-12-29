@@ -27,3 +27,23 @@ local function chat_source(doc)
     end
     return true
 end
+
+-- The private technical head and the two public projections are committed
+-- independently. Their schema/profile hashes intentionally differ.
+local function semantic_projection(doc)
+    local head, pin, source = doc.pin, doc.csvPin, doc.csvSource
+    if not chat_pin(pin) or not chat_source(source) or pin.accessPolicyRef ~= 'urn:ouf:csv:access:v1' then return false end
+    for _, k in ipairs({'tenant','sourceId','practiceRef','assetId','version','state','eligibleFrom',
+                        'generation','accessPolicyRef','catalog','contracts','extensions'}) do
+        if not equal(head[k],pin[k]) then return false end
+    end
+    for _, k in ipairs({'profileId','profileVersion','unitRef'}) do
+        if head.unitProfileRef[k] ~= pin.unitProfileRef[k] then return false end
+    end
+    local src = source.source or source
+    if src.sourceId ~= pin.sourceId or not equal(src.unitProfileRef,pin.unitProfileRef)
+        or hash(src) ~= pin.profileHash or #src.projection.header ~= pin.columnCount then return false end
+    if not head.typedColumns then return not pin.typedColumns and not source.readerProofs end
+    return pin.typedColumns and source.readerProofs and source.contract == head.typedColumns.contract
+        and source.contract == pin.typedColumns.contract and hash(source.readerProofs) == pin.typedColumns.proofHash
+end

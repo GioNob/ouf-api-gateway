@@ -10,7 +10,7 @@ import pytest
 
 from tests import test_execute_delegation as lua
 from tests import test_row_model_gateway as gw
-from tests.release_bundle_fixture import historical_ths_bundle
+from tests.release_bundle_fixture import HUMAN_COMMAND_IDS, historical_ths_bundle, row_model_profile
 from tests.test_onboarding_review import request as review_request
 from tools.mcp_dispatch_contract import MANIFEST
 
@@ -100,6 +100,8 @@ def without_binding_guard(route, *, rows=False):
         route['vars'] = onboarding_selector(rows=rows)
         hooks = plugins[key]['functions']
         hooks[hooks.index(session_guard(csv=True))] = session_guard(rows=rows)
+    if route['id'] in HUMAN_COMMAND_IDS:
+        assert route['labels'].pop('ouf-ths-client-id') == row_model_profile(v2=True, exchange=False)['iam.thsClientId']
     return pre_csv_access_route(route['id'], route)
 
 
@@ -890,4 +892,4 @@ def test_reader_disabled_bundle(tmp_path):
     gw.generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_analysis_batch_start=True,
                 include_row_model=True, include_row_model_v2=True)
     assert sha256(historical_ths_bundle(tmp_path)['bundle.json']).hexdigest() == (
-        '79e5286b5fdf5bc2257bcb84be12ba7e27766b83091270229fefdc364da220ae')
+        '9219b1301e8eb4f48626844bad6483f130de335110072275584f80ef21d7fb3c')

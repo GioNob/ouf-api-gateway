@@ -437,10 +437,36 @@ class BatchMandates:
                     403, 'ANALYSIS_DISCOVERY_REQUEST_NOT_BOUND')
         return work
 
+    def profile_expiry(self, request, binding):
+        # The authenticated pin comes from the Gateway's Onboarding read,
+        # never from Arguments or the MCP work-state producer.
+        code = 'CSV_PROFILE_PROJECTION_MISMATCH'
+        if 'profileBinding' not in request:
+            raise Denied(503, 'CSV_PROFILE_REQUIRED', '5')
+        pin = verify_binding(request['profileBinding'], self.config.owner_keys['read'],
+                             'ouf-csv-profile-binding-v1', code, limit=4096)
+        require(isinstance(pin, dict) and uuid_ref(pin.get('practiceRef'))
+                and pin['practiceRef'] == request.get('practiceRef')
+                and all(pin.get(k) == binding[k] for k in (
+                    'issuer', 'audience', 'workload', 'tenant', 'subject', 'assetId', 'unitProfileRef'))
+                and pin.get('batchId', binding['analysisId']) == binding['analysisId']
+                and pin.get('publicationSetId') == request['arguments']['publicationSetId']
+                and type(pin.get('iat')) is int and type(pin.get('exp')) is int
+                and 0 < pin['exp'] - pin['iat'] <= 30, 403, code)
+        now = self.clock.checked()
+        if not pin['iat'] * 1000 <= now < pin['exp'] * 1000:
+            raise Denied(503, 'CSV_PROFILE_REQUIRED', '5')
+        return pin['exp'] * 1000
+
     def dispatch(self, request, ctx, _):
         fields = 'mandateRef generation analysisId mandateBinding operation arguments attemptId correlationId'
         require(isinstance(request, dict))
         name = request.get('operation')
+        args = request.get('arguments')
+        reduced = (name == 'semantic.search.batch' and isinstance(args, dict)
+                   and args.get('contract') == BATCH_V2 and 'rowCount' not in args)
+        if reduced and 'profileBinding' in request:
+            fields += ' profileBinding practiceRef'
         require(exact(request, fields + (' tableContext' if name == ASSESS else '')))
         require(isinstance(name, str) and name in TABLE_OPERATIONS, 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
         require(uuid_ref(request['attemptId'], v4=True) and uuid_ref(request['correlationId'], v4=True)
@@ -461,6 +487,7 @@ class BatchMandates:
                                           csv_reader_proofs=getattr(self.config, 'csv_reader_proofs', False))
         else:
             fingerprint = arguments(name, args)
+        profile_expiry = self.profile_expiry(request, binding) if reduced else None
         bound = dict(operation=name, argumentsHash=fingerprint, attemptId=request['attemptId'])
         if 'requestId' in args:
             bound['requestId'] = args['requestId']
@@ -491,9 +518,14 @@ class BatchMandates:
         view = self.authorization.command('admit', admission, **self.clock.send_guard(state, **limits))
         admitted = self.checked_view(binding, view)
         claims = self.admitted_claims(admitted, binding)
-        body, headers = self.owner_call(op, args, idem, admission, claims, context, table=table)
+        body, headers = self.owner_call(op, args, idem, admission, claims, context, table=table,
+                                        verified=profile_expiry is not None)
         now = self.clock.checked()
         expires = min(admitted['expiresAtMs'], state.check(self.clock, now, **limits), claims['validUntilMs'])
+        if profile_expiry is not None:
+            if now >= profile_expiry:
+                raise Denied(503, 'CSV_PROFILE_REQUIRED', '5')
+            expires = min(expires, profile_expiry)
         header, value = op.receipt(self.config.owner_keys[op.family], self.config.audience, claims, body, now, expires)
         headers[header] = value
         # The receipt is signed in whole seconds, possibly earlier than the
@@ -535,12 +567,13 @@ class BatchMandates:
         limit = self.config.max_result_bytes
         return min(limit, 262144) if args.get('contract') == BATCH_V2 else limit
 
-    def owner_call(self, op, args, idem, admission, claims, context, *, table):
+    def owner_call(self, op, args, idem, admission, claims, context, *, table, verified=False):
         correlation, attempt = admission['correlationId'], admission['attemptId']
         encode = canonical if table else wire
         body = encode(dict(
             GatewayBindingRef='capability://' + op.capability, CapabilityID=op.capability, Owner='semantic',
             OperationClass=op.operation_class, Arguments=args, AuthorizationDecisionRef=claims['decisionRef'],
+            **({'verification': 'PROFILE_VERIFIED'} if verified else {}),
             **({'TableContext': context} if context is not None else {}),
             Identity=dict(ServicePrincipalID=claims['client'], PrincipalID=claims['subject'], TenantID=claims['tenant'],
                           ActorType=claims['actorType'], AuthenticationContextRef=claims['acr']),
