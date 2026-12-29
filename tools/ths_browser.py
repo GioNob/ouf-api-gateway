@@ -1,4 +1,6 @@
 """Closed browser methods and query shapes behind the shared APISIX prefixes."""
+from tools.ths_queries import get_query_guard
+
 
 # Paths are Lua patterns relative to /trusted-human/. Keep navigation (including
 # the session's __ths_login suffix) separate from API and form parameters.
@@ -28,13 +30,7 @@ SESSION = """return function()
 QUERIES = """
     local value = '[%w._~-]+'
     if path == 'managed-files/session' then
-        if not query or matches('handoff='..value) or matches('receipt='..value)
-            or matches('assetId='..value..'&profileId='..value)
-            or matches('isolations=1&handoff='..value..'&offset=%d+')
-            or matches('isolations=1&assetId='..value..'&offset=%d+')
-            or matches('isolations=1&assetId='..value..'&pinned='..value..'&offset=%d+') then return end
-        return ngx.exit(400)
-    end
+""" + get_query_guard('managed-files', 'session') + """    end
     if path == 'managed-files/upload' then
         if not query or matches('handoff='..value) or matches('assetId='..value..'&profileId='..value)
             or matches('handoff='..value..'&abandon=1&version=%d+')
@@ -63,19 +59,19 @@ SESSION_API = """
         if method == 'POST' and (type(csrf) ~= 'string' or csrf == '') then
             return ngx.exit(403)
         end
+        if method == 'GET' and path == 'onboarding/recoveries/api/materialization' then
+""" + get_query_guard('recoveries', 'api/materialization') + """        end
         return plain()
     end
 """
 
 CSV = """
     if method == 'GET' and path:match('^onboarding/api/[^/]+/values$') then
-        if not matches('from=%d+') then return ngx.exit(400) end
-        return
-    end
-    if path:match('^onboarding/api/[^/]+/rows$') or path:match('^onboarding/api/practices/[^/]+/rows$') then
-        if method == 'GET' and matches('line=%d+') then return end
-        return plain()
-    end
+""" + get_query_guard('onboarding', 'api/{challengeId}/values') + """    end
+    if method == 'GET' and path:match('^onboarding/api/[^/]+/rows$') then
+""" + get_query_guard('onboarding', 'api/{challengeId}/rows') + """    end
+    if method == 'GET' and path:match('^onboarding/api/practices/[^/]+/rows$') then
+""" + get_query_guard('onboarding', 'api/practices/{practiceId}/rows') + """    end
 """
 
 TABLE = """
@@ -86,9 +82,7 @@ TABLE = """
             and not require('apisix.core').request.get_body(limit)) then return ngx.exit(413) end
     end
     if method == 'GET' and path:match('^table%-review/api/[^/]+$') then
-        if query and not matches("cursor=[%w._~!'()*%%%-]+") then return ngx.exit(400) end
-        return
-    end
+""" + get_query_guard('table-review', 'api/{id}') + """    end
 """
 
 

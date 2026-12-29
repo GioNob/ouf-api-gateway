@@ -3,6 +3,8 @@ import argparse
 import copy
 import json
 from pathlib import Path
+
+from tools.ths_queries import get_query_guard
 from tools.materialize_apisix_execute_runtime import materialize as status_runtime
 from tools.apisix_request_schema import dispatch_validation
 from tools.delegation_functions import function
@@ -45,18 +47,16 @@ def materialize(runtime,oidc_secret_ref,delegation_key_env,owner_key_env):
     local permissions = uri == '/trusted-human/authorization/api/permissions'
     local revoke = uri == '/trusted-human/authorization/api/revocations'
     local logout = uri == '/trusted-human/authorization/logout'
-    if raw ~= uri then
-        local path, query = raw:match('^([^?]+)%?(.+)$')
-        if not permissions or path ~= uri or query:gsub('%%%x%x', ''):find('%%')
-            or not query:match('^policyRef=[%w._*+%%-]+&after=[%w._*+%%-]+$')
-            then return ngx.exit(400) end
-    end
+    local path, query = raw:match('^([^?]+)%?(.*)$')
+    if raw ~= uri and (not permissions or path ~= uri or method ~= 'GET') then return ngx.exit(400) end
     if method == 'GET' then
         if not permissions and not uri:match('^/trusted%-human/authorization/api/proposals/[^/]+$')
             then return ngx.exit(405) end
     elseif method ~= 'POST' or permissions then return ngx.exit(405) end
     if method == 'GET' or logout then
         if ngx.var.http_transfer_encoding or tonumber(ngx.var.content_length or 0) ~= 0 then return ngx.exit(400) end
+        if permissions then
+""" + get_query_guard('authorization', 'api/permissions') + """        end
         return
     end
     local action = uri:match('^/trusted%-human/authorization/api/proposals/[^/]+/(%a+)$')

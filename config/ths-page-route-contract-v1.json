@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "onboardingRevision": "796c1e86bca14d189c431bebc1a303277a3c5e8b",
+  "onboardingRevision": "11357df98dda18402242218f4fe85a0bd6ccebb3",
   "oidc": {
     "GET": ["/oauth2/authorization/ouf-ths", "/login/oauth2/code/ouf-ths"]
   },
@@ -14,7 +14,7 @@
       "stylesheets": ["permissions.css"],
       "getQueries": {
         "api/proposals/{proposalId}": [""],
-        "api/permissions": ["", "policyRef={encoded}&after={encoded}"]
+        "api/permissions": ["", "policyRef={policy}&after={grant}"]
       },
       "api": {
         "GET": ["api/proposals/{proposalId}", "api/permissions"],
@@ -29,8 +29,9 @@
       "getQueries": {
         "session": [
           "", "handoff={value}", "receipt={value}", "assetId={value}&profileId={value}",
-          "isolations=1&handoff={value}&offset={number}", "isolations=1&assetId={value}&offset={number}",
-          "isolations=1&assetId={value}&pinned={value}&offset={number}"
+          "isolations=1&handoff={fileId}&offset={offset}", "isolations=1&handoff={fileId}&pinned={fileId}&offset={offset}",
+          "isolations=1&assetId={fileId}&offset={offset}",
+          "isolations=1&assetId={fileId}&pinned={fileId}&offset={offset}"
         ]
       },
       "pageQueries": ["", "handoff={value}", "assetId={value}&profileId={value}"],
@@ -63,7 +64,7 @@
       "scripts": ["recoveries.js"],
       "stylesheets": ["recoveries.css"],
       "getQueries": {
-        "api/quarantine": [""], "api/discovery": [""], "api/materialization": [""],
+        "api/quarantine": [""], "api/discovery": [""], "api/materialization": ["", "cursor={opaque}"],
         "api/materialization/{id}": [""], "api/mandates": [""]
       },
       "api": {
@@ -97,7 +98,7 @@
       "scripts": ["review.js"],
       "stylesheets": ["review.css"],
       "getQueries": {
-        "api/{id}": ["", "cursor={cursor}"],
+        "api/{id}": ["", "cursor={table}"],
         "api/{id}/semantic": [""]
       },
       "api": {
@@ -138,10 +139,10 @@
       "getQueries": {
         "api/{challengeId}": [""],
         "api/{challengeId}/term-plan": [""],
-        "api/{challengeId}/values": ["from={number}"],
-        "api/{challengeId}/rows": ["", "line={number}"],
+        "api/{challengeId}/values": ["from={start}"],
+        "api/{challengeId}/rows": ["", "line={line}"],
         "api/{challengeId}/rows/list": [""],
-        "api/practices/{practiceId}/rows": ["", "line={number}"],
+        "api/practices/{practiceId}/rows": ["", "line={line}"],
         "api/practices/{practiceId}/rows/list": [""]
       },
       "api": {
@@ -187,7 +188,7 @@
       "scripts": ["review.js"],
       "stylesheets": ["review.css"],
       "getQueries": {
-        "api/rows": ["practice={value}", "practice={value}&cursor={cursor}", "practice={value}&cursor={cursor}&version=2", "practice={value}&groupCursor={value}"],
+        "api/rows": ["practice={uuid}", "practice={uuid}&cursor={form}", "practice={uuid}&cursor={linked}&version=2", "practice={uuid}&groupCursor={linked}"],
         "api/visibility": ["practice={value}"],
         "api/publications": [""],
         "api/open-data": ["practice={value}", "practice={value}&refresh=true"]
@@ -206,7 +207,7 @@
       "scripts": ["review.js"],
       "stylesheets": ["review.css"],
       "getQueries": {
-        "api/page": ["", "list={value}&page={number}"]
+        "api/page": ["", "list={uuid}&page={page}"]
       },
       "api": {
         "GET": ["api/page"],

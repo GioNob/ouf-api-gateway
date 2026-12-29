@@ -167,7 +167,7 @@ def before_ths_queries(route_id, body):
         assert restored['uris'][1:] == ['/trusted-human/authorization/api/permissions',
                                        '/trusted-human/authorization/api/revocations']
         del restored['uris'][1:]
-        assert sha256(hooks.pop().encode()) == '4f45e0f6c22cf8e081f3c87e5bb091660be3ababc88736ac9c95cbb64ca73f5c'
+        assert sha256(hooks.pop().encode()) == 'df3e118936ac3dc233866f89b9cf2de3051cd3ddb73bee2fa9a39004f70fd623'
     else:
         from tools.ths_browser import onboarding_selector, session_guard
         profiles = [dict(source=source, rows=rows, csv=csv, meanings=meanings)
@@ -184,7 +184,7 @@ def before_ths_queries(route_id, body):
                         "local n=k:lower(); if n:sub(1,6)=='x-ouf-' or n=='authorization' "
                         "then ngx.req.clear_header(k) end end end")
         if route_id == 'trusted-human-published-data':
-            assert sha256(hooks.pop(-2).encode()) == '59989fc69cff81ab00435652339cd3e0e663d541089e221f90bfbb3ec8c6b314'
+            assert sha256(hooks.pop(-2).encode()) == 'a4dca2ae8fa075181b9cbc6edf1f44ebb35aefb678b158078e4f3030aca27594'
     return restored
 
 

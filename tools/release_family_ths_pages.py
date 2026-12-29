@@ -1,5 +1,7 @@
 """F5a browser/session routes and HUMAN bearer APIs owned by Onboarding."""
 import copy
+
+from tools.ths_queries import get_query_guard
 from tools.published_data import protect
 from tools.ths_browser import onboarding_selector, session_guard
 from tools.release_family_ths_owner_api import recovery_filter
@@ -64,10 +66,9 @@ end""")
     if not api then return end
     local query = ngx.var.request_uri:match('^[^?]+%?(.*)$')
     if api == 'publications' and not query then return end
-    if query and query:match('^practice=[%w._~-]+$') and (api == 'rows' or api == 'visibility') then return end
-    if api == 'rows' and query and (query:match('^practice=[%w._~-]+&groupCursor=[%w._~-]+$')
-        or query:match('^practice=[%w._~-]+&cursor=[^&;#?]+$')
-        or query:match('^practice=[%w._~-]+&cursor=[%w._~-]+&version=2$')) then return end
+    if api == 'visibility' and query and query:match('^practice=[%w._~-]+$') then return end
+    if api == 'rows' then
+""" + get_query_guard('published-data', 'api/rows') + """    end
     return ngx.exit(400)
 end""")
     yield protect(page, 'serverless-post-function', 1024)

@@ -71,7 +71,9 @@ def sample(path):
 
 
 def query_value(template):
-    return template.format(value="item-1", cursor="next_1", number=2, encoded="val%3A1")
+    return template.format(value="item-1", number=2, uuid=sample("{id}"), fileId=sample("{id}"), start=0, line=1, page=2,
+                           offset=50, table="next_1", opaque="a%2Bb", form="a%2Fb", linked="a"*107,
+                           policy="policy%3A1", grant="grant%3A1")
 
 
 def guard(route, method, uri, *, cookie="session", csrf="csrf", length=None):
@@ -118,6 +120,60 @@ def test_recoveries_session(routes):
         assert not covers(page, "POST", api + "/wrong")
     for suffix in ("session.js", "api/other", "api/discovery/x/resume", "api/mandates/revoke"):
         assert not covers(page, "GET", root + suffix)
+
+
+def test_materialization_continuation(routes):
+    root = "/trusted-human/onboarding/recoveries/api/"
+    path = root + "materialization"
+    route, = (r for r in routes if covers(r, "GET", path))
+    run = guard(route, "GET", path)
+    assert run("cursor=a%2Bb%2Fc%3D") is None
+    assert run("cursor=" + "a" * 4096) is None
+    assert run("cursor=" + "%C3%A8" * 4096) is None
+    for bad in ("", "a" * 4097, "%20", "%", "%ZZ", "a%00", "x%0A", "%C2%80", "%FF",
+                "a+b", "a/b", "x&cursor=y", "x&limit=1"):
+        assert run("cursor=" + bad) == 400
+    assert guard(route, "GET", path, cookie=None)("cursor=x") == 401
+    for kind in ("discovery", "quarantine", "mandates", "materialization/{id}"):
+        assert guard(route, "GET", sample(root + kind))("cursor=x") == 400
+    assert guard(route, "POST", sample(path + "/{id}"))("cursor=x") == 400
+
+
+def test_picker_continuation(owner, routes):
+    source = re.sub(r"\s+", "", owner["managed-file-picker.js"])
+    selectors = re.search(r"newURLSearchParams\(handoff\?\{(\w+)\}:\{(\w+)\}\)", source).groups()
+    pinned, = re.findall(r"selector\.set\('([^']+)',data.profileId\)", source)
+    path = "/trusted-human/managed-files/session"
+    route, = (r for r in routes if covers(r, "GET", path))
+    run = guard(route, "GET", path)
+    for selector in selectors:
+        prefix = sample(f"isolations=1&{selector}={{id}}&{pinned}={{id}}&offset=")
+        assert run(prefix + "50") is None
+        for bad in ("01", "51", "2147483650"):
+            assert run(prefix + bad) == 400
+
+
+@pytest.mark.parametrize("endpoint,prefix,valid,invalid", [
+    ("table-review/api/{id}", "cursor=", ["A_-" + "x"*8189], ["a"*8193, "a.b", "%41"]),
+    ("onboarding/api/{id}/values", "from=", ["0", "9999"], ["00", "10000", "-1"]),
+    ("onboarding/api/{id}/rows", "line=", ["1", "999999999"], ["0", "01", "1000000000"]),
+    ("onboarding/api/practices/{id}/rows", "line=", ["1"], ["0", "01", "1000000000"]),
+    ("codelist-doubts/api/page", "list={id}&page=", ["1", "1000000"], ["0", "01", "1000001"]),
+    ("published-data/api/rows", "practice={id}&cursor=", ["a"*4096, "a+b%3D"],
+     ["a"*4097, "%0A", "%ZZ", "x/y", "a"*106+"&version=2", "a"*257+"&version=2"]),
+    ("published-data/api/rows", "practice={id}&groupCursor=", ["a"*107, "a"*256],
+     ["a"*106, "a"*257, "."*107, "a"*107+"&version=2"]),
+    ("authorization/api/permissions", "policyRef=policy%3A1&after=", ["g"*128, "a%3Ab"],
+     ["g"*129, "%00", "%ZZ", "a+b"]),
+])
+def test_page_boundaries(routes, endpoint, prefix, valid, invalid):
+    uri = sample("/trusted-human/" + endpoint)
+    route, = (r for r in routes if covers(r, "GET", uri))
+    run = guard(route, "GET", uri)
+    for value in valid:
+        assert run(sample(prefix) + value) is None
+    for value in invalid:
+        assert run(sample(prefix) + value) == 400
 
 
 def test_contract_scope(routes):
@@ -194,6 +250,9 @@ def test_browser_request_has_route(routes, surface, method, path):
     if method == "GET":
         assert set(queries) == set(spec["api"]["GET"])
     valid = {query_value(q) for q in queries.get(suffix, [""])}
+    if suffix == "api/rows":
+        # Dropping version=2 also produces a valid opaque v1 cursor.
+        valid.add(query_value("practice={uuid}&cursor={linked}"))
     invalid = {"unknown=x", "refresh=true", "practice=item-1&refresh=false",
                "practice=item-1&cursor=next_1&version=1", "practice=item-1&cursor=next_1&groupCursor=item-1",
                "from=abc", "line=abc", "days=-1", "list=item-1&page=abc"}
@@ -202,7 +261,7 @@ def test_browser_request_has_route(routes, surface, method, path):
     if surface == "table-review":
         invalid.update({"cursor=bad%", "cursor=bad%xx"})
         if suffix == "api/{id}":
-            assert run("cursor=a%2Bb%2Fc%3D") is None
+            assert run("cursor=a%2Bb%2Fc%3D") == 400
     for query in valid:
         assert run(query or None) is None, query
         if query:
@@ -431,6 +490,30 @@ def test_controller_and_security_inventory(owner):
     assert actual == expected
 
 
+def check_paging_script_parameters(owner):
+    """Catch added parameters even when the previous builder is still present."""
+    for surface in ("authorization", "managed-files", "recoveries", "table-review",
+                    "onboarding", "published-data", "codelist-doubts"):
+        spec = CONTRACT["surfaces"][surface]
+        script = spec["html"].replace(".html", ".js")
+        source = owner[script]
+        groups = [spec.get("pageQueries", []), *spec["getQueries"].values(), *spec.get("postQueries", {}).values()]
+        allowed = {pair.partition("=")[0] for variants in groups for variant in variants
+                   for pair in variant.split("&") if pair}
+        keys = re.findall(r"(?<!&)[?&]([\w.-]+)=(?!=)", source)
+        keys += re.findall(r"""\.(?:set|append)\(\s*['"]([^'"]+)['"]\s*,""", source)
+        for obj in re.findall(r"new\s+URLSearchParams\(\s*\{([^}]+)\}", source):
+            keys.extend(field.split(":")[0].strip() for field in obj.split(","))
+        assert not set(keys) - allowed, (script, set(keys) - allowed)
+
+
+def test_paging_script_parameters(owner):
+    check_paging_script_parameters(owner)
+    script = owner["recoveries.js"].replace("?cursor=", "?limit=20&cursor=")
+    with pytest.raises(AssertionError, match="limit"):
+        check_paging_script_parameters({**owner, "recoveries.js": script})
+
+
 def test_query_builders_match_onboarding_scripts(owner):
     def script(name):
         return re.sub(r"\s+", "", owner[name])
@@ -447,31 +530,37 @@ def test_query_builders_match_onboarding_scripts(owner):
     assert ["practice,groupCursor:next", "practice"] == re.findall(r"constquery=newURLSearchParams\(\{([^}]+)\}\);", source)
     assert source.count("ThsSession.fetch('api/rows?'+query,") == 2
     assert "if(cursor)query.set('cursor',cursor);if(cursor&&linkedPage)query.set('version','2');" in source
-    first = "practice={value}"
-    cursor = first + "&cursor={cursor}"
-    assert published["api/rows"] == [first, cursor, cursor + "&version=2", first + "&groupCursor={value}"]
+    first = "practice={uuid}"
+    cursor = first + "&cursor={linked}"
+    assert published["api/rows"] == [first, first + "&cursor={form}", cursor + "&version=2", first + "&groupCursor={linked}"]
     assert "constendpoint='api/visibility'" in source
     assert "ThsSession.read)(practice?endpoint+'?'+newURLSearchParams({practice}):'api/publications'," in source
     assert published["api/visibility"] == ["practice={value}"] and published["api/publications"] == [""]
 
     source = script("workflow-review.js")
     workflow = CONTRACT["surfaces"]["onboarding"]["getQueries"]
-    assert "/values?from=$" in source and workflow["api/{challengeId}/values"] == ["from={number}"]
+    assert "/values?from=${from}`," in source and workflow["api/{challengeId}/values"] == ["from={start}"]
     assert "askRows(view.source+'?line='+value)" in source and "askRows(view.source)" in source
     for path in ("api/{challengeId}/rows", "api/practices/{practiceId}/rows"):
-        assert workflow[path] == ["", "line={number}"]
+        assert workflow[path] == ["", "line={line}"]
 
     source = script("codelist-doubts.js")
     assert "send('api/page'+query,{},render)" in source and "load(location.search)" in source
     assert "load('?'+newURLSearchParams({list:current.listId,page:current.page+1}))" in source
-    assert CONTRACT["surfaces"]["codelist-doubts"]["getQueries"]["api/page"] == ["", "list={value}&page={number}"]
+    assert CONTRACT["surfaces"]["codelist-doubts"]["getQueries"]["api/page"] == ["", "list={uuid}&page={page}"]
 
     surfaces = CONTRACT["surfaces"]
     source = script("permissions.js")
     assert "newURLSearchParams({policyRef,after})" in source and "refresh(page.policyRef,page.nextAfter)" in source
     assert "'/trusted-human/authorization/api/permissions'+query" in source
     assert "fetch('/trusted-human/authorization/api/revocations',{method:'POST'" in source
-    assert surfaces["authorization"]["getQueries"]["api/permissions"] == ["", "policyRef={encoded}&after={encoded}"]
+    assert surfaces["authorization"]["getQueries"]["api/permissions"] == ["", "policyRef={policy}&after={grant}"]
+
+    source = script("recoveries.js")
+    assert "consturl='api/'+panel.kind;" in source
+    assert "if(panel.kind==='materialization'){constseen=newSet();letcursor=page.nextCursor;" in source
+    assert "ThsSession.read(url+'?cursor='+encodeURIComponent(cursor),{" in source
+    assert surfaces["recoveries"]["getQueries"]["api/materialization"] == ["", "cursor={opaque}"]
 
     source = script("table-review.js")
     assert "get('tableReviewId')" in source and "constapi='api/'+encodeURIComponent(id)" in source
@@ -479,7 +568,7 @@ def test_query_builders_match_onboarding_scripts(owner):
     cursor_url = "request(api+(cursor?'?cursor='+encodeURIComponent(cursor):'')"
     assert any(cursor_url + suffix in source for suffix in (")", ",options)"))
     assert "request(api+'/semantic')" in source and "request(api+'/'+action,{" in source
-    assert surfaces["table-review"]["getQueries"]["api/{id}"] == ["", "cursor={cursor}"]
+    assert surfaces["table-review"]["getQueries"]["api/{id}"] == ["", "cursor={table}"]
     for path in surfaces["table-review"]["api"]["POST"]:
         assert "'" + path.removeprefix("api/{id}/") + "'" in source
 

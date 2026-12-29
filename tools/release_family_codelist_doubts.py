@@ -6,6 +6,7 @@ import copy
 import json
 from pathlib import Path
 
+from tools.ths_queries import get_query_guard
 from tools.apisix_request_schema import dispatch_validation
 from tools.mcp_dispatch_contract import EXECUTE_PATH, envelope_refs
 from tools.published_data import protect
@@ -69,8 +70,7 @@ def page_routes(template):
             page['plugins']['serverless-pre-function']['functions'].append("""return function()
     if ngx.var.uri ~= '/trusted-human/codelist-doubts/api/page' then return end
     local query = ngx.var.request_uri:match('^[^?]+%?(.*)$')
-    if query and not query:match('^list=[%w._~-]+&page=%d+$') then return ngx.exit(400) end
-end""")
+""" + get_query_guard('codelist-doubts', 'api/page') + """end""")
         yield named(route_id, protect(page, 'serverless-post-function', limit), capability)
 
 
