@@ -130,6 +130,22 @@ def before_ths_queries(route_id, body):
     return restored
 
 
+def without_source_pages(body):
+    """The onboarding route also names the pages of the conversation. Nothing else may depend on it."""
+    from itertools import product
+    from tools.ths_browser import onboarding_selector, session_guard
+    names = ('rows', 'csv', 'meanings', 'table', 'certificates')
+    for values in product((False, True), repeat=len(names)):
+        profile = dict(zip(names, values))
+        if body['vars'] == onboarding_selector(source=True, **profile):
+            body = copy.deepcopy(body)
+            body['vars'] = onboarding_selector(**profile)
+            hooks = body['plugins']['serverless-pre-function']['functions']
+            hooks[hooks.index(session_guard(source=True, **profile))] = session_guard(**profile)
+            return body
+    return body
+
+
 def before_csv_policy(source):
     """Remove only the two task 769 additions from the frozen compiler input."""
     for start, end, expected in (

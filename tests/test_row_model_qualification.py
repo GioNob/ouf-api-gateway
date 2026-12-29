@@ -346,7 +346,11 @@ def test_ci_batch_v3_and_csv_local_key(tmp_path, batch_v3, local_key, v2):
     gw.generate(auxiliary, commit, manifest['workflowPath'], manifest['runId'], **probe)
     candidate = json.loads((auxiliary / 'bundle.json').read_bytes())['resources']
     ids = {row['id'] for row in original['resources']}
-    assert [row for row in candidate if row['id'] in ids] == original['resources']
+    from tests.release_bundle_fixture import without_source_pages
+    def comparable(rows):
+        return [dict(row, body=without_source_pages(row['body'])) if row['id'] == 'trusted-human-onboarding-review'
+                else row for row in rows if row['id'] in ids]
+    assert comparable(candidate) == comparable(original['resources'])
 
 
 @pytest.mark.parametrize('literal', ['true', 'TRUE', '1'])

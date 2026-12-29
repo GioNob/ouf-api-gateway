@@ -1206,6 +1206,9 @@ def test_real_apisix_oidc_delegation_and_execute():
             if exercise_schema_change != includes_schema_change:
                 previous = [r for r in previous if r['id'] not in v4_updated]
                 original = [r for r in original if r['id'] not in v4_updated]
+            from tests.release_bundle_fixture import without_source_pages
+            previous, original = ([without_source_pages(r) if r['id'] == 'trusted-human-onboarding-review' else r
+                                   for r in rows] for rows in (previous, original))
             assert previous == original
         doubts = [r for r in release if r['id'] in DOUBT_IDS]
         reads = [r for r in release if r['id'] in READ_OPERATIONS_IDS or r['id'] == DOUBTS_COUNT_ID]
