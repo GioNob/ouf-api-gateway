@@ -233,8 +233,8 @@ def test_analysis_start_is_opt_in_and_only_a_human_batch_plan_gets_a_proof(unit)
     before, = (row for row in baseline['routes'] if row['uri'] == '/mcp')
     ingress, = (row for row in enabled['routes'] if row['uri'] == '/mcp')
     access = ingress['plugins']['serverless-post-function']['functions']
-    assert access[:1] + access[2:] == before['plugins']['serverless-post-function']['functions']
-    hook = access[1].encode()
+    assert access[:2] + access[3:] == before['plugins']['serverless-post-function']['functions']
+    hook = access[2].encode()
     strip = ingress['plugins']['serverless-pre-function']['functions'][-1].encode()
     claims = dict(human(), iss=installation['issuerUrl'], aud=installation['gatewayAudience'], auth_time=977)
     plan = dict(mode='BATCH_V1', commandKey=str(uuid4()))
@@ -301,7 +301,7 @@ def test_file_unit_analysis_start_validates_metadata_without_growing_the_proof()
     installation = resolved['x-ouf-installation']
     enabled = materialize(resolved, '$ENV://OIDC', 'DELEGATION_KEY', analysis_start_key_env='START_KEY')
     ingress, = (row for row in enabled['routes'] if row['uri'] == '/mcp')
-    hook = ingress['plugins']['serverless-post-function']['functions'][1].encode()
+    hook = ingress['plugins']['serverless-post-function']['functions'][2].encode()
     claims = dict(human(), iss=installation['issuerUrl'], aud=installation['gatewayAudience'], auth_time=977)
     settings = SimpleNamespace(start_key=KEY.encode(), installation=installation['installationId'],
                                issuer=claims['iss'], audience=claims['aud'], workload=installation['mcpServiceIdentity'])

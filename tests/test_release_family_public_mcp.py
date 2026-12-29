@@ -192,13 +192,19 @@ def test_adoption_and_return(artifact, source):
             assert {f"{node['host']}:{node['port']}": node['weight']} == old['upstream']['nodes']
             code = 'serverless-post-function'
             old_lua = old['plugins'][code]['functions'][0]
-            new_lua = new['plugins'][code]['functions'][0]
+            new_lua = new['plugins'][code]['functions'][1]
+            assert new['plugins'][code]['functions'][2:] == old['plugins'][code]['functions'][1:]
+            assert new['plugins']['response-rewrite']['headers']['set']['WWW-Authenticate'] == profile['gateway.publicMcpChallenge']
+            paths.add('/plugins/response-rewrite/headers/set/WWW-Authenticate')
             check_delegation_lua(old_lua, new_lua)
             paths.update(('/plugins/openid-connect/claim_validator/issuer', '/upstream/nodes',
                           '/plugins/serverless-post-function/functions/0'))
         else:
             actual = new['plugins']['mocking']['response_example'].encode()
-            assert actual == old['plugins']['mocking']['response_example'].encode()
+            previous = json.loads(old['plugins']['mocking']['response_example'])
+            scopes = desired[ENDPOINT_ID]['plugins']['openid-connect']['scope'].split()
+            assert json.loads(actual) == dict(previous, scopes_supported=scopes)
+            paths.add('/plugins/mocking/response_example')
         assert set(changed_paths(comparable, before_oidc_availability(new))) == paths
     assert [c.action for c in plan] == ['update', 'update']
     # Keep Admin-owned timestamps outside PUT bodies, as in the executor.
@@ -219,13 +225,15 @@ def test_adoption_and_return(artifact, source):
 def test_oauth_profile_follows_binding_scope():
     """GW-60e-03. One policy and two HTTPS projections determine the two published strings."""
     settings = {'issuerUrl': 'https://issuer.invalid/tenant/', 'publicApiBaseUrl': 'https://edge.invalid/'}
-    values = oauth_profile_values(settings, {'requiredScope': 'fixture.scope'})
-    assert values == {
-        'gateway.publicMcpChallenge': 'Bearer resource_metadata="https://edge.invalid/.well-known/oauth-protected-resource", scope="fixture.scope"',
-        'gateway.publicMcpMetadataJson': '{"authorization_servers":["https://issuer.invalid/tenant"],'
-                                        '"bearer_methods_supported":["header"],"resource":"https://edge.invalid/mcp",'
-                                        '"resource_name":"OUF MCP Server","scopes_supported":["fixture.scope"]}',
-    }
+    with pytest.raises(ValueError, match='connection scope'):
+        oauth_profile_values(settings, {'requiredScope': 'codelist.doubt.read'})
+    values = oauth_profile_values(settings, {'requiredScope': 'mcp.connect'})
+    doc = json.loads(values['gateway.publicMcpMetadataJson'])
+    scopes = ' '.join(doc['scopes_supported'])
+    assert doc['resource'] == 'https://edge.invalid/mcp'
+    assert doc['authorization_servers'] == ['https://issuer.invalid/tenant']
+    assert values['gateway.publicMcpChallenge'] == (
+        f'Bearer resource_metadata="https://edge.invalid/.well-known/oauth-protected-resource", scope="{scopes}"')
 
 
 def test_json_rpc_validation(artifact):

@@ -178,7 +178,7 @@ def test_batch_start_changes_only_the_public_mcp_ingress(tmp_path):
     plugins = endpoint['plugins']
     strip = plugins['serverless-pre-function']['functions'].pop()
     assert "ngx.req.clear_header('X-OUF-Analysis-Batch-Start')" in strip
-    issue = plugins['serverless-post-function']['functions'].pop(1)
+    issue = plugins['serverless-post-function']['functions'].pop(2)
     assert "ngx.req.set_header('X-OUF-Analysis-Batch-Start'" in issue
     assert "local START_KEY_ENV = labels[" in issue
     assert batch['resources'] == base['resources']

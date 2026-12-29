@@ -17,6 +17,15 @@ def before_oidc_availability(body):
         return body
     restored = copy.deepcopy(body)
     oidc = restored['plugins']['openid-connect']
+    if restored.get('uri') == '/mcp':
+        from tools.public_mcp_scopes import published_tools, scope_guard, supported_scopes
+        hooks = restored['plugins']['serverless-post-function']['functions']
+        guard = hooks.pop(0)
+        tools = published_tools(row_model_v2='["semantic.discovery.assess"]="ouf.semantic.discovery"' in guard,
+                                codelist_doubts='source.values.doubts.read' in guard)
+        assert guard == scope_guard('mcp.connect', tools, ['HUMAN', 'AI_AGENT', 'SERVICE'])
+        assert oidc.pop('scope').split() == supported_scopes('mcp.connect', tools)
+        oidc['required_scopes'] = ['mcp.connect']
     assert oidc.pop('jwk_expires_in') == 900
     hook = oidc['_meta'].pop('pre_function')
     assert hook == oidc_options()['_meta']['pre_function']

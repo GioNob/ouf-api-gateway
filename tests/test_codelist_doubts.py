@@ -35,7 +35,18 @@ def test_switch_only_adds_five_routes(options):
     assert b'codelist-doubts' not in baseline['bundle.json'] and b'codelist.doubt' not in baseline['bundle.json']
     enabled = resources(codelist_doubts=True, **options)
     assert ADDED <= enabled.keys()
-    assert {k: v for k, v in enabled.items() if k not in ADDED} == resources(**options)
+    previous = resources(**options)
+    for routes in (previous, enabled):
+        plugins = routes['public-mcp-endpoint']['plugins']
+        scopes = plugins['openid-connect'].pop('scope').split()
+        guard = plugins['serverless-post-function']['functions'].pop(0)
+        if routes is previous:
+            before, original = scopes, guard
+        else:
+            assert set(scopes) - set(before) == {'codelist.doubt.count'}
+            assert [s for s in scopes if s != 'codelist.doubt.count'] == before
+            assert guard.replace('["source.values.doubts.read"]="codelist.doubt.count",\n', '') == original
+    assert {k: v for k, v in enabled.items() if k not in ADDED} == previous
 
 
 def test_switch_must_be_boolean():

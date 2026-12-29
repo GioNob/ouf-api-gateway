@@ -105,7 +105,7 @@ def test_csv_contract(routes, plane, method, caller, uri):
     route = reachable(routes, plane, method, uri)
     labels = route['labels']
     if uri == '/mcp':
-        assert caller == 'HUMAN' and route['plugins']['openid-connect']['required_scopes'] == ['mcp.connect']
+        assert caller == 'HUMAN' and route['plugins']['openid-connect']['scope'].split()[0] == 'mcp.connect'
         assert 'ouf-analysis-start-key-env' in labels
         return
     if plane == 'shared' and caller == 'HUMAN':

@@ -41,6 +41,7 @@ from tests.release_bundle_fixture import (ONBOARDING_IDS, READ_OPERATIONS_IDS, S
                                           RELEASE_ROUTE_IDS, SEARCH_IDS, THS_OWNER_IDS, THS_RECOVERY_IDS,
                                           ci_profile, load_release_routes, row_model_profile, source_api_profile)
 from tests.public_mcp_fixture import LEGACY_METADATA_PROBE, check_public_mcp_http
+from tools.release_family_public_mcp import oauth_profile_values
 from tests.test_release_family_ths_owner_api import HTTP_CASES, check_owner_http
 from tests.test_csv_release_routes import ACCESS_COMMAND, ACCESS_OWNER, ACCESS_PAGE, ACCESS_SCOPE
 from tests.test_schema_change_routes import EVENTS, NOTICE_ID_VALUE, event, predecessor_event
@@ -1131,6 +1132,8 @@ def test_real_apisix_oidc_delegation_and_execute():
         exercise_schema_change = includes_schema_change or os.environ.get('OUF_GATEWAY_SCHEMA_CHANGE_TEST') == '1'
         exercise_conversation = includes_conversation or bool(bundle_dir) or exercise_schema_change
         options = source_bundle_options(bundle, conversation=exercise_conversation, schema_change=exercise_schema_change)
+        profile.update(oauth_profile_values(installation, {'requiredScope': 'mcp.connect'},
+                                            codelist_doubts=options['codelist_doubts']))
         if options.get('open_data'):
             from tests.release_bundle_fixture import OPEN_DATA_PROFILE
             profile.update(OPEN_DATA_PROFILE)
@@ -1330,7 +1333,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             if exercise_conversation:
                 check_source_api_conversation_http(conversation, request, post, token, source_stack, profile, source_calls)
             check_onboarding_http(release, request, token, installation)
-            check_public_mcp_http(request, token, installation)
+            check_public_mcp_http(request, token, installation, codelist_doubts=options['codelist_doubts'])
             if batch_start_key:
                 check_batch_start_http(request, token, installation, batch_start_key,
                                        contract=options['analysis_batch_contract'], row_model=options['include_row_model'],

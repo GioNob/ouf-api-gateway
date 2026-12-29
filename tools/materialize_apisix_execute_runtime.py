@@ -29,7 +29,7 @@ def enable_analysis_batch_start(ingress, installation, start_key_env, delegation
     access = plugins['serverless-post-function']
     oidc = plugins['openid-connect']
     if (access['phase'] != 'access' or oidc.get('use_jwks') is not True or oidc.get('bearer_only') is not True
-            or access['functions'][:1] != [function('issue_delegation', installation, delegation_key_env)]):
+            or access['functions'][1:2] != [function('issue_delegation', installation, delegation_key_env)]):
         raise ValueError('the governed MCP access chain is required')
     values = {
         'INSTALLATION': require_text(installation, 'installationId'),
@@ -59,7 +59,7 @@ def enable_analysis_batch_start(ingress, installation, start_key_env, delegation
     lua = ROOT / 'tools' / 'lua'
     plugins['serverless-pre-function']['functions'].append(
         "return function(conf, ctx) ngx.req.clear_header('X-OUF-Analysis-Batch-Start') end")
-    access['functions'].insert(1, '\n'.join((
+    access['functions'].insert(2, '\n'.join((
         'return function(conf, ctx)', constants, (lua / 'delegation.lua').read_text(encoding='utf-8'),
         'local ROW_MODEL = ' + ('true' if row_model is True else 'false'),
         lua_source('source_api_json.lua'),
@@ -102,13 +102,13 @@ def materialize(runtime, oidc_secret_ref, delegation_key_env, *, analysis_start_
     plugins = ingress['plugins']
     plugins['openid-connect'].update(set_access_token_header=False, set_id_token_header=False, set_userinfo_header=False)
     plugins['serverless-pre-function']['functions'].append("return function(conf, ctx) ngx.req.clear_header('X-OUF-Delegation') end")
-    plugins['serverless-post-function']['functions'].insert(0, function('issue_delegation', installation, delegation_key_env))
+    plugins['serverless-post-function']['functions'].insert(1, function('issue_delegation', installation, delegation_key_env))
     if analysis_start_key_env is not None:
         enable_analysis_batch_start(ingress, installation, analysis_start_key_env, delegation_key_env,
                                     row_model=row_model, analysis_batch_contract=analysis_batch_contract)
     oidc = copy.deepcopy(plugins['openid-connect'])
     # Workload auth and signed delegated coarse scope are separate checks.
-    oidc.pop('required_scopes', None)
+    oidc.pop('scope')
     oidc.update(set_access_token_header=False, set_id_token_header=False, set_userinfo_header=False)
     schema = json.loads((ROOT/'schemas/mcp-gateway-status-dispatch-v1.json').read_text())
     result['routes'].append({

@@ -55,7 +55,7 @@ def test_profiles_and_anonymous_status(profiles, tmp_path_factory):
         endpoint = profile['public-mcp-endpoint']
         assert ('ouf-analysis-start-key-env' in endpoint['labels']) == key
         oidc = endpoint['plugins']['openid-connect']
-        assert oidc['unauth_action'] == 'deny' and oidc['required_scopes'] == ['mcp.connect']
+        assert oidc['unauth_action'] == 'deny' and oidc['scope'].split()[0] == 'mcp.connect'
         engine = Engine(human(), body=dict(method='tools/call', params=dict(name='ouf.system.status', arguments={})))
         del engine.headers[b'authorization']
         engine.lua.globals()[b'ngx'][b'var'][b'http_authorization'] = None
@@ -70,10 +70,14 @@ def test_profiles_and_anonymous_status(profiles, tmp_path_factory):
     assert [r['id'] for r in staged.values() if r.get('uri') == staged[RAW_ID]['uri']] == [RAW_ID]
     # The dual signer alone can grant a fresh table start.
     endpoint = 'public-mcp-endpoint'
-    hook = staged[endpoint]['plugins']['serverless-post-function']['functions'][1]
+    hook = staged[endpoint]['plugins']['serverless-post-function']['functions'][2]
     assert 'tableMandate=table_mandate' in hook
     before = v2.without_binding_guard(staged[endpoint])
-    before['plugins']['serverless-post-function']['functions'][1] = signed[endpoint]['plugins']['serverless-post-function']['functions'][1]
+    before['plugins']['serverless-post-function']['functions'][2] = signed[endpoint]['plugins']['serverless-post-function']['functions'][2]
+    guards = before['plugins']['serverless-post-function']['functions']
+    assert '["semantic.discovery.assess"]="ouf.semantic.discovery"' in guards[0]
+    guards[0] = guards[0].replace('["semantic.discovery.assess"]="ouf.semantic.discovery"',
+                                  '["semantic.discovery.assess"]="ouf.semantic.search"')
     assert before == signed[endpoint]
     unsigned = gw.release_routes(tmp_path_factory, False, False, v2=True, batch=False, exchange=True)
     assert unsigned.keys() == staged.keys()

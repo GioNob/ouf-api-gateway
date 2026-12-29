@@ -98,7 +98,8 @@ def placeholder_type(name):
 def release_resources(*, include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
                       include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, publishedData=False,
                       column_meaning=False, csv_meaning_review=False, open_data=False, csv_version=False,
-                      include_source_api_conversation=False, table_review=False, certificate_settings=False):
+                      include_source_api_conversation=False, table_review=False, certificate_settings=False,
+                      codelist_doubts=False):
     if any(type(value) is not bool for value in (table_review, certificate_settings, include_source_api_conversation)):
         raise ValueError('THS profile switches must be boolean')
     if type(csv_meaning_review) is not bool:
@@ -210,6 +211,8 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     if include_row_model_exchange:
         resources.append(recovery_resource(installation, bindings, resources))
     resources.extend(public_mcp_resources(managed, runtime['x-ouf-installation'], installation, route_resource,
+                                          policy=bindings['public-mcp-endpoint']['x-ouf-policy'],
+                                          codelist_doubts=codelist_doubts,
                                           include_analysis_batch_start=include_analysis_batch_start,
                                           analysis_batch_contract=analysis_batch_contract, csv_version=csv_version,
                                           include_row_model=include_row_model, include_row_model_v2=include_row_model_v2))
@@ -487,6 +490,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                                   include_row_model_exchange=include_row_model_exchange, publishedData=publishedData,
                                   column_meaning=column_meaning, csv_meaning_review=csv_meaning_review,
                                   open_data=open_data, csv_version=csv_version,
+                                  codelist_doubts=codelist_doubts,
                                   include_source_api_conversation=include_source_api_conversation or include_schema_change,
                                   table_review=table_review, certificate_settings=certificate_settings)
     if include_source_api or include_source_api_conversation or include_schema_change:

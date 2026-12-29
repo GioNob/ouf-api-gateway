@@ -125,7 +125,7 @@ def sign(routes, plan, *, enabled=True, claims=None, duplicate=False):
     engine = lua.Engine(claims, body=rpc)
     if duplicate:
         engine.body = engine.body.replace(b'"discoveryKind":', b'"discoveryKind":"bad","discoveryKind":')
-    hook = route['plugins']['serverless-post-function']['functions'][1]
+    hook = route['plugins']['serverless-post-function']['functions'][2]
     ctx = engine.modules[b'cjson.safe'][b'decode'](wire(dict(matched_route=dict(value=route))))
     engine.lua.execute(hook.encode())(None, ctx)
     return engine.headers[START].decode()
