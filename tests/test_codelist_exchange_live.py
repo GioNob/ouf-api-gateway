@@ -402,7 +402,7 @@ def test_exchange_through_apisix(bench):
                 400, b'', [])
 
         summary = deepcopy(V3['SUMMARY']['response']['body'])
-        summary['codelistSummaries'][0]['rows']['doubt'] += 1
+        summary['codelistSummaries'][0]['status'] = 'UNKNOWN'
         assert bench.exchange('SUMMARY', cases=V3, answer=summary)[:2] == (502, INVALID_SUMMARY)
         assert bench.exchange('VERIFY', cases=V3, answer=V2['VERIFY']['response']['body'])[:2] == (502, INVALID)
 
