@@ -12,6 +12,7 @@ from tests import test_row_model_gateway as gw, test_row_model_v2_gateway as v2
 from tests.release_bundle_fixture import before_csv_policy, before_request_alignment, canonical_json, historical_ths_bundle
 from tests.test_dispatch_schema_contract import wave2_dispatch_cases
 from tests.test_execute_delegation import Denied, Engine, KEY, envelope, human, proof, workload
+from tools.owner_timeouts import read_seconds
 from tools.analysis_batch_mandate import DISCOVERY_BINDING_HEADER
 from tools.analysis_batch_protocol import Denied as BatchDenied
 from tools.analysis_batch_protocol import arguments, digest, exact, parse, table_arguments, verify_binding, wire
@@ -498,7 +499,7 @@ PRIVATE_CSV_CASES = [
     ('read', CSV_READ, dict(batchId=gw.BATCH, analysisId=MODEL['analysisId'], practiceRef=MODEL['practiceRef'],
                             contract=CSV['contract'], unitProfileRef=UNIT, view='ROW_MODEL'), None),
     ('reconcile', CSV_READ, dict(batchId=gw.BATCH, analysisId=MODEL['analysisId'], operation='PROPOSE',
-                                  commandKey=PROPOSAL['commandKey'], requestHash=v2.H(PROPOSAL)), None),
+                                  commandKey=PROPOSAL['commandKey'], requestHash=v2.H(['PROPOSE', PROPOSAL])), None),
     ('discovery-assess', 'ouf.' + ASSESS, ARGS, CONTEXT),
     ('adopt', DISCOVERY + '.adopt', dict(assessRef=gw.uid(), analysisId=gw.BATCH, commandKey=gw.uid()),
      dict(profileDigest=PROFILE['profileDigest'], catalogHash=CATALOG, rowClassRef=ROW)),
@@ -816,7 +817,7 @@ def test_csv_reads(routes):
     read = dict(batchId=gw.BATCH, analysisId=MODEL['analysisId'], practiceRef=MODEL['practiceRef'],
                 contract=CSV['contract'], unitProfileRef=UNIT, view='ROW_MODEL')
     lookup = dict(batchId=gw.BATCH, analysisId=MODEL['analysisId'], operation='PROPOSE',
-                  commandKey=PROPOSAL['commandKey'], requestHash=v2.H(PROPOSAL))
+                  commandKey=PROPOSAL['commandKey'], requestHash=v2.H(['PROPOSE', PROPOSAL]))
     for action, args in [('read', read), ('reconcile', lookup)]:
         route = routes[1]['row-model-' + action]
         sent = delegated(route, CSV_READ, args, maximum=2**21, padding=65536)
@@ -1003,39 +1004,39 @@ def test_authority_view_must_keep_table_version(routes, action):
     assert not peers.sent
 
 
-def test_csv_lost_response_preserves_proposal_identity(routes):
-    # The Gateway cannot infer a practice from the reconciliation query.
-    # RowCsvPractice resolves the pair, then verifies the stored revision.
+@pytest.mark.parametrize('committed', [False, True])
+def test_csv_lost_response_preserves_proposal_identity(routes, committed):
+    from tests.test_csv_chat_projection import continuation
+    from tests.test_csv_version import ask
+
     proposed = delegated(routes[1]['row-model-propose'], REVIEW, PROPOSAL)
     saved = parse(proposed.body)['Arguments']
     query = dict(operation='PROPOSE', analysisId=saved['analysisId'], batchId=saved['batchId'],
-                 commandKey=saved['commandKey'], requestHash=v2.H(saved))
+                 commandKey=saved['commandKey'], requestHash=v2.H(['PROPOSE', saved]), practiceRef=saved['practiceRef'])
+    pin = dict(practiceRef=query['practiceRef'], sourceId=SOURCE['sourceId'], profileHash=v2.H(SOURCE))
+    reply = continuation(pin, 'VERIFYING' if committed else 'UNKNOWN', int(committed), saved['expectedVersion'])
+    reply.update(requestHash=query['requestHash'], status='SUCCEEDED' if committed else 'UNKNOWN')
+    if not committed:
+        reply['next'] = dict(contract='ouf.next-step.v1', action='BLOCKED', actor='AGENT', alternatives=[],
+                             reasonCode='CSV_COMMAND_UNKNOWN',
+                             userMessage='Verifica la richiesta originale con la stessa chiave e la stessa impronta. '
+                                         'Non avviare un nuovo comando.')
 
-    def reconcile(**changes):
-        request = dict(query, **changes)
-        sent = delegated(routes[1]['row-model-reconcile'], CSV_READ, request,
-                         maximum=2**21)
-        args = parse(sent.body)['Arguments']
-        assert exact(args, 'operation analysisId batchId commandKey requestHash')
-        assert args == request
-        if any(args[k] != saved[k] for k in ('batchId', 'analysisId')):
-            raise PermissionError
-        if args['commandKey'] != saved['commandKey']:
-            return dict(status='UNKNOWN', requestHash=args['requestHash'])
-        if args['requestHash'] != v2.H(saved):
-            raise ValueError('IDEMPOTENCY_KEY_REUSE')
-        return dict(status='SUCCEEDED', state='VERIFYING', practiceRef=saved['practiceRef'],
-                    version=saved['expectedVersion'], requestHash=args['requestHash'])
+    def reconcile(request):
+        # A fresh Lua VM for each read, including two readers of the same lost reply.
+        sent = delegated(routes[1]['row-model-reconcile'], CSV_READ, request, maximum=2**21)
+        assert parse(sent.body)['Arguments'] == request
+        status, body, _ = ask(sent, sent.owner_hook, reply)
+        return status, json.loads(body)
 
-    first = reconcile()
-    assert first['status'] == 'SUCCEEDED' and reconcile() == first
-    assert reconcile(commandKey=gw.uid())['status'] == 'UNKNOWN'
-    with pytest.raises(ValueError, match='IDEMPOTENCY_KEY_REUSE'):
-        reconcile(requestHash=v2.H(['PROPOSE', saved]))
-    with pytest.raises(PermissionError):
-        reconcile(analysisId=gw.uid())
-    with pytest.raises(Denied):
-        reconcile(practiceRef=saved['practiceRef'])
+    assert reconcile(query) == (200, reply)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(reconcile, [query, query])) == [(200, reply)] * 2
+    for changes in (dict(practiceRef=gw.uid()), dict(requestHash=v2.H(saved))):
+        assert reconcile(dict(query, **changes))[0] == 502
+    for changes in (dict(practiceRef='bad'), dict(commandKey='bad'), dict(requestHash='bad'), dict(extra=True)):
+        with pytest.raises(Denied):
+            reconcile(dict(query, **changes))
 
 
 def test_interactive_unicode_and_closed_context(routes):
@@ -1082,8 +1083,8 @@ def test_reader_enabled_bytes(tmp_path_factory):
     frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
     # Reader profile with the verified chat projection. Retirements stay frozen.
     assert manifest['retiredSha256'] == frozen['bundles']['enabled']['retiredSha256']
-    assert manifest['resourcesSha256'] == 'a0d0c2a441e6d7d22742ea69e938b2ef4d7e686d87919012a8b3a82b20d594df'
-    assert manifest['bundleSha256'] == '54d3e98be8b86750e13457e31f12426813d8a3a19741dea69d813099039da24d'
+    assert manifest['resourcesSha256'] == '687987596037b2b04a22fa3905d5fcae63d6323cb0c35150a212c8a9636fcfc0'
+    assert manifest['bundleSha256'] == 'eb895d1bde5b31c7d30c8d73fc7b5de5b736f88985745ac3aca34d63a8687d77'
 
 
 def test_reader_disabled_bytes(tmp_path):
@@ -1091,7 +1092,7 @@ def test_reader_disabled_bytes(tmp_path):
                 include_row_model=True, include_row_model_v2=True, csv_reader_proofs=False)
     raw = historical_ths_bundle(tmp_path)['bundle.json']
     # CSV baseline with the public projection even when typed readers are off.
-    assert digest(raw) == '9219b1301e8eb4f48626844bad6483f130de335110072275584f80ef21d7fb3c'
+    assert digest(raw) == 'fae4e9e663926ec3a19c969d5f0e9d08752250c4398eb3f9b3d15a510bce8cd5'
 
 
 @pytest.mark.parametrize('caller', ['mcp', 'semantic'])
@@ -1158,7 +1159,10 @@ def test_reader_heads(tmp_path, drain):
         assert route['methods'] == ['HEAD']
         assert route['plugins']['proxy-rewrite'] == {'uri': base['uri']}
         assert route['labels']['ouf-caller'] == base['labels']['ouf-caller']
-        assert route['host'] == base['host'] and route['upstream'] == base['upstream']
+        # Only the full operation gets the longer owner read timeout after cloning.
+        expected = copy.deepcopy(route['upstream'])
+        expected['timeout']['read'] = read_seconds(base['id'], expected['timeout']['read'])
+        assert route['host'] == base['host'] and base['upstream'] == expected
         assert route['plugins']['openid-connect']['required_scopes'] == [scope]
         assert route['plugins']['client-control'] == base['plugins']['client-control']
         assert route['plugins']['limit-count']['key'] == base['plugins']['limit-count']['key']
@@ -1276,10 +1280,25 @@ def test_reader_mutations(routes, typed_routes):
     assert not peers.sent
 
 
+def typed_open(args, contract=VECTOR['transport']['contract']):
+    return dict(args, readerProofsContract=contract, batchId=gw.BATCH, analysisId=MODEL['analysisId'], expectedRevision=1)
+
+
 def test_reader_create(routes, typed_routes):
     _, cap, old, _ = PRIVATE_CSV_CASES[0]
-    new = dict(old, readerProofsContract=VECTOR['transport']['contract'])
+    new = typed_open(old)
     key = 'row-model-create'
+    for field in ('analysisId', 'batchId', 'expectedRevision', 'readerProofsContract'):
+        with pytest.raises(Denied):
+            delegated(typed_routes[key], cap, {k: v for k, v in new.items() if k != field}, source=None)
+    proposal = dict(PROPOSAL, expectedRevision=new['expectedRevision'])
+    route = typed_routes['row-model-propose']
+    assert parse(delegated(route, REVIEW, proposal).body)['Arguments'] == proposal
+    for revision in (-1, 2147483648, '1'):
+        with pytest.raises(Denied):
+            delegated(route, REVIEW, dict(proposal, expectedRevision=revision))
+    with pytest.raises(Denied):
+        delegated(routes[1]['row-model-propose'], REVIEW, proposal)
     with pytest.raises(Denied):
         delegated(routes[1][key], cap, new, source=None)
     with pytest.raises(Denied):
@@ -1320,12 +1339,12 @@ def test_reader_drain(tmp_path, typed_routes):
     gw.generate(tmp_path, *base, include_analysis_batch_start=True, include_row_model=True,
                 include_row_model_v2=True, csv_reader_drain=True)
     assert digest(historical_ths_bundle(tmp_path)['bundle.json']) == (
-        '3bd44003ae011d585ae3d70ca54c795373559b882b422030c5ff285c990a58ff')
+        'c827453802594d9a867a01f5e42cccc6abc1d254c9525644e20e903d7ca240b7')
     drain = gw.resolve_routes(tmp_path, base, v2=True, exchange=False)
     assert {key for key in drain if drain[key] != typed_routes[key]} == {'row-model-create'}
     _, cap, args, _ = PRIVATE_CSV_CASES[0]
     with pytest.raises(Denied):
-        delegated(drain['row-model-create'], cap, dict(args, readerProofsContract=VECTOR['transport']['contract']),
+        delegated(drain['row-model-create'], cap, typed_open(args),
                   source=None)
     delegated(drain['row-model-create'], cap, args, source=None)
 
@@ -1392,7 +1411,7 @@ def test_reader_postgres_frozen_pin():
 @pytest.mark.parametrize('length', [None, '1', '0001', '65535'])
 def test_reader_exact_length(typed_routes, length):
     _, cap, old, _ = PRIVATE_CSV_CASES[0]
-    new = dict(old, readerProofsContract=VECTOR['transport']['contract'])
+    new = typed_open(old)
     args, ctx = reader_case()
     for key, capability, payload, options in [
             ('create', cap, new, dict(source=None)),
@@ -1446,7 +1465,7 @@ def test_reader_create_strings(typed_routes):
     from tools.release_family_row_model import private_arguments
     route = typed_routes['row-model-create']
     _, cap, old, _ = PRIVATE_CSV_CASES[0]
-    original = dict(old, readerProofsContract=VECTOR['transport']['contract'])
+    original = typed_open(old)
     validator = Draft7Validator(private_arguments('create', csv_reader_create=True)['Arguments'])
     for path, value in reader_strings(original):
         for new in (value + '\n', value + '\x00', value + '\x7f', value + '\x85',
@@ -1555,20 +1574,23 @@ def test_reader_frozen_inputs(typed_routes):
     frozen['authorityInputsLF']['schemas/semantic-table-row-classes-v1.json'] = (
         'e1f2045e32052113f5d3d744d372efc6b5f0d7dc8b639b2b018dbfbb345427d1')
     # 1058 binds the reduced batch to the authenticated Onboarding profile.
+    # 1109/1116 preserve service waits and validate the final owner projection.
+    frozen['authorityInputsLF']['tools/analysis_batch_service.py'] = (
+        'c6073d45d8f0333740802506af90c539e9025160482025d48f69db09c6e38148')
     frozen['authorityInputsLF']['tools/delegation_functions.py'] = (
-        '6bef9ed1a9d36cc9c5cbfb2e5a0a7a94aa838c6ebbc204d05523a89e32b851f3')
+        '8036bb3f87329b12c7506d365b3edea0a7737013b7a2006a9b495af57b8fe9cb')
     frozen['authorityInputsLF']['tools/analysis_batch_mandate.py'] = (
-        'e75f5676ed4ad5e73da265b8a3f9c8bf44823d203fbeceba7ea5936b0cb1a96e')
+        '1820864fc8d57440cf44ffd4e26abcee51c72329e4be47b74a93b4a4c8b80058')
     frozen['authorityInputsLF']['tools/analysis_batch_protocol.py'] = (
-        'a6c3dac6c650a4e31080056b8a92bd4911b9c6291c4d9f271c9c04959229a60a')
+        '1ac1171f97f9a2282002742ed3ee7ab48e3043bc996198434548747946f56b57')
     frozen['authorityInputsLF']['tools/mcp_dispatch_contract.py'] = (
         'bbdf21b4f1d7e4a35b7c3a8489205c0bf060bd6c0a32edc6e63c73eea65312c7')
     frozen['authorityInputsLF']['deploy/authority/Dockerfile'] = (
-        '579021b6cb641931cf9700a1db0655d803a44f919c7fd8181b718f6b301507a9')
+        '2b8aeeedd001f50851cd8319f0c56afd9e6da098c7efcef68b296707adbe22dd')
     frozen['authorityInputsLF']['deploy/authority/Dockerfile.dockerignore'] = (
-        '1b2a67ceb2ed5d275b492dbcbae82e266be8fc4d88f256b747ec83203b7f4c0e')
+        '012f1ca0a684758028528d4f1f161f18efd41208ba0b36dc597b6f821d9a4c2d')
     frozen['authorityInputsLF']['tools/csv_chat.py'] = (
-        '41deb1c09ff6e83e2449525d37a2100f74e198b507addd2b0527c55d5daaa0fd')
+        '3fb91ee3b4ba67d04116165d647e4736728ab6e2c78498cd24acc86d4ed69c5a')
     frozen['authorityInputsLF']['tools/shared_contracts.py'] = (
         '489976638902bf8debb0df2a94eaea677b951bb93ee7d2f8e9385d531785847a')
     frozen['authorityInputsLF']['config/shared-contracts.json'] = (

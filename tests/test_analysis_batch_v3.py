@@ -36,8 +36,8 @@ def test_branch_106_bundle_bytes(tmp_path):
          'aef711f46d8fb2ac5082d3f58bb4046be08a0dc51b181ee67d3415cc0f8793ab',
          '56aed1fc000ee410d4cbcb6bc102a259005f74d9a046cc4cc47c9cbff718439f'),
         (dict(include_analysis_batch_start=True, include_row_model=True, include_row_model_v2=True),
-         'dd49e6020bef83df6b995c481ab563bb08f55f725b5995a1a9031fa9579d8a39',
-         '7237df84f4801a21e25921fdd88917ed6df1b74175a49a4e28a1cc3db471b0bf'),
+         'e48f396ead5353049f6bc1f4d35c630a9600a94c0aba8f1604256ba8f9fe1dd9',
+         'cfc589a1af61cf1faef524020d020cb11e407807bef3c05ba4aa19457589b5e4'),
     ]:
         gw.generate(tmp_path, *ARGS, **opts)
         payload = (tmp_path / 'bundle.json').read_bytes()
@@ -244,6 +244,24 @@ def transport(kind=service.HTTPS, status=200, data=b'{}'):
     response.__enter__.return_value = response
     connection.getresponse.return_value = response
     return endpoint, connection
+
+
+@pytest.mark.parametrize('status', [408, 425, 429, 500, 502, 503, 504, 599])
+@pytest.mark.parametrize('fault', [b'', b'<html>', b'{}', b'{"code":"UNKNOWN"}', 'short', 'timeout'])
+def test_authorization_wait_without_evidence(status, fault):
+    endpoint, connection = transport(service.Authorization, status, fault)
+    response = connection.getresponse.return_value
+    response.getheader.return_value = '137'
+    if fault == 'short':
+        response.read.return_value = b'{"code":"REGISTRY_FAILURE"}'
+        response.length = 100
+    if fault == 'timeout':
+        response.read.side_effect = TimeoutError
+    with pytest.raises(Denied) as error:
+        endpoint.command('admit', {})
+    assert (error.value.status, error.value.retry_after, error.value.code) == (
+        status, '137', service.AUTHORIZATION_UNAVAILABLE)
+    connection.request.assert_called_once()
 
 
 def ready(server):

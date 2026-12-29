@@ -46,15 +46,22 @@ local connected = client:connect({scheme='https', host=PEER, port=8443, ssl_veri
     ssl_server_name=TLS_NAME, ssl_cert=pem, ssl_key=key})
 if not connected then client:close() return deny(503) end
 local res = client:request({method=method, path=path, query=query, headers=send, body=body})
+__OWNER_EXIT__
+__RETRY_AFTER__
+local wait = res and (res.status == 408 or res.status == 425 or res.status == 429 or res.status >= 500)
+if wait then ngx.header['Retry-After'] = retry_after(res.headers['Retry-After'], '5') end
+local function invalid()
+    client:close()
+    return deny(wait and owner_exit_status(res.status) or 502)
+end
 local size = res and tonumber(res.headers['Content-Length'])
 if not size or size < 0 or size > 8388608 or res.headers['Transfer-Encoding']
     or res.headers['Content-Encoding'] or res.status == 0 or (res.status >= 300 and res.status < 400) then
-    client:close()
-    return deny(502)
+    return invalid()
 end
-local data = res:read_body()
+local data, err = res:read_body()
+if err or not data or #data ~= size then return invalid() end
 client:close()
-if not data or #data ~= size then return deny(502) end
 local h = res.headers
 local authority = h['X-OUF-Authority']
 if (h['X-OUF-Catalog'] and h['X-OUF-Catalog'] ~= id)
@@ -63,13 +70,11 @@ if (h['X-OUF-Catalog'] and h['X-OUF-Catalog'] ~= id)
         or (op == 'fetch' and h['X-OUF-RDF-Scope'] ~= 'OUTGOING_ASSERTED_SUBJECT_TRIPLES'))) then
     return deny(502)
 end
-ngx.status = res.status
+ngx.status = owner_exit_status(res.status)
 ngx.header['Cache-Control'] = 'no-store'
 for _,name in ipairs({'Content-Type','X-OUF-Catalog','X-OUF-Authority','X-OUF-RDF-Scope'}) do
     ngx.header[name] = h[name]
 end
-__RETRY_AFTER__
-local wait = res.status == 408 or res.status == 425 or res.status == 429 or res.status >= 500
-ngx.header['Retry-After'] = retry_after(h['Retry-After'], wait and '5' or nil)
+if not wait then ngx.header['Retry-After'] = retry_after(h['Retry-After']) end
 ngx.print(data)
-return ngx.exit(res.status)
+return ngx.exit(ngx.status)

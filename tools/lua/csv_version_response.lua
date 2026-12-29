@@ -7,14 +7,15 @@ local limit = tonumber(route.labels['ouf-owner-response-limit'])
 __VERSION_FAILURE__
 local client
 ctx.ouf_response_invalid = nil
+__OWNER_EXIT__
 local function reply(status, body, pause)
     if client then client:close() end
-    ngx.status = status
+    ngx.status = owner_exit_status(status)
     ngx.header['Cache-Control'] = 'no-store'
     ngx.header['Content-Type'] = 'application/json'
     if waits(status) then ngx.header['Retry-After'] = delay(pause) end
     ngx.print(body or plain_failure(status))
-    return ngx.exit(status)
+    return ngx.exit(ngx.status)
 end
 if search then
     local request = document(ctx.ouf_source_api_body)
@@ -48,8 +49,11 @@ local length, media = fields['Content-Length'], fields['Content-Type']
 local readable = not fields['Content-Encoding'] and type(media) == 'string'
     and media:match('^([^;%s]+)') == 'application/json'
 if status >= 400 and status <= 599 then
-    local raw = readable and whole(response.body_reader, 4096)
-    local verdict, body, pause = owner_failure(status, fields['Retry-After'], raw)
+    local after = retry_after(fields['Retry-After'])
+    local raw, size = whole(readable and response.body_reader, 4096)
+    if length and (fields['Transfer-Encoding'] or type(length) ~= 'string'
+        or not length:match('^%d+$') or size ~= tonumber(length)) then raw = nil end
+    local verdict, body, pause = owner_failure(status, after, raw)
     if raw and not search and not waits(status) then
         -- A comparison that has ended says so with its own reference.
         local doc = document(raw)

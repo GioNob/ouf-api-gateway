@@ -1,12 +1,13 @@
 -- Use only the installed owner and screened headers. Never relay diagnostics.
 local client = require('resty.http').new()
+__OWNER_EXIT__
 local function reply(status, body)
     if client then client:close() end
-    ngx.status = status
+    ngx.status = owner_exit_status(status)
     ngx.header['Cache-Control'] = 'no-store'
     ngx.header['Content-Type'] = 'application/json'
     ngx.print(body)
-    return ngx.exit(status)
+    return ngx.exit(ngx.status)
 end
 local function unavailable()
     ngx.header['Retry-After'] = '5'
@@ -38,7 +39,7 @@ if status >= 400 and status <= 599 then
         __CSV_CHAT_ERRORS__
         local function reason()
             local length = tonumber(h['Content-Length'])
-            if not length or length < 1 or length > 4096 then return end
+            if not length or length < 1 or length > 65536 then return end
             local chunks, size = {}, 0
             while size < length do
                 local chunk, err = response.body_reader(length - size)
@@ -46,13 +47,24 @@ if status >= 400 and status <= 599 then
                 size = size + #chunk
                 chunks[#chunks+1] = chunk
             end
-            local doc = size == length and document(table.concat(chunks))
+            local doc = size == length and owner_error(table.concat(chunks))
+            if status == 403 and not denied_by_owner(doc) then return end
+            if status == 422 and doc and doc.state == 'RETURNED' then
+                local envelope = ctx.ouf_source_api_envelope
+                local answer = returned_rows(doc, envelope and envelope.Arguments, limit)
+                if answer then return answer end
+            end
             if doc and public_codes[doc.code] then
                 return canonical({code=doc.code,reason=reader_reason[doc.code]})
             end
         end
         local ok, safe = pcall(reason)
         if ok and safe and #safe <= limit then return reply(status, safe) end
+    end
+    if status == 403 then
+        __RETRY_AFTER__
+        ngx.header['Retry-After'] = retry_after(h['Retry-After'], '5')
+        return reply(503, '{"code":"SOURCE_UNAVAILABLE"}')
     end
     return reply(status, '{"code":"OWNER_REQUEST_FAILED"}')
 end

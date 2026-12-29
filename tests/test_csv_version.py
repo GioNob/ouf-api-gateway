@@ -265,7 +265,8 @@ compact = large.proofs.exchange.wire
 FAILURES = [
     (503, CHANGED, '7', (503, UNAVAILABLE, b'7')), (429, CHANGED, '7', (429, LIMITED, b'7')),
     (500, dict(CHANGED, status='WAITING'), None, (500, UNAVAILABLE, b'5')),
-    (503, WAITING, '567', (503, compact(WAITING), b'567')), (408, b'', '137', (408, UNAVAILABLE, b'137')),
+    (503, WAITING, '567', (503, compact(WAITING), b'567')), (408, b'', '137', (503, UNAVAILABLE, b'137')),
+    (408, WAITING, '137', (503, compact(WAITING), b'137')),
     (429, dict(status='WAITING', code='RATE_LIMITED'), '30', (429, LIMITED, b'30')),
     *((status, body, wrong, (status, known, b'5')) for status, body, known in (
         (503, WAITING, compact(WAITING)), (504, b'', UNAVAILABLE), (429, b'x', LIMITED))
@@ -299,6 +300,7 @@ def test_failures(routes, op):
         sent = send(route, REPLACE[op], role='ingestion' if op == 'lists' else 'onboarding')
     for status, body, delay, expected in FAILURES:
         assert ask(sent, script, body, status, delay) == expected, (status, body)
+    assert ask(sent, script, WAITING, 408, '137', broken='short') == (503, UNAVAILABLE, b'137')
     assert ask(sent, script, compact(CHANGED).ljust(4097), 409) == (409, BLOCKED, None)
     assert ask(sent, script, b'{', broken='short') == (502, UNAVAILABLE, b'5')
     assert ask(sent, script, b'{') == (503, UNAVAILABLE, b'5')
@@ -352,12 +354,14 @@ def test_exchange_failures(routes, name):
     if name == 'OPEN':
         for cause, refusal in REFUSALS.items():
             status, body, delay = owner(refusal['status'], refusal['body'], None)
-            if refusal['status'] in (401, 403, 404) or refusal['status'] >= 500:
+            if refusal['status'] >= 500:
                 assert json.loads(body)['status'] == 'WAITING' and status >= 500 and delay == b'5', cause
             elif refusal['body']['code'] == 'CODELIST_ABSTAIN':
                 assert (status, body) == (refusal['status'], BLOCKED)  # An abstention answers a proposal, never OPEN.
+            elif refusal['body'].get('state') == 'RETURNED':
+                assert (status, json.loads(body)) == (422, {'code': refusal['body']['code']})
             else:
-                told = {k: v for k, v in crossing(refusal)[1].items() if k != 'reviewUrl'}  # OPEN names no practice.
+                told = crossing(refusal)[1]
                 assert (status, json.loads(body)) == (refusal['status'], told), cause
 
 

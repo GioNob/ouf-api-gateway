@@ -146,7 +146,7 @@ def check_table_review_http(request, token, client, calls):
         assert not calls
         status, _, headers = request(method, path, body, bearer, with_headers=True,
                                      extra_headers={'X-Test-Disconnect': '1'})
-        assert status == 503 and headers['Retry-After'] == '5'
+        assert status == 502 and headers['Retry-After'] == '5'
         assert len(calls) == 1
         calls.clear()
 

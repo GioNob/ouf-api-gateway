@@ -32,12 +32,13 @@ if err or query.Owner ~= 'udp' or headers['x-correlation-id'] ~= query.Correlati
 local upstream = route.upstream
 local node, timeout = upstream.nodes[1], upstream.timeout
 local client = require('resty.http').new()
+__OWNER_EXIT__
 local function reply(status, payload)
     if client then client:close() end
-    ngx.status = status
+    ngx.status = owner_exit_status(status)
     ngx.header.content_type = 'application/json'
     ngx.print(payload)
-    return ngx.exit(status)
+    return ngx.exit(ngx.status)
 end
 local function unavailable()
     return reply(503, '{"code":"OWNER_RECOVERY_UNAVAILABLE"}')

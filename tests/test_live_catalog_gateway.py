@@ -138,6 +138,12 @@ def test_access_gateway(gateway):
     g.answer.headers['X-OUF-Catalog'] = 'other'
     assert g.admit() == 502
     g.answer.headers['X-OUF-Catalog'] = 'one'
+    g.answer.status = 408
+    g.answer.headers['Retry-After'] = '137'
+    assert g.admit() == 503 and g.ngx.status == 503 and g.ngx.header['Retry-After'] == '137'
+    g.answer.headers['Content-Length'] = '40'
+    assert g.admit() == 503 and g.ngx.header['Retry-After'] == '137'
+    g.answer.headers['Content-Length'] = '2'
     g.answer.status = 429
     g.answer.headers['Retry-After'] = '90'
     assert g.admit() == 429 and g.ngx.header['Retry-After'] == '90'

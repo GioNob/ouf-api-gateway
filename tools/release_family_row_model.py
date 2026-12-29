@@ -30,6 +30,7 @@ def closed(**fields):
 
 UNIT = closed(profileId=UUID, profileVersion={**POSITIVE, 'maximum': 2147483647},
               unitRef={'const': 'collection:0'}, schemaHash=HASH)
+READER_REVISION = {'type': 'integer', 'minimum': 0, 'maximum': 2147483647}
 BATCH = dict(batchId={'type': 'string', 'pattern': '^[0-9a-f]{64}$', 'maxLength': 64}, analysisId=UUID)
 ARGUMENTS = {
     'project': closed(**BATCH, unitProfileRef=UNIT, expectedVersion={'const': 0, 'type': 'integer'}),
@@ -467,7 +468,7 @@ STOP_RESPONSE = closed(state={'const': 'TARGET_STOPPED'}, requestId=UUID, target
                        owner={'const': 'HUMAN_THS'}, replacementChallengeId=UUID)
 
 
-def proposal_validation(api, *, csv_local_key=False, csv_meaning_review=False):
+def proposal_validation(api, *, csv_local_key=False, csv_meaning_review=False, csv_reader_proofs=False):
     csv = copy.deepcopy(api)
     fields = csv['properties']
     fields['CapabilityID'] = {'const': CSV_PREPARE}
@@ -478,6 +479,8 @@ def proposal_validation(api, *, csv_local_key=False, csv_meaning_review=False):
     compact = source_schema(definitions['unitProfileRef'], original['properties']['sourceId'])
     definitions['source'] = {'oneOf': [original, compact]}
     fields['Arguments'] = closed(**BATCH, practiceRef=UUID, expectedVersion=COUNTER, commandKey=UUID, basis=basis)
+    if csv_reader_proofs:
+        fields['Arguments']['properties']['expectedRevision'] = READER_REVISION
     if csv_meaning_review:
         fields['Arguments']['properties']['meaningOffers'] = meaning_offers()
     fields['Arguments'] = {'oneOf': [fields['Arguments'], STOP_ARGUMENTS]}
@@ -498,6 +501,7 @@ def csv_read_validation(api, action):
         # The owner resolves the opaque pair to a CSV practice and matches the
         # original command and hash. MCP's deterministic CSV keys are UUIDv5.
         fields['Arguments'] = closed(**BATCH, operation={'const': 'PROPOSE'}, commandKey=UUID, requestHash=HASH)
+        fields['Arguments']['properties']['practiceRef'] = UUID
     return dispatch_validation({'oneOf': [api, csv]}, 65536)
 
 
@@ -535,7 +539,9 @@ def private_arguments(action, *, csv_reader_proofs=False, csv_reader_create=Fals
         unit['properties']['unitRef'] = {'const': 'table:0'}
         create = closed(contract={'const': 'ouf.row-model.v2'}, commandKey=UUID, assetId=UUID, unitProfileRef=unit)
         if csv_reader_create:
-            create['properties']['readerProofsContract'] = {'enum': list(READER_PROOFS)}
+            typed = closed(**create['properties'], **BATCH, expectedRevision=READER_REVISION,
+                           readerProofsContract={'enum': list(READER_PROOFS)})
+            create = {'oneOf': [create, typed]}
         return {'Arguments': create}
     if action == 'discovery-assess':
         path = LUA.parents[1] / 'schemas/semantic-table-assess-v1.json'
@@ -781,7 +787,8 @@ def practice_response_guard(route, action, version):
         pending['properties'].update(unknown['properties'], state={'const': 'UNKNOWN'})
         definitions['reconcile'] = {'oneOf': [result, unknown, pending]}
     name = {'read': 'chat', 'create': 'opened', 'propose': 'proposed', 'reconcile': 'reconcile'}[action]
-    guard = document_guard(definitions, [name], True, 'csv_practice_response.lua')
+    names = [name, 'returnedRows'] if action == 'propose' else [name]
+    guard = document_guard(definitions, names, True, 'csv_practice_response.lua')
     plugins = route['plugins']
     plugins['limit-count'].setdefault('_meta', {})['priority'] = -1999
     plugins['serverless-post-function']['functions'].append(guard.replace('__ANSWER__', name))
@@ -921,9 +928,10 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             if v2 and action == 'propose':
                 plugins['serverless-pre-function']['functions'] = [lua_screen(schema['CapabilityID']['const'], csv_proposal=True)]
                 route['labels']['ouf-csv-scope'] = CSV_PREPARE
+                route['labels']['ouf-ths-host'] = installation('gateway.publicApiHost')
                 plugins['request-validation'] = proposal_validation(
                     plugins['request-validation']['body_schema'], csv_local_key=csv_local_key,
-                    csv_meaning_review=csv_meaning_review)
+                    csv_meaning_review=csv_meaning_review, csv_reader_proofs=csv_reader_proofs)
                 plugins['client-control']['max_body_size'] = plugins['request-validation']['max_req_body_size']
                 if csv_meaning_review:
                     plugins['serverless-pre-function']['functions'].append(

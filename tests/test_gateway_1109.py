@@ -88,19 +88,20 @@ def test_stop_closed(review):
 
 @pytest.mark.parametrize('status', WAITS)
 def test_wait_relays(review, status):
+    outgoing = 503 if status == 408 else status
     env, run = handler()
     env.response.status = status
     env.response.headers['Retry-After'] = '137'
     run()
-    assert (env.ngx.status, env.ngx.header['Retry-After']) == (status, '137')
+    assert (env.ngx.status, env.ngx.header['Retry-After']) == (outgoing, '137')
     engine, _ = recovery(review, status=status, delay=b'137')
-    assert (engine.status, engine.lua.globals()[b'ngx'][b'header'][b'Retry-After']) == (status, b'137')
+    assert (engine.status, engine.lua.globals()[b'ngx'][b'header'][b'Retry-After']) == (outgoing, b'137')
     q, _ = stop()
     s = dict(status=status, headers={'Retry-After': '137'}, body=None)
     code, _, h, *_ = ex.invoke(review, 'PROPOSE', request=q, response=s)
-    assert (code, h[b'Retry-After']) == (status, b'137')
+    assert (code, h[b'Retry-After']) == (outgoing, b'137')
     sent = csv.delegated(review['row-model-propose'], csv.REVIEW, q['body']['Arguments'], source=None)
-    assert ask(sent, sent.owner_hook, b'', status, '137')[::2] == (status, b'137')
+    assert ask(sent, sent.owner_hook, b'', status, '137')[::2] == (outgoing, b'137')
 
 
 @pytest.mark.parametrize('path,query', [
@@ -251,10 +252,9 @@ def test_wait_analysis():
         with pytest.raises(Denied) as error:
             HTTPS.evidence(client, b'{}')
         assert (error.value.status, error.value.retry_after) == (status, '137')
-        if status not in (500, 503):
-            with pytest.raises(Denied) as error:
-                Authorization.command(client, 'read', {})
-            assert (error.value.status, error.value.retry_after) == (status, '137')
+        with pytest.raises(Denied) as error:
+            Authorization.command(client, 'read', {})
+        assert (error.value.status, error.value.retry_after) == (status, '137')
     client = SimpleNamespace(post=lambda *a, **kw: (500, b'{"code":"REGISTRY_FAILURE"}', {'Retry-After': '137'}))
     with pytest.raises(Denied) as error:
         Authorization.command(client, 'read', {})
@@ -286,3 +286,50 @@ def test_open_data_range():
     env.response.headers['Content-Range'] = 'bytes 1-3/7'
     run()
     assert (env.ngx.status, env.ngx.header['Content-Range']) == (206, 'bytes 1-3/7')
+
+
+def unchecked_exits(source):
+    """Inventory dynamic APISIX exits. Local helpers are reviewed separately below."""
+    code = re.sub(r'--[^\n]*', '', source)
+    guarded = '__OWNER_EXIT__' in code and 'ngx.status = owner_exit_status(' in code
+    for match in re.finditer(r'(?:ngx\.exit|response\.exit)\s*\(\s*|ngx\.status\s*=(?!=)\s*', code):
+        arg = code[match.end():].splitlines()[0].strip()
+        if re.match(r'(?!408\b)\d{3}\b|ngx\.(?:ERROR|HTTP_OK)\b', arg):
+            continue
+        if '__OWNER_EXIT__' in code and arg.startswith('owner_exit_status('):
+            continue
+        if guarded and arg.startswith('ngx.status)'):
+            continue
+        yield arg
+    # APISIX also accepts a bare status without a response document.
+    for value in re.findall(r'\breturn\s+(408|(?:\w+\.)*(?:\w*_)?(?:status|code))(?=[ \t]*(?:end\b|;|$))', code, re.M):
+        yield 'return ' + value
+    for value in re.findall(r'\breturn\s+([\w.]+)\s*,', code):
+        if value == '408' or not value.isdigit() and value not in ('false', 'true', 'nil'):
+            yield 'return ' + value
+
+
+def test_only_guarded_owner_exits():
+    # The first group originates in local admission, never an owner request.
+    # The remaining returns are helper results, including the guard itself.
+    local = {
+        'admit_schema_change_notice.lua': ['return status'],
+        'admit_source_api_fetch.lua': ['return status'],
+        'admit_source_api_notice.lua': ['return status'],
+        'admit_semantic_workload.lua': ['status) end'],
+        'delegation.lua': ['status', 'status)'],
+        'screen_bulk_lot.lua': ['status', 'status)'],
+        'source_api_errors.lua': ['status', 'status)'],
+        'limit_semantic_provider.lua': ['return status', 'return count'],
+        'owner_exit.lua': ['return status'],
+        'open_data.lua': ['return status'] * 2,
+        'csv_version_owner_failure.lua': ['return status'] * 4,
+    }
+    for path in Path('tools/lua').glob('*.lua'):
+        source = path.read_text(encoding='utf8')
+        if 'resty.http' in source:
+            assert '__OWNER_EXIT__' in source and 'owner_exit_status(' in source, path
+        assert list(unchecked_exits(source)) == local.get(path.name, []), path
+    for exit in ('return ngx.exit(response.status)', 'return core.response.exit(code, body)',
+                 'return 408', 'return owner.status', 'return 408, body', 'return owner.status, body', 'ngx.status = status'):
+        assert list(unchecked_exits('__OWNER_EXIT__\n' + exit)), exit

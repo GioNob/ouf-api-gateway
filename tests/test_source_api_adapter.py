@@ -562,6 +562,43 @@ def test_page_at_the_limit_passes_and_limit_plus_one_fails_without_partial_body(
     assert failure.body() == b'{"code":"SOURCE_RESPONSE_TOO_LARGE"}'
 
 
+@pytest.mark.parametrize('status', [408, 425, 429, 500, 502, 503, 504, 599])
+@pytest.mark.parametrize('failure', [None, TimeoutError, http.client.IncompleteRead(b'partial')])
+def test_wait_headers_precede_body(monkeypatch, status, failure):
+    from contextlib import nullcontext
+    from email.message import Message
+    from unittest.mock import MagicMock
+
+    _, bindings = sa.load_registry(json.dumps(registry()).encode())
+    monkeypatch.setattr(sa, 'request_deadline', lambda _: nullcontext())
+    monkeypatch.setattr(sa, 'validate_destination', lambda *_: ['192.0.2.1'])
+    monkeypatch.setattr(sa.ssl, 'create_default_context', MagicMock())
+    connection = MagicMock()
+    response = connection.getresponse.return_value.__enter__.return_value
+    response.status, response.headers = status, Message()
+    response.headers['Content-Length'] = '100'
+    response.headers['Retry-After'] = '137'
+    response.read.return_value = b'{"schemaVersion":"private"}'
+    response.read.side_effect = failure
+    upstream = sa.exchange(bindings[REF], '/', 'fixture', trust_file=None, resolver=None,
+                           connection_factory=lambda *_: connection)
+    result = sa.interpret(None, None, upstream)
+    assert (result.status, result.headers(), upstream.body) == (status, {'Retry-After': '137'}, b'')
+    connection.request.assert_called_once()
+    connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize('status', [408, 425, 429, 500, 502, 503, 504, 599])
+@pytest.mark.parametrize('mode', ['incomplete', 'chunked-incomplete'])
+def test_interrupted_wait_keeps_owner_delay(env, status, mode):
+    env.vertical.plan = lambda path: fx.Reply(status, b'{"schemaVersion":"private"}',
+                                              [('Retry-After', '137')], mode=mode)
+    failure = env.failure(items_parameters())
+    assert failure.status == status and failure.headers()['Retry-After'] == '137'
+    assert json.loads(failure.body()) == {
+        'code': 'SOURCE_RATE_LIMITED' if status == 429 else 'SOURCE_UNAVAILABLE', 'retryAfter': 137}
+
+
 @pytest.mark.parametrize('mode,log', [('incomplete', 'RESPONSE_INCOMPLETE'), ('chunked-incomplete', 'TRANSPORT_FAILED')])
 def test_incomplete_response_is_unavailable(env, mode, log):
     env.vertical.plan = lambda path: fx.Reply.json(fx.items(), mode=mode)

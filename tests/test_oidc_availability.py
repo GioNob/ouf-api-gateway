@@ -56,18 +56,21 @@ def iam():
         end}
         package.loaded['resty.http'] = {new=function() return {
             set_timeout=function() end,
-            request_uri=function(_,url,opts)
-                assert(opts.ssl_verify)
+            parse_uri=function(_,url) return {'https','iam',443,url:sub(12)} end,
+            connect=function(_,opts) assert(opts.ssl_verify and opts.host=='iam') return true end,
+            close=function() end,
+            request=function(_,opts)
+                local url='https://iam'..opts.path
                 calls = calls + 1
                 if url == failed then
                     if status == 0 then return nil, 'timeout' end
                     return {status=status, headers={['Retry-After']=delay or 'bad'}}
                 end
                 if url == 'https://iam/doc' then
-                    return {status=200,body={issuer='iam',jwks_uri='https://iam/keys'}}
+                    return {status=200,read_body=function() return {issuer='iam',jwks_uri='https://iam/keys'} end}
                 end
                 assert(url == 'https://iam/keys')
-                return {status=200,body={keys={{kid=published or 'one',kty='RSA',n=material,e='AQAB'}}}}
+                return {status=200,read_body=function() return {keys={{kid=published or 'one',kty='RSA',n=material,e='AQAB'}}} end}
             end
         } end}
         local oidc = {discovery='https://iam/doc',jwk_expires_in=900,client_id='gw'}
@@ -93,10 +96,10 @@ def iam():
 def test_cold_failure_and_recovery(iam, status, endpoint):
     iam.failed, iam.status = 'https://iam/' + endpoint, status
     assert iam.probe(None) is None and iam.calls == 0  # native 401
-    assert iam.probe('one') == (status or 503)
+    assert iam.probe('one') == (503 if status in (0, 408) else status)
     assert iam.ngx.header['Retry-After'] == '5'
     iam.now = 4 * 3600
-    assert iam.probe('one') == (status or 503)
+    assert iam.probe('one') == (503 if status in (0, 408) else status)
     iam.failed = None
     assert iam.probe('one') is None  # proceed to native verification
 
@@ -105,7 +108,7 @@ def test_cold_failure_and_recovery(iam, status, endpoint):
 @pytest.mark.parametrize('endpoint', ['doc', 'keys'])
 def test_owner_delay(iam, status, endpoint):
     iam.failed, iam.status, iam.delay = 'https://iam/' + endpoint, status, '137'
-    assert iam.probe('one') == status
+    assert iam.probe('one') == (503 if status == 408 else status)
     assert iam.ngx.header['Retry-After'] == '137'
     assert not iam.ngx.header['WWW-Authenticate']
 

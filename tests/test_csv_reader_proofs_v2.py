@@ -88,7 +88,7 @@ def test_create(routes, typed_routes):
     _, cap, old, _ = draft.PRIVATE_CSV_CASES[0]
     route = typed_routes['row-model-create']
     for contract in READER_PROOFS:
-        args = dict(old, readerProofsContract=contract)
+        args = draft.typed_open(old, contract)
         assert json.loads(draft.delegated(route, cap, args, source=None).body)['Arguments'] == args
         with pytest.raises(Denied):
             draft.delegated(routes[1]['row-model-create'], cap, args, source=None)
@@ -96,7 +96,7 @@ def test_create(routes, typed_routes):
             draft.delegated(route, cap, args, source=None, request_hash=H(old)[7:])
     for contract in (UNKNOWN, V2 + '\n', '', [V2]):
         with pytest.raises(Denied, match='400'):
-            draft.delegated(route, cap, dict(old, readerProofsContract=contract), source=None)
+            draft.delegated(route, cap, draft.typed_open(old, contract), source=None)
 
 
 def proof_of(date):
@@ -287,7 +287,7 @@ def test_apisix_validator(tmp_path, typed_routes, route):
                for action in ('pin', 'source')}
     schemas['search'] = search.schema(route)
     schemas['create'] = search.schema(typed_routes['row-model-create'])['properties']['Arguments']
-    cases = [('create', dict(old, readerProofsContract=contract), contract in READER_PROOFS, contract)
+    cases = [('create', draft.typed_open(old, contract), contract in READER_PROOFS, contract)
              for contract in (*READER_PROOFS, UNKNOWN)]
     v1 = json.loads((ROOT / 'contracts' / V1 / '01.json').read_bytes())['transport']
     for action, document in (('pin', pin_document), ('source', source_document)):

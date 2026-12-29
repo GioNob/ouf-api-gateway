@@ -119,8 +119,8 @@ def test_cross_profile(triple, name):
 
 def test_previous_bundles(tmp_path):
     for enabled, expected in (
-        (False, '7e669807314a9ba0af0676229fba272f6fe2bbc01c2c8717b0b06307232cc94b'),
-        (True, '677ad3ad6283a6675a79cfd5217cc64e8119f204607624a12bd2b0c5d44d5d60'),
+        (False, '1322357e908920d4eba1017d545f8dd95e335b18799ac1b1db58daa372fe23f1'),
+        (True, '9da66ea59332baa35e55c2233bd991b682b4ded8b6ae647dcf7004ff7a20e3dd'),
     ):
         gw.generate(tmp_path, *v2.ARGS, include_analysis_batch_start=True, include_row_model=True,
                     include_row_model_v2=True, include_row_model_exchange=True, codelist_v2=enabled)
@@ -204,8 +204,11 @@ def test_every_refusal_says_its_reason(triple, name):
     for status, seen in ((400, 400), (410, 410), (412, 409), (413, 413)):
         assert refused(triple, name, blocked('ROW_REFUSED'), status) == (seen, blocked('ROW_REFUSED'))
     # A wait keeps no body and stays a wait.
-    for status in (401, 403, 404, 503):
+    for status in (401, 404, 503):
         assert refused(triple, name, blocked('ROW_DENIED'), status) == (status, b'')
+    assert refused(triple, name, blocked('ROW_DENIED'), 403) == (403, {'code': 'ROW_DENIED'})
+    for technical in ({}, {'code': 'BAD_TOKEN'}, blocked('ROW_ARGUMENTS')):
+        assert refused(triple, name, technical, 403) == (403, b'')
 
 
 @pytest.mark.parametrize('name', MEDIATED)
@@ -230,8 +233,8 @@ def test_a_refusal_out_of_form_stays_behind(triple, name):
 def test_the_link_is_only_the_card_of_the_same_practice(triple):
     practice = CASES['PROPOSE']['request']['body']['Arguments']['practiceRef']
     page = '/trusted-human/onboarding/?practice='
-    held = blocked('CSV_ALL_ROWS_QUARANTINED', 'Nessuna riga di questo file può entrare così com\'è.', 'HUMAN')
-    held['next']['userMessage'] = 'Controlla la richiesta in ouf.'
+    held = crossing(REFUSALS['nessuna-riga'])[1]
+    minimal = {'code': held['code']}
     for origin in ('https://' + THS_HOST, 'https://' + THS_HOST + ':59443'):
         body = {**held, 'reviewUrl': origin + page + practice}
         assert refused(triple, 'PROPOSE', body) == (422, body)
@@ -241,9 +244,9 @@ def test_the_link_is_only_the_card_of_the_same_practice(triple):
                  'https://' + THS_HOST + page + '10000000-0000-4000-8000-0000000000ff',
                  'https://' + THS_HOST + page + practice + '&x=1', 'https://' + THS_HOST + '/other?practice=' + practice,
                  page + practice, [page + practice], None):
-        assert refused(triple, 'PROPOSE', {**held, 'reviewUrl': link}) == (422, held)
+        assert refused(triple, 'PROPOSE', {**held, 'reviewUrl': link}) == (422, minimal)
     # A route without a practice in its request has no card to show.
-    assert refused(triple, 'OPEN', {**held, 'reviewUrl': 'https://' + THS_HOST + page + practice}) == (422, held)
+    assert refused(triple, 'OPEN', {**held, 'reviewUrl': 'https://' + THS_HOST + page + practice}) == (422, minimal)
 
 
 def test_a_small_budget_keeps_the_code(triple):
@@ -259,21 +262,19 @@ def test_a_small_budget_keeps_the_code(triple):
 ROWS = json.loads((PACKAGE.with_name('ouf.csv-row-outcome.v1') / 'examples.json').read_bytes())
 
 
-# Written by the real controller of Onboarding, one for each way it refuses a proposal.
+# Final forms after CodelistChatProjection.error and ManagedMcpErrorObservation, bound to PROPOSE.
 REFUSALS = json.loads((Path(__file__).parent / 'fixtures/onboarding-refusals.json').read_bytes())
 
 
 def crossing(refusal):
     """What reaches the agent: a wait has no body, a refusal keeps only the members of the closed form."""
     status, body = refusal['status'], refusal['body']
-    if status in (401, 403, 404) or status >= 500 or body['code'] == 'CODELIST_ABSTAIN':
+    if status >= 500:
         return status, b''
-    public = {k: deepcopy(v) for k, v in body.items() if k in ('code', 'next', 'reviewUrl')}
-    if 'next' in public:
-        public['next']['userMessage'] = (
-            'La tabella o i numeri superano i limiti della lettura proposta.'
-            if body['code'] == 'CSV_READER_LIMIT' else 'Controlla la richiesta in ouf.')
-    return status, public
+    if status == 403:
+        return status, {'code': body['code']}
+    return status, {k: deepcopy(v) for k, v in body.items()
+                    if k not in ('workflowState', 'reasonCode', 'allowedActions')}
 
 
 @pytest.mark.parametrize('cause', REFUSALS)
@@ -281,6 +282,30 @@ def test_what_onboarding_really_answers(triple, cause):
     refusal = REFUSALS[cause]
     status, body = old.invoke(triple, 'PROPOSE', cases=CASES, response=refusal)[:2]
     assert (status, body and json.loads(body)) == crossing(refusal)
+
+
+@pytest.mark.parametrize('cause', ['chiave', 'nessuna-riga', 'vocabolario', 'negato', 'significati'])
+def test_observation_is_all_or_nothing(triple, cause):
+    refusal = REFUSALS[cause]
+    for field, wrong in [('workflowState', 'OK'), ('reasonCode', 'REVOKED'), ('allowedActions', ['NONE', 'READ_AGAIN'])]:
+        body = deepcopy(refusal['body'])
+        del body[field]
+        for doc in (body, {**body, field: wrong}):
+            assert refused(triple, 'PROPOSE', doc, refusal['status'])[1] == b''
+
+
+def test_returned_selectors_and_private_values(triple):
+    for cause in ('nessuna-riga', 'vocabolario'):
+        body = REFUSALS[cause]['body']
+        for field, wrong in [('practiceRef', gw.uid()), ('sourceId', 'other'), ('revision', 3), ('version', 4),
+                             ('profileHash', 'sha256:' + '0'*64), ('terminal', True), ('values', ['private']),
+                             ('resume', {**body['resume'], 'arguments': {'sourceId': 'other'}}),
+                             ('next', {**body['next'], 'actor': 'OPERATOR'})]:
+            _, answer = refused(triple, 'PROPOSE', {**body, field: wrong})
+            assert not answer or answer == {'code': body['code']}, field
+    held = deepcopy(REFUSALS['nessuna-riga']['body'])
+    held['rowOutcome']['cells'] = ['private']
+    assert refused(triple, 'PROPOSE', held) == (422, {'code': held['code']})
 
 
 # What RowCsvPractice.row adds once the data are visible, taken from its real answers.

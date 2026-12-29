@@ -297,7 +297,7 @@ def test_temporary_failures_do_not_replay(dual, name):
     for status in (401, 403, 404, 408, 425, 429, *range(500, 600)):
         failure = dict(status=status, headers={'Retry-After': '14400'}, body={'diagnostic': 'private'})
         code, body, headers, calls, _ = invoke(dual, name, response=failure)
-        assert (code, body, len(calls), headers.get(b'Retry-After')) == (status, b'', 1, b'14400')
+        assert (code, body, len(calls), headers.get(b'Retry-After')) == (503 if status == 408 else status, b'', 1, b'14400')
     unavailable = dict(status=503, headers={}, body=None)
     assert invoke(dual, name, response=unavailable)[2].get(b'Retry-After') == b'5'
     for malformed in (b'{', b'{}', b''):

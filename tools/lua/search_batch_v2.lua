@@ -81,13 +81,14 @@ end
 -- A body filter cannot replace an already committed 200. Contact only the
 -- bound owner, with the original signed bytes and the screened headers.
 local client = require('resty.http').new()
+__OWNER_EXIT__
 local function reply(status, data)
     if client then client:close() end
     ngx.header.content_type = 'application/json'
     ngx.header['Cache-Control'] = 'no-store'
-    ngx.status = status
+    ngx.status = owner_exit_status(status)
     ngx.print(data)
-    return ngx.exit(status)
+    return ngx.exit(ngx.status)
 end
 local function malformed()
     return reply(502, '{"code":"SEM_BATCH_RESPONSE_INVALID","reason":"Risultati non conformi agli intenti, ai lettori o ai dettagli richiesti."}')
@@ -115,27 +116,32 @@ local response = client:request({method='POST', path=receipt.path, body=body, he
 if not response then return unavailable() end
 local h, status = response.headers, response.status
 local limit = math.min(e.MaxResultBytes or 262144, 262144)
+__RETRY_AFTER__
+local wait = status == 408 or status == 425 or status == 429 or status >= 500 and status <= 599
+if status >= 400 then ngx.header['Retry-After'] = retry_after(h['Retry-After'], wait and '5' or nil) end
+local function incomplete(interrupted)
+    if wait then return reply(status, '{"code":"SEM_BATCH_REQUEST_FAILED"}') end
+    if interrupted then return unavailable() end
+    return malformed()
+end
 if not response.body_reader or h['Content-Encoding'] or (status ~= 200 and (status < 400 or status > 599))
     or (h['Content-Length'] and (not tonumber(h['Content-Length']) or tonumber(h['Content-Length']) > limit))
-    then return malformed() end
+    then return incomplete() end
 local chunks, size = {}, 0
 while true do
     local chunk, read_err = response.body_reader(math.min(16384, limit + 1 - size))
-    if read_err then return unavailable() end
+    if read_err then return incomplete(true) end
     if not chunk or #chunk == 0 then break end
     size = size + #chunk
-    if size > limit then return malformed() end
+    if size > limit then return incomplete() end
     chunks[#chunks+1] = chunk
 end
-if h['Content-Length'] and size ~= tonumber(h['Content-Length']) then return malformed() end
+if h['Content-Length'] and size ~= tonumber(h['Content-Length']) then return incomplete() end
 local data = table.concat(chunks)
 if status == 200 then
     local ok, accepted = pcall(valid, data)
     if not ok or not accepted then return malformed() end
 else
-    __RETRY_AFTER__
-    local wait = status == 408 or status == 425 or status == 429 or status >= 500
-    ngx.header['Retry-After'] = retry_after(h['Retry-After'], wait and '5' or nil)
     -- MCP column_search and catalogConflict. RESPONSE_INVALID belongs to this gateway only.
     local allowed = cjson.decode([==[__BATCH_DIAGNOSTICS__]==])
     local ok, doc = pcall(cjson.decode, data)

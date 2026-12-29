@@ -187,4 +187,13 @@ def continuations(schema):
         reasonCode='CODELIST_ABSTAIN', actor='AGENT', alternatives=[],
         userMessage='Rivedi il vocabolario della colonna indicata e ripresenta la proposta.')})
     schema['abstention'] = {'oneOf': [abstain, returned]}
+
+    # CsvContinuation.refusal and RowCsvRowOutcome.Decision.summary.
+    rows = closed(**common, state={'const': 'RETURNED'}, code={'enum': [
+        'CSV_ALL_ROWS_QUARANTINED', 'KEY_INCOMPLETE', 'KEY_UNIQUENESS_OR_MINIMALITY']}, rowOutcome=row_outcome())
+    rows['properties'].update(extra, reviewUrl={'type': 'string', 'maxLength': 2048},
+        next=closed(contract={'const': 'ouf.next-step.v1'}, action={'const': 'BLOCKED'},
+                    reasonCode=rows['properties']['code'], actor={'enum': ['HUMAN_THS', 'AGENT']},
+                    alternatives={'const': []}, userMessage={'type': 'string', 'minLength': 1, 'maxLength': 4096}))
+    schema['returnedRows'] = rows
     return schema

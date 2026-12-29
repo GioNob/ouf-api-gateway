@@ -261,6 +261,8 @@ class ReleaseTests(unittest.TestCase):
             else:
                 self.assertEqual(change.before['labels']['ouf-issuer'], issuer)
                 extra = {'/labels/ouf-issuer', '/plugins/serverless-pre-function/functions/1'}
+                if key in ('semantic-proposal-validate', 'semantic-proposal-review'):
+                    extra.add('/upstream/timeout/read')
                 if key == 'semantic-proposal-review':
                     extra.update({arguments + 'oneOf', arguments + 'required', arg + 'batchAction',
                                   arg + 'commandKey/pattern', arg + 'item', arg + 'reviewBatchId',

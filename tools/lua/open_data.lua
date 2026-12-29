@@ -1,4 +1,5 @@
 return function(conf, ctx)
+    __OWNER_EXIT__
     __RETRY_AFTER__
     local route = ctx.matched_route.value
     local method = ngx.req.get_method()
@@ -12,7 +13,7 @@ return function(conf, ctx)
         for _, name in ipairs(allowed) do
             if name ~= 'Access-Control-Allow-Origin' then ngx.header[name] = nil end
         end
-        ngx.status = status
+        ngx.status = owner_exit_status(status)
         ngx.header['Cache-Control'] = 'no-store'
         ngx.header['Content-Type'] = 'text/plain; charset=utf-8'
         ngx.header['Content-Length'] = #message
@@ -128,7 +129,7 @@ return function(conf, ctx)
             if headers['Access-Control-Allow-Origin'] == '*' then ngx.header['Access-Control-Allow-Origin'] = '*' end
             return status, retry, range
         end
-        ngx.status = status
+        ngx.status = owner_exit_status(status)
         for _, key in ipairs(allowed) do
             if type(headers[key]) == 'string' then ngx.header[key] = headers[key] end
         end

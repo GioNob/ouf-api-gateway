@@ -28,12 +28,16 @@ def test_admin_preflight_reads_only(monkeypatch, tmp_path, route_status, expecte
         }],
     }))
     manifest.chmod(0o600)
-    if os.getuid() != 0:
+    if os.name == 'nt' or os.getuid() != 0:
         original_stat = Path.stat
         def root_owned_stat(path, *args, **kwargs):
             stat = original_stat(path, *args, **kwargs)
             if path in (backup, manifest):
-                return SimpleNamespace(st_uid=0, st_mode=stat.st_mode)
+                mode = stat.st_mode
+                if os.name == 'nt':
+                    # Windows chmod cannot express the Unix permissions of these two fixture paths.
+                    mode = 0o700 if path == backup else 0o600
+                return SimpleNamespace(st_uid=0, st_mode=mode)
             return stat
         monkeypatch.setattr(Path, 'stat', root_owned_stat)
     key = tmp_path / 'key'

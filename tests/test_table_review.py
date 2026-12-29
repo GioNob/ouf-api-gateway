@@ -122,8 +122,10 @@ def test_selectors_and_read_limits(routes):
         invoke(route, BASE + ID, claims, PAGE, **{'Content-Length': '2'})
 
 
-@pytest.mark.parametrize('status,after,expected', [(502, None, 503), (504, None, 503), (503, b'47', 503),
-                                                    (429, b'90', 503), (403, None, 403), (409, None, 409)])
+@pytest.mark.parametrize('status,after,expected', [
+    (408, None, b'5'), (502, None, b'5'), (502, b'0', b'5'), (502, b'wrong', b'5'), (502, b'137', b'137'),
+    (504, None, b'5'), (503, b'47', b'47'), (429, b'90', b'90'), (403, None, None), (409, None, None),
+])
 def test_mcp_unavailable(routes, status, after, expected):
     for action in ACTIONS:
         plugins = routes['ths-table-review-' + action]['plugins']
@@ -134,8 +136,8 @@ def test_mcp_unavailable(routes, status, after, expected):
         ngx.header[b'Retry-After'] = after
         for source in hook['functions']:
             e.lua.execute(source.encode())(None, None)
-        assert ngx.status == expected
-        assert ngx.header[b'Retry-After'] == (after or (b'5' if expected == 503 else None))
+        assert ngx.status == status
+        assert ngx.header[b'Retry-After'] == expected
 
 
 def test_semantic_from_ths_without_csv(routes):

@@ -409,7 +409,7 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
         if any(v['from'] == 'M' for v in variants.values()):
             template = templates['row-model-create' if name == 'OPEN' else 'row-model-pin']
             labels.update({key: template['labels'][key] for key in INSTALLATION_LABELS.values()})
-            if triple:
+            if triple or name == 'PROPOSE':
                 # The only host whose review link may cross in a refusal.
                 labels['ouf-ths-host'] = installation('gateway.publicApiHost')
         plugins = route['plugins']
@@ -459,6 +459,8 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
                 defs['propose'] = proposal
                 defs['proposed']['oneOf'].append(STOP_RESPONSE)
             names = [r[k] for r in rows for k in ('request', 'response')]
+            if 'propose' in names:
+                names.append('returnedRows')
             return definitions(defs, names + [first.get('abstention')], local_key)
 
         if dual:

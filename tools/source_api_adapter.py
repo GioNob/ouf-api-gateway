@@ -690,33 +690,18 @@ def exchange(binding, target, token, *, trust_file, resolver, connection_factory
                 })
                 with connection.getresponse() as response:
                     status = response.status
-                    if 300 <= status < 400:
-                        raise SourceFailure('SOURCE_RESPONSE_INVALID', log='REDIRECT_FORBIDDEN')
-                    encoding = response.headers.get_all('Content-Encoding', []) or []
-                    if any(value.strip().lower() != 'identity' for value in encoding):
-                        raise SourceFailure('SOURCE_RESPONSE_INVALID', log='ENCODING_REJECTED')
-                    lengths = response.headers.get_all('Content-Length', []) or []
-                    transfer = response.headers.get_all('Transfer-Encoding', []) or []
-                    if len(lengths) > 1 or (lengths and not lengths[0].strip().isdigit()) \
-                            or (lengths and transfer) or any(v.strip().lower() != 'chunked' for v in transfer):
-                        raise SourceFailure('SOURCE_RESPONSE_INVALID', log='FRAMING_REJECTED')
-                    limit = limit_ok if status == 200 else MAX_ERROR_BYTES
-                    declared = int(lengths[0]) if lengths else None
-                    if declared is not None and declared > limit:
-                        if status == 200:
-                            raise SourceFailure('SOURCE_RESPONSE_TOO_LARGE')
-                        # An oversized error body is not interpreted; the status mapping still applies.
-                        body = b''
-                    else:
-                        body = response.read(limit + 1)
-                        if len(body) > limit:
-                            if status == 200:
-                                raise SourceFailure('SOURCE_RESPONSE_TOO_LARGE')
-                            body = b''
-                        elif declared is not None and len(body) != declared:
-                            raise SourceFailure('SOURCE_UNAVAILABLE', log='RESPONSE_INCOMPLETE')
                     headers = {name: response.headers.get_all(name, []) or []
                                for name in ('Content-Type', 'X-Schema-Version', 'Retry-After')}
+                    wait = status in (408, 425, 429) or 500 <= status <= 599
+                    if wait:
+                        delay = _retry_after(headers)
+                        headers['Retry-After'] = [str(delay)] if delay else []
+                    try:
+                        body = _read_body(response, status, limit_ok)
+                    except (SourceFailure, RelayDenied, http.client.HTTPException, OSError, ValueError):
+                        if not wait:
+                            raise
+                        body = b''
                     return Upstream(status, headers, body)
             finally:
                 connection.close()
@@ -735,6 +720,35 @@ def exchange(binding, target, token, *, trust_file, resolver, connection_factory
     except Exception:
         # No URL, query, token or source response appears in an exception.
         raise SourceFailure('SOURCE_UNAVAILABLE', log='TRANSPORT_FAILED') from None
+
+
+def _read_body(response, status, limit_ok):
+    if 300 <= status < 400:
+        raise SourceFailure('SOURCE_RESPONSE_INVALID', log='REDIRECT_FORBIDDEN')
+    encoding = response.headers.get_all('Content-Encoding', []) or []
+    if any(value.strip().lower() != 'identity' for value in encoding):
+        raise SourceFailure('SOURCE_RESPONSE_INVALID', log='ENCODING_REJECTED')
+    lengths = response.headers.get_all('Content-Length', []) or []
+    transfer = response.headers.get_all('Transfer-Encoding', []) or []
+    if len(lengths) > 1 or (lengths and not lengths[0].strip().isdigit()) \
+            or (lengths and transfer) or any(v.strip().lower() != 'chunked' for v in transfer):
+        raise SourceFailure('SOURCE_RESPONSE_INVALID', log='FRAMING_REJECTED')
+    limit = limit_ok if status == 200 else MAX_ERROR_BYTES
+    declared = int(lengths[0]) if lengths else None
+    if declared is not None and declared > limit:
+        if status == 200:
+            raise SourceFailure('SOURCE_RESPONSE_TOO_LARGE')
+        # An oversized error body is not interpreted; the status mapping still applies.
+        body = b''
+    else:
+        body = response.read(limit + 1)
+        if len(body) > limit:
+            if status == 200:
+                raise SourceFailure('SOURCE_RESPONSE_TOO_LARGE')
+            body = b''
+        elif declared is not None and len(body) != declared:
+            raise SourceFailure('SOURCE_UNAVAILABLE', log='RESPONSE_INCOMPLETE')
+    return body
 
 
 def _retry_after(headers):

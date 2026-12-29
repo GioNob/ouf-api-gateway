@@ -150,6 +150,12 @@ def before_target_stop(body):
             hook = hook.replace(' and e.Arguments.targetStop == nil then', ' then').replace(
                 "elseif kind == 'propose' and not stopping then", "elseif kind == 'propose' then")
             if body.get('name') == 'mcp-generic-recovery':
+                from tools.csv_lua import lua_source
+                helper = lua_source('owner_exit.lua')
+                if helper in hook:
+                    assert hook.count(helper) == hook.count('ngx.status = owner_exit_status(status)') == 1
+                    hook = hook.replace(helper, '').replace('ngx.status = owner_exit_status(status)', 'ngx.status = status')
+                    hook = hook.replace('ngx.exit(ngx.status)', 'ngx.exit(status)')
                 hook = re.sub(r'if not response then return unavailable\(\) end\nlocal status = response.status.*?if status ~= 200 then',
                               'if not response or response.status ~= 200 then', hook, flags=re.S)
             hook = hook.replace(
@@ -179,7 +185,7 @@ def before_owner_limits(route_id, body):
                   'codelist-open codelist-pin-csv codelist-source-chat codelist-propose',
     }
     for old, names in prior.items():
-        if route_id in names.split() and 'timeout' in body['upstream']:
+        if route_id in names.split() and 'timeout' in body.get('upstream', {}):
             body['upstream']['timeout']['read'] = source if old == 'source' else old
     if route_id == 'codelist-probe-snapshot':
         assert body['labels']['ouf-owner-response-limit'] == '65536'

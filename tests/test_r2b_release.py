@@ -32,7 +32,7 @@ TASK_51I_RESOURCES_SHA256 = 'bbc43a995badfbfc3e4eb8febffe62b02b371306727673fab3c
 # Frozen reconstruction, not a snapshot of the installation. Keep the hashes
 # independent of the materializer, including selectors, plugins, Lua and nodes.
 ASSUMED_SHAPES = {
-    'r4a-udp-runtime-lake-write': '69bd8bb3beaaac6aff413384e751934022a122fdcf02acda0c0433214e3e3699',
+    'r4a-udp-runtime-lake-write': 'ed38e99a4a46aed4dfe08297479662e45a59e7cad550995562f1ba9758999237',
     'r4a-udp-runtime-handoff-write': 'fa3ff49ac7f3157e655adea09dd11aac65a924908ce0aa33f18cb690ad1e6c0c',
     'r2b-semantic-reference': 'c71f82fd6e33dc16d51c84953e1da869a7648f87ba417e92d70d5c57501ddcaf',
     'r4a-onboarding-runtime-publications-list': '42e4680d627154d32fb480f4ae2bc485e4ebb9b5c02c018b01df3c89c023c2bd',

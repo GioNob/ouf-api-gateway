@@ -1,11 +1,12 @@
 return function(conf, ctx)
+    __OWNER_EXIT__
     __RETRY_AFTER__
     local oidc = ctx.matched_route.value.plugins['openid-connect']
     local wait_status, delay = 503, '5'
     local function unavailable()
         ngx.header['WWW-Authenticate'] = nil
         ngx.header['Retry-After'] = delay
-        return ngx.exit(wait_status)
+        return ngx.exit(owner_exit_status(wait_status))
     end
     -- Same challenge as the standard plugin: without it a client cannot sign in again.
     local function refused()
@@ -36,17 +37,25 @@ return function(conf, ctx)
     local function get(uri)
         local http = require('resty.http').new()
         http:set_timeout(2000)
-        local res = http:request_uri(uri, {ssl_verify=oidc.ssl_verify ~= false})
-        if not res then return nil end
+        -- request_uri buffers the body and loses the headers on a short read.
+        local parts = http:parse_uri(uri, false)
+        if not parts or not http:connect({scheme=parts[1], host=parts[2], port=parts[3],
+            ssl_server_name=parts[2], ssl_verify=oidc.ssl_verify ~= false}) then return end
+        local res = http:request({method='GET', path=parts[4], query=parts[5]})
+        if not res then http:close() return end
         if res.status ~= 200 then
             local hint = res.headers and res.headers['Retry-After']
             if res.status == 408 or res.status == 425 or res.status == 429 or res.status >= 500 and res.status <= 599 then
                 wait_status = res.status
                 delay = retry_after(hint, delay)
             end
+            http:close()
             return nil
         end
-        local data = json.decode(res.body)
+        local body, err = res:read_body()
+        http:close()
+        if err or not body then return end
+        local data = json.decode(body)
         if type(data) == 'table' then return data end
     end
     local function fetch()

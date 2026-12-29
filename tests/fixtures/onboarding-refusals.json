@@ -6,50 +6,60 @@
   },
   "body": {
    "code": "KEY_UNIQUENESS_OR_MINIMALITY",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
-    "reasonCode": "KEY_UNIQUENESS_OR_MINIMALITY",
-    "userMessage": "Con la chiave «quartiere» entrano 1 righe su 5. Con «codice» ne entrerebbero 5. Chiedi alla persona quale delle due è assegnata a ogni riga dalla fonte. Se la chiave è giusta, presenta di nuovo la stessa proposta: le altre righe restano in quarantena.",
     "actor": "AGENT",
-    "alternatives": []
+    "reasonCode": "KEY_UNIQUENESS_OR_MINIMALITY",
+    "alternatives": [],
+    "userMessage": "Chiedi quale chiave identifica la riga e ripresenta la proposta dopo la scelta."
+   },
+   "state": "RETURNED",
+   "onboardingVersionId": "10000000-0000-4000-8000-000000000001",
+   "practiceRef": "10000000-0000-4000-8000-000000000001",
+   "sourceId": "prisma-csv",
+   "profileHash": "sha256:576ed35e076b50ea1b5315fc8f6b60baa2460f7360a1842abc1f381a39d02022",
+   "version": 5,
+   "revision": 1,
+   "challengeStatus": "NONE",
+   "terminal": false,
+   "resume": {
+    "contract": "ouf.next-step.v1",
+    "action": "CALL_TOOL",
+    "tool": "source.onboarding.read",
+    "arguments": {
+     "sourceId": "prisma-csv",
+     "onboardingVersionId": "10000000-0000-4000-8000-000000000001"
+    },
+    "reasonCode": "CSV_READ_PRACTICE",
+    "userMessage": "Rileggi questa pratica e verifica la revisione prima di continuare."
    },
    "rowOutcome": {
-    "contract": "ouf.csv-row-outcome.v1",
-    "rows": 5,
-    "entered": 1,
-    "held": 4,
-    "identicalCopies": 0,
-    "notRecords": 0,
-    "excluded": 0,
+    "status": "PARTIAL",
+    "hasExcluded": false,
+    "hasIdenticalCopies": false,
     "reasons": [
-     {
-      "code": "KEY_REPEATED",
-      "count": 4
-     }
+     "KEY_REPEATED"
     ],
-    "questionCount": 1,
+    "keyOrdinals": [
+     0
+    ],
     "questions": [
      {
       "code": "KEY_UNIQUENESS_OR_MINIMALITY",
       "answeredIn": "CHAT",
-      "key": [
-       "quartiere"
+      "ordinals": [
+       0
       ],
-      "alternative": "codice",
-      "rows": 4,
-      "groups": 2,
-      "confirmed": null,
-      "yes": {
-       "effect": "SAME_PROPOSAL",
-       "entered": 1
-      },
-      "no": {
-       "effect": "ALTERNATIVE_KEY",
-       "entered": 5
-      }
+      "alternativeOrdinal": 1
      }
-    ]
+    ],
+    "hasMoreQuestions": false
    }
   }
  },
@@ -60,50 +70,59 @@
   },
   "body": {
    "code": "KEY_INCOMPLETE",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
-    "reasonCode": "KEY_INCOMPLETE",
-    "userMessage": "In 2 righe manca il codice di un elemento collegato. Se quell’elemento può mancare davvero, rendi facoltativa la sua chiave: così entrano anche quelle righe. Se è obbligatorio, presenta di nuovo la stessa proposta: restano in quarantena.",
     "actor": "AGENT",
-    "alternatives": []
+    "reasonCode": "KEY_INCOMPLETE",
+    "alternatives": [],
+    "userMessage": "Chiedi quale chiave identifica la riga e ripresenta la proposta dopo la scelta."
+   },
+   "state": "RETURNED",
+   "onboardingVersionId": "10000000-0000-4000-8000-000000000001",
+   "practiceRef": "10000000-0000-4000-8000-000000000001",
+   "sourceId": "prisma-csv",
+   "profileHash": "sha256:576ed35e076b50ea1b5315fc8f6b60baa2460f7360a1842abc1f381a39d02022",
+   "version": 5,
+   "revision": 1,
+   "challengeStatus": "NONE",
+   "terminal": false,
+   "resume": {
+    "contract": "ouf.next-step.v1",
+    "action": "CALL_TOOL",
+    "tool": "source.onboarding.read",
+    "arguments": {
+     "sourceId": "prisma-csv",
+     "onboardingVersionId": "10000000-0000-4000-8000-000000000001"
+    },
+    "reasonCode": "CSV_READ_PRACTICE",
+    "userMessage": "Rileggi questa pratica e verifica la revisione prima di continuare."
    },
    "rowOutcome": {
-    "contract": "ouf.csv-row-outcome.v1",
-    "rows": 4,
-    "entered": 2,
-    "held": 2,
-    "identicalCopies": 0,
-    "notRecords": 0,
-    "excluded": 0,
+    "status": "PARTIAL",
+    "hasExcluded": false,
+    "hasIdenticalCopies": false,
     "reasons": [
-     {
-      "code": "NODE_KEY_MISSING",
-      "count": 2
-     }
+     "NODE_KEY_MISSING"
     ],
-    "questionCount": 1,
+    "keyOrdinals": [
+     0
+    ],
     "questions": [
      {
       "code": "KEY_INCOMPLETE",
       "answeredIn": "CHAT",
-      "key": [
-       "via"
-      ],
-      "alternative": null,
-      "rows": 2,
-      "groups": 0,
-      "confirmed": null,
-      "yes": {
-       "effect": "OPTIONAL_KEY",
-       "entered": 4
-      },
-      "no": {
-       "effect": "SAME_PROPOSAL",
-       "entered": 2
-      }
+      "ordinals": [
+       0
+      ]
      }
-    ]
+    ],
+    "hasMoreQuestions": false
    }
   }
  },
@@ -113,53 +132,54 @@
    "Content-Type": "application/json"
   },
   "body": {
-   "reviewUrl": "https://127.0.0.1/trusted-human/onboarding/?practice=10000000-0000-4000-8000-000000000001",
-   "rowOutcome": {
-    "contract": "ouf.csv-row-outcome.v1",
-    "rows": 4,
-    "entered": 0,
-    "held": 4,
-    "identicalCopies": 0,
-    "notRecords": 0,
-    "excluded": 0,
-    "reasons": [
-     {
-      "code": "KEY_REPEATED",
-      "count": 4
-     }
-    ],
-    "questionCount": 1,
-    "questions": [
-     {
-      "code": "IDENTICAL_ROWS",
-      "answeredIn": "PAGE",
-      "key": [
-       "codice"
-      ],
-      "alternative": null,
-      "rows": 4,
-      "groups": 2,
-      "confirmed": false,
-      "yes": {
-       "effect": "ONE_ROW_PER_GROUP",
-       "entered": 2
-      },
-      "no": {
-       "effect": "ALL_HELD",
-       "entered": 0
-      }
-     }
-    ]
-   },
    "code": "CSV_ALL_ROWS_QUARANTINED",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
+    "actor": "HUMAN_THS",
     "reasonCode": "CSV_ALL_ROWS_QUARANTINED",
-    "userMessage": "Nessuna riga di questo file può entrare così com'è. La pagina mostra le righe e il motivo di ciascuna. C'è anche una domanda: con la risposta una parte può entrare.",
-    "actor": "HUMAN",
-    "alternatives": []
-   }
+    "alternatives": [],
+    "userMessage": "Controlla nella scheda THS le righe in quarantena."
+   },
+   "state": "RETURNED",
+   "onboardingVersionId": "10000000-0000-4000-8000-000000000001",
+   "practiceRef": "10000000-0000-4000-8000-000000000001",
+   "sourceId": "prisma-csv",
+   "profileHash": "sha256:576ed35e076b50ea1b5315fc8f6b60baa2460f7360a1842abc1f381a39d02022",
+   "version": 5,
+   "revision": 1,
+   "challengeStatus": "NONE",
+   "terminal": false,
+   "resume": {
+    "contract": "ouf.next-step.v1",
+    "action": "CALL_TOOL",
+    "tool": "source.onboarding.read",
+    "arguments": {
+     "sourceId": "prisma-csv",
+     "onboardingVersionId": "10000000-0000-4000-8000-000000000001"
+    },
+    "reasonCode": "CSV_READ_PRACTICE",
+    "userMessage": "Rileggi questa pratica e verifica la revisione prima di continuare."
+   },
+   "rowOutcome": {
+    "status": "ALL",
+    "hasExcluded": false,
+    "hasIdenticalCopies": false,
+    "reasons": [
+     "KEY_REPEATED"
+    ],
+    "keyOrdinals": [
+     0
+    ],
+    "questions": [],
+    "hasMoreQuestions": false
+   },
+   "reviewUrl": "https://127.0.0.1/trusted-human/onboarding/?practice=10000000-0000-4000-8000-000000000001"
   }
  },
  "chiave-da-correggere": {
@@ -169,13 +189,18 @@
   },
   "body": {
    "code": "KEY_UNIQUENESS_OR_MINIMALITY",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
-    "reasonCode": "KEY_UNIQUENESS_OR_MINIMALITY",
-    "userMessage": "Occorre rivedere come si raggruppano e si distinguono le righe. Il file e le tue scelte sono conservati. L’agente deve correggere la proposta e presentarla di nuovo.",
     "actor": "AGENT",
-    "alternatives": []
+    "reasonCode": "KEY_UNIQUENESS_OR_MINIMALITY",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
    }
   }
  },
@@ -186,13 +211,18 @@
   },
   "body": {
    "code": "LEAF_COVERAGE",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
-    "reasonCode": "LEAF_COVERAGE",
-    "userMessage": "Occorre rivedere il significato o la trasformazione di alcune colonne. Il file e le tue scelte sono conservati. L’agente deve correggere la proposta e presentarla di nuovo.",
     "actor": "AGENT",
-    "alternatives": []
+    "reasonCode": "LEAF_COVERAGE",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
    }
   }
  },
@@ -203,30 +233,18 @@
   },
   "body": {
    "code": "SEM_ASSESS_BINDING_STALE",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
+    "actor": "AGENT",
     "reasonCode": "SEM_ASSESS_BINDING_STALE",
-    "userMessage": "La prova che lega i significati alle colonne è superata. Ripeti la verifica delle colonne con semantic.discovery.assess sul pin corrente, poi presenta la stessa proposta in una nuova revisione. Non attendere e non cambiare le scelte della persona.",
-    "actor": "AGENT",
-    "alternatives": []
-   }
-  }
- },
- "vocabolario-senza-riepilogo": {
-  "status": 422,
-  "headers": {
-   "Content-Type": "application/json"
-  },
-  "body": {
-   "code": "CODELIST_ABSTAIN",
-   "next": {
-    "contract": "ouf.next-step.v1",
-    "action": "BLOCKED",
-    "reasonCode": "CODELIST_ABSTAIN",
-    "userMessage": "Occorre rivedere il significato o la trasformazione di alcune colonne. Il file e le tue scelte sono conservati. L’agente deve correggere la proposta e presentarla di nuovo.",
-    "actor": "AGENT",
-    "alternatives": []
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
    }
   }
  },
@@ -237,13 +255,18 @@
   },
   "body": {
    "code": "ROW_ARGUMENTS",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
+    "actor": "AGENT",
     "reasonCode": "ROW_ARGUMENTS",
-    "userMessage": "Controlla lo stato prima di proseguire.",
-    "actor": "OPERATOR",
-    "alternatives": []
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
    }
   }
  },
@@ -254,13 +277,18 @@
   },
   "body": {
    "code": "ROW_INVALID",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
+    "actor": "AGENT",
     "reasonCode": "ROW_INVALID",
-    "userMessage": "Controlla lo stato prima di proseguire.",
-    "actor": "OPERATOR",
-    "alternatives": []
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
    }
   }
  },
@@ -271,13 +299,18 @@
   },
   "body": {
    "code": "CSV_READER_LIMIT",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
-    "reasonCode": "CSV_READER_LIMIT",
-    "userMessage": "Verifica la versione delle prove, la copertura e la lettura scelta prima di ripresentare il piano.",
     "actor": "AGENT",
-    "alternatives": []
+    "reasonCode": "CSV_READER_LIMIT",
+    "alternatives": [],
+    "userMessage": "La tabella o i numeri superano i limiti della lettura proposta."
    }
   }
  },
@@ -288,13 +321,18 @@
   },
   "body": {
    "code": "CODELIST_REVERIFY_REQUIRED",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
-    "reasonCode": "CODELIST_REVERIFY_REQUIRED",
-    "userMessage": "Rivedi la proposta e richiedi una nuova verifica sui dati disponibili.",
     "actor": "AGENT",
-    "alternatives": []
+    "reasonCode": "CODELIST_REVERIFY_REQUIRED",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
    }
   }
  },
@@ -305,13 +343,18 @@
   },
   "body": {
    "code": "CSV_VOCABULARY_UNVERIFIED",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
-    "reasonCode": "CSV_VOCABULARY_UNVERIFIED",
-    "userMessage": "Il vocabolario non è ancora verificato. Mantieni il valore originale della colonna.",
     "actor": "AGENT",
-    "alternatives": []
+    "reasonCode": "CSV_VOCABULARY_UNVERIFIED",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
    }
   }
  },
@@ -322,13 +365,18 @@
   },
   "body": {
    "code": "CSV_CONFLICT",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
+    "actor": "AGENT",
     "reasonCode": "CSV_CONFLICT",
-    "userMessage": "Controlla lo stato prima di proseguire.",
-    "actor": "OPERATOR",
-    "alternatives": []
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
    }
   }
  },
@@ -339,13 +387,18 @@
   },
   "body": {
    "code": "ROW_SIZE",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
+    "actor": "AGENT",
     "reasonCode": "ROW_SIZE",
-    "userMessage": "Controlla lo stato prima di proseguire.",
-    "actor": "OPERATOR",
-    "alternatives": []
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
    }
   }
  },
@@ -356,15 +409,20 @@
    "Retry-After": "15"
   },
   "body": {
-   "retryable": true,
-   "retryAfter": 15,
    "code": "CSV_SERVICE_WAIT",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "POLL",
     "reasonCode": "CSV_SERVICE_WAIT",
-    "userMessage": "In attesa di un servizio. La proposta è conservata e riprende da sola."
-   }
+    "userMessage": "Un servizio è in attesa. La richiesta è conservata."
+   },
+   "retryable": true,
+   "retryAfter": 15
   }
  },
  "negato": {
@@ -374,13 +432,18 @@
   },
   "body": {
    "code": "ROW_DENIED",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
    "next": {
     "contract": "ouf.next-step.v1",
     "action": "BLOCKED",
+    "actor": "AGENT",
     "reasonCode": "ROW_DENIED",
-    "userMessage": "Controlla lo stato prima di proseguire.",
-    "actor": "OPERATOR",
-    "alternatives": []
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
    }
   }
  },
@@ -390,12 +453,63 @@
    "Content-Type": "application/problem+json"
   },
   "body": {
-   "title": "ONB_PERSISTENCE_FAILURE",
-   "status": 503,
-   "detail": "The onboarding persistence operation failed",
-   "instance": "/api/internal/v2/onboarding/row-model/propose",
    "code": "ONB_PERSISTENCE_FAILURE",
-   "correlationId": "3eeac1d5-f01b-4587-86f2-3c5a442bbe7e"
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "status": 503
+  }
+ },
+ "vocabolario": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "CODELIST_ABSTAIN",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "CODELIST_ABSTAIN",
+    "alternatives": [],
+    "userMessage": "Rivedi il vocabolario della colonna indicata e ripresenta la proposta."
+   },
+   "state": "RETURNED",
+   "onboardingVersionId": "10000000-0000-4000-8000-000000000001",
+   "practiceRef": "10000000-0000-4000-8000-000000000001",
+   "sourceId": "prisma-csv",
+   "profileHash": "sha256:576ed35e076b50ea1b5315fc8f6b60baa2460f7360a1842abc1f381a39d02022",
+   "version": 5,
+   "revision": 1,
+   "challengeStatus": "NONE",
+   "terminal": false,
+   "resume": {
+    "contract": "ouf.next-step.v1",
+    "action": "CALL_TOOL",
+    "tool": "source.onboarding.read",
+    "arguments": {
+     "sourceId": "prisma-csv",
+     "onboardingVersionId": "10000000-0000-4000-8000-000000000001"
+    },
+    "reasonCode": "CSV_READ_PRACTICE",
+    "userMessage": "Rileggi questa pratica e verifica la revisione prima di continuare."
+   },
+   "codelistSummaries": [
+    {
+     "contract": "ouf.codelist.summary.v3",
+     "field": "titolo",
+     "status": "ABSTAINED",
+     "reason": "INCOMPATIBLE"
+    }
+   ]
   }
  }
 }

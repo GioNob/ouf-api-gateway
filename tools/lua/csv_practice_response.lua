@@ -24,7 +24,9 @@ local function valid(raw)
         return doc.state ~= 'CURRENT' or d and d.mode == 'REPLACE'
             and doc.practiceRef == d.basePracticeRef and doc.publicationRef == d.basePublicationRef
     end
-    if answer == 'reconcile' then return doc.requestHash == args.requestHash end
+    if answer == 'reconcile' then
+        return doc.requestHash == args.requestHash and (not args.practiceRef or doc.practiceRef == args.practiceRef)
+    end
     if doc.practiceRef ~= args.practiceRef then return false end
     if answer == 'proposed' then
         return doc.version == args.expectedVersion + (doc.state == 'VERIFYING' and 1 or 2)

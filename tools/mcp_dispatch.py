@@ -16,9 +16,10 @@ from tools.mcp_dispatch_contract import (
 
 
 class DispatchError(RuntimeError):
-    def __init__(self, status: int, code: str, detail: str):
+    def __init__(self, status: int, code: str, detail: str, *, retry_after: int | None = None):
         super().__init__(detail)
         self.status, self.code, self.detail = status, code, detail
+        self.retry_after = retry_after
 
     def problem(self) -> dict:
         return {"type": f"urn:ouf:problem:{self.code.lower()}", "title": self.code, "status": self.status, "code": self.code, "detail": self.detail}
@@ -40,6 +41,10 @@ class BackendResponse:
     status: int
     body: bytes
     headers: dict[str, str]
+
+    @property
+    def temporary(self):
+        return self.status in (408, 425, 429) or 500 <= self.status <= 599
 
 
 class UpstreamPort(Protocol):

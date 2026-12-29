@@ -47,6 +47,10 @@ AUTHORIZATION_ERRORS = {
 }
 
 
+def transient(status):
+    return status in (408, 425, 429) or 500 <= status <= 599
+
+
 class HTTPS:
     def __init__(self, config, timeout, *, origin=False):
         if not exact(config, 'url caFile certFile keyFile') or not all(isinstance(v, str) and v for v in config.values()):
@@ -94,15 +98,21 @@ class HTTPS:
                 before_send()
             connection.request('POST', path, body, headers)
             with connection.getresponse() as response:
-                data = response.read(limit + 1)
-                require(time.monotonic() - started < self.timeout, 503, failure)
-                require(len(data) <= limit and response.length in (0, None)
-                        and not 300 <= response.status < 400, 502 if invalid else 503, invalid or failure)
+                status = response.status
                 safe = {}
                 retry = retry_seconds(response.getheader('Retry-After'), time.time())
                 if retry:
                     safe['Retry-After'] = str(retry)
-                return response.status, data, safe
+                try:
+                    data = response.read(limit + 1)
+                    require(time.monotonic() - started < self.timeout, 503, failure)
+                    require(len(data) <= limit and response.length in (0, None)
+                            and not 300 <= status < 400, 502 if invalid else 503, invalid or failure)
+                except (Denied, OSError, http.client.HTTPException):
+                    if not transient(status):
+                        raise
+                    data = b''
+                return status, data, safe
         except ssl.SSLError as exc:
             raise Denied(503, tls_failure or failure) from exc
         except (OSError, http.client.HTTPException) as exc:
@@ -116,7 +126,7 @@ class HTTPS:
         headers = {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}
         status, raw, headers = self.post(self.path or '/', body, headers, MAX_REQUEST, UNAVAILABLE,
                                          before_send=before_send)
-        if status in (408, 425, 429) or 500 <= status <= 599:
+        if transient(status):
             raise Denied(status, UNAVAILABLE, headers.get('Retry-After'))
         if status in (401, 403):
             raise Denied(403, 'ANALYSIS_EVIDENCE_CHANNEL_DENIED')
@@ -157,17 +167,20 @@ class Authorization(HTTPS):
                                                   AUTHORIZATION_LIMIT, AUTHORIZATION_UNAVAILABLE,
                                                   invalid=AUTHORIZATION_INVALID, tls_failure=AUTHORIZATION_TLS,
                                                   before_send=before_send)
-        if status in (408, 425, 429) or 500 <= status <= 599 and status not in AUTHORIZATION_ERRORS:
-            # A transport wait gives no authority. Never relay an unrecognized owner document.
-            raise Denied(status, AUTHORIZATION_UNAVAILABLE, response_headers.get('Retry-After'))
         try:
             view = parse(raw)
         except Denied as exc:
+            if transient(status):
+                raise Denied(status, AUTHORIZATION_UNAVAILABLE, response_headers.get('Retry-After')) from exc
             raise Denied(502, AUTHORIZATION_INVALID) from exc
         if status != 200:
-            require(exact(view, 'code') and isinstance(view['code'], str)
-                    and view['code'] in AUTHORIZATION_ERRORS.get(status, ()), 502, AUTHORIZATION_INVALID)
-            raise Denied(status, view['code'], response_headers.get('Retry-After') if status >= 500 else None)
+            known = (exact(view, 'code') and isinstance(view['code'], str)
+                     and view['code'] in AUTHORIZATION_ERRORS.get(status, ()))
+            if transient(status):
+                code = view['code'] if known else AUTHORIZATION_UNAVAILABLE
+                raise Denied(status, code, response_headers.get('Retry-After'))
+            require(known, 502, AUTHORIZATION_INVALID)
+            raise Denied(status, view['code'])
         fields = 'mandateRef generation version state analysisId expiresAtMs'
         if isinstance(view, dict) and 'tableDiscoveryVersion' in view:
             require(type(view['tableDiscoveryVersion']) is int and view['tableDiscoveryVersion'] == 1,

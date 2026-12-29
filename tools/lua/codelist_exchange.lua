@@ -4,6 +4,7 @@ local client
 -- BEGIN CSV_VERSION
 __VERSION_FAILURE__
 -- END CSV_VERSION
+__OWNER_EXIT__
 local function reply(status, body, headers)
 -- BEGIN CSV_VERSION
     if status >= 400 and not body then
@@ -12,7 +13,7 @@ local function reply(status, body, headers)
     end
 -- END CSV_VERSION
     if client then client:close() end
-    ngx.status = status
+    ngx.status = owner_exit_status(status)
     ngx.header['Cache-Control'] = 'no-store'
 -- BEGIN CODELIST_V2
     if not body and (status >= 500 or status == 408 or status == 425 or status == 429) then
@@ -27,7 +28,7 @@ local function reply(status, body, headers)
 --]]
 -- END CODELIST_V3
     if body then ngx.print(body) else ngx.send_headers() end
-    return ngx.exit(status)
+    return ngx.exit(ngx.status)
 end
 local function positive(s) return type(s) == 'string' and s:match('^[1-9]%d*$') end
 local method, target = ngx.req.get_method(), ngx.var.request_uri
@@ -468,6 +469,8 @@ local function response_ok(b,status)
     end
     if status == 422 then
         local args = a.Arguments
+        if b.resume and (not args.basis or b.version ~= args.expectedVersion
+            or b.revision ~= args.basis.revision - 1) then return false end
         local s = b.codelistSummaries[1]
         if s.status:match('^VERIFIED') then return false end
         for _,item in ipairs(args.codelistProposals or args.basis.plan.leaves) do
@@ -673,32 +676,51 @@ local probing = head or kind:match('^probe') ~= nil
 local function waiting()
     return reply(503,nil,{['Retry-After']=positive(after) and after or '5'})
 end
+__CSV_CHAT_ERRORS__
+-- Read a refusal only once. Never use a partial document to override an HTTP wait.
+local function error_body(limit)
+    local length = h['Content-Length']
+    if not response.body_reader or h['Content-Encoding'] or length and (h['Transfer-Encoding']
+        or not positive(length) or tonumber(length) > limit) then return end
+    local parts, size = {}, 0
+    while size <= limit do
+        local part, err = response.body_reader(math.min(16384,limit+1-size))
+        if err then return end
+        if not part or #part == 0 then
+            if not length or tonumber(length) == size then return table.concat(parts) end
+            return
+        end
+        size = size + #part
+        parts[#parts+1] = part
+    end
+end
+local problem
+if role == 'mcp' and status >= 400 and status < 500
+    and includes({'application/json','application/problem+json'}, h['Content-Type']) then
+    problem = owner_error(error_body(65536))
+    if status == 403 and denied_by_owner(problem) then return reply(403,canonical({code=problem.code})) end
+    if status == 422 and problem and problem.state == 'RETURNED' and problem.code ~= 'CODELIST_ABSTAIN' then
+        local answer = returned_rows(problem, a and a.Arguments, math.min(rule.limit,a.MaxResultBytes or rule.limit))
+        if answer then return reply(422,answer) end
+        if public_codes[problem.code] then return reply(422,canonical({code=problem.code})) end
+        return reply(422)
+    end
+end
 -- BEGIN CSV_VERSION
 if status >= 400 then
-    local body = not h['Content-Encoding'] and whole(response.body_reader,65536)
-    local verdict, answer, pause = owner_failure(status,after,body)
+    if role ~= 'mcp' or status >= 500 then problem = owner_error(error_body(65536)) end
+    local verdict, answer, pause = owner_failure(status,after,problem and canonical(problem))
     if answer then return reply(verdict,answer,{['Retry-After']=pause}) end
-    local rich = false
--- BEGIN CODELIST_V3
-    -- MCP receives the reason with its next step, rebuilt below like every other refusal of a practice.
-    rich = role == 'mcp'
--- END CODELIST_V3
-    if not body or not rich then
-        local code = body and document(body)
-        code = code and code.code
+    if not problem or role ~= 'mcp' then
+        local code = problem and problem.code
         if type(code) ~= 'string' or #code > 80 or not code:match('^[A-Z][A-Z0-9_]+$') then return reply(status) end
         return reply(status,canonical({code=code,status='REJECTED'}))
-    end
-    response.body_reader = function()
-        local once = body
-        body = nil
-        return once
     end
 end
 -- END CSV_VERSION
 -- Preserve the owner status even on the original exchange profile.
 if includes(policy.transient,status) or status == 425 or status >= 500 then
-    if probing and status >= 500 and not positive(after) then return reply(status,nil,{['Retry-After']='5'}) end
+    if (probing and status >= 500 or status == 403 or status == 408) and not positive(after) then return reply(status,nil,{['Retry-After']='5'}) end
     return reply(status,nil,{['Retry-After']=positive(after) and after or nil})
 end
 -- An explicit refusal still belongs to the owner. Never manufacture one
@@ -711,16 +733,6 @@ end
 local abstain = status == 422 and policy.abstention ~= json.null
 -- BEGIN CODELIST_V3
 local room = math.min(ceiling,a and a.MaxResultBytes or ceiling)
-local function received(limit)
-    local parts, held = {}, 0
-    while held <= limit do
-        local part, failure = response.body_reader(limit+1-held)
-        if failure then return nil,failure end
-        if not part or #part == 0 then return table.concat(parts) end
-        held = held+#part
-        parts[#parts+1] = part
-    end
-end
 -- The person's agent must read why it was refused, or it waits for nothing. One form for every refusal of the owner:
 -- a known code, one blocked step, the same practice link and the public row decision. All of it is
 -- rebuilt here. A member out of form stays behind and leaves the rest. Without a code nothing crosses. An abstention
@@ -728,12 +740,7 @@ end
 local row_outcome = json.decode(__ROW_OUTCOME__)
 -- Only the THS page of the practice named in this request.
 local function own_page(link,path)
-    local practice = a and a.Arguments and a.Arguments.practiceRef
-    if type(link) ~= 'string' or not practice or not labels['ouf-ths-host'] then return false end
-    local origin = 'https://' .. labels['ouf-ths-host']
-    local page = path .. '?practice=' .. practice
-    local port = link:sub(#origin+1,-#page-1)
-    return (port == '' or port:match('^:%d+$') and #port <= 6) and link == origin .. port .. page
+    return practice_page(link,path,a and a.Arguments and a.Arguments.practiceRef)
 end
 -- What Onboarding adds to a published practice. It informs the person and proves nothing about the table, so it is
 -- checked apart: out of form it stays behind whole, and the reading goes on.
@@ -750,9 +757,7 @@ local function set_published_apart(b)
     if publishable(fields) then return true end
     return false, {}
 end
-__CSV_CHAT_ERRORS__
-local function refusal(body)
-    local b = body and document(body)
+local function refusal(b)
     local code, step = b and b.code, b and b.next
     if type(code) ~= 'string' or #code < 3 or #code > 80 or not code:match('^[A-Z][A-Z0-9_]*$')
         or code == 'CODELIST_ABSTAIN' then return end
@@ -772,27 +777,16 @@ local function refusal(body)
     local answer = canonical(out)
     return #answer <= room and answer or canonical({code=code})
 end
-if role == 'mcp' and status >= 400 and response.body_reader and not h['Content-Encoding']
-    and includes({'application/json','application/problem+json'},h['Content-Type']) then
-    local body, failure = received(math.max(room,65536))
-    local answer = refusal(body)
+if problem then
+    local answer = refusal(problem)
     if answer then return reply(includes(policy.permanent,status) and status or 409,answer) end
-    if abstain then
-        if not body then return reply(failure and 504 or 413) end
-        response.body_reader = function()
-            local whole = body
-            body = nil
-            return whole
-        end
-    end
 end
 -- Without its reason a wrong proposal looks like a fault between services, and the caller waits for nothing.
 -- Only the code of a verification crosses, rebuilt here. Any other text from the owner stays behind.
 if rule.version == 3 and includes(policy.permanent,status) and not abstain and response.body_reader
     and (kind == 'verify' or kind == 'chunk' or kind == 'finalize')
     and h['Content-Type'] == 'application/problem+json' and not h['Content-Encoding'] then
-    local raised = received(4096)
-    local problem = raised and document(raised)
+    local problem = owner_error(error_body(4096))
     local code = type(problem) == 'table' and problem.code
     if type(code) == 'string' and #code <= 64 and code:match('^[A-Z][A-Z0-9_]*$') and problem.status == status then
         return reply(status,canonical({code=code,status=status}),{['Content-Type']='application/problem+json'})
@@ -800,6 +794,16 @@ if rule.version == 3 and includes(policy.permanent,status) and not abstain and r
 end
 -- END CODELIST_V3
 if includes(policy.permanent,status) and not abstain then return reply(status) end
+if abstain and role == 'mcp' then
+    if not problem or problem.code ~= 'CODELIST_ABSTAIN' then return reply(422) end
+    local clean = canonical(problem)
+    h['Content-Length'], h['Transfer-Encoding'] = tostring(#clean), nil
+    response.body_reader = function()
+        local once = clean
+        clean = nil
+        return once
+    end
+end
 if head then
     if status ~= 204 or h['OUF-Ready-Scope'] ~= ready or h['OUF-Ready-Cause'] ~= cause
         or h['OUF-Ready-Profile'] ~= 'ouf.codelist.v1' or not positive(h['OUF-Ready-Epoch'])

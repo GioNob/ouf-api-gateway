@@ -32,9 +32,9 @@ def test_examples():
 
 @pytest.mark.parametrize('profile,expected', enumerate([
     'b794c931311db319b2438f63655a9ed45e774f86fbd508bab8dba7a810be633a',
-    'b939354788bc6b56e62e04620efad57d6d1f8b48c176e7ca2710452228a2ad5d',
-    '1e94f0bfe3aba1ad045e082c4a92a0ef431b64a1c86a8f01bcbeffa9e2d98f76',
-    '6f9fbaa229aaf4ceb21ba8f0d0d1750fde9a61c1f8f5ca3a7245df4f71aca99b',
+    '59315017ba375dc667252f24b27f04376710f80a194e1321b54323ac89deb931',
+    '9b92c57c955689b644150a9e9977cfb6a451e87fb266528691668fb35b4c7724',
+    'acdc90dbb5fbc3e670f974e61a28a5faed46629e83522153924a8b47a80015df',
 ]))
 def test_disabled_bytes(tmp_path, profile, expected):
     options = dict(CSV, include_row_model_exchange=True, codelist_v2=profile == 2,
@@ -71,7 +71,7 @@ def schema(route):
 
 
 def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=True, profile=None, delay=None,
-           code='SEM_BATCH_REQUEST_FAILED', expected_delay=None):
+           code='SEM_BATCH_REQUEST_FAILED', expected_delay=None, missing_reader=False):
     body = dict(dispatch_body(schema(route), args), MaxResultBytes=limit)
     Draft202012Validator(schema(route)).validate(body)
     calls, connections, responses = [], [], []
@@ -106,7 +106,7 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
             chunks = iter([raw[:100], raw[100:], None])
             responses.append(ngx[b'header'])
             return table(status=status, headers=lua.table_from({b'Retry-After': delay}),
-                         body_reader=lambda n: next(chunks))
+                         body_reader=None if missing_reader else lambda n: next(chunks))
 
         engine.modules[b'apisix.core'][b'schema'] = table(check=check)
         getenv = lua.globals()[b'os'][b'getenv']
@@ -163,8 +163,9 @@ def test_catalog_and_untrusted_errors(route):
 def test_wait_response(route):
     for delay, expected in [(b'Thu, 01 Jan 1970 02:16:40 GMT', b'7200'), (b'invalid', b'5')]:
         invoke(route, REQUEST, b'{}', 503, status=503, delay=delay, expected_delay=expected)
+    invoke(route, REQUEST, b'', 504, status=504, delay=b'137', missing_reader=True)
     for status in (408, 425, 429, 500, 502, 503, 504, 599):
-        invoke(route, REQUEST, b'{}', status, status=status, delay=b'137')
+        invoke(route, REQUEST, b'{}', 503 if status == 408 else status, status=status, delay=b'137')
 
 
 def test_verified_https(route):
