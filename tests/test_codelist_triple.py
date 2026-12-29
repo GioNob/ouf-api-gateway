@@ -119,8 +119,8 @@ def test_cross_profile(triple, name):
 
 def test_previous_bundles(tmp_path):
     for enabled, expected in (
-        (False, '1322357e908920d4eba1017d545f8dd95e335b18799ac1b1db58daa372fe23f1'),
-        (True, '9da66ea59332baa35e55c2233bd991b682b4ded8b6ae647dcf7004ff7a20e3dd'),
+        (False, 'abe3106d6c152e3c5aacba2ad79f49f5da372b4e5c996ade9c27bd47fd1f04fb'),
+        (True, 'd990535683d33d26cb6a54492a37ff5c3494130f61fd4ca73846c91b1e846bde'),
     ):
         gw.generate(tmp_path, *v2.ARGS, include_analysis_batch_start=True, include_row_model=True,
                     include_row_model_v2=True, include_row_model_exchange=True, codelist_v2=enabled)
@@ -306,6 +306,12 @@ def test_returned_selectors_and_private_values(triple):
     held = deepcopy(REFUSALS['nessuna-riga']['body'])
     held['rowOutcome']['cells'] = ['private']
     assert refused(triple, 'PROPOSE', held) == (422, {'code': held['code']})
+
+
+def test_links_without_a_destination_cross_as_a_number_only(triple):
+    held = deepcopy(REFUSALS['nessuna-riga']['body'])
+    held['rowOutcome']['heldRelations'] = 2
+    assert refused(triple, 'PROPOSE', held)[1]['rowOutcome']['heldRelations'] == 2
 
 
 # What RowCsvPractice.row adds once the data are visible, taken from its real answers.

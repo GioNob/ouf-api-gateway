@@ -127,6 +127,8 @@ def row_outcome():
                      reasons=dict(type='array', uniqueItems=True, items={'enum': reasons}),
                      questions=dict(type='array', maxItems=8, items=question), hasMoreQuestions=boolean)
     summary['properties']['keyOrdinals'] = ordinals
+    # Links without a destination. Only their number crosses the chat boundary.
+    summary['properties']['heldRelations'] = {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991}
     return summary
 
 

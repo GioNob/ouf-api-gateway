@@ -167,6 +167,20 @@ def test_continuation_and_sentinels(triple):
         assert status == 422 and 'PRIVATE_SENTINEL' not in str(data) and '987654321' not in str(data)
 
 
+def test_links_without_a_destination(triple):
+    cases = v3.CASES
+    summary = cases['SUMMARY']['response']['body']
+    body = dict(summary, **continuation(cases['PIN_CHAT']['response']['body'], 'PASS', summary['revision'],
+                                        summary['version']), receiptRef=summary['verifiedReceiptRef'])
+    rows = dict(status='NONE', hasExcluded=False, hasIdenticalCopies=False, reasons=[], questions=[],
+                hasMoreQuestions=False, keyOrdinals=[0])
+    for value, accepted in ((0, True), (3, True), (-1, False), (1.5, False), ('A', False), (['A'], False)):
+        doc = dict(body, rowOutcome=dict(rows, heldRelations=value))
+        status, data = exchange.invoke(triple, 'SUMMARY', cases=cases,
+                                       response=dict(cases['SUMMARY']['response'], body=doc))[:2]
+        assert ((status, data) == (200, exchange.wire(doc))) is accepted, value
+
+
 def test_governed_definition():
     from jsonschema import Draft7Validator
     from tests.test_semantic_proposals import request
