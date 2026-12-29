@@ -31,7 +31,7 @@ def relay():
         for catalog in service.catalogs.values():
             address = ADDRESSES[urlsplit(catalog.binding.endpoint).hostname]
             catalog.binding = replace(catalog.binding, allowed_cidrs=(address + '/32',))
-        listen(service)
+        listen(service, manager._process.sentinel)
 
 
 class Fake(BaseHTTPRequestHandler):
