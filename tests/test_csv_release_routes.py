@@ -76,6 +76,8 @@ def reachable(routes, plane, method, uri):
     host = HOSTS[plane] or HOSTS['public']
     suffix = {'private': 'csv-source/active', 'exchange': 'api:' + 'a'*64}.get(plane, lots.ID)
     path = uri.replace('*', suffix)
+    if uri == '/trusted-human/onboarding/*':
+        path = '/trusted-human/onboarding/api/' + suffix  # Shared card GET and rows POST use distinct paths.
     candidates = [r for r in routes.values() if r.get('uri') == uri and r.get('host') == HOSTS[plane]
                   and r.get('methods') == method.split('|')]
     assert len(candidates) == 1
@@ -92,7 +94,8 @@ def reachable(routes, plane, method, uri):
             assert selected.get('priority', 0) > fallback.get('priority', 0)
         expected.add(fallback['id'])
     for verb in method.split('|'):
-        actual = {key for key, route in routes.items() if matches(route, host, verb, path)}
+        target = path + '/rows' if uri == '/trusted-human/onboarding/*' and verb == 'POST' else path
+        actual = {key for key, route in routes.items() if matches(route, host, verb, target)}
         assert actual == expected, (host, verb, path, actual, expected)
     return selected
 
@@ -153,6 +156,8 @@ def test_csv_access_only_through_ths(routes, path, route_id):
     def invoke(claims, size, target=path, command=ACCESS_COMMAND, method='POST'):
         engine = Engine(claims, headers, command, uri=target)
         engine.lua.globals()[b'ngx'][b'req'][b'get_method'] = lambda: method.encode()
+        engine.lua.globals()[b'ngx'][b'var'][b'request_method'] = method.encode()
+        engine.lua.globals()[b'ngx'][b'var'][b'request_uri'] = target.encode()
         engine.body = original = engine.body.ljust(size)
         phases = ('serverless-pre-function', 'serverless-post-function')
         gw.execute(engine, route, [phase for phase in phases if phase in plugins])
@@ -181,7 +186,8 @@ def test_csv_access_only_through_ths(routes, path, route_id):
     sibling = invoke(human(), 16385, path.removesuffix('access') + 'changes')
     if path == ACCESS_PAGE:
         assert b'x-ouf-csv-personal-checked' not in sibling
-        assert b'x-ouf-csv-personal-checked' not in invoke(ths, 0, method='GET')
+        with pytest.raises(Denied, match='404'):
+            invoke(ths, 0, method='GET')
         for bad in ('1,unknown', '1' * 5121):
             headers['X-OUF-CSV-Personal-Checked'] = bad
             with pytest.raises(Denied, match='422'):

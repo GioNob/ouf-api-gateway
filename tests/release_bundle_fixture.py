@@ -70,6 +70,9 @@ def before_outbound_tls(route_id, hook):
 def before_ths_queries(route_id, body):
     """Undo fingerprinted additions for byte comparisons with frozen releases."""
     body = before_route_exposure(route_id, body)
+    if route_id == 'authorization-ths-page':
+        body = copy.deepcopy(body)
+        assert body['uris'].pop() == '/trusted-human/authorization/session.js'
     if route_id.startswith('trusted-human-authorization-') and 'serverless-post-function' in body['plugins']:
         from tools.materialize_trusted_human_authorization_runtime import authorization_guard
         body = copy.deepcopy(body)
@@ -103,11 +106,25 @@ def before_ths_queries(route_id, body):
     restored = copy.deepcopy(body)
     hooks = restored['plugins']['serverless-pre-function']['functions']
     if route_id == 'authorization-ths-api':
-        assert sha256(hooks.pop().encode()) == 'fa4df3d08a47cb62f648edbbcd55e656405d35b50a9af8116cba7284fa666507'
+        assert restored['uris'][1:] == ['/trusted-human/authorization/api/permissions',
+                                       '/trusted-human/authorization/api/revocations']
+        del restored['uris'][1:]
+        assert sha256(hooks.pop().encode()) == '4f45e0f6c22cf8e081f3c87e5bb091660be3ababc88736ac9c95cbb64ca73f5c'
     else:
-        index, = (i for i, hook in enumerate(hooks) if sha256(hook.encode()) ==
-                  '17138a754a3ad2003f1ef9e7cd11d278c1180d05be23d2a576a575e24b295219')
-        hooks[index] = hooks[index].split('\n', 1)[0] + 'end'
+        from tools.ths_browser import onboarding_selector, session_guard
+        profiles = [dict(source=source, rows=rows, csv=csv, meanings=meanings)
+                    for source in (False, True) for rows, csv, meanings in (
+                        (False, False, False), (True, False, False), (True, True, False), (True, True, True))]
+        if route_id == 'trusted-human-onboarding-review':
+            selector = restored.pop('vars')
+            profiles = [profile for profile in profiles if onboarding_selector(**profile) == selector]
+        else:
+            profiles = [{}]
+        variants = {session_guard(**profile) for profile in profiles}
+        index, = (i for i, hook in enumerate(hooks) if hook in variants)
+        hooks[index] = ("return function() for k,_ in pairs(ngx.req.get_headers(0)) do "
+                        "local n=k:lower(); if n:sub(1,6)=='x-ouf-' or n=='authorization' "
+                        "then ngx.req.clear_header(k) end end end")
         if route_id == 'trusted-human-published-data':
             assert sha256(hooks.pop(-2).encode()) == '59989fc69cff81ab00435652339cd3e0e663d541089e221f90bfbb3ec8c6b314'
     return restored

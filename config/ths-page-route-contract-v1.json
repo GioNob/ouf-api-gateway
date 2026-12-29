@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "onboardingRevision": "070ec9dd90365ad8c4bb99ecbee1a455a17bf261",
+  "onboardingRevision": "f264532d2d4c1b8052da0c0844ebcd0f9b04f0a1",
   "oidc": {
     "GET": ["/oauth2/authorization/ouf-ths", "/login/oauth2/code/ouf-ths"]
   },
@@ -9,13 +9,16 @@
       "html": "permissions.html",
       "page": "/trusted-human/authorization/",
       "scripts": ["permissions.js"],
+      "additionalAssets": ["session.js"],
+      "pageQueries": ["", "proposal={value}"],
       "stylesheets": ["permissions.css"],
       "getQueries": {
-        "api/proposals/{proposalId}": [""]
+        "api/proposals/{proposalId}": [""],
+        "api/permissions": ["", "policyRef={encoded}&after={encoded}"]
       },
       "api": {
-        "GET": ["api/proposals/{proposalId}"],
-        "POST": ["api/proposals/{proposalId}/confirm", "api/proposals/{proposalId}/reject", "logout"]
+        "GET": ["api/proposals/{proposalId}", "api/permissions"],
+        "POST": ["api/proposals/{proposalId}/confirm", "api/proposals/{proposalId}/reject", "api/revocations", "logout"]
       }
     },
     "managed-files": {
@@ -24,14 +27,86 @@
       "scripts": ["picker.js"],
       "stylesheets": [],
       "getQueries": {
-        "session": [""]
+        "session": [
+          "", "handoff={value}", "receipt={value}", "assetId={value}&profileId={value}",
+          "isolations=1&handoff={value}&offset={number}", "isolations=1&assetId={value}&offset={number}",
+          "isolations=1&assetId={value}&pinned={value}&offset={number}"
+        ]
+      },
+      "pageQueries": ["", "handoff={value}", "assetId={value}&profileId={value}"],
+      "postQueries": {
+        "upload": [
+          "", "handoff={value}", "assetId={value}&profileId={value}",
+          "handoff={value}&abandon=1&version={number}", "receipt={value}&abandon=1&version={number}",
+          "preview=1", "preview=1&handoff={value}", "preview=1&sheet={number}",
+          "preview=1&handoff={value}&sheet={number}", "preview=1&sheet={number}&header={number}",
+          "preview=1&handoff={value}&sheet={number}&header={number}"
+        ],
+        "rejection": ["handoff={value}"]
       },
       "api": {
         "GET": ["session"],
         "POST": ["upload", "rejection"]
       }
     },
+    "file-expiry": {
+      "html": "file-expiry.html",
+      "page": "/trusted-human/managed-files/expiry/",
+      "scripts": ["expiry.js"],
+      "stylesheets": ["expiry.css"],
+      "getQueries": {"api/term": [""], "api/preview": ["days={number}"]},
+      "api": {"GET": ["api/term", "api/preview"], "POST": ["api/term"]}
+    },
+    "certificate-settings": {
+      "profile": "certificate_settings",
+      "html": "certificate-settings.html",
+      "page": "/trusted-human/onboarding/certificate-settings/",
+      "scripts": ["settings.js"],
+      "stylesheets": ["settings.css"],
+      "getQueries": {"api/settings": [""]},
+      "api": {"GET": ["api/settings"], "POST": ["api/preview", "api/settings"]}
+    },
+    "table-review": {
+      "profile": "table_review",
+      "html": "table-review.html",
+      "page": "/trusted-human/table-review/",
+      "pageQueries": ["tableReviewId={value}"],
+      "scripts": ["review.js"],
+      "stylesheets": ["review.css"],
+      "getQueries": {
+        "api/{id}": ["", "cursor={cursor}"],
+        "api/{id}/semantic": [""]
+      },
+      "api": {
+        "GET": ["api/{id}", "api/{id}/semantic"],
+        "POST": ["api/{id}/patch", "api/{id}/submit", "api/{id}/confirm", "api/{id}/semantic/decision"]
+      }
+    },
+    "source-api": {
+      "profile": "include_source_api_conversation",
+      "base": "/trusted-human/onboarding/source-api/",
+      "pages": ["notices", "credential", "credential/{id}", "time-zero/{id}", "review/{id}"],
+      "scripts": ["form.js"],
+      "api": {"POST": ["notices/{id}/review", "api/credential/{id}", "api/credential/{id}/reconcile", "api/time-zero/{id}"]}
+    },
+    "row-model": {
+      "profile": "include_row_model",
+      "base": "/trusted-human/onboarding/source-api/row-model/",
+      "pages": ["{practice}/{analysis}"],
+      "api": {"POST": ["{practice}/{analysis}"]}
+    },
+    "lot-report": {
+      "profile": "include_row_model_v2",
+      "base": "/trusted-human/onboarding/row-model/",
+      "pages": ["{analysisId}/lots/{lotId}"]
+    },
     "onboarding": {
+      "pageQueries": ["", "challenge={value}", "challenges={value},{value}", "practice={value}"],
+      "profiles": {
+        "include_row_model_v2": ["api/{challengeId}/access", "api/{challengeId}/continue-visible", "api/{challengeId}/values", "api/{challengeId}/rows",
+          "api/{challengeId}/rows/list", "api/practices/{practiceId}/rows", "api/practices/{practiceId}/rows/list"],
+        "csv_meaning_review": ["api/{challengeId}/meanings"]
+      },
       "html": "workflow-review.html",
       "page": "/trusted-human/onboarding/",
       "scripts": ["review.js"],
@@ -48,6 +123,10 @@
         "GET": ["api/{challengeId}", "api/{challengeId}/values", "api/{challengeId}/rows", "api/{challengeId}/rows/list", "api/practices/{practiceId}/rows", "api/practices/{practiceId}/rows/list"],
         "POST": [
           "api/{challengeId}/access",
+          "api/{challengeId}/continue-visible",
+          "api/{challengeId}/meanings",
+          "api/{challengeId}/rows",
+          "api/practices/{practiceId}/rows",
           "api/{challengeId}/confirm",
           "api/{challengeId}/reject",
           "api/{challengeId}/changes",
@@ -58,6 +137,7 @@
       }
     },
     "semantic": {
+      "pageQueries": ["challenge={value}", "challenges={value},{value}"],
       "html": "workflow-review.html",
       "page": "/trusted-human/semantic/",
       "scripts": ["review.js"],
@@ -71,6 +151,9 @@
       }
     },
     "published-data": {
+      "profile": "publishedData",
+      "profiles": {"open_data": ["api/open-data", "api/open-data/prepare", "api/open-data/preview", "api/open-data/decide", "api/open-data/stop"]},
+      "pageQueries": ["", "practice={value}"],
       "html": "published-data.html",
       "page": "/trusted-human/published-data/",
       "scripts": ["review.js"],
@@ -88,6 +171,8 @@
       }
     },
     "codelist-doubts": {
+      "profile": "codelist_doubts",
+      "pageQueries": ["", "list={value}&page={number}"],
       "html": "codelist-doubts.html",
       "page": "/trusted-human/codelist-doubts/",
       "scripts": ["review.js"],
@@ -114,6 +199,7 @@
       }
     },
     "ingestion-run-recovery": {
+      "pageQueries": ["runId={value}&expectedVersion={number}"],
       "html": "ingestion-run-recovery.html",
       "page": "/trusted-human/ingestion-run-recovery/",
       "scripts": ["recovery.js"],
@@ -127,6 +213,7 @@
       }
     },
     "profile-recovery": {
+      "pageQueries": ["asset={value}&job={value}"],
       "html": "profile-recovery.html",
       "page": "/trusted-human/managed-files/recovery/",
       "scripts": ["recovery.js"],

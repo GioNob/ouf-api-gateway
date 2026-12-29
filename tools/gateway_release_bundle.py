@@ -97,7 +97,10 @@ def placeholder_type(name):
 
 def release_resources(*, include_analysis_batch_start=False, include_row_model=False, include_row_model_v2=False,
                       include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, publishedData=False,
-                      column_meaning=False, csv_meaning_review=False, open_data=False, csv_version=False):
+                      column_meaning=False, csv_meaning_review=False, open_data=False, csv_version=False,
+                      include_source_api_conversation=False, table_review=False, certificate_settings=False):
+    if any(type(value) is not bool for value in (table_review, certificate_settings, include_source_api_conversation)):
+        raise ValueError('THS profile switches must be boolean')
     if type(csv_meaning_review) is not bool:
         raise ValueError('csv_meaning_review must be boolean')
     if csv_meaning_review and not include_row_model_v2:
@@ -146,7 +149,8 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     reviewed = onboarding_review(managed, runtime, delegation, onboarding, use_route_labels=True)
     for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2,
                            release_template=True, publishedData=publishedData, csv_meaning_review=csv_meaning_review,
-                           open_data=open_data):
+                           open_data=open_data, source=include_source_api_conversation, rows=include_row_model,
+                           table_review=table_review, certificate_settings=certificate_settings):
         resources.append(route_resource(route, 'ouf-onboarding'))
     for route in onboarding_rest(bindings, runtime['x-ouf-installation'], secret_ref):
         resources.append(route_resource(route, 'ouf-onboarding'))
@@ -429,7 +433,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
              csv_reader_proofs=False, csv_reader_drain=False, publishedData=False, codelist_v2=False,
              codelist_v3=False, column_meaning=False, csv_meaning_review=False, codelist_doubts=False,
              lot_bulk=False, csv_version=False, csv_max_rows=CSV_ROWS, csv_concurrency=DEFAULT_CONCURRENCY,
-             open_data=False, open_data_prefix=DEFAULT_PREFIX, open_data_file_stem=DEFAULT_STEM):
+             open_data=False, open_data_prefix=DEFAULT_PREFIX, open_data_file_stem=DEFAULT_STEM,
+             table_review=False, certificate_settings=False):
     if type(csv_concurrency) is not int or not 1 <= csv_concurrency <= 2:
         raise ValueError('csv_concurrency must be 1 or 2')
     if type(csv_max_rows) is not int or not CSV_ROWS <= csv_max_rows <= MOST_CSV_ROWS:
@@ -481,7 +486,9 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                                   include_row_model=include_row_model, include_row_model_v2=include_row_model_v2,
                                   include_row_model_exchange=include_row_model_exchange, publishedData=publishedData,
                                   column_meaning=column_meaning, csv_meaning_review=csv_meaning_review,
-                                  open_data=open_data, csv_version=csv_version)
+                                  open_data=open_data, csv_version=csv_version,
+                                  include_source_api_conversation=include_source_api_conversation or include_schema_change,
+                                  table_review=table_review, certificate_settings=certificate_settings)
     if include_source_api or include_source_api_conversation or include_schema_change:
         fetch, = source_api_resources(installation)
         if include_row_model_exchange:
@@ -560,6 +567,8 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--workflow-path', required=True)
     parser.add_argument('--run-id', required=True)
+    parser.add_argument('--table-review', action='store_true', help='Onboarding table review configured')
+    parser.add_argument('--certificate-settings', action='store_true', help='Onboarding certificate settings enabled')
     parser.add_argument('--include-source-api', action='store_true',
                         help='include fetch for a profile provisioned for the source API')
     parser.add_argument('--include-source-api-conversation', action='store_true',
@@ -644,6 +653,7 @@ def main():
             parser.error(str(exc))
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     generate(args.output, commit, args.workflow_path, args.run_id, include_source_api=args.include_source_api,
+             table_review=args.table_review, certificate_settings=args.certificate_settings,
              include_source_api_conversation=args.include_source_api_conversation,
              include_handoff_outcome_read=args.include_handoff_outcome_read,
              include_schema_change=args.include_schema_change, include_analysis_batch_start=args.include_analysis_batch_start,

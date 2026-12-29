@@ -1,0 +1,152 @@
+"""Closed browser methods and query shapes behind the shared APISIX prefixes."""
+
+# Paths are Lua patterns relative to /trusted-human/. Keep navigation (including
+# the session's __ths_login suffix) separate from API and form parameters.
+SESSION = """return function()
+    for k,_ in pairs(ngx.req.get_headers(0)) do
+        local n=k:lower()
+        if n:sub(1,6)=='x-ouf-' or n=='authorization' then ngx.req.clear_header(k) end
+    end
+    -- Exact published-data and codelist selectors have their own read guards.
+    if ngx.var.uri:match('^/trusted%-human/published%-data/') or ngx.var.uri:match('^/trusted%-human/codelist%-doubts/') then
+        if ngx.var.request_method == 'POST' and ngx.var.request_uri ~= ngx.var.uri then return ngx.exit(400) end
+        return
+    end
+    local method, uri, raw = ngx.var.request_method, ngx.var.uri, ngx.var.request_uri
+    local path = uri:match('^/trusted%-human/(.+)$')
+    if not path then return ngx.exit(404) end
+    local query = raw:match('^[^?]+%?(.*)$')
+    if raw:match('^[^?]+') ~= uri then return ngx.exit(400) end
+    if query and query:gsub('%%%x%x', ''):find('%%') then return ngx.exit(400) end
+    local function matches(pattern)
+        return query and query:match('^' .. pattern .. '$')
+    end
+    local function plain()
+        if query then return ngx.exit(400) end
+    end
+"""
+QUERIES = """
+    local value = '[%w._~-]+'
+    if path == 'managed-files/session' then
+        if not query or matches('handoff='..value) or matches('receipt='..value)
+            or matches('assetId='..value..'&profileId='..value)
+            or matches('isolations=1&handoff='..value..'&offset=%d+')
+            or matches('isolations=1&assetId='..value..'&offset=%d+')
+            or matches('isolations=1&assetId='..value..'&pinned='..value..'&offset=%d+') then return end
+        return ngx.exit(400)
+    end
+    if path == 'managed-files/upload' then
+        if not query or matches('handoff='..value) or matches('assetId='..value..'&profileId='..value)
+            or matches('handoff='..value..'&abandon=1&version=%d+')
+            or matches('receipt='..value..'&abandon=1&version=%d+') then return end
+        for _, preview in ipairs({'preview=1', 'preview=1&handoff='..value}) do
+            if matches(preview) or matches(preview..'&sheet=%d+')
+                or matches(preview..'&sheet=%d+&header=%d+') then return end
+        end
+        return ngx.exit(400)
+    end
+    if path == 'managed-files/rejection' then
+        if not matches('handoff='..value) then return ngx.exit(400) end
+        return
+    end
+    if path == 'managed-files/expiry/api/preview' then
+        if not matches('days=%d+') then return ngx.exit(400) end
+        return
+    end
+"""
+
+CSV = """
+    if method == 'GET' and path:match('^onboarding/api/[^/]+/values$') then
+        if not matches('from=%d+') then return ngx.exit(400) end
+        return
+    end
+    if path:match('^onboarding/api/[^/]+/rows$') or path:match('^onboarding/api/practices/[^/]+/rows$') then
+        if method == 'GET' and matches('line=%d+') then return end
+        return plain()
+    end
+"""
+
+TABLE = """
+    if method == 'GET' and path:match('^table%-review/api/[^/]+$') then
+        if query and not matches("cursor=[%w._~!'()*%%%-]+") then return ngx.exit(400) end
+        return
+    end
+"""
+
+
+def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=False, certificates=False):
+    """Compile only enabled actions. The picker also supplies the templates for sibling pages."""
+    pages = ['managed-files/', 'managed-files/expiry/', 'managed-files/recovery/',
+             'ingestion-run-recovery/', 'resolution/', 'onboarding/', 'semantic/']
+    read = ['managed-files/session', 'managed-files/expiry/api/preview', 'managed-files/expiry/api/term', 'resolution/api/package',
+            'managed-files/recovery/api/:id/:id', 'managed-files/recovery/api/:id/:id/ownership',
+            'ingestion-run-recovery/api/:id/:id', 'onboarding/api/:id', 'semantic/api/:id']
+    write = ['managed-files/upload', 'managed-files/rejection', 'managed-files/expiry/api/term', 'resolution/api/package/confirm']
+    assets = ['managed-files/picker.js', 'managed-files/expiry/expiry.js', 'managed-files/expiry/expiry.css']
+    for root in ('managed-files/recovery/', 'ingestion-run-recovery/'):
+        assets.extend([root + 'recovery.js', root + 'recovery.css'])
+    for prefix, actions in (
+        ('managed-files/recovery/api/:id/:id/', 'resume budget cancel ownership'),
+        ('ingestion-run-recovery/api/:id/:id/', 'resume abort'),
+        ('semantic/api/:id/', 'decision publish'),
+        ('onboarding/api/:id/', 'confirm reject changes activate resume budget'),
+    ):
+        write.extend(prefix + action for action in actions.split())
+    reviews = ['resolution/', 'semantic/', 'onboarding/']
+    if source:
+        root = 'onboarding/source-api/'
+        pages.extend(root + name for name in ('notices', 'credential', 'credential/:id', 'time-zero/:id', 'review/:id'))
+        assets.append(root + 'form.js')
+        write.extend(root + name for name in ('notices/:id/review', 'api/credential/:id',
+                                               'api/credential/:id/reconcile', 'api/time-zero/:id'))
+    if rows or csv:
+        form = 'onboarding/source-api/row-model/:id/:id'
+        pages.append(form)
+        write.append(form)
+    if csv:
+        pages.append('onboarding/row-model/:id/lots/:id')
+        read.append('onboarding/api/:id/values')
+        for path in ('onboarding/api/:id/rows', 'onboarding/api/practices/:id/rows'):
+            read.extend([path, path + '/list'])
+            write.append(path)
+        write.extend(['onboarding/api/:id/access', 'onboarding/api/:id/continue-visible'])
+    if meanings:
+        write.append('onboarding/api/:id/meanings')
+    if certificates:
+        root = 'onboarding/certificate-settings/'
+        pages.append(root)
+        assets.extend([root + 'settings.js', root + 'settings.css'])
+        read.append(root + 'api/settings')
+        write.extend([root + 'api/settings', root + 'api/preview'])
+    if table:
+        reviews.append('table-review/')
+        pages.append('table-review/')
+        read.extend(['table-review/api/:id', 'table-review/api/:id/semantic'])
+        write.extend('table-review/api/:id/' + name for name in ('patch', 'submit', 'confirm', 'semantic/decision'))
+    for root in reviews:
+        assets.extend([root + 'review.js', root + 'review.css'])
+
+    return pages, read + assets, write
+
+
+def onboarding_selector(**profile):
+    # Filter disabled subtrees during APISIX selection, before any body hooks.
+    paths = {path.replace('.', r'\.').replace(':id', '[^/]+')
+             for group in session_paths(**profile) for path in group
+             if path.startswith(('onboarding/', 'table-review/'))}
+    return [['uri', '~~', '^/trusted-human/(?:' + '|'.join(sorted(paths)) + ')$']]
+
+
+def session_guard(**profile):
+    def choices(paths):
+        def pattern(path):
+            return path.replace('-', '%-').replace('.', '%.').replace(':id', '[^/]+')
+        return ' or\n        '.join(f"path:match('^{pattern(path)}$')" for path in paths)
+
+    pages, read, write = session_paths(**profile)
+    rules = f'''    if method == 'GET' then
+        if {choices(pages)} then return end
+        if not ({choices(read)}) then return ngx.exit(404) end
+    elseif method ~= 'POST' or not ({choices(write)}) then return ngx.exit(404) end'''
+    return (SESSION + rules + QUERIES + (CSV if profile.get('csv') else '')
+            + (TABLE if profile.get('table') else '') + '    return plain()\nend')

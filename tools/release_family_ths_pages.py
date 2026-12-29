@@ -1,6 +1,7 @@
 """F5a browser/session routes and HUMAN bearer APIs owned by Onboarding."""
 import copy
 from tools.published_data import protect
+from tools.ths_browser import onboarding_selector, session_guard
 
 from tools.apply_installation_projection import THS_CLIENT_FIELD, ProjectionError, require_ths_client_id
 from tools.materialize_managed_file_ths import materialize as picker
@@ -73,7 +74,8 @@ end""")
 
 
 def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_template=False,
-                publishedData=False, csv_meaning_review=False, open_data=False):
+                publishedData=False, csv_meaning_review=False, open_data=False, source=False,
+                rows=False, table_review=False, certificate_settings=False):
     if csv:
         # Keep the identifier in JSON data, never splice a site value into Lua.
         if release_template:
@@ -88,8 +90,17 @@ def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_t
         route, = (row for row in reviewed['routes'] if row['id'] == route_id)
         if publishedData is True and route_id == 'trusted-human-onboarding-review':
             yield from published_pages(route, open_data=open_data)
-        if csv and route_id == 'trusted-human-onboarding-review':
+        if route_id == 'trusted-human-onboarding-review':
+            # Leave the original template intact for published data and source revisions.
             route = copy.deepcopy(route)
+            if table_review:
+                route['uris'] = [route.pop('uri'), '/trusted-human/table-review/*']
+            hooks = route['plugins']['serverless-pre-function']['functions']
+            profile = dict(source=source, rows=rows, csv=csv, meanings=csv_meaning_review,
+                           table=table_review, certificates=certificate_settings)
+            route['vars'] = onboarding_selector(**profile)
+            hooks[hooks.index(session_guard())] = session_guard(**profile)
+        if csv and route_id == 'trusted-human-onboarding-review':
             functions = route['plugins']['serverless-pre-function']['functions']
             functions.insert(0, ACCESS_PAGE_GUARD)
             functions.append(ACCESS_PAGE_RESTORE)

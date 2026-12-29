@@ -203,6 +203,8 @@ jobs:
           OUF_GATEWAY_INCLUDE_OPEN_DATA: ${{ vars.OUF_GATEWAY_INCLUDE_OPEN_DATA }}
           OUF_GATEWAY_OPEN_DATA_PREFIX: ${{ vars.OUF_GATEWAY_OPEN_DATA_PREFIX }}
           OUF_GATEWAY_OPEN_DATA_FILE_STEM: ${{ vars.OUF_GATEWAY_OPEN_DATA_FILE_STEM }}
+          OUF_GATEWAY_INCLUDE_TABLE_REVIEW: ${{ vars.OUF_GATEWAY_INCLUDE_TABLE_REVIEW }}
+          OUF_GATEWAY_INCLUDE_CERTIFICATE_SETTINGS: ${{ vars.OUF_GATEWAY_INCLUDE_CERTIFICATE_SETTINGS }}
           OUF_GATEWAY_INCLUDE_PUBLISHED_DATA: ${{ vars.OUF_GATEWAY_INCLUDE_PUBLISHED_DATA }}
           OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE }}
@@ -224,6 +226,8 @@ jobs:
           if [[ "$OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3" == 'true' ]]; then
             options+=(--analysis-batch-contract ouf.analysis.batch.installation.v3)
           fi
+          if [[ "$OUF_GATEWAY_INCLUDE_TABLE_REVIEW" == 'true' ]]; then options+=(--table-review); fi
+          if [[ "$OUF_GATEWAY_INCLUDE_CERTIFICATE_SETTINGS" == 'true' ]]; then options+=(--certificate-settings); fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL" == 'true' ]]; then options+=(--include-row-model); fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_V2" == 'true' ]]; then options+=(--include-row-model-v2); fi
           if [[ "$OUF_GATEWAY_INCLUDE_OPEN_DATA" == 'true' ]]; then

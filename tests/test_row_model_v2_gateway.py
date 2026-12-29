@@ -84,7 +84,7 @@ def pre_csv_access_route(route_id, body):
     return body
 
 
-def without_binding_guard(route):
+def without_binding_guard(route, *, rows=False):
     """Undo the reserved header gate and the narrow CSV access additions for legacy comparison."""
     route = deepcopy(route)
     plugins = route['plugins']
@@ -94,6 +94,12 @@ def without_binding_guard(route):
     assert 'x-ouf-source-binding' in plugins[key]['functions'].pop(0)
     if not plugins[key]['functions']:
         assert plugins.pop(key) == {'phase': 'rewrite', 'functions': []}
+    if route['id'] == 'trusted-human-onboarding-review':
+        from tools.ths_browser import onboarding_selector, session_guard
+        assert route['vars'] == onboarding_selector(csv=True)
+        route['vars'] = onboarding_selector(rows=rows)
+        hooks = plugins[key]['functions']
+        hooks[hooks.index(session_guard(csv=True))] = session_guard(rows=rows)
     return pre_csv_access_route(route['id'], route)
 
 
@@ -114,7 +120,7 @@ def routes(tmp_path_factory, inventory):
             continue
         assert without_binding_guard(staged[name]) == off[name]
         if name != 'public-mcp-endpoint':
-            assert without_binding_guard(enabled[name]) == first[name]
+            assert without_binding_guard(enabled[name], rows=True) == first[name]
     for name in enabled.keys() - off.keys():
         assert enabled[name] == staged[name]
         assert enabled[name]['plugins']['response-rewrite']['headers']['set']['Cache-Control'] == 'no-store'

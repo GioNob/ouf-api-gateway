@@ -1,4 +1,5 @@
 """Offline OUF wave 1: actual release Lua and listener, simulated peer transports."""
+import copy
 import io
 import json
 import runpy
@@ -84,7 +85,15 @@ def routes(tmp_path_factory):
     assert on.keys() - off.keys() == {'row-model-' + name for name in (
         'project', 'read', 'propose', 'catalog', 'assess', 'attest', 'catalog-changed')}
     for name in off:
-        if off[name].get('uri') != '/mcp':
+        if name == 'trusted-human-onboarding-review':
+            from tools.ths_browser import onboarding_selector, session_guard
+            expected = copy.deepcopy(off[name])
+            assert expected['vars'] == onboarding_selector(source=True)
+            expected['vars'] = onboarding_selector(source=True, rows=True)
+            hooks = expected['plugins']['serverless-pre-function']['functions']
+            hooks[hooks.index(session_guard(source=True))] = session_guard(source=True, rows=True)
+            assert on[name] == expected
+        elif off[name].get('uri') != '/mcp':
             assert on[name] == off[name]
     isolated = release(True, conversation=False)
     assert 'mcp-source-api-prepare' not in isolated and 'source-api-fetch' not in isolated

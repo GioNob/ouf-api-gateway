@@ -9,7 +9,6 @@ from jsonschema import Draft7Validator
 from ops.apisix import deploy_internal_m2m_routes as bulk, deploy_managed_file_ths
 from ops.apisix import deploy_trusted_human_authorization as admin_api
 from ops.apisix import deploy_trusted_human_onboarding as onboarding, repair_managed_file_picker_login
-from tests.release_bundle_fixture import before_oidc_availability, before_route_exposure
 from tests.release_bundle_fixture import before_ths_queries
 from tests.release_bundle_fixture import (
     BASELINE_3D69CB4_IDS, THS_PAGES_IDS, canonical_json, ci_profile, inventory_after_60u, load_release_routes, sha256,
@@ -91,9 +90,12 @@ def adoption(desired, live, ids):
         before = live.get(key)
         after = desired[key]
         if before is not None:
-            assert all(before.get(k) == after.get(k) for k in (
-                'uri', 'uris', 'methods', 'host', 'hosts', 'vars', 'remote_addr', 'remote_addrs', 'filter_func'
-            )), key
+            selectors = ('uri', 'uris', 'methods', 'host', 'hosts', 'vars', 'remote_addr', 'remote_addrs', 'filter_func')
+            if any(before.get(k) != after.get(k) for k in selectors):
+                # Replay only the known historical selectors or the exact current ones.
+                assert key in ('authorization-ths-api', 'authorization-ths-page', 'trusted-human-onboarding-review')
+                previous = before_ths_queries(key, after)
+                assert all(before.get(k) == previous.get(k) for k in selectors), key
         changes.append(Change(key, key, before, after))
     return changes
 
@@ -168,6 +170,7 @@ def test_permission_guard(artifact):
         variables = engine.lua.globals()[b'ngx'][b'var']
         variables[b'request_method'] = method.encode()
         variables[b'request_uri'] = path.encode()
+        variables[b'uri'] = path.partition('?')[0].encode()
         encode = engine.modules[b'cjson.safe'][b'encode']
 
         def check(schema, value):
@@ -205,6 +208,18 @@ def test_permission_guard(artifact):
         send('PUT', PROPOSALS, proposal)
 
     path = '/trusted-human/authorization/api/proposals/' + PROPOSAL.rsplit('/', 1)[1]
+    revoke = '/trusted-human/authorization/api/revocations'
+    command = dict(policyRef='policy:3', grantId='example', reason='review', requestId=path.split('/')[-1])
+    send('POST', revoke, command)
+    with pytest.raises(Denied, match='400'):
+        send('POST', revoke + '?extra=1', command)
+    with pytest.raises(Denied, match='400'):
+        send('POST', path + '/proposals/other/confirm', {'expectedHash': 'one'})
+    for bad in ({}, dict(command, reason=''), dict(command, requestId='wrong'), dict(command, extra=True)):
+        with pytest.raises(Denied, match='400'):
+            send('POST', revoke, bad)
+    with pytest.raises(Denied, match='413'):
+        send('POST', revoke, dict(command, reason='x' * 65536))
     decision = {'expectedHash': 'one'}
     feedback = dict(entry=32, comment='<untrusted>')
     send('POST', path + '/reject', dict(decision, feedback=feedback))
@@ -257,6 +272,12 @@ def test_exact_return_and_replay(artifact):
     desired = by_id(resolved(artifact, fixture_profile()))
     before = {key: dict(body, desc='previous route body') for key, body in desired.items()}
     exercise_return(desired, before)
+    for key in ('authorization-ths-api', 'authorization-ths-page', 'trusted-human-onboarding-review'):
+        before[key] = before_ths_queries(key, desired[key])
+    exercise_return(desired, before)
+    before['authorization-ths-api']['uris'].append('/trusted-human/authorization/*')
+    with pytest.raises(AssertionError):
+        adoption(desired, before, THS_PAGES_IDS)
 
 
 @pytest.mark.parametrize('ids,family_export', [
@@ -310,9 +331,7 @@ def test_export_parity_plan_and_exact_return(artifact, ids, family_export):
                 assert oidc[field] == '<redatto>'
                 oidc[field] = governed_oidc[field]
             expected['labels']['ouf-installation-revision'] = profile['revision']
-        current = before_oidc_availability(before_route_exposure(key, desired[key]))
-        if key.startswith('trusted-human-authorization-') or key == 'authorization-ths-api':
-            current = before_ths_queries(key, desired[key])
+        current = before_ths_queries(key, desired[key])
         assert list(changed_paths(expected, current)) == [], key
     exercise_return(desired, live, ids)
 
@@ -374,9 +393,10 @@ def test_forwarded_session_and_human_headers(artifact, key):
     headers = {'Cookie': 'session=demo', 'X-CSRF-TOKEN': 'demo', 'If-Match': '"7"',
                'X-OUF-Principal-ID': 'untrusted'}
     engine = Engine(human(), headers, {'expectedVersion': 7})
-    if key in ('authorization-ths-api', 'authorization-ths-logout'):
+    if browser:
         variables = engine.lua.globals()[b'ngx'][b'var']
-        variables[b'uri'] = variables[b'request_uri'] = route['uris'][0].encode()
+        path = route['uris'][0] if 'uris' in route else route['uri']
+        variables[b'uri'] = variables[b'request_uri'] = path.replace('*', 'sample' if key == 'authorization-ths-api' else '').encode()
         variables[b'request_method'] = route['methods'][0].encode()
     original = engine.body
     for pre in plugins['serverless-pre-function']['functions']:

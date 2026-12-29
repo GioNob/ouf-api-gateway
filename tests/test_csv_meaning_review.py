@@ -43,6 +43,8 @@ def send(routes, path, command, claims=THS, headers=SESSION, size=0):
     name = 'review' if path.startswith('/trusted-human/') else 'approvals-post'
     route = routes['trusted-human-onboarding-' + name]
     engine = Engine(claims, headers, command, uri=path)
+    engine.lua.globals()[b'ngx'][b'var'][b'request_method'] = b'POST'
+    engine.lua.globals()[b'ngx'][b'var'][b'request_uri'] = path.encode()
     ngx = engine.lua.globals()[b'ngx']
     ngx[b'req'][b'get_method'] = lambda: b'POST'
     engine.body = original = engine.body.ljust(size)

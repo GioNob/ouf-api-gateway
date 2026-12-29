@@ -30,8 +30,10 @@ def materialize(runtime,oidc_secret_ref,delegation_key_env,owner_key_env):
     # Human surface uses the owner's OIDC session and CSRF, never MCP receipts.
     for suffix,uris,methods in [
         ('logout',['/trusted-human/authorization/logout'],['POST']),
-        ('page',['/trusted-human/authorization/','/trusted-human/authorization/permissions.js','/trusted-human/authorization/permissions.css'],['GET']),
-        ('api',['/trusted-human/authorization/api/proposals/*'],['GET','POST']),
+        ('page',['/trusted-human/authorization/','/trusted-human/authorization/permissions.js','/trusted-human/authorization/permissions.css',
+                 '/trusted-human/authorization/session.js'],['GET']),
+        ('api',['/trusted-human/authorization/api/proposals/*',
+                '/trusted-human/authorization/api/permissions', '/trusted-human/authorization/api/revocations'],['GET','POST']),
         ('login',['/oauth2/authorization/ouf-ths','/login/oauth2/code/ouf-ths'],['GET']),
     ]:
         result['routes'].append({'id':'authorization-ths-'+suffix, 'labels': {'ouf-exposure': 'public'},
@@ -39,17 +41,39 @@ def materialize(runtime,oidc_secret_ref,delegation_key_env,owner_key_env):
         hooks = result['routes'][-1]['plugins']['serverless-pre-function']['functions']
         if suffix in ('api', 'logout'):
             hooks.append("""return function()
-    if ngx.var.request_uri ~= ngx.var.uri then return ngx.exit(400) end
-    if ngx.var.request_method == 'GET' or ngx.var.uri == '/trusted-human/authorization/logout' then
+    local uri, raw, method = ngx.var.uri, ngx.var.request_uri, ngx.var.request_method
+    local permissions = uri == '/trusted-human/authorization/api/permissions'
+    local revoke = uri == '/trusted-human/authorization/api/revocations'
+    local logout = uri == '/trusted-human/authorization/logout'
+    if raw ~= uri then
+        local path, query = raw:match('^([^?]+)%?(.+)$')
+        if not permissions or path ~= uri or query:gsub('%%%x%x', ''):find('%%')
+            or not query:match('^policyRef=[%w._*+%%-]+&after=[%w._*+%%-]+$')
+            then return ngx.exit(400) end
+    end
+    if method == 'GET' then
+        if not permissions and not uri:match('^/trusted%-human/authorization/api/proposals/[^/]+$')
+            then return ngx.exit(405) end
+    elseif method ~= 'POST' or permissions then return ngx.exit(405) end
+    if method == 'GET' or logout then
         if ngx.var.http_transfer_encoding or tonumber(ngx.var.content_length or 0) ~= 0 then return ngx.exit(400) end
         return
     end
-    local action = ngx.var.uri:match('/proposals/[^/]+/(%a+)$')
-    if action ~= 'reject' and action ~= 'confirm' then return ngx.exit(400) end
+    local action = uri:match('^/trusted%-human/authorization/api/proposals/[^/]+/(%a+)$')
+    if not revoke and action ~= 'reject' and action ~= 'confirm' then return ngx.exit(400) end
     local core = require('apisix.core')
     local body = core.request.get_body(65536)
     if not body then return ngx.exit(413) end
     local value = require('cjson.safe').decode(body)
+    if revoke then
+        local text = {type='string', minLength=1}
+        if type(value) ~= 'table' or not core.schema.check({type='object', additionalProperties=false,
+            required={'policyRef','grantId','reason','requestId'}, properties={
+                policyRef=text, grantId=text, reason={type='string', minLength=1, maxLength=1000},
+                requestId={type='string', pattern='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'}
+            }}, value) then return ngx.exit(400) end
+        return
+    end
     local fields = {expectedHash={type='string'}}
     local position = {type='integer', minimum=1, maximum=32}
     if action == 'reject' then
