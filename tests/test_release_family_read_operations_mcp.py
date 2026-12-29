@@ -71,7 +71,7 @@ def test_train_predecessor_and_dedicated_dispatch():
         assert route['uri'] == '/internal/capabilities/v1/execute/' + cap and route['methods'] == ['POST']
         assert route['upstream']['nodes'] == [{'host': {'$installation': 'services.bindings.' + backend},
                                                'port': {'$installation': 'services.ports.' + backend}, 'weight': 1}]
-        assert route['upstream']['timeout'] == {'connect': 3, 'send': 3, 'read': 3}
+        assert route['upstream']['timeout'] == {'connect': 3, 'send': 3, 'read': 12 if key == 'mcp-related-search' else 3}
         assert route['labels']['ouf-owner-key-env'] == {'$installation': key_env}
         assert route['labels']['ouf-mcp-workload'] == {'$installation': 'iam.workloadClients.mcpServer'}
         quota = route['plugins']['limit-count']

@@ -1,4 +1,5 @@
 return function(conf, ctx)
+    __RETRY_AFTER__
     local route = ctx.matched_route.value
     local method = ngx.req.get_method()
     local allowed = {'Content-Type', 'Content-Length', 'ETag', 'Last-Modified', 'Content-Range',
@@ -121,10 +122,7 @@ return function(conf, ctx)
                 and status ~= 408 and status ~= 425 and status ~= 429 and (status < 500 or status > 599) then
                 status = 503
             end
-            local retry = headers['Retry-After']
-            if type(retry) ~= 'string' or not (retry:match('^%d+$') or ngx.parse_http_time(retry)) then
-                retry = nil
-            end
+            local retry = retry_after(headers['Retry-After'])
             local range = headers['Content-Range']
             if type(range) ~= 'string' or not range:match('^bytes %*/%d+$') then range = nil end
             if headers['Access-Control-Allow-Origin'] == '*' then ngx.header['Access-Control-Allow-Origin'] = '*' end

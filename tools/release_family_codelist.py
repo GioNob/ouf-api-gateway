@@ -34,7 +34,11 @@ def load_exchange(package=PACKAGE, manifest=MANIFEST):
     files = {path.name: path.read_bytes() for path in package.iterdir() if path.name != 'manifest.json'}
     if {k: 'sha256:' + hashlib.sha256(v).hexdigest() for k, v in files.items()} != json.loads(raw)['files']:
         raise ValueError('exchange package drift')
-    return json.loads(files['routes.json']), json.loads(files['exchange.schema.json'])['$defs']
+    # Ingestion CodelistExchange applies this transport amendment after manifest verification.
+    # A full 4096-character cursor must fit alongside the signed context and JSON framing.
+    contract = json.loads(files['routes.json'])
+    contract['routes']['PROBE_SNAPSHOT']['responseBytes'] = 65536
+    return contract, json.loads(files['exchange.schema.json'])['$defs']
 
 
 def definitions(schema, names, local_key, *, apisix=False, namespace=''):

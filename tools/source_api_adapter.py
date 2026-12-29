@@ -43,6 +43,7 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import quote, urlencode
 
+from tools.retry_after import retry_seconds
 from tools.semantic_provider_admission import AdmissionDenied, no_duplicates, receipt_key, request_hash
 from tools.semantic_provider_relay import PinnedHTTPSConnection, RelayDenied, request_deadline
 from tools.southbound_security import RegisteredEndpoint, SouthboundDenied, validate_destination
@@ -80,7 +81,7 @@ CONTROL = re.compile('[\u0000-\u001f\u007f-\u009f]')
 MAX_REGISTRY_BYTES = 1048576
 MAX_CREDENTIAL_BYTES = 8192
 MAX_ERROR_BYTES = 65536
-MAX_RETRY_AFTER = 86400
+MAX_RETRY_AFTER = 31 * 86400
 PUBLICATIONS_SCHEMA = 'ouf.source-api-active-publications.v1'
 MAX_PUBLICATION_LEASE_SECONDS = 30
 MAX_FIELDS = 1024
@@ -738,11 +739,11 @@ def exchange(binding, target, token, *, trust_file, resolver, connection_factory
 
 def _retry_after(headers):
     values = headers.get('Retry-After', [])
-    if len(values) == 1 and re.fullmatch(r'[0-9]{1,9}', values[0].strip()):
-        seconds = int(values[0].strip())
-        if seconds > 0:
-            return min(seconds, MAX_RETRY_AFTER)
-    return None
+    if len(values) != 1:
+        return None
+    seconds = retry_seconds(values[0], time.time())
+    # Same credibility horizon as Onboarding RowRetry.credible.
+    return 86400 if seconds > MAX_RETRY_AFTER else seconds or None
 
 
 def _opaque(value):

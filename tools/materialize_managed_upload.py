@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 
+from tools.owner_timeouts import read_seconds
 from tools.delegation_functions import function
 from tools.materialize_permission_proposals import materialize as permission_runtime
 
@@ -56,7 +57,7 @@ def materialize(runtime,oidc_secret_ref,delegation_key_env,owner_key_env, *, use
         use_route_labels=use_route_labels)]
     route['plugins']['proxy-rewrite']['uri']=PATH
     route['upstream']['nodes']={'ouf-onboarding:8080':1}
-    route['upstream']['timeout']={'connect':10,'send':30,'read':30}
+    route['upstream']['timeout']={'connect':10,'send':30,'read':read_seconds(route['id'], 30)}
     return route
 
 if __name__=='__main__':

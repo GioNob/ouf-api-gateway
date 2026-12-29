@@ -56,13 +56,14 @@ end"""
 
 def recovery_filter(*, browser=False):
     """Keep the owner's backoff. Only the THS reader schedules a new request."""
+    from tools.csv_lua import lua_source
     guard = ("    if not ngx.var.uri:match('^/trusted%-human/onboarding/recoveries/') then return end\n"
              if browser else '')
-    return {'phase': 'header_filter', 'functions': ['return function()\n' + guard + """
+    return {'phase': 'header_filter', 'functions': ['return function()\n' + guard + lua_source('retry_after.lua') + """
     local s = ngx.status
     if ngx.header['X-OUF-Startup'] == 'invalid' then return end
     if s == 408 or s == 425 or s == 429 or s == 502 or s == 503 or s == 504 then
-        if not ngx.header['Retry-After'] then ngx.header['Retry-After'] = '5' end
+        ngx.header['Retry-After'] = retry_after(ngx.header['Retry-After'], '5')
     end
 end"""]}
 

@@ -49,6 +49,8 @@ def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_read
     source = _select(name, source, 'READER_PROOFS', csv_reader_proofs)
     source = _select(name, source, 'CSV_LOCAL_KEY', csv_local_key)
     source = _select(name, _select(name, source, 'CSV', csv), 'M8', batch_v3)
+    if '__RETRY_AFTER__' in source:
+        source = source.replace('__RETRY_AFTER__', lua_source('retry_after.lua').rstrip())
     if '__CSV_OWNER_CALL__' in source:
         source = source.replace('__CSV_OWNER_CALL__', lua_source('csv_owner_call.lua').rstrip())
     if '__CSV_CHAT_ERRORS__' in source:

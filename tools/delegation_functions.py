@@ -123,12 +123,14 @@ def function(kind, installation, key_env, owner_key_env=None, operational_bindin
         if column_meaning and read_mode == 'search-batch':
             from tools.apisix_request_schema import apisix_dialect
             from tools.csv_lua import lua_source
+            from tools.analysis_batch_protocol import BATCH_DIAGNOSTICS
             from tools.mcp_dispatch_contract import column_contract
             schema = apisix_dialect(column_contract()['outputSchema'], csv_local_key=True)
             guard = lua_source('source_api_json.lua', csv=True) + '\n' + lua_source('verify_csv_profile.lua')
             source = source.replace('local args = body', guard + '\nlocal args = body')
             source += '\n' + lua_source('search_batch_v2.lua').replace(
-                '__OUTPUT__', json.dumps(schema, separators=(',', ':')))
+                '__OUTPUT__', json.dumps(schema, separators=(',', ':'))).replace(
+                '__BATCH_DIAGNOSTICS__', json.dumps(BATCH_DIAGNOSTICS))
         source = source.replace('USE_CAPTURED_READ_BODY', 'false' if read_mode == 'get' else 'READ_MODE')
         kinds = capability_contracts()[SEARCH_SCOPE]['inputSchema']['properties']['type']['enum']
         source = source.replace('-- MATERIALIZE SEARCH TYPES',

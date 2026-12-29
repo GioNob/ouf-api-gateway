@@ -133,9 +133,19 @@ if status == 200 then
     local ok, accepted = pcall(valid, data)
     if not ok or not accepted then return malformed() end
 else
-    local after = h['Retry-After']
-    if type(after) == 'string' and after:match('^[1-9]%d*$') then ngx.header['Retry-After'] = after
-    elseif status == 408 or status == 425 or status == 429 or status >= 500 then ngx.header['Retry-After'] = '5' end
-    data = '{"code":"SEM_BATCH_REQUEST_FAILED"}'
+    __RETRY_AFTER__
+    local wait = status == 408 or status == 425 or status == 429 or status >= 500
+    ngx.header['Retry-After'] = retry_after(h['Retry-After'], wait and '5' or nil)
+    -- MCP column_search and catalogConflict. RESPONSE_INVALID belongs to this gateway only.
+    local allowed = cjson.decode([==[__BATCH_DIAGNOSTICS__]==])
+    local ok, doc = pcall(cjson.decode, data)
+    local code = ok and type(doc) == 'table' and doc.code
+    if status == 409 and size == 0 then
+        -- Semantic ProblemHandler.rowConflict sends a bodyless conflict on publication drift.
+        code = 'SEM_BATCH_CATALOG_CHANGED'
+    elseif allowed[code] ~= status or not unique_members(cjson, data, nil, true) then
+        code = 'SEM_BATCH_REQUEST_FAILED'
+    end
+    data = '{"code":"' .. code .. '"}'
 end
 return reply(status, data)

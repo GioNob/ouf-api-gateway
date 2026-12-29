@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
+from tools.retry_after import retry_seconds
 from tools.analysis_batch_clock import discipline
 from tools.analysis_batch_mandate import (
     AUTHORIZATION_INVALID, AUTHORIZATION_TLS, AUTHORIZATION_UNAVAILABLE, DISCOVERY_BINDING_HEADER,
@@ -98,9 +99,9 @@ class HTTPS:
                 require(len(data) <= limit and response.length in (0, None)
                         and not 300 <= response.status < 400, 502 if invalid else 503, invalid or failure)
                 safe = {}
-                retry = response.getheader('Retry-After')
-                if token(retry, r'(?:[0-9]{1,9}|[A-Za-z0-9, :]{10,40})'):
-                    safe['Retry-After'] = retry
+                retry = retry_seconds(response.getheader('Retry-After'), time.time())
+                if retry:
+                    safe['Retry-After'] = str(retry)
                 return response.status, data, safe
         except ssl.SSLError as exc:
             raise Denied(503, tls_failure or failure) from exc

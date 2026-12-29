@@ -1,4 +1,5 @@
 return function(conf, ctx)
+    __RETRY_AFTER__
     local oidc = ctx.matched_route.value.plugins['openid-connect']
     local wait_status, delay = 503, '5'
     local function unavailable()
@@ -41,9 +42,7 @@ return function(conf, ctx)
             local hint = res.headers and res.headers['Retry-After']
             if res.status == 408 or res.status == 425 or res.status == 429 or res.status >= 500 and res.status <= 599 then
                 wait_status = res.status
-                if type(hint) == 'string' and (hint:match('^%d+$') or ngx.parse_http_time and ngx.parse_http_time(hint)) then
-                    delay = hint
-                end
+                delay = retry_after(hint, delay)
             end
             return nil
         end

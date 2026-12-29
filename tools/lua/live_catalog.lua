@@ -65,8 +65,11 @@ if (h['X-OUF-Catalog'] and h['X-OUF-Catalog'] ~= id)
 end
 ngx.status = res.status
 ngx.header['Cache-Control'] = 'no-store'
-for _,name in ipairs({'Content-Type','Retry-After','X-OUF-Catalog','X-OUF-Authority','X-OUF-RDF-Scope'}) do
+for _,name in ipairs({'Content-Type','X-OUF-Catalog','X-OUF-Authority','X-OUF-RDF-Scope'}) do
     ngx.header[name] = h[name]
 end
+__RETRY_AFTER__
+local wait = res.status == 408 or res.status == 425 or res.status == 429 or res.status >= 500
+ngx.header['Retry-After'] = retry_after(h['Retry-After'], wait and '5' or nil)
 ngx.print(data)
 return ngx.exit(res.status)

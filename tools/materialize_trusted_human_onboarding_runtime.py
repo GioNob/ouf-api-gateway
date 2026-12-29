@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 
+from tools.owner_timeouts import read_seconds
 from tools.oidc_availability import oidc_options
 
 
@@ -232,7 +233,7 @@ def materialize_route(route,installation,oidc_secret_ref,streaming_runtime=False
             "type":"roundrobin","scheme":"http",
             "nodes":{f"{service}:{port}":1},
             "retries":0,
-            "timeout":{"connect":min(10,timeout),"send":min(10,timeout),"read":timeout},
+            "timeout":{"connect":min(10,timeout),"send":min(10,timeout),"read":read_seconds(route["id"], timeout)},
         },
     }
 

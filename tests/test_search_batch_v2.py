@@ -70,7 +70,8 @@ def schema(route):
     return route['plugins']['request-validation']['body_schema']
 
 
-def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=True, profile=None, delay=None):
+def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=True, profile=None, delay=None,
+           code='SEM_BATCH_REQUEST_FAILED', expected_delay=None):
     body = dict(dispatch_body(schema(route), args), MaxResultBytes=limit)
     Draft202012Validator(schema(route)).validate(body)
     calls, connections, responses = [], [], []
@@ -85,6 +86,7 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
         codec = engine.modules[b'cjson.safe']
         encode = codec[b'encode']
         ngx = lua.globals()[b'ngx']
+        ngx[b'parse_http_time'] = lambda value: ngx[b'time']() + 7200 if value == b'Thu, 01 Jan 1970 02:16:40 GMT' else None
         ngx[b'print'] = lambda data: setattr(engine, 'response_body', data)
 
         def check(source, doc):
@@ -135,12 +137,32 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
     if expected == 502 and status != 502:
         assert json.loads(error.value.response_body)['code'] == protocol.INVALID_BATCH
     if delay:
-        assert responses[0][b'Retry-After'] == delay
+        assert responses[0][b'Retry-After'] == (expected_delay or delay)
     if status >= 400 and expected == status:
-        assert json.loads(error.value.response_body) == {'code': 'SEM_BATCH_REQUEST_FAILED'}
+        assert json.loads(error.value.response_body) == {'code': code}
+
+
+@pytest.mark.parametrize('status,code', [
+    (422, 'SEM_BATCH_RESULT_TOO_LARGE'), (413, 'SEM_BATCH_REQUEST_TOO_LARGE'),
+    (429, 'SEM_BATCH_RATE_LIMITED'), (409, 'SEM_BATCH_CATALOG_CHANGED'),
+    (409, 'CATALOG_CHANGED'), (409, 'SEM_ASSESS_BINDING_STALE'), (404, 'SEMANTIC_REFERENCE_NOT_FOUND'),
+])
+def test_closed_diagnostic(route, status, code):
+    raw = json.dumps(dict(code=code, detail='private')).encode()
+    invoke(route, REQUEST, raw, status, status=status, code=code)
+    invoke(route, REQUEST, raw, 503, status=503)
+
+
+def test_catalog_and_untrusted_errors(route):
+    invoke(route, REQUEST, b'', 409, status=409, code='SEM_BATCH_CATALOG_CHANGED')
+    for raw in (b'{"code":"private"}', b'{"code":"SEM_BATCH_RESPONSE_INVALID"}',
+                b'{"code":"private","code":"SEM_BATCH_RESULT_TOO_LARGE"}'):
+        invoke(route, REQUEST, raw, 422, status=422)
 
 
 def test_wait_response(route):
+    for delay, expected in [(b'Thu, 01 Jan 1970 02:16:40 GMT', b'7200'), (b'invalid', b'5')]:
+        invoke(route, REQUEST, b'{}', 503, status=503, delay=delay, expected_delay=expected)
     for status in (408, 425, 429, 500, 502, 503, 504, 599):
         invoke(route, REQUEST, b'{}', status, status=status, delay=b'137')
 
@@ -260,6 +282,19 @@ def test_results(route):
             protocol.batch_response(args, data, limit)
         assert error.value.status == 502
         invoke(route, args, data, 502, limit)
+
+
+@pytest.mark.parametrize('status,raw,expected', [
+    (422, b'{"code":"SEM_BATCH_RESULT_TOO_LARGE","detail":"private"}', 'SEM_BATCH_RESULT_TOO_LARGE'),
+    (409, b'', 'SEM_BATCH_CATALOG_CHANGED'),
+    (429, b'{"code":"SEM_BATCH_RATE_LIMITED"}', 'SEM_BATCH_RATE_LIMITED'),
+])
+def test_mandate_diagnostic(enabled, status, raw, expected):
+    peers = csv.Peers()
+    peers.start((None, enabled))
+    peers.settings.column_meaning = True
+    peers.send = lambda *args, **kwargs: (status, raw, {})
+    assert peers.dispatch(SEARCH, REQUEST, status) == {'code': expected}
 
 
 def test_mandate(enabled):

@@ -141,5 +141,8 @@ def test_access_gateway(gateway):
     g.answer.status = 429
     g.answer.headers['Retry-After'] = '90'
     assert g.admit() == 429 and g.ngx.header['Retry-After'] == '90'
+    g.ngx.parse_http_time = lambda value: g.ngx.time() + 7200
+    g.answer.headers['Retry-After'] = 'Thu, 01 Jan 1970 02:16:40 GMT'
+    assert g.admit() == 429 and g.ngx.header['Retry-After'] == '7200'
     g.quota, g.sent = 429, None
     assert g.admit() == 429 and not g.sent

@@ -3,8 +3,9 @@
 local function waits(status) return status == 408 or status == 425 or status == 429
     or status >= 500 and not (status == 502 and ctx.ouf_response_invalid)
 end
+__RETRY_AFTER__
 local function delay(value, usual)
-    return type(value) == 'string' and #value <= 9 and value:match('^[1-9]%d*$') or usual or '5'
+    return retry_after(value, usual or '5')
 end
 local refused = {[400]='ROW_ARGUMENTS',[401]='CSV_AUTHORITY',[403]='CSV_AUTHORITY',[413]='UDP_LOT_TOO_LARGE'}
 local function plain_failure(status)

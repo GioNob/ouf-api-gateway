@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from ops.apisix.deploy_semantic_human import validate
+from tools.owner_timeouts import align_owner_reads
 from tools.analysis_batch_protocol import INSTALLATIONS, INSTALLATION_V2
 from tools.apply_installation_projection import THS_CLIENT_FIELD, ProjectionError, apply_projection, require_ths_client_id
 from tools.compile_config import compile_config
@@ -223,6 +224,7 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     resources.extend((endpoint, metadata))
     if table_review:
         resources.extend(table_review_resources(installation, runtime['x-ouf-installation'], delegation, endpoint['body']))
+    align_owner_reads(resources)
     return resources
 
 
@@ -541,6 +543,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     # Public requests discard all identity headers, including the reserved source binding.
     if open_data:
         resources.append(public_route(installation, open_data_prefix, open_data_file_stem))
+    align_owner_reads(resources)
     resources = ordered_resources(resources)
     verify_dispatch_arguments(resources, column_meaning=column_meaning,
                               csv_reader_proofs=csv_reader_proofs or csv_reader_drain,

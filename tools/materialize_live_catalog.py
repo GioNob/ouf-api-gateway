@@ -4,7 +4,8 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from tools.materialize_semantic_provider import LUA, bearer_plugin, file_reference
+from tools.csv_lua import lua_source
+from tools.materialize_semantic_provider import bearer_plugin, file_reference
 from tools.materialize_semantic_provider_runtime import exact, hostname
 from tools.semantic_provider_admission import AdmissionBinding
 
@@ -38,9 +39,6 @@ def catalog_plan(existing, config):
     if len(set(paths)) != len(paths) or any(p.startswith(paths[-1] + '/') for p in paths[:-1]):
         raise ValueError('distinct read-only files outside quota state required')
 
-    def lua(name):
-        return (LUA / name).read_text(encoding='utf-8')
-
     constants = dict(ISSUER=binding.issuer, WORKLOAD=binding.workload, AUDIENCE=binding.audience,
                      SCOPE=binding.scope, TLS_NAME=spec['tlsName'], PEER=str(address),
                      CERT=spec['clientCertificateFile'], KEY=spec['clientKeyFile'],
@@ -48,9 +46,9 @@ def catalog_plan(existing, config):
     prefix = ''.join(f'local {k}={json.dumps(v)}\n' for k, v in constants.items())
     prefix += 'local TENANTS={' + ','.join('[' + json.dumps(v) + ']=true' for v in binding.tenants) + '}\n'
     # Reuse the persistent D-107 reader once, across all catalog IDs and verbs.
-    function = (prefix + 'local reserve=(function()\n' + lua('limit_semantic_provider.lua')
-                + '\nend)()\nreturn function(conf,ctx)\n' + lua('admit_semantic_workload.lua')
-                + lua('live_catalog.lua') + '\nend')
+    function = (prefix + 'local reserve=(function()\n' + lua_source('limit_semantic_provider.lua')
+                + '\nend)()\nreturn function(conf,ctx)\n' + lua_source('admit_semantic_workload.lua')
+                + lua_source('live_catalog.lua') + '\nend')
     oidc = bearer_plugin(binding, spec['oidcSecretRef'])
     oidc['claim_validator']['issuer'] = {'valid_issuers': [binding.issuer]}
     route = {

@@ -164,6 +164,44 @@ def before_target_stop(body):
     return body
 
 
+def before_owner_limits(route_id, body):
+    """Restore the frozen transport only in historical fingerprint comparisons."""
+    from tools.csv_lua import lua_source
+    source = {'$installation': 'gateway.sourceApi.readTimeoutSeconds'}
+    prior = {
+        3: 'execute-urban-object-search mcp-related-search semantic-proposal-create semantic-proposal-validate '
+           'semantic-proposal-review mcp-semantic-discovery-adopt row-model-adopt',
+        8: 'mcp-source-api-prepare mcp-source-api-collections-read mcp-source-api-registration-prepare row-model-project row-model-read row-model-propose row-model-reconcile',
+        10: 'trusted-human-semantic-review trusted-human-managed-file-upload trusted-human-managed-file-actions-post onboarding-managed-file-read '
+            'r4a-udp-runtime-lake-write mcp-managed-file-review-prepare row-model-create row-model-managed-review-prepare',
+        30: 'trusted-human-managed-file-picker mcp-managed-file-upload',
+        'source': 'row-model-assess row-model-codelist row-model-pin row-model-source row-model-csv-evidence '
+                  'codelist-open codelist-pin-csv codelist-source-chat codelist-propose',
+    }
+    for old, names in prior.items():
+        if route_id in names.split() and 'timeout' in body['upstream']:
+            body['upstream']['timeout']['read'] = source if old == 'source' else old
+    if route_id == 'codelist-probe-snapshot':
+        assert body['labels']['ouf-owner-response-limit'] == '65536'
+        body['labels']['ouf-owner-response-limit'] = '2097152' if 'ouf-contract-v1-sha256' in body['labels'] else '4096'
+    helper = lua_source('retry_after.lua').rstrip()
+    hooks = body.get('plugins', {}).get('serverless-post-function', {}).get('functions', [])
+    for i, hook in enumerate(hooks):
+        if route_id == 'codelist-probe-snapshot':
+            previous = iter([4096, 2097152, 2097152])
+            hook = re.sub(r'"limit":65536(?=,"request":"probeSNAPSHOT")',
+                          lambda _: '"limit":' + str(next(previous)), hook)
+        hook = hook.replace(helper + "\nlocal after = retry_after(h['Retry-After'])", "local after = h['Retry-After']")
+        hook = hook.replace("if status < 400 and h['Retry-After'] and", "if status < 400 and after and")
+        hook = hook.replace("    ROW_STALE_VERSION=true, ONB_COMMAND_KEY_CONFLICT=true, SERVICE_CREDENTIAL_REJECTED=true, INVALID_TOKEN=true,\n", "")
+        if 'INVALID_OWNER_EVIDENCE' in hook:
+            hook = hook.replace('        ' + helper + '\n', '').replace(
+                "retry_after(after, '5')", "type(after) == 'string' and after:match('^[1-9]%d*$') or '5'")
+            hook = hook.replace('status == 400 or status == 403 or status == 409', 'status == 400 or status == 409')
+        hooks[i] = hook
+    return body
+
+
 def before_ths_queries(route_id, body):
     """Undo fingerprinted additions for byte comparisons with frozen releases."""
     body = before_route_exposure(route_id, before_recoveries(route_id, body))
@@ -199,7 +237,7 @@ def before_ths_queries(route_id, body):
             hooks = plugins['serverless-post-function']['functions']
             hooks[0] = hooks[0].replace("local body = require('apisix.core').request.get_body(65536)",
                                         "ngx.req.read_body()\nlocal body = ngx.req.get_body_data()")
-    body = before_target_stop(copy.deepcopy(before_oidc_availability(body)))
+    body = before_target_stop(before_owner_limits(route_id, copy.deepcopy(before_oidc_availability(body))))
     for phase in ('serverless-pre-function', 'serverless-post-function'):
         hooks = body.get('plugins', {}).get(phase, {}).get('functions', [])
         for i, hook in enumerate(hooks):

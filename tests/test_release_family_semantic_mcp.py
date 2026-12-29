@@ -169,7 +169,7 @@ class ReleaseTests(unittest.TestCase):
                 plugins = route['plugins']
                 self.assertEqual(route['methods'], ['POST'])
                 self.assertEqual(route['upstream'], {'type': 'roundrobin', 'scheme': 'http', 'retries': 0,
-                    'timeout': dict(connect=3, send=3, read=3), 'nodes': [{'host': 'semantic.invalid', 'port': 18181, 'weight': 1}]})
+                    'timeout': dict(connect=3, send=3, read=12 if key in ('semantic-proposal-validate', 'semantic-proposal-review') else 3), 'nodes': [{'host': 'semantic.invalid', 'port': 18181, 'weight': 1}]})
                 self.assertEqual(plugins['proxy-rewrite']['uri'], dispatch_case(key)[0])
                 self.assertEqual(plugins['limit-count'], {'count': 17, 'time_window': 29, 'rejected_code': 429})
                 self.assertEqual(plugins['request-validation']['max_req_body_size'], 65536)

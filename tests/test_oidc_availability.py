@@ -110,6 +110,13 @@ def test_owner_delay(iam, status, endpoint):
     assert not iam.ngx.header['WWW-Authenticate']
 
 
+def test_owner_date(iam):
+    iam.failed, iam.status, iam.delay = 'https://iam/doc', 429, 'Thu, 01 Jan 1970 02:16:40 GMT'
+    iam.ngx.time, iam.ngx.parse_http_time = lambda: 1000, lambda value: 8200
+    assert iam.probe('one') == 429
+    assert iam.ngx.header['Retry-After'] == '7200'
+
+
 def test_deadline_and_rotation(iam):
     assert iam.probe('one') is None
     iam.failed, iam.status = 'https://iam/keys', 503

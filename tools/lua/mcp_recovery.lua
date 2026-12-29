@@ -64,8 +64,9 @@ local response = client:request({
 if not response then return unavailable() end
 local status = response.status
 if status == 408 or status == 425 or status == 429 or status >= 500 and status <= 599 then
+    __RETRY_AFTER__
     local after = response.headers['Retry-After']
-    ngx.header['Retry-After'] = type(after) == 'string' and after:match('^%d+$') or '5'
+    ngx.header['Retry-After'] = retry_after(after, '5')
     return reply(status, '{"code":"OWNER_RECOVERY_UNAVAILABLE"}')
 end
 if status ~= 200 then return unavailable() end

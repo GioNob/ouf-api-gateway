@@ -1,23 +1,12 @@
 """Admission for one container. No background retries or stored request data."""
 from contextlib import contextmanager, closing
-from email.utils import parsedate_to_datetime
 import math
 import random
-import re
 import sqlite3
 
+from tools.retry_after import retry_seconds
+
 BACKOFF = (5, 15, 60, 300, 900)
-
-
-def retry_seconds(value, now):
-    if not value:
-        return 0
-    try:
-        if re.fullmatch('[0-9]+', value):
-            return min(int(value), 2**31 - 1)
-        return max(0, math.ceil(parsedate_to_datetime(value).timestamp() - now))
-    except (ValueError, TypeError, OSError, OverflowError):
-        return 0
 
 
 class Gate:

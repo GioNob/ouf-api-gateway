@@ -667,7 +667,8 @@ local response = client:request({method=method,path=route.uri,query=get and targ
     headers=send,body=limit > 0 and raw or nil})
 if not response then return reply(504) end
 local status,h = response.status,response.headers
-local after = h['Retry-After']
+__RETRY_AFTER__
+local after = retry_after(h['Retry-After'])
 local probing = head or kind:match('^probe') ~= nil
 local function waiting()
     return reply(503,nil,{['Retry-After']=positive(after) and after or '5'})
@@ -702,7 +703,7 @@ if includes(policy.transient,status) or status == 425 or status >= 500 then
 end
 -- An explicit refusal still belongs to the owner. Never manufacture one
 -- from an unrecognized success or an incomplete pending receipt.
-if status < 400 and after and (status ~= 202 or not positive(after)) then return waiting() end
+if status < 400 and h['Retry-After'] and (status ~= 202 or not positive(after)) then return waiting() end
 if status == 202 then
     if not policy.pending or not after then return waiting() end
     return reply(202,nil,{['Retry-After']=after})

@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
+from tools.owner_timeouts import read_seconds
 from tools.ths_browser import session_guard
 
 ROUTE_ID = 'trusted-human-managed-file-picker'
@@ -41,7 +42,7 @@ def materialize(runtime):
                 },
                 'upstream': {'type': 'roundrobin', 'scheme': 'http',
                              'nodes': {'ouf-onboarding:8080': 1}, 'retries': 0,
-                             'timeout': {'connect': 10, 'send': 30, 'read': 30}},
+                             'timeout': {'connect': 10, 'send': 30, 'read': read_seconds(ROUTE_ID, 30)}},
             }, {
                 'id': LOGIN_ROUTE_ID, 'labels': {'ouf-exposure': 'public'}, 'uris': LOGIN_URIS, 'methods': ['GET'],
                 'plugins': {

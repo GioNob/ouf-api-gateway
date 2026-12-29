@@ -139,6 +139,8 @@ token-audience token-issuer
 SIGNALS = {
     'x-ouf-has-more': {'OnboardingApi.java', 'AuthorizationAdminApi.java'},
     'x-ouf-truncated': {'ServingApi.java'},
+    'x-ouf-partial': {'ServingApi.java'},
+    'x-ouf-continuation': {'ServingApi.java', 'GraphApi.java', 'SpatialApi.java', 'RelatedSearchApi.java'},
     'x-ouf-catalog-filtered': {'GatewaySourceApiClient.java'},
     'content-range': {'OpenDataPublic.java'},
     'x-ratelimit-reset': {'GatewayReadPacing.java'},
@@ -163,9 +165,9 @@ WAIT_FILES = {
         workflow-review""",
         """CodelistDoubtsThsApi ManagedFilePickerPage ManagedOnboardingHumanApi PublishedDataThsApi RowCsvValuesThsApi
         StartupAvailability TableReviewThsApi ThsErrors WorkflowThsApi"""),
-    'udp': ("""CodelistExchange HandoffApi IamKeys LotRetry LotServing OpenDataPublic
+    'udp': ("""CodelistExchange HandoffApi IamKeys LotRetry LotServing MaterializationRecoveryService OpenDataPublic
         PublishedRuntimeConfiguration S3LakeObjectStorageAdapter StartupAvailability""",
-        "HandoffApi LotServing OpenDataPublic StartupAvailability"),
+        "HandoffApi LotServing MaterializationRecoveryService OpenDataPublic StartupAvailability"),
     'mcp': ("""analysis_table_draft batch_mandate clients owner_due probe startup token_source""",
         "analysis_table_draft startup"),
 }

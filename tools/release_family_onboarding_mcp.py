@@ -1,6 +1,7 @@
 """Release materialization for the Onboarding MCP and M2M policy-read routes."""
 import copy
 
+from tools.owner_timeouts import read_seconds
 from tools.apisix_request_schema import dispatch_validation
 from tools.delegation_functions import INSTALLATION_LABELS, function
 from tools.materialize_apisix_authorization_runtime import materialize_bundle_route, workload_guard
@@ -45,7 +46,8 @@ def check_binding(route, binding, contract, metadata):
             or rule['identity'] != 'M2M' or rule['requiredScope'] != cap or rule['allowedActorTypes'] != ['HUMAN']
             or rule['allowedServiceIdentities'] != [metadata['mcpServiceIdentity']]
             or rule['maxRequestBytes'] != (10485760 if route_id == UPLOAD_ID else 65536)
-            or rule['timeoutSeconds'] != route['upstream']['timeout']['read']):
+            or route_id == UPLOAD_ID and rule['timeoutSeconds'] != 30
+            or read_seconds(route_id, rule['timeoutSeconds']) != route['upstream']['timeout']['read']):
         raise ValueError(f'{route_id}: unexpected Onboarding route binding')
 
 

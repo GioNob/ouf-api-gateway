@@ -29,10 +29,11 @@ if not response then return unavailable() end
 local h, status = response.headers, response.status
 if status >= 400 and status <= 599 then
     if status == 408 or status == 425 or status == 429 or status >= 500 then
+        __RETRY_AFTER__
         local after = h['Retry-After']
-        ngx.header['Retry-After'] = type(after) == 'string' and after:match('^[1-9]%d*$') or '5'
+        ngx.header['Retry-After'] = retry_after(after, '5')
     end
-    if (status == 400 or status == 409 or status == 422) and response.body_reader
+    if (status == 400 or status == 403 or status == 409 or status == 422) and response.body_reader
         and not h['Content-Encoding'] and not h['Transfer-Encoding'] then
         __CSV_CHAT_ERRORS__
         local function reason()

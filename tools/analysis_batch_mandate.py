@@ -7,7 +7,7 @@ import uuid
 
 from tools.analysis_batch_clock import UNSYNC
 from tools.analysis_batch_protocol import (
-    BATCH_V2, INVALID_BATCH, batch_response, ASSESS, ROW_CLASSES, TABLE_OPERATIONS, canonical, table_arguments, table_plan,
+    BATCH_DIAGNOSTICS, BATCH_V2, INVALID_BATCH, batch_response, ASSESS, ROW_CLASSES, TABLE_OPERATIONS, canonical, table_arguments, table_plan,
     Denied, MAX_REQUEST, OPERATIONS, api_discovery, arguments, b64, digest, exact, hash_ref, identity_value,
     local_profile, mac, parse, require, sign_binding, token, uuid_ref, verify_binding, verify_start, wire,
 )
@@ -543,10 +543,20 @@ class BatchMandates:
             except Denied:
                 error = None
             code = error.get('code') if isinstance(error, dict) else None
-            if code not in ('CSV_TYPED_NOT_NEGOTIATED', 'CSV_READER_PROOF_MISMATCH',
-                            'CSV_READER_PROOF_INVALID', 'CSV_READER_BINDING_MISMATCH',
-                            'SEM_ASSESS_BINDING_STALE', 'SEM_BATCH_ARGUMENTS_INVALID',
-                            'SEM_TERM_NOT_IN_RELEASE', 'SEM_BATCH_UNAVAILABLE'):
+            if columns and status == 409 and not data:
+                code = 'SEM_BATCH_CATALOG_CHANGED'
+            allowed = {'CSV_TYPED_NOT_NEGOTIATED', 'CSV_READER_PROOF_MISMATCH',
+                       'CSV_READER_PROOF_INVALID', 'CSV_READER_BINDING_MISMATCH',
+                       'SEM_BATCH_ARGUMENTS_INVALID', 'SEM_TERM_NOT_IN_RELEASE', 'SEM_BATCH_UNAVAILABLE'}
+            if columns:
+                allowed.update(key for key, expected in BATCH_DIAGNOSTICS.items() if expected == status)
+            else:
+                allowed.add('SEM_ASSESS_BINDING_STALE')
+                if name == ASSESS and status == 404:
+                    allowed.add('SEM_ASSESS_PUBLISHED_TERM_NOT_FOUND')
+                if status == 429:
+                    allowed.update(('SEM_DISCOVERY_RATE_LIMITED', 'SEM_CANDIDATES_RATE_LIMITED'))
+            if not isinstance(code, str) or code not in allowed:
                 code = 'SEMANTIC_REQUEST_FAILED'
             data = wire(dict(code=code))
         if columns and status < 400:

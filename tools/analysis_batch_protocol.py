@@ -378,6 +378,14 @@ def valid_counts(summary, rows):
 
 INVALID_BATCH = 'SEM_BATCH_RESPONSE_INVALID'
 
+# MCP clients.go, column_search.go and catalogConflict. INVALID_BATCH is local only.
+BATCH_DIAGNOSTICS = {
+    'SEM_BATCH_RESULT_TOO_LARGE': 422, 'SEM_BATCH_REQUEST_TOO_LARGE': 413,
+    'SEM_BATCH_RATE_LIMITED': 429, 'SEM_BATCH_CATALOG_CHANGED': 409,
+    'CATALOG_CHANGED': 409, 'SEM_ASSESS_BINDING_STALE': 409,
+    'SEMANTIC_REFERENCE_NOT_FOUND': 404,
+}
+
 
 @cache
 def response_validator():

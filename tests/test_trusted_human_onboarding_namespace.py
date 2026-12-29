@@ -73,7 +73,7 @@ def test_materializes_bounded_human_onboarding_routes():
         assert "ouf_actor_type" in route["plugins"]["serverless-post-function"]["functions"][0]
         assert route["plugins"]["client-control"]["max_body_size"]<=(10485760 if route["id"]=="trusted-human-managed-file-upload" else 5242880)
         expected_timeout={"trusted-human-ingestion-onboarding-readiness":35,"trusted-human-onboarding-approvals-post":55,
-                          "trusted-human-managed-file-upload":30,"trusted-human-managed-file-actions-post":20}.get(route["id"],10)
+                          "trusted-human-managed-file-upload":35,"trusted-human-managed-file-actions-post":35}.get(route["id"],10)
         assert route["upstream"]["timeout"]["read"]==expected_timeout
     assert any(r["uri"]=="/api/onboarding/v1/sources" for r in doc["routes"])
     assert any(r["uri"]=="/api/onboarding/v1/sources/*" for r in doc["routes"])
