@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "onboardingRevision": "11357df98dda18402242218f4fe85a0bd6ccebb3",
+  "onboardingRevision": "bfb33a8df7b5fee5231a7b55545ac0034f58fea9",
   "oidc": {
     "GET": ["/oauth2/authorization/ouf-ths", "/login/oauth2/code/ouf-ths"]
   },
@@ -65,10 +65,10 @@
       "stylesheets": ["recoveries.css"],
       "getQueries": {
         "api/quarantine": [""], "api/discovery": [""], "api/materialization": ["", "cursor={opaque}"],
-        "api/materialization/{id}": [""], "api/mandates": [""]
+        "api/materialization/{id}": [""], "api/mandates": [""], "api/reminders": [""]
       },
       "api": {
-        "GET": ["api/quarantine", "api/discovery", "api/materialization", "api/materialization/{id}", "api/mandates"],
+        "GET": ["api/quarantine", "api/discovery", "api/materialization", "api/materialization/{id}", "api/mandates", "api/reminders"],
         "POST": ["api/quarantine/{id}", "api/discovery/{id}", "api/materialization/{id}", "api/mandates/{id}"]
       }
     },

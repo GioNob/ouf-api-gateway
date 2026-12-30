@@ -131,6 +131,10 @@ class AuthorizationOwner:
             return self.decide(action, dict(payload), bearer)
 
     def decide(self, action, q, bearer):
+        if action == 'mine':
+            if bearer != 'Bearer holder':
+                raise Denied(403, 'OPERATION_DENIED')
+            return self.page
         if action == 'issue':
             proof = q.pop('proof', None)
             key_used = tuple(q[k] for k in ('issuer', 'tenant', 'subject', 'issueKey'))
@@ -199,7 +203,7 @@ class AuthorizationHandler(BaseHTTPRequestHandler):
         try:
             if not cert or self.server.pins.get(digest(cert)) != 'gateway':
                 raise Denied(403, 'GATEWAY_WORKLOAD_DENIED')
-            if action not in ('issue', 'admit', 'revoke', 'expire', 'read') or (bearer and action != 'revoke'):
+            if action not in ('issue', 'admit', 'revoke', 'expire', 'read', 'mine') or (bearer and action not in ('revoke', 'mine')):
                 raise Denied(400, 'INVALID_REQUEST')
             result = self.server.owner.execute(action, parse(body), bearer)
             if self.server.owner.lost_reply == action:
@@ -798,14 +802,49 @@ class BatchMandatePET(unittest.TestCase):
         self.assertEqual(len(self.authorization.admissions), 2)
         self.assertEqual(sum(action == 'admit' for action, *_ in self.authorization.calls), 3)
 
+    def test_mine_then_revoke_from_another_conversation(self):
+        # LocalMandatePostgresTest sends {} and uses MandateRecovery.Item.id for Revoke.
+        active = self.active()
+        row = dict(id=active['mandateRef'], generation=1, version=1, assetId=None,
+                   profileId=new_id(), expiresAtMs=active['expiresAtMs'])
+        page = self.authorization.page = dict(items=[row], truncated=False, canWrite=False)
+        auth = {'Authorization': 'Bearer holder'}
+        self.assertEqual(self.call(1, 'mine', {}, **auth), (200, page))
+        self.assertEqual(self.authorization.calls[-1], ('mine', {}, 'Bearer holder'))
+        cursor = dict(after=row['id'], expiry=row['expiresAtMs'])
+        self.authorization.page = dict(page, items=[])
+        self.assertEqual(self.call(0, 'mine', cursor, role='human', **auth), (200, self.authorization.page))
+        self.assertEqual(self.authorization.calls[-1], ('mine', cursor, 'Bearer holder'))
+        command = dict(mandateRef=row['id'], generation=row['generation'], expectedVersion=row['version'])
+        self.assertEqual(self.call(1, 'revoke', command, **auth)[1]['state'], 'REVOKED')
+
+    def test_mine_denies_impersonation_and_invalid_pages(self):
+        auth = {'Authorization': 'Bearer holder'}
+        self.assertEqual(self.call(0, 'mine', {}), (403, {'code': 'ANALYSIS_HUMAN_REQUIRED'}))
+        for body in [dict(subject='alice'), dict(after=new_id()), dict(expiry=1), dict(expiry=False),
+                     dict(after='bad', expiry=1), dict(after=new_id(), expiry=2**63)]:
+            self.assertEqual(self.call(0, 'mine', body, **auth)[0], 400)
+        self.assertFalse(self.authorization.calls)
+        self.assertEqual(self.call(0, 'mine', {}, Authorization='Bearer unauthorized'),
+                         (403, {'code': 'OPERATION_DENIED'}))
+        item = dict(id=new_id(), generation=1, version=1, assetId=new_id(), profileId=new_id(), expiresAtMs=1)
+        page = dict(items=[item], truncated=False, canWrite=False)
+        self.authorization.page = dict(page, items=[item]*50, truncated=True)
+        self.assertEqual(self.call(0, 'mine', {}, **auth), (200, self.authorization.page))
+        for invalid in [dict(canWrite=True), dict(items=[item]*51), dict(items=[dict(item, subject='other')]),
+                        dict(items=[dict(item, generation=True)]), dict(truncated='false')]:
+            self.authorization.page = {**page, **invalid}
+            self.assertEqual(self.call(0, 'mine', {}, **auth),
+                             (502, {'code': 'ANALYSIS_AUTHORIZATION_RESPONSE_INVALID'}))
+
     def test_remote_outage_retry_after_restart_and_recovery(self):
         data = self.dispatch_data(self.active())
         self.authorization.failure = (503, 'CURRENT_RIGHTS_UNAVAILABLE', '300')
         status, result, headers = self.call(0, 'dispatch', data, with_headers=True)
-        self.assertEqual((status, result['code'], headers['Retry-After']), (503, 'CURRENT_RIGHTS_UNAVAILABLE', '300'))
+        self.assertEqual((status, result['code'], headers['Retry-After']), (503, 'ANALYSIS_AUTHORIZATION_UNAVAILABLE', '300'))
         self.time.advance(3 * 60 * 60 * 1000)
         self.servers.append(self.replica('restarted'))
-        self.denied(data, (503, 'CURRENT_RIGHTS_UNAVAILABLE'), replica=2)
+        self.denied(data, (503, 'ANALYSIS_AUTHORIZATION_UNAVAILABLE'), replica=2)
         self.authorization.failure = None
         self.assertEqual(self.call(2, 'dispatch', data)[0], 200)
         self.assertEqual(len(self.semantic.calls), 1)

@@ -257,7 +257,9 @@ def test_onboarding_asks_whether_the_original_is_safe(routes):
     everywhere = [{k: v for k, v in r.items() if k != 'host'} for r in routes.values()]
     assert sum(covers(r, 'POST', path) for r in everywhere) == 1
     assert not any(covers(r, method, path) for r in everywhere for method in ('GET', 'PUT', 'PATCH', 'DELETE', 'HEAD'))
-    assert (route['host'], route['upstream']) == (head['host'], head['upstream'])
+    assert head['upstream']['timeout']['read'] == 35
+    expected = {**head['upstream'], 'timeout': {**head['upstream']['timeout'], 'read': 30}}
+    assert (route['host'], route['upstream']) == (head['host'], expected)
     plugins = route['plugins']
     assert plugins['openid-connect']['required_scopes'] == ['ouf.udp.original-custody.read']
     assert plugins['limit-count']['key'] == CUSTODY

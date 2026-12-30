@@ -1,4 +1,5 @@
 """Bidirectional browser contract against the actual, offline APISIX release."""
+import hashlib
 import json
 import os
 import re
@@ -104,12 +105,42 @@ def guard(route, method, uri, *, cookie="session", csrf="csrf", length=None):
     return run
 
 
+@pytest.mark.parametrize("flags,previous,current", [
+    ({}, "447a7a8ba0a493e2485a39aca6e8d6bbd8be034201af4c12cb5ff20f98f978ac",
+     "37403ef122d1f88ea2716f44b8a26a4d7c1ec7ac51dfed7c8098a4fc0e9ec1f3"),
+    (FULL, "0ef957878820f001c371cf3528ce53281a34841001091609abc8c7fd82537592",
+     "301a312c47f80c371546639d2f6d5573a50b813a5ed8fb428eea51eec5922143"),
+], ids=["base", "full"])
+def test_reminders_only_extend_the_selector_and_get_guard(tmp_path, flags, previous, current):
+    from tools.gateway_release_bundle import canonical
+
+    bundle(tmp_path, **flags)
+    release = json.loads((tmp_path / "bundle.json").read_bytes())
+    resources = release["resources"]
+    assert hashlib.sha256(canonical(resources)).hexdigest() == release["resourcesSha256"] == current
+    page, = (r["body"] for r in resources if r["id"] == "trusted-human-onboarding-review")
+    selector, = page["vars"]
+    selector[2] = selector[2].replace("|onboarding/recoveries/api/reminders", "", 1)
+    hooks = page["plugins"]["serverless-pre-function"]["functions"]
+    index, = (i for i, hook in enumerate(hooks) if "api/reminders" in hook)
+    hooks[index] = hooks[index].replace("path:match('^onboarding/recoveries/api/reminders$') or\n        ", "", 1)
+    # All other resource bytes must still match Gateway 7eb0c55.
+    assert hashlib.sha256(canonical(resources)).hexdigest() == previous
+
+
 def test_recoveries_session(routes):
     root = "/trusted-human/onboarding/recoveries/"
     page, = (r for r in routes if covers(r, "GET", root))
     assert page["id"] == "trusted-human-onboarding-review"
     assert guard(page, "GET", root)("__ths_login") is None
     assert guard(page, "GET", root)("next=elsewhere") == 400
+    reminders = root + "api/reminders"
+    assert covers(page, "GET", reminders)
+    assert guard(page, "GET", reminders, cookie=None)() == 401
+    assert guard(page, "GET", reminders)() is None
+    assert guard(page, "GET", reminders)("subject=other") == 400
+    assert guard(page, "POST", reminders)() == 404
+    assert not covers(page, "GET", reminders + "/other")
     for kind in ("quarantine", "materialization", "discovery", "mandates"):
         api = root + "api/" + kind
         command = sample(api + "/{id}")

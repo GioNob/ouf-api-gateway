@@ -77,12 +77,12 @@ def test_lua_identity(name, expected):
 
 
 def test_tls_wait_before_sending():
-    transport = Mock()
+    transport = Mock(timeout=5)
     transport.connection.return_value.connect.side_effect = ssl.SSLError()
     before = Mock()
     with pytest.raises(service.Denied) as error:
         service.HTTPS.post(transport, '/', b'', {}, 10, service.AUTHORIZATION_UNAVAILABLE,
                            tls_failure=service.AUTHORIZATION_TLS, before_send=before)
-    assert error.value.status == 503
+    assert (error.value.status, error.value.code) == (503, service.AUTHORIZATION_TLS)
     before.assert_not_called()
     transport.connection.return_value.request.assert_not_called()
