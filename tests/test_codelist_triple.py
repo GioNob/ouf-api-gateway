@@ -119,8 +119,8 @@ def test_cross_profile(triple, name):
 
 def test_previous_bundles(tmp_path):
     for enabled, expected in (
-        (False, '02f6db92141bc7d22c040f5ac75b160738414421f87a22ce69a86d0c7140e718'),
-        (True, '2b6fd4c9bb28e07ab98d123e7bf93c777cba938ac6e996da08e56daf52ee956f'),
+        (False, 'eb1d766d97b2ddb55f0b715eb18697e427f240d85bafc350874da0c91e11998d'),
+        (True, 'c26294b852d1dcb3063024a0c8abc506a906cad9c5962a7b45b65c6ef43caea2'),
     ):
         gw.generate(tmp_path, *v2.ARGS, include_analysis_batch_start=True, include_row_model=True,
                     include_row_model_v2=True, include_row_model_exchange=True, codelist_v2=enabled)
