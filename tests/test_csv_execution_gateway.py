@@ -44,8 +44,7 @@ def test_apisix_indexes_all_references(bundle):
 
 
 def test_csv_routes(bundle):
-    for action in ('lot-preflight', 'lot-grant', 'udp-installed-onboarding', 'udp-installed-authorization',
-                   'udp-lot-head-onboarding', 'udp-lot-head-authorization', 'udp-lot-head-ingestion'):
+    for action in READS | WRITES:
         assert 'row-model-' + action in bundle
 
 
@@ -100,6 +99,11 @@ READS = {f'udp-installed-{role}': (role, 'udp/mapping-compatibility/installed/' 
 READS.update({f'udp-lot-head-{role}': (role, 'udp/lot-head/' + role.upper(), f'ouf.udp.lot.{role}.head.read', HEAD)
               for role in ('authorization', 'onboarding', 'ingestion')})
 
+READS['udp-lot-quarantine-onboarding'] = (
+    'onboarding', 'udp/lot-quarantine/ONBOARDING', 'ouf.udp.lot.onboarding.quarantine.read', HEAD)
+READS['ingestion-quarantines'] = (
+    'onboarding', 'ingestion/operations/quarantines', 'ingestion.operations.read', dict(sourceId=SCOPE['sourceId']))
+
 
 def deliver(bundle, action, body=None, headers=None, claims=None, **options):
     route = bundle['row-model-' + action]
@@ -143,6 +147,29 @@ def test_lot_protocol(bundle, action):
     broken['labels']['ouf-fetch-scope'] = WRITES['lot-grant'][2]
     with pytest.raises(Denied, match='503'):
         deliver({'row-model-' + action: broken}, action)
+
+
+@pytest.mark.parametrize('action', ['ingestion-quarantines', 'udp-lot-quarantine-onboarding'])
+def test_quarantine_read(bundle, action):
+    route = bundle['row-model-' + action]
+    head = bundle['row-model-udp-lot-head-onboarding']
+    assert route['upstream']['timeout']['read'] == 15
+    with pytest.raises(Denied, match='503'):
+        deliver(bundle, action, tls=False)
+    assert route['plugins']['limit-count'] == dict(head['plugins']['limit-count'], key=route['id'])
+    assert route['plugins']['response-rewrite'] == head['plugins']['response-rewrite']
+    for changes in (dict(claims=dict(scope='ouf.udp.lot.onboarding.head.read')),
+                    dict(claims=dict(azp='test-udp'), certificate='udp'), dict(body={})):
+        with pytest.raises(Denied):
+            deliver(bundle, action, **changes)
+    if action == 'udp-lot-quarantine-onboarding':
+        for body in (dict(scope=SCOPE), dict(HEAD, scope=dict(SCOPE, tenant='other'))):
+            with pytest.raises(Denied):
+                deliver(bundle, action, body, claims=dict(source_id=None))
+    else:
+        for source in ('', 'a' * 201, 'a/b', 'a b'):
+            with pytest.raises(Denied):
+                deliver(bundle, action, dict(sourceId=source), claims=dict(source_id=None))
 
 
 def test_lot_integrity_and_reconciliation(bundle):

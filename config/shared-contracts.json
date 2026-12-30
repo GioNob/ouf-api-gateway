@@ -3,7 +3,7 @@
     "authority": "Gateway",
     "sha256": {
       "ouf.exchange-extensions.v1/CONTRATTO.md": "418d505edd468d3f5105df18f0cd03ac9a7525af763d808acda2393c837cca09",
-      "ouf.exchange-extensions.v1/deadlines.json": "4f1d29af8c1a84d16e730a6693851bffe398239cdf1f365c588a1f928a4a113c",
+      "ouf.exchange-extensions.v1/deadlines.json": "3ad16997b0af5398b3015846829b626e55f500df174bed49c4b62e4da4f4c8bc",
       "ouf.exchange-extensions.v1/extends.json": "d01073bf09f747046c63fcc81415260009892380a5c6b41503e96b3abaf9b5f6",
       "ouf.exchange-extensions.v1/extensions.schema.json": "736218af7d8b7a49ef794b23fd55adae183455315467775654f6bda5c5bbc54b",
       "ouf.exchange-extensions.v1/private-pin.json": "43b4546639045a718082913a2a44470455e8b9fa32e8f351149bccea8966e400",

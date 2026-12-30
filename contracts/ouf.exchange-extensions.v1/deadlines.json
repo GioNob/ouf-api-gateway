@@ -144,6 +144,8 @@
         "row-model-adopt",
         "row-model-discovery-assess",
         "row-model-get",
+        "row-model-ingestion-quarantines",
+        "row-model-udp-lot-quarantine-onboarding",
         "semantic-approval-request",
         "semantic-artifact-propose",
         "semantic-artifact-search",

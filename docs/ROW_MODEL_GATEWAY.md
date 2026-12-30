@@ -237,9 +237,16 @@ switch. Keep the profile closed until the installed artifact is verified.
 | POST `ingestion/lot-preflights` | Onboarding | `ouf.ingestion.lot-preflight.write` |
 | POST `udp/mapping-compatibility/installed/{producer}` | ONBOARDING or AUTHORIZATION | `ouf.udp.lot.{producer}.installed.read` |
 | POST `udp/lot-head/{reader}` | ONBOARDING, AUTHORIZATION or INGESTION | `ouf.udp.lot.{reader}.head.read` |
+| POST `ingestion/operations/quarantines` | Onboarding | `ingestion.operations.read` |
+| POST `udp/lot-quarantine/ONBOARDING` | Onboarding | `ouf.udp.lot.onboarding.quarantine.read` |
 | POST `onboarding/lot-grants` | Ingestion | `ouf.onboarding.lot-grant.request` |
 
-Use uppercase roles in the five UDP read paths and lowercase roles in scopes.
+Use uppercase roles in the UDP read paths and lowercase roles in scopes.
+For reminders, Onboarding sends only `{"sourceId":"source-a"}` to Ingestion
+and the exact lot-head query to UDP. Use the private host, mTLS, the service
+bearer and application/json. In both cases the owner, Gateway and caller
+budgets are 10, 15 and 20 seconds. Preserve Retry-After on temporary
+unavailability and resume the read without treating it as an empty result.
 Those reads have a 4096-byte limit and forbid Idempotency-Key. The two
 writes allow 65536 bytes and require the canonical SHA-256 of the whole
 request as Idempotency-Key. The CSV grant request contains publicationId,
@@ -437,6 +444,7 @@ or individual scopes. MCP dispatch still requires HUMAN delegation.
 | API + CSV | POST `/api/internal/v1/ingestion/row-model/onboarding/decisions/lookup` | onboarding | `ouf.ingestion.onboarding.decisions.write` |
 | API + CSV | POST `/api/internal/v1/ingestion/row-model/onboarding/withdrawals` | onboarding | `ouf.ingestion.onboarding.withdrawals.write` |
 | API + CSV | POST `/api/internal/v1/ingestion/row-model/onboarding/withdrawals/lookup` | onboarding | `ouf.ingestion.onboarding.withdrawals.write` |
+| API + CSV | POST `/api/internal/v1/ingestion/operations/quarantines` | onboarding | `ingestion.operations.read` |
 | CSV | POST `/api/internal/v1/onboarding/lot-candidates/resolve` | ingestion / udp | `ouf.onboarding.lot-candidate.read` |
 | API | POST `/api/internal/v1/ingestion/lot-distinct/resolve` | onboarding | `ouf.ingestion.lot-distinct.read` |
 | API + CSV | POST `/api/internal/v1/onboarding/lot-grants` | ingestion | `ouf.onboarding.lot-grant.request` |
@@ -468,6 +476,7 @@ or individual scopes. MCP dispatch still requires HUMAN delegation.
 | API + CSV | POST `/api/internal/v1/udp/lot-head/INGESTION` | ingestion | `ouf.udp.lot.ingestion.head.read` |
 | API + CSV | POST `/api/internal/v1/udp/lot-head/ONBOARDING` | onboarding | `ouf.udp.lot.onboarding.head.read` |
 | API + CSV | POST `/api/internal/v1/udp/lot-outcomes` | ingestion | `ouf.udp.lot-outcome.write` |
+| API + CSV | POST `/api/internal/v1/udp/lot-quarantine/ONBOARDING` | onboarding | `ouf.udp.lot.onboarding.quarantine.read` |
 | API + CSV | POST `/api/internal/v1/udp/mapping-compatibility` | onboarding | `ouf.udp.mapping.check` |
 | API + CSV | POST `/api/internal/v1/udp/row-model/onboarding/decisions` | onboarding | `ouf.udp.onboarding.decisions.write` |
 | API + CSV | POST `/api/internal/v1/udp/row-model/onboarding/decisions/lookup` | onboarding | `ouf.udp.onboarding.decisions.write` |

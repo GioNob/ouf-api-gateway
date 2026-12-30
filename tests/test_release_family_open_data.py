@@ -42,15 +42,18 @@ generate(Path('baseline'), '1' * 40, '.github/workflows/ci.yml', '246', **%r)
     assert hashlib.sha256(previous['bundle.json']).hexdigest() == (
         'cc4370f6cd8f974bf596031aab61096109d5a2f7e5c485818d824bc410ec0c80')
     assert hashlib.sha256(current['bundle.json']).hexdigest() == (
-        'c11467701429d635491bfc04db3c907dac4877e6d65c06c50e725cad4f85212e')
+        '3fa2623bec98b1629cb5f92b1c88daa2dd69ea56516fa32d49c4499b3d73a69a')
     old, new = (json.loads(files['bundle.json']) for files in (previous, current))
-    assert [r['id'] for r in old['resources']] == [r['id'] for r in new['resources']]
+    reminders = {'row-model-ingestion-quarantines', 'row-model-udp-lot-quarantine-onboarding'}
+    assert {r['id'] for r in new['resources']} - {r['id'] for r in old['resources']} == reminders
+    shared = [r for r in new['resources'] if r['id'] not in reminders]
+    assert [r['id'] for r in old['resources']] == [r['id'] for r in shared]
     from tools.plan_semantic_search import changed_paths
     from tools.owner_timeouts import OWNER_READ_SECONDS
 
     args = '/body/plugins/request-validation/body_schema/properties/Arguments/'
     hooks = '/body/plugins/serverless-'
-    for before, after in zip(old['resources'], new['resources']):
+    for before, after in zip(old['resources'], shared, strict=True):
         name = before['id']
         if name.startswith(('codelist-', 'row-model-')):
             continue

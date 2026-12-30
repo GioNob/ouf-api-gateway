@@ -1576,12 +1576,13 @@ def test_reader_frozen_inputs(typed_routes):
         'e1f2045e32052113f5d3d744d372efc6b5f0d7dc8b639b2b018dbfbb345427d1')
     # 1058 binds the reduced batch to the authenticated Onboarding profile.
     # 1109/1116 preserve service waits and validate the final owner projection.
+    # 1176 adds mine to both authority inputs. 1183 pins the mandate and fetch vectors.
     frozen['authorityInputsLF']['tools/analysis_batch_service.py'] = (
-        '5acc8bd568ad32099152c2251651b15be08388df17f8631934b4a32dd346ca90')
+        'ce40af7f9fdff70e0686737e2af58762beef0acc72acc75cb45607cd22c04d27')
     frozen['authorityInputsLF']['tools/delegation_functions.py'] = (
         '8036bb3f87329b12c7506d365b3edea0a7737013b7a2006a9b495af57b8fe9cb')
     frozen['authorityInputsLF']['tools/analysis_batch_mandate.py'] = (
-        '679c9c39688ba68cd676fcb054a456cff7969b8b35471acef6182a269c7b680b')
+        'a0d1037ccf58793b559d83c7f60f6362e9cc39601b0e408aca7859d1b541c0e8')
     frozen['authorityInputsLF']['tools/analysis_batch_protocol.py'] = (
         'ab940505edda1cf7493fc41eb5a413e9eb76d663b70a7188428573b1f1ae3ba6')
     frozen['authorityInputsLF']['tools/mcp_dispatch_contract.py'] = (
@@ -1595,7 +1596,7 @@ def test_reader_frozen_inputs(typed_routes):
     frozen['authorityInputsLF']['tools/shared_contracts.py'] = (
         '489976638902bf8debb0df2a94eaea677b951bb93ee7d2f8e9385d531785847a')
     frozen['authorityInputsLF']['config/shared-contracts.json'] = (
-        'a1c6743f65ac335e9ea6926a87da423baa89763905a1764ab9874e4efb40445d')
+        '546cd97bbdb3cca92ce7e86b3b9f1ac9839a9839f36d9910ac80716c2ef7f669')
     frozen['authorityInputsLF']['schemas/mcp-gateway-semantic-proposals-v1.json'] = (
         'bbb6cde18aa4d74d3e542e509266220fd459ec87b3e713e72a4d55975b0c6ccd')
     frozen['authorityInputsLF']['tools/owner_timeouts.py'] = (

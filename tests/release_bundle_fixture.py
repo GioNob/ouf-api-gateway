@@ -22,8 +22,9 @@ def before_oidc_availability(body):
         hooks = restored['plugins']['serverless-post-function']['functions']
         pre = restored['plugins']['serverless-pre-function']['functions']
         added = '"X-OUF-Analysis-Mandate-Authorization",'
-        assert pre[0].count(added) == 1
-        pre[0] = pre[0].replace(added, '')
+        # The source-binding screen can precede the header scrubber.
+        assert sum(hook.count(added) for hook in pre) == 1
+        pre[:] = [hook.replace(added, '') for hook in pre]
         guard = hooks.pop(0)
         tools = published_tools(row_model_v2='["semantic.discovery.assess"]="ouf.semantic.discovery"' in guard,
                                 codelist_doubts='source.values.doubts.read' in guard)
