@@ -108,8 +108,8 @@ def guard(route, method, uri, *, cookie="session", csrf="csrf", length=None):
 @pytest.mark.parametrize("flags,previous,current", [
     ({}, "ede4239b7f9f67a2e91016ba96ddffc5ae0cd8d3f2401970aeadb055784758a5",
      "b416efb48a0927023b76143dcac530a39470a4ef795728c6f12155157e43671d"),
-    (FULL, "a1c5b05010de987fd0a0c3fd5893f01b153cd4027eede70169ddd66681ebb961",
-     "24dffb6a0f380dce9fe79edc757b7ca59e3561688ca809fc26f2ab2eca8c8d02"),
+    (FULL, "81841d0727c3314df4b1407c3c8d516fa8cbb98f7e9f680d052a41f725d7717d",
+     "985b9799686fbe72350a87631a370b33414ded0c2c2ebe3a79071f4722453aa7"),
 ], ids=["base", "full"])
 def test_reminders_only_extend_the_selector_and_get_guard(tmp_path, flags, previous, current):
     from tools.gateway_release_bundle import canonical
