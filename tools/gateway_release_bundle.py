@@ -597,7 +597,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
             staged.replace(output / name)
 
 
-def main():
+def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--workflow-path', required=True)
@@ -656,6 +656,11 @@ def main():
     parser.add_argument('--open-data-object-url', action='store_true', help='enable public GET/HEAD of approved objects')
     parser.add_argument('--open-data-prefix', default=DEFAULT_PREFIX)
     parser.add_argument('--open-data-file-stem', default=DEFAULT_STEM)
+    return parser
+
+
+def main():
+    parser = arguments()
     args = parser.parse_args()
     if (args.csv_reader_proofs or args.csv_reader_drain) and not args.include_row_model_v2:
         parser.error('CSV reader proofs require --include-row-model-v2')

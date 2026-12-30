@@ -196,75 +196,10 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - run: bash scripts/verify.sh
       - name: Generate Gateway release bundle from the tested checkout
-        env:
-          OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3: ${{ vars.OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3 }}
-          OUF_GATEWAY_INCLUDE_ROW_MODEL: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL }}
-          OUF_GATEWAY_INCLUDE_ROW_MODEL_V2: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_V2 }}
-          OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY: ${{ vars.OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY }}
-          OUF_GATEWAY_INCLUDE_OPEN_DATA_OBJECT_URL: ${{ vars.OUF_GATEWAY_INCLUDE_OPEN_DATA_OBJECT_URL }}
-          OUF_GATEWAY_INCLUDE_OPEN_DATA: ${{ vars.OUF_GATEWAY_INCLUDE_OPEN_DATA }}
-          OUF_GATEWAY_OPEN_DATA_PREFIX: ${{ vars.OUF_GATEWAY_OPEN_DATA_PREFIX }}
-          OUF_GATEWAY_OPEN_DATA_FILE_STEM: ${{ vars.OUF_GATEWAY_OPEN_DATA_FILE_STEM }}
-          OUF_GATEWAY_INCLUDE_TABLE_REVIEW: ${{ vars.OUF_GATEWAY_INCLUDE_TABLE_REVIEW }}
-          OUF_GATEWAY_INCLUDE_CERTIFICATE_SETTINGS: ${{ vars.OUF_GATEWAY_INCLUDE_CERTIFICATE_SETTINGS }}
-          OUF_GATEWAY_INCLUDE_PUBLISHED_DATA: ${{ vars.OUF_GATEWAY_INCLUDE_PUBLISHED_DATA }}
-          OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS }}
-          OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE }}
-          OUF_GATEWAY_INCLUDE_LOT_BULK: ${{ vars.OUF_GATEWAY_INCLUDE_LOT_BULK }}
-          OUF_GATEWAY_VERIFIED_MEANING_TERMS: ${{ vars.OUF_GATEWAY_VERIFIED_MEANING_TERMS }}
-          OUF_GATEWAY_REFERENCES: ${{ vars.OUF_GATEWAY_REFERENCES }}
-          OUF_GATEWAY_INCLUDE_CSV_VERSION: ${{ vars.OUF_GATEWAY_INCLUDE_CSV_VERSION }}
-          OUF_GATEWAY_CSV_CONCURRENCY: ${{ vars.OUF_GATEWAY_CSV_CONCURRENCY }}
-          OUF_GATEWAY_CSV_MAX_ROWS: ${{ vars.OUF_GATEWAY_CSV_MAX_ROWS }}
-          OUF_GATEWAY_INCLUDE_CODELIST_V2: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_V2 }}
-          OUF_GATEWAY_COLUMN_MEANING: ${{ vars.OUF_GATEWAY_COLUMN_MEANING }}
-          OUF_GATEWAY_CSV_MEANING_REVIEW: ${{ vars.OUF_GATEWAY_CSV_MEANING_REVIEW }}
-          OUF_GATEWAY_CSV_READER_PROOFS: ${{ vars.OUF_GATEWAY_CSV_READER_PROOFS }}
-          OUF_GATEWAY_INCLUDE_CODELIST_V3: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_V3 }}
-          OUF_GATEWAY_INCLUDE_SOURCE_API: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API }}
-          OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION }}
-          OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE }}
-          OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ: ${{ vars.OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ }}
         run: |
-          options=(--include-analysis-batch-start)
-          if [[ "$OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3" == 'true' ]]; then
-            options+=(--analysis-batch-contract ouf.analysis.batch.installation.v3)
-          fi
-          if [[ "$OUF_GATEWAY_INCLUDE_TABLE_REVIEW" == 'true' ]]; then options+=(--table-review); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_CERTIFICATE_SETTINGS" == 'true' ]]; then options+=(--certificate-settings); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL" == 'true' ]]; then options+=(--include-row-model); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_V2" == 'true' ]]; then options+=(--include-row-model-v2); fi
-          if [[ "${OUF_GATEWAY_INCLUDE_OPEN_DATA_OBJECT_URL:-}" == 'true' ]]; then options+=(--open-data-object-url); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_OPEN_DATA" == 'true' ]]; then
-            options+=(--open-data)
-            if [[ -n "$OUF_GATEWAY_OPEN_DATA_PREFIX" ]]; then options+=(--open-data-prefix "$OUF_GATEWAY_OPEN_DATA_PREFIX"); fi
-            if [[ -n "$OUF_GATEWAY_OPEN_DATA_FILE_STEM" ]]; then options+=(--open-data-file-stem "$OUF_GATEWAY_OPEN_DATA_FILE_STEM"); fi
-          fi
-          if [[ "$OUF_GATEWAY_INCLUDE_PUBLISHED_DATA" == 'true' ]]; then options+=(--publishedData); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS" == 'true' ]]; then options+=(--codelist-doubts); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY" == 'true' ]]; then
-            if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_V2" != 'true' ]]; then
-              echo '--csv-local-key requires --include-row-model-v2' >&2
-              exit 2
-            fi
-            options+=(--csv-local-key)
-          fi
-          if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE" == 'true' ]]; then options+=(--include-row-model-exchange); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_LOT_BULK" == 'true' ]]; then options+=(--lot-bulk); fi
-          if [[ "${OUF_GATEWAY_VERIFIED_MEANING_TERMS:-}" == 'true' ]]; then options+=(--verified-meaning-terms); fi
-          if [[ "${OUF_GATEWAY_REFERENCES:-}" == 'true' ]]; then options+=(--references); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_CSV_VERSION" == 'true' ]]; then options+=(--csv-version); fi
-          if [[ -n "$OUF_GATEWAY_CSV_CONCURRENCY" ]]; then options+=(--csv-concurrency "$OUF_GATEWAY_CSV_CONCURRENCY"); fi
-          if [[ -n "$OUF_GATEWAY_CSV_MAX_ROWS" ]]; then options+=(--csv-max-rows "$OUF_GATEWAY_CSV_MAX_ROWS"); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_CODELIST_V2" == 'true' ]]; then options+=(--codelist-v2); fi
-          if [[ "$OUF_GATEWAY_COLUMN_MEANING" == 'true' ]]; then options+=(--column-meaning); fi
-          if [[ "$OUF_GATEWAY_CSV_MEANING_REVIEW" == 'true' ]]; then options+=(--csv-meaning-review); fi
-          if [[ "$OUF_GATEWAY_CSV_READER_PROOFS" == 'true' ]]; then options+=(--csv-reader-proofs); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_CODELIST_V3" == 'true' ]]; then options+=(--codelist-v3); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API" == 'true' ]]; then options+=(--include-source-api); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION" == 'true' ]]; then options+=(--include-source-api-conversation); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE" == 'true' ]]; then options+=(--include-schema-change); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ" == 'true' ]]; then options+=(--include-handoff-outcome-read); fi
+          # A failed read must stop here: mapfile alone would build an empty selection.
+          python3 -m tools.release_options > "$RUNNER_TEMP/gateway-options.txt"
+          mapfile -t options < "$RUNNER_TEMP/gateway-options.txt"
           python3 -m tools.gateway_release_bundle --output "$RUNNER_TEMP/gateway-release-bundle" \
             --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID" \
             "${options[@]}"
