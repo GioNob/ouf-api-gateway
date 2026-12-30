@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "onboardingRevision": "bfb33a8df7b5fee5231a7b55545ac0034f58fea9",
+  "onboardingRevision": "dae46bfbc24841ec9735d8b1b4aa696b19aefb42",
   "oidc": {
     "GET": ["/oauth2/authorization/ouf-ths", "/login/oauth2/code/ouf-ths"]
   },
@@ -125,8 +125,14 @@
       "pages": ["{analysisId}/lots/{lotId}"]
     },
     "onboarding": {
-      "pageQueries": ["", "challenge={value}", "challenges={value},{value}", "practice={value}"],
+      "pageQueries": ["", "challenge={value}", "challenges={value},{value}", "practice={value}",
+        "view=destinations&selectionRef={uuid}", "view=csv-version&practice={uuid}&revision={revision}",
+        "view=rename&practice={uuid}&revision={revision}"],
       "profiles": {
+        "csv_version": ["api/destinations/{selectionRef}", "api/destinations/{selectionRef}/choose",
+          "api/{practiceRef}/csv-version/lookup", "api/{practiceRef}/csv-version/differences",
+          "api/{practiceRef}/csv-version/renew", "api/{practiceRef}/csv-version/rename"],
+        "references": ["api/{practiceRef}/references", "api/{practiceRef}/references/preview", "api/{practiceRef}/references/decide"],
         "include_row_model_v2": ["api/{challengeId}/term-plan", "api/{challengeId}/term-plan/advance", "api/{challengeId}/term-plan/decision",
           "api/{challengeId}/access", "api/{challengeId}/continue-visible", "api/{challengeId}/values", "api/{challengeId}/rows",
           "api/{challengeId}/rows/list", "api/practices/{practiceId}/rows", "api/practices/{practiceId}/rows/list"],
@@ -138,6 +144,8 @@
       "stylesheets": ["review.css"],
       "getQueries": {
         "api/{challengeId}": [""],
+        "api/destinations/{selectionRef}": ["offset={destinationOffset}&limit={destinationLimit}"],
+        "api/{practiceRef}/references": [""],
         "api/{challengeId}/term-plan": [""],
         "api/{challengeId}/values": ["from={start}"],
         "api/{challengeId}/rows": ["", "line={line}"],
@@ -146,8 +154,16 @@
         "api/practices/{practiceId}/rows/list": [""]
       },
       "api": {
-        "GET": ["api/{challengeId}", "api/{challengeId}/term-plan", "api/{challengeId}/values", "api/{challengeId}/rows", "api/{challengeId}/rows/list", "api/practices/{practiceId}/rows", "api/practices/{practiceId}/rows/list"],
+        "GET": ["api/{challengeId}", "api/{challengeId}/term-plan", "api/{challengeId}/values", "api/{challengeId}/rows", "api/{challengeId}/rows/list", "api/practices/{practiceId}/rows", "api/practices/{practiceId}/rows/list",
+          "api/destinations/{selectionRef}", "api/{practiceRef}/references"],
         "POST": [
+          "api/destinations/{selectionRef}/choose",
+          "api/{practiceRef}/csv-version/lookup",
+          "api/{practiceRef}/csv-version/differences",
+          "api/{practiceRef}/csv-version/renew",
+          "api/{practiceRef}/csv-version/rename",
+          "api/{practiceRef}/references/preview",
+          "api/{practiceRef}/references/decide",
           "api/{challengeId}/access",
           "api/{challengeId}/continue-visible",
           "api/{challengeId}/meanings",
@@ -213,6 +229,16 @@
         "GET": ["api/page"],
         "POST": ["api/approve"]
       }
+    },
+    "reference-doubts": {
+      "profile": "references",
+      "html": "reference-doubts.html",
+      "pageQueries": ["", "listId={uuid}&page={page}"],
+      "page": "/trusted-human/reference-doubts/",
+      "scripts": ["review.js"],
+      "stylesheets": ["review.css"],
+      "getQueries": {"api/page": ["", "listId={uuid}&page={page}"]},
+      "api": {"GET": ["api/page"], "POST": ["api/decide"]}
     },
     "resolution": {
       "html": "resolution.html",

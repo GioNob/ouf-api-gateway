@@ -3,7 +3,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin
@@ -12,6 +11,7 @@ import pytest
 from lupa import LuaRuntime
 
 from tools.gateway_release_bundle import generate
+from tools import ths_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = json.loads((ROOT / "config/ths-page-route-contract-v1.json").read_bytes())
@@ -36,6 +36,22 @@ def browser_requests():
     for method, paths in CONTRACT["oidc"].items():
         for path in paths:
             yield "oidc", method, path
+
+
+def release_flags(*extra):
+    from tools.release_options import arguments, load, RESERVED
+    flags = arguments().parse_args(["--output", ".", "--workflow-path", "-", "--run-id", "0", *load(), *extra])
+    return {key: value for key, value in vars(flags).items() if key not in RESERVED}
+
+
+def enabled(name, path, flags):
+    spec = CONTRACT["surfaces"].get(name, {})
+    if spec.get("profile"):
+        return flags.get(spec["profile"], False)
+    for switch, group in spec.get("profiles", {}).items():
+        if path.removeprefix(spec["page"]) in group:
+            return flags.get(switch, False)
+    return True
 
 
 def bundle(folder, **flags):
@@ -68,12 +84,14 @@ def covers(route, method, path):
 
 
 def sample(path):
+    path = path.replace("{expectedVersion}", "2")
     return re.sub(r"\{\w+\}", "11111111-2222-4333-8444-555555555555", path)
 
 
 def query_value(template):
     return template.format(value="item-1", number=2, uuid=sample("{id}"), fileId=sample("{id}"), start=0, line=1, page=2,
-                           offset=50, table="next_1", opaque="a%2Bb", form="a%2Fb", linked="a"*107,
+                           offset=50, destinationOffset=25, destinationLimit=25, revision=1, table="next_1",
+                           opaque="a%2Bb", form="a%2Fb", linked="a"*107,
                            policy="policy%3A1", grant="grant%3A1")
 
 
@@ -108,8 +126,8 @@ def guard(route, method, uri, *, cookie="session", csrf="csrf", length=None):
 @pytest.mark.parametrize("flags,previous,current", [
     ({}, "ede4239b7f9f67a2e91016ba96ddffc5ae0cd8d3f2401970aeadb055784758a5",
      "b416efb48a0927023b76143dcac530a39470a4ef795728c6f12155157e43671d"),
-    (FULL, "a1c5b05010de987fd0a0c3fd5893f01b153cd4027eede70169ddd66681ebb961",
-     "24dffb6a0f380dce9fe79edc757b7ca59e3561688ca809fc26f2ab2eca8c8d02"),
+    (FULL, "446e759de167d15d224f77a74d1b4f7d040b25ff8c7947f2e3db156ae037a41c",
+     "75b0bf72f4794c95fbf8c43b21904b5fdd5580749a1bfa0d3919a8367112b099"),
 ], ids=["base", "full"])
 def test_reminders_only_extend_the_selector_and_get_guard(tmp_path, flags, previous, current):
     from tools.gateway_release_bundle import canonical
@@ -170,10 +188,9 @@ def test_materialization_continuation(routes):
     assert guard(route, "POST", sample(path + "/{id}"))("cursor=x") == 400
 
 
-def test_picker_continuation(owner, routes):
-    source = re.sub(r"\s+", "", owner["managed-file-picker.js"])
-    selectors = re.search(r"newURLSearchParams\(handoff\?\{(\w+)\}:\{(\w+)\}\)", source).groups()
-    pinned, = re.findall(r"selector\.set\('([^']+)',data.profileId\)", source)
+def test_picker_continuation(routes):
+    data = ths_inventory.load()
+    selectors, pinned = data["pickerSelectors"], data["pickerPinned"]
     path = "/trusted-human/managed-files/session"
     route, = (r for r in routes if covers(r, "GET", path))
     run = guard(route, "GET", path)
@@ -214,11 +231,11 @@ def test_contract_scope(routes):
     # Check every action inside the shared wildcards, including paths no longer linked.
     from tools.ths_browser import session_paths
     pages, reads, writes = session_paths(source=True, rows=True, csv=True, meanings=True,
-                                        certificates=True, table=True)
-    actual = {(method, "/trusted-human/" + path.replace(":id", "{}"))
+                                        certificates=True, table=True, csv_version=True, references=True)
+    actual = {(method, "/trusted-human/" + path.replace(":id", "{}").replace(":uuid", "{}"))
               for method, paths in (("GET", pages + reads), ("POST", writes)) for path in paths}
     assert actual == {(method, canonical(path)) for name, method, path in expected
-                      if name not in ("authorization", "oidc", "published-data", "codelist-doubts")}
+                      if name not in ("authorization", "oidc", "published-data", "codelist-doubts", "reference-doubts")}
     # Inspect every selector, even extra ones on a known route. No internal HUMAN bearer
     # surface may serve as a browser route, and no broader prefix may hide an orphan.
     prefixes = {"/trusted-human/" + root + "/*" for root in (
@@ -251,9 +268,13 @@ def test_contract_scope(routes):
 
 
 @pytest.mark.parametrize("surface,method,path", [
-    pytest.param(*row, id=" ".join(row)) for row in browser_requests()
+    pytest.param(*row, id=" ".join(row)) for row in browser_requests() if enabled(row[0], row[2], FULL)
 ])
 def test_browser_request_has_route(routes, surface, method, path):
+    check_browser_request(routes, surface, method, path)
+
+
+def check_browser_request(routes, surface, method, path):
     route, = (r for r in routes if covers(r, method, path))
     assert route["labels"]["ouf-exposure"] == "public"
     if surface == "oidc":
@@ -270,8 +291,13 @@ def test_browser_request_has_route(routes, surface, method, path):
             assert run((query + "&" if query else "") + "__ths_login") is None
         return
     # The body guards on these POSTs run in their dedicated command suites.
-    if method == "POST" and (suffix.endswith(("/access", "/meanings")) or
-                             route["id"] == "authorization-ths-api"):
+    if method == "POST" and suffix in spec.get("profiles", {}).get("csv_version", []):
+        from tests.test_ths_csv_version import COMMANDS, post
+        action = suffix.split("/")[-1]
+        post(route, action, COMMANDS[action])
+        return
+    if method == "POST" and ("/references/" in suffix or surface == "reference-doubts" or
+                             suffix.endswith(("/access", "/meanings")) or route["id"] == "authorization-ths-api"):
         return
     run = guard(route, method, uri)
     if suffix not in spec.get("api", {}).get(method, []):
@@ -356,10 +382,7 @@ def test_disabled_and_wrong_methods(routes, tmp_path):
     base = bundle(tmp_path)
     requests = {(m, path) for _, m, path in browser_requests()}
     for name, method, path in browser_requests():
-        spec = CONTRACT["surfaces"].get(name, {})
-        suffix = path.removeprefix(spec.get("page", ""))
-        disabled = spec.get("profile") or any(suffix in group for group in spec.get("profiles", {}).values())
-        if disabled:
+        if not enabled(name, path, {}):
             assert not any(covers(route, method, path) for route in base), path
         else:
             assert any(covers(route, method, path) for route in base), path
@@ -391,33 +414,14 @@ class PageAssets(HTMLParser):
 @pytest.fixture(scope="module")
 def owner():
     checkout = os.environ.get("OUF_ONBOARDING_CHECKOUT")
-    if not checkout:
-        pytest.skip("Set OUF_ONBOARDING_CHECKOUT to compare Spring mappings, security, HTML and scripts")
-    root = Path(checkout)
-    assets = "src/main/resources/ths"
-    java = "src/main/java"
-    revision = os.environ.get("OUF_ONBOARDING_REVISION")
-    if revision:
-        # A concurrent lane may be changing the worktree. Read only the pinned Git objects.
-        assert re.fullmatch("[0-9a-f]{7,40}", revision)
-
-        def git(*args):
-            return subprocess.check_output(["git", "-C", str(root), *args], encoding="utf-8")
-
-        assert git("rev-parse", revision).strip() == CONTRACT["onboardingRevision"]
-        paths = git("ls-tree", "-r", "--name-only", revision, assets).splitlines()
-        java_files = git("grep", "-l", "-E", "/trusted-human/|RowModelService.THS|class ThsAssets", revision, "--", java)
-        paths.extend(line.split(":", 1)[1] for line in java_files.splitlines() if line.endswith(".java"))
-        return {Path(path).name: git("show", f"{revision}:{path}") for path in paths}
-    files = {path.name: path.read_text(encoding="utf-8") for path in (root / assets).iterdir() if path.is_file()}
-    for path in (root / java).rglob("*.java"):
-        source = path.read_text(encoding="utf-8")
-        if "/trusted-human/" in source or "RowModelService.THS" in source or path.name == "ThsAssets.java":
-            files[path.name] = source
-    return files
+    if checkout:
+        files = ths_inventory.sources(checkout, os.getenv("OUF_ONBOARDING_REVISION"))
+        assert ths_inventory.inventory(files) == ths_inventory.load()
+        return files
+    return None
 
 
-def test_assets_match_onboarding_html(owner):
+def check_assets_match_onboarding_html(owner):
     html = {"open-data.html", "r2f.html"}  # Embedded fragment, retired shell.
     styles = {"open-data.css", "r2f.css"}
     for spec in CONTRACT["surfaces"].values():
@@ -426,6 +430,9 @@ def test_assets_match_onboarding_html(owner):
         html.add(spec["html"])
         if spec["stylesheets"]:
             css = spec["html"].replace(".html", ".css")
+            if css == "reference-doubts.css":
+                assert '"codelist-doubts.css"' in owner["ReferenceDoubtsThsApi.java"]
+                css = "codelist-doubts.css"
             if css == "certificate-settings.css":
                 assert '"file-expiry.css"' in owner["CertificateSettingsThsApi.java"]
                 css = "file-expiry.css"
@@ -449,57 +456,7 @@ def canonical(path):
     return re.sub(r"\{\w+\}", "{}", path)
 
 
-def expand(path, source):
-    """Expand Spring alternatives and the two controllers dispatching on a plain {action}."""
-    choice = re.search(r"\{\w+:([a-z|]+)\}", path)
-    if choice:
-        for option in choice[1].split("|"):
-            yield from expand(path.replace(choice[0], option), source)
-    elif path.endswith("/{action}"):
-        if path.startswith("/trusted-human/semantic/"):
-            actions = re.findall(r'"semantic"\.equals\(flow\)\s*&&\s*"(\w+)"\.equals\(action\)', source)
-        else:
-            choices, = re.findall(r"Set\.of\(([^()]*)\)\.contains\(action\)", source)
-            actions = re.findall(r'"(\w+)"', choices)
-            if path.startswith("/trusted-human/onboarding/"):
-                actions += re.findall(r'"(\w+)"\.equals\(action\)', source.split('if(body.length>')[0])
-        assert actions, path
-        for action in actions:
-            yield path.replace("{action}", action)
-    else:
-        yield path
-
-
-def controller_requests(owner):
-    constants = {
-        "RecoveriesThs.PATH": re.search(r'String PATH\s*=\s*"([^"]+)"', owner["RecoveriesThs.java"])[1],
-        "IngestionRunRecoveryThs.PATH": re.search(r'String PATH\s*=\s*"([^"]+)"',
-                                                    owner["IngestionRunRecoveryThs.java"])[1],
-        "RowModelService.THS": re.search(r'String THS\s*=\s*"([^"]+)"', owner["RowModelService.java"])[1],
-    }
-    for name, source in owner.items():
-        if not name.endswith(".java") or name == "R2fReviewSurface.java":
-            continue
-        # The second controller in CertificateSettingsThsApi is for internal reads only.
-        for controller in re.split(r"@(?:Rest)?Controller\b", source)[1:]:
-            base = ""
-            for mapping in re.finditer(r"@(Request|Get|Post|Put|Delete|Patch)Mapping\b(?:\s*\(([^)]*)\))?", controller):
-                kind, args = mapping[1], mapping[2] or ""
-                for symbol, literal in constants.items():
-                    args = args.replace(symbol, '"' + literal + '"')
-                args = re.sub(r'"\s*\+\s*"', "", args)
-                paths = re.findall(r'"([^"]*)"', re.split(r",\s*\w+\s*=", args)[0]) or [""]
-                if kind == "Request":
-                    base, = paths
-                    continue
-                for path in paths:
-                    full = base + path
-                    if full.startswith("/trusted-human/"):
-                        for endpoint in expand(full, controller):
-                            yield kind.upper(), canonical(endpoint)
-
-
-def test_controller_and_security_inventory(owner):
+def check_security(owner):
     security = owner["PermissionThsSecurity.java"]
     namespaces = set(re.findall(r'"(/trusted-human/[^/]+/)\*\*"', security))
     expected = {(verb, canonical(path)) for name, verb, path in browser_requests() if name != "oidc"}
@@ -509,6 +466,9 @@ def test_controller_and_security_inventory(owner):
         ("CodelistDoubtsThsApi", "ouf.onboarding.codelist-doubts.enabled"),
         ("PublishedDataThsApi", "ouf.onboarding.published-data.enabled"),
         ("OpenDataThsApi", "ouf.onboarding.open-data.enabled"),
+        ("RowCsvVersionThsApi", "ouf.onboarding.row-model.csv-version-enabled"),
+        ("ReferenceThsApi", "ouf.onboarding.row-model.references-enabled"),
+        ("ReferenceDoubtsThsApi", "ouf.onboarding.row-model.references-enabled"),
         ("RowCsvRowsThsApi", "ouf.onboarding.row-model.v2-enabled"),
     ):
         assert condition in owner[controller + ".java"].split("class " + controller)[0]
@@ -517,35 +477,32 @@ def test_controller_and_security_inventory(owner):
     assert CONTRACT["oidc"] == {"GET": ["/oauth2/authorization/ouf-ths", "/login/oauth2/code/ouf-ths"]}
     logout = re.search(r'String logoutPath\s*=\s*"([^"]+)"', security)[1]
     assert "logoutUrl(logoutPath)" in security
-    actual = set(controller_requests(owner)) | {("POST", logout)}
-    assert actual == expected
+    assert logout == ths_inventory.load()["logout"]
 
 
-def check_paging_script_parameters(owner):
+def check_paging_script_parameters(scripts):
     """Catch added parameters even when the previous builder is still present."""
-    for surface in ("authorization", "managed-files", "recoveries", "table-review",
-                    "onboarding", "published-data", "codelist-doubts"):
+    for surface in ("authorization", "managed-files", "recoveries", "table-review", "file-expiry",
+                    "profile-recovery", "ingestion-run-recovery", "certificate-settings", "resolution",
+                    "onboarding", "published-data", "codelist-doubts", "reference-doubts"):
         spec = CONTRACT["surfaces"][surface]
         script = spec["html"].replace(".html", ".js")
-        source = owner[script]
         groups = [spec.get("pageQueries", []), *spec["getQueries"].values(), *spec.get("postQueries", {}).values()]
         allowed = {pair.partition("=")[0] for variants in groups for variant in variants
                    for pair in variant.split("&") if pair}
-        keys = re.findall(r"(?<!&)[?&]([\w.-]+)=(?!=)", source)
-        keys += re.findall(r"""\.(?:set|append)\(\s*['"]([^'"]+)['"]\s*,""", source)
-        for obj in re.findall(r"new\s+URLSearchParams\(\s*\{([^}]+)\}", source):
-            keys.extend(field.split(":")[0].strip() for field in obj.split(","))
+        keys = scripts[script]["parameters"]
         assert not set(keys) - allowed, (script, set(keys) - allowed)
 
 
-def test_paging_script_parameters(owner):
-    check_paging_script_parameters(owner)
-    script = owner["recoveries.js"].replace("?cursor=", "?limit=20&cursor=")
+def test_paging_script_parameters():
+    scripts = ths_inventory.load()["scripts"]
+    check_paging_script_parameters(scripts)
+    scripts["recoveries.js"]["parameters"] = ths_inventory.script_parameters("read('api/page?limit=20&cursor=x')")
     with pytest.raises(AssertionError, match="limit"):
-        check_paging_script_parameters({**owner, "recoveries.js": script})
+        check_paging_script_parameters(scripts)
 
 
-def test_query_builders_match_onboarding_scripts(owner):
+def check_query_builders_match_onboarding_scripts(owner):
     def script(name):
         return re.sub(r"\s+", "", owner[name])
 
@@ -574,6 +531,19 @@ def test_query_builders_match_onboarding_scripts(owner):
     assert {"view.source+'?line='+value", "view.source+'/list'", "view.source"} == set(re.findall(r"(?<!function)askRows\(([^,)]+)", source))
     for path in ("api/{challengeId}/rows", "api/practices/{practiceId}/rows"):
         assert workflow[path] == ["", "line={line}"]
+
+    assert "consturl='api/destinations/'+ref;" in source
+    assert "url+'?offset='+offset+'&limit=25'" in source and "csvRequest(url+'/choose',auth,body)" in source
+    assert "constroot='api/'+id+'/csv-version/';" in source
+    assert set(re.findall(r"csvRequest\(root\+'(\w+)'", source)) == {"lookup", "differences", "renew", "rename"}
+    assert workflow["api/destinations/{selectionRef}"] == ["offset={destinationOffset}&limit={destinationLimit}"]
+    source = script("references.js")
+    assert "'api/'+card.onboarding_version_id+'/references'" in source
+    assert "url+'/preview'" in source and "url+'/decide'" in source
+    source = script("reference-doubts.js")
+    assert "newURLSearchParams({listId:page.listId,page:n})" in source
+    assert "history.replaceState(null,'',query(page,page.page))" in source
+    assert "read('api/page'+search," in source and "fetch('api/decide'," in source
 
     source = script("codelist-doubts.js")
     assert "send('api/page'+query,{},render)" in source and "load(location.search)" in source
@@ -619,22 +589,98 @@ def test_query_builders_match_onboarding_scripts(owner):
     assert "request(endpoint+'/ownership')" in script("profile-recovery.js")
 
 
-def test_script_urls(owner):
+def test_script_urls():
     """Check all URL literals, including prefixes joined with variables, in every active script."""
-    pages = {name.replace(".html", ".js"): [] for name in owner if name.endswith(".html") and name != "r2f.html"}
+    scripts = ths_inventory.load()["scripts"]
+    pages = {}
     for surface in CONTRACT["surfaces"].values():
         if "html" in surface:
-            pages[surface["html"].replace(".html", ".js")].append(surface["page"])
+            pages.setdefault(surface["html"].replace(".html", ".js"), []).append(surface["page"])
+    pages["references.js"] = [CONTRACT["surfaces"]["onboarding"]["page"]]
     pages["open-data.js"] = pages["published-data.js"]
     pages["source-api-credential.js"] = [CONTRACT["surfaces"]["source-api"]["base"]]
     helpers = {"session.js", "transport.js", "reload.js"}
-    assert set(pages) | helpers | {"r2f.js"} == {key for key in owner if key.endswith(".js")}
-    expected = {canonical(path) for _, _, path in browser_requests()}
+    assert set(pages) | helpers | {"r2f.js"} == set(scripts)
+    requests = {(method, canonical(path)) for _, method, path in browser_requests()}
+    expected = {path for _, path in requests}
     for name in sorted(pages.keys() | helpers):
+        for call in scripts[name]["calls"]:
+            verb, path = call.split()
+            assert any((verb, urljoin(base, path)) in requests for base in pages[name]), (name, call)
         # Keep template substitutions as one segment. For relative addresses in the shared
         # review script either flow may own the branch. R2F is intentionally disconnected.
-        source = re.sub(r"\$\{[^}]*\}", "{}", owner[name].replace("${operation}", ""))
-        for url in re.findall(r"""['"`]((?:/?api/|/trusted-human/|\.\./)[^'"`?\s]*)""", source):
+        for url in scripts[name]["urls"]:
             candidates = [urljoin(base, url) for base in pages.get(name, ["/"])]
             assert any(path in expected or path.endswith("/") and any(e.startswith(path) for e in expected)
                        for path in candidates), (name, url)
+
+
+RETIRED = {"/trusted-human/r2f" + suffix for suffix in ("", "/review.js", "/style.css")}
+
+
+def test_controller_and_security_inventory(owner):
+    data = ths_inventory.load()
+    actual = {(verb, canonical(path)) for entry in data["mappings"] for verb, path in [entry.split()]}
+    expected = {(verb, canonical(path)) for name, verb, path in browser_requests() if name != "oidc"}
+    assert actual | {("POST", data["logout"])} == expected | {("GET", path) for path in RETIRED}
+    assert set(data["namespaces"]) == {"/".join(path.split("/")[:3]) + "/" for _, path in expected}
+    # CI also checks browser builders, HTML and security against the pinned source.
+    if owner is not None:
+        check_security(owner)
+        check_assets_match_onboarding_html(owner)
+        check_query_builders_match_onboarding_scripts(owner)
+        assert 'join(read("references.js"),body)' in owner["ThsAssets.java"]
+        assert "response.status!==202 && !ThsSession.temporary(response.status)" in owner["workflow-review.js"]
+        assert "headers.get('Retry-After')" in owner["workflow-review.js"]
+        assert "status===408 || status===425 || status===429 || status>=500 && status<600" in owner["transport.js"]
+
+
+@pytest.mark.parametrize("extra", [(), ("--references", "--verified-meaning-terms")],
+                         ids=["published", "with-references"])
+def test_published_profiles(tmp_path, extra):
+    flags = release_flags(*extra)
+    routes = bundle(tmp_path, **flags)
+    for path in RETIRED:
+        assert not any(covers(route, "GET", path) for route in routes)
+    for endpoint in ("geometry/issues", "properties/conflicts"):
+        root = "/api/udp/v1/governance/" + endpoint
+        for verb, path in (("GET", root), ("GET", root + "/{id}"), ("POST", root + "/{id}/decisions")):
+            assert not any(covers(r, verb, path) and r["labels"]["ouf-exposure"] == "public" for r in routes)
+
+    gaps = set()
+    for name, method, path in browser_requests():
+        matches = [r for r in routes if covers(r, method, path)]
+        if not enabled(name, path, flags):
+            assert not matches, (name, method, path)
+            continue
+        if name == "reference-doubts" and method == "GET":
+            # Task 1263 owns this route. Isolate its known gaps from the CSV checks.
+            if not matches and path.endswith(("/review.js", "/review.css")):
+                gaps.add(path.rsplit("/", 1)[1])
+                continue
+            route, = matches
+            if path.endswith(("/", "/api/page")):
+                run = guard(route, method, path)
+                assert run() is None
+                query = query_value("listId={uuid}&page={page}")
+                if path.endswith("/"):
+                    assert run("__ths_login") is None
+                    if run(query) == 400:
+                        assert run(query + "&__ths_login") == 400
+                        gaps.add("reload")
+                        continue
+                elif run(query) == 400:
+                    assert run(query.replace("listId=", "list=")) is None
+                    gaps.add("listId")
+                    continue
+                else:
+                    assert run(query.replace("listId=", "list=")) == 400
+        assert len(matches) == 1, (name, method, path)
+        check_browser_request(routes, name, method, path)
+    # Allow exactly the previous API and missing assets together, or their integrated fix.
+    assert gaps - {"reload"} in (set(), {"review.js", "review.css", "listId"})
+    if gaps:
+        print("1263 reference-doubts:", sorted(gaps))
+    if flags["references"]:
+        from tests import test_gateway_1254
+        test_gateway_1254.test_browser({route["id"]: route for route in routes})

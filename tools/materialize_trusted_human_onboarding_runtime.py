@@ -105,15 +105,19 @@ def meaning_limits():
             + lua_source('meaning_selection.lua'))
 
 
-def enable_meanings(route, *, page):
+def enable_meanings(route, *, page, csv_version=False):
     # The wildcard also serves other commands. Retain their original ceiling.
     plugins = route['plugins']
     control = plugins['client-control']
     previous = control['max_body_size']
     control['max_body_size'] = 256 * 1024
     prefix = ('/trusted%-human/onboarding/api/' if page else '/api/trusted%-human/v1/approval%-challenges/')
-    guard = f"""return function(conf, ctx)
-    if not ngx.var.uri:match('^{prefix}[^/]+/meanings$') or ngx.req.get_method() ~= 'POST' then
+    guard = "return function(conf, ctx)\n"
+    if page and csv_version:
+        # The CSV hook owns its size rejection (ROW_SIZE), after the session check.
+        from tools.ths_csv_version import COMMAND
+        guard += f"    if {COMMAND} then return end\n"
+    guard += f"""    if not ngx.var.uri:match('^{prefix}[^/]+/meanings$') or ngx.req.get_method() ~= 'POST' then
         local length = tonumber(ngx.var.content_length)
         if (length and length > {previous}) or (ngx.var.http_transfer_encoding
             and not require('apisix.core').request.get_body({previous})) then return ngx.exit(413) end

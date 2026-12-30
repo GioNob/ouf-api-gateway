@@ -2,6 +2,54 @@ name: Gateway control-plane and MCP mediation
 on: [push, pull_request]
 permissions: {contents: read}
 jobs:
+  ths-owner-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OUF_ONBOARDING_CHECKOUT: .pairwise/onboarding
+      OUF_INGESTION_CHECKOUT: .pairwise/ingestion
+      OUF_SEMANTIC_CHECKOUT: .pairwise/semantic
+      OUF_UDP_CHECKOUT: .pairwise/udp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: GioNob/ouf-source-onboarding
+          ref: dae46bfbc24841ec9735d8b1b4aa696b19aefb42
+          path: .pairwise/onboarding
+          sparse-checkout: src/main
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GioNob/ouf-ingestion-runtime
+          ref: 17a56588cbbb511125488df4371bee9d412619e4
+          path: .pairwise/ingestion
+          sparse-checkout: src/main/java
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GioNob/ouf-semantic-registry
+          ref: 6b4d80d490be18ee1ae7244c8616c4d4c0dba97e
+          path: .pairwise/semantic
+          sparse-checkout: src/main/java
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GioNob/ouf-udp-object-resolution
+          ref: 3222576931f73d995a580abf96bd9232de08b076
+          path: .pairwise/udp
+          sparse-checkout: src/main/java
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install -r requirements-dev.txt
+      - name: Check pinned Onboarding inventory and generated THS profiles
+        run: |
+          python -m tools.ths_inventory "$OUF_ONBOARDING_CHECKOUT" --check
+          python -m pytest -q -rP tests/test_ths_page_route_contract.py
+          python -m pytest -q tests/test_ths_csv_version.py
+          python -m pytest -q tests/test_gateway_1112.py
+
   object-search-network:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

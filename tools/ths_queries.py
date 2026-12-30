@@ -17,6 +17,8 @@ FIELDS = {
     'start': ('%d+', "#v<=4 and (v=='0' or v:sub(1,1)~='0')"),
     'line': ('[1-9]%d*', '#v<=9'),
     'page': ('[1-9]%d*', '#v<=7 and tonumber(v)<=1000000'),
+    'destinationOffset': ('%d+', "#v<=7 and (v=='0' or v:sub(1,1)~='0') and tonumber(v)<=1000000"),
+    'destinationLimit': ('[1-9]%d*', '#v<=2 and tonumber(v)<=50'),
     'offset': ('%d+', "#v<=10 and (v=='0' or v:sub(1,1)~='0') and tonumber(v)<=2147483647 and tonumber(v)%50==0"),
     'table': ('[%w._~*+%%-]+', 'cursor(v,8192)'),
     'linked': ('[%w._~*+%%-]+', 'cursor(v,256)'),

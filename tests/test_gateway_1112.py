@@ -14,6 +14,28 @@ from tests.test_execute_delegation import Engine
 from tests.test_release_family_open_data import handler
 from tests.test_gateway_1109 import stop, csv, ask
 from tools import source_api_adapter as adapter
+from tools import ths_inventory
+
+
+@pytest.fixture(scope="module")
+def budgets():
+    recorded = ths_inventory.load()["budgets"]
+    checkout = os.getenv("OUF_ONBOARDING_CHECKOUT")
+    if checkout:
+        owner = ths_inventory.sources(checkout, os.getenv("OUF_ONBOARDING_REVISION"))
+        actual = ths_inventory.inventory(owner)["budgets"]
+        assert actual == recorded
+    return recorded
+
+
+# The THS job verifies these offline values against each pinned checkout.
+def owner_limit(module, name, pattern, recorded):
+    checkout = os.getenv(f'OUF_{module}_CHECKOUT')
+    if checkout:
+        source, = Path(checkout, 'src/main').rglob(name + '.java')
+        actual = max(map(int, re.findall(pattern, source.read_text('utf8'))))
+        assert actual == recorded, name
+    return recorded
 
 
 @pytest.mark.parametrize('seconds,expected', [(172800, 172800), (2678400, 2678400), (2678401, 2678400), (2764800, 2678400)])
@@ -59,12 +81,7 @@ def test_date_and_garbage(review, monkeypatch):
 
 def test_ingestion_probe_contract():
     from tools import release_family_codelist as exchange
-    root = os.getenv('OUF_ONBOARDING_CHECKOUT')
-    if not root:
-        pytest.skip('Ingestion sources required')
-    tree = Path(os.getenv('OUF_INGESTION_CHECKOUT', Path(root).parent / 'wt-1005'))
-    source, = (tree / 'src/main').rglob('CodelistExchange.java')
-    limit = re.search(r'"PROBE_SNAPSHOT"\)\)\.put\("responseBytes",\s*(\d+)', source.read_text('utf8'))[1]
+    limit = owner_limit('INGESTION', 'CodelistExchange', r'"PROBE_SNAPSHOT"\)\)\.put\("responseBytes",\s*(\d+)', 65536)
     for package, manifest in [(exchange.PACKAGE, exchange.MANIFEST), (exchange.PACKAGE_V2, exchange.MANIFEST_V2),
                               (exchange.PACKAGE_V3, exchange.MANIFEST_V3)]:
         contract, _ = exchange.load_exchange(package, manifest)
@@ -83,38 +100,27 @@ def test_cursor(review):
         assert ex.invoke(review, name, request=q, response=s, owner_raw=raw)[0] == expected
 
 
-def test_upload_time(review):
-    owner = os.getenv('OUF_ONBOARDING_CHECKOUT')
-    if not owner:
-        pytest.skip('Onboarding sources required')
-    source, = Path(owner, 'src/main').rglob('ExcelTables.java')
-    millis = re.search(r'run\(request,bytes,([0-9_]+)\)', source.read_text('utf8'))[1]
+def test_upload_time(review, budgets):
+    millis = budgets['ExcelTables']
     for name in ('trusted-human-managed-file-upload', 'trusted-human-managed-file-actions-post', 'mcp-managed-file-upload'):
         assert review[name]['upstream']['timeout']['read'] * 1000 >= int(millis)
 
 
-@pytest.mark.parametrize('checkout,source,pattern,names', [
-    (1063, 'ManagedFilePickerPage', r'setReadTimeout\((\d+)\)', 'trusted-human-managed-file-picker'),
-    (1063, 'RowCsvReadings', r'Duration.ofSeconds\((\d+)\)',
+@pytest.mark.parametrize('module,source,pattern,limit,names', [
+    ('ONBOARDING', 'ManagedFilePickerPage', None, None, 'trusted-human-managed-file-picker'),
+    ('ONBOARDING', 'RowCsvReadings', None, None,
      'row-model-create row-model-propose row-model-read row-model-csv-evidence codelist-open codelist-propose'),
-    (937, 'OwnerResponseFilter', r'ObjectSearchReceiptFilter\.PATH,\s*(\d+)', 'execute-urban-object-search'),
-    (937, 'OwnerResponseFilter', r'ObjectSearchReceiptFilter\.RELATED_PATH,\s*(\d+)', 'mcp-related-search'),
-    (937, 'OwnerResponseFilter', r'RuntimeLakeApi\.PATH,\s*(\d+)', 'r4a-udp-runtime-lake-write'),
-    (927, 'ProposalCommandService', r'timeout=(\d+)',
+    ('UDP', 'OwnerResponseFilter', r'ObjectSearchReceiptFilter\.PATH,\s*(\d+)', 10, 'execute-urban-object-search'),
+    ('UDP', 'OwnerResponseFilter', r'ObjectSearchReceiptFilter\.RELATED_PATH,\s*(\d+)', 10, 'mcp-related-search'),
+    ('UDP', 'OwnerResponseFilter', r'RuntimeLakeApi\.PATH,\s*(\d+)', 30, 'r4a-udp-runtime-lake-write'),
+    ('SEMANTIC', 'ProposalCommandService', r'timeout=(\d+)', 10,
      'semantic-proposal-create semantic-proposal-validate semantic-proposal-review'),
-    (927, 'CandidateAdoptionService', r'timeout=(\d+)', 'mcp-semantic-discovery-adopt row-model-adopt'),
-    (1005, 'OnboardingReadinessService', r'ExchangeDeadline\.after\(java\.time\.Duration\.ofSeconds\((\d+)\)', 'trusted-human-ingestion-onboarding-readiness'),
+    ('SEMANTIC', 'CandidateAdoptionService', r'timeout=(\d+)', 10, 'mcp-semantic-discovery-adopt row-model-adopt'),
+    ('INGESTION', 'OnboardingReadinessService', r'ExchangeDeadline\.after\(java\.time\.Duration\.ofSeconds\((\d+)\)',
+     29, 'trusted-human-ingestion-onboarding-readiness'),
 ])
-def test_owner_work(review, checkout, source, pattern, names):
-    root = os.getenv('OUF_ONBOARDING_CHECKOUT')
-    if not root:
-        pytest.skip('Owner sources required')
-    module = {1063: 'ONBOARDING', 937: 'UDP', 927: 'SEMANTIC', 1005: 'INGESTION'}[checkout]
-    tree = Path(os.getenv(f'OUF_{module}_CHECKOUT', Path(root).parent / f'wt-{checkout}'))
-    path, = (tree/'src/main').rglob(source+'.java')
-    seconds = max(map(int, re.findall(pattern, path.read_text('utf8'))))
-    if source == 'ManagedFilePickerPage':
-        seconds /= 1000
+def test_owner_work(review, budgets, module, source, pattern, limit, names):
+    seconds = budgets[source] if module == 'ONBOARDING' else owner_limit(module, source, pattern, limit)
     for name in names.split():
         read = review[name]['upstream']['timeout']['read']
         assert read >= seconds, name
@@ -133,21 +139,14 @@ def test_row_conflict(review, code):
     assert ask(sent, sent.owner_hook, doc, 409)[:2] == expected
 
 
-def test_source_and_workflow_budgets(tmp_path):
+def test_source_and_workflow_budgets(tmp_path, budgets):
     import json
     from tools.gateway_release_bundle import generate
-    owner = os.getenv('OUF_ONBOARDING_CHECKOUT')
-    if not owner:
-        pytest.skip('Onboarding sources required')
-    def limit(name, pattern):
-        source, = Path(owner, 'src/main').rglob(name + '.java')
-        return int(re.search(pattern, source.read_text('utf8'))[1])
     generate(tmp_path, '1'*40, '.github/workflows/ci.yml', '11', include_source_api_conversation=True)
     rows = json.loads((tmp_path / 'bundle.json').read_bytes())['resources']
     reads = {r['id']: r['body'].get('upstream', {}).get('timeout', {}).get('read') for r in rows}
-    fetch = limit('SourceApiTransport', r'source-api.timeout:PT(\d+)S') + limit(
-        'SourceApiRecovery', r'TURN=Duration.ofSeconds\((\d+)\)')
-    assert reads['mcp-source-api-prepare'] >= 2 * fetch * limit('SourceApiService', r'SCHEMA_ATTEMPTS = (\d+)')
+    fetch = budgets['SourceApiTransport'] + budgets['SourceApiRecovery']
+    assert reads['mcp-source-api-prepare'] >= 2 * fetch * budgets['SourceApiService']
     assert reads['mcp-source-api-collections-read'] >= fetch
     assert reads['mcp-source-api-registration-prepare'] >= fetch
-    assert reads['trusted-human-semantic-review'] >= limit('WorkflowThsApi', r'OWNER_TIMEOUT=Duration.ofSeconds\((\d+)\)')
+    assert reads['trusted-human-semantic-review'] >= budgets['WorkflowThsApi']
