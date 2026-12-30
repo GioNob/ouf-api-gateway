@@ -32,9 +32,9 @@ def test_examples():
 
 @pytest.mark.parametrize('profile,expected', enumerate([
     'fc67cfbe5035c767b5148688beee8fe7d73c7e3e7dd3d4ba58cf8ae2cdc8eead',
-    '758e56b49327c8edc4f659eb48011afaf4fcda19ed0ffac3157a8ae662c23f0f',
-    '659b69637eb91914816f470e667749b80b52feea5649afc2347b1d2f1a0a9133',
-    '8ba66d221b13d0a8608d1bfe538d318b84bc8e8ad7ed95d7382c96c10fa3aa50',
+    '86d835e87bdfa461506275b36e2a50b4727d63ac3b6119ac5a4c2af75be2f034',
+    'eeb7af39adee512ad4c0fbb683819408949d0a38e73687465504e3ee70ebc6f2',
+    'b116e0223065e4328e57adc2e0006170cf94e0175b41daef596f0ba6d5097422',
 ]))
 def test_disabled_bytes(tmp_path, profile, expected):
     options = dict(CSV, include_row_model_exchange=True, codelist_v2=profile == 2,

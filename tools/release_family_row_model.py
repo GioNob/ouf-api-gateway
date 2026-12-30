@@ -118,6 +118,7 @@ CSV_EXECUTION = {
     'ingestion-mapping-compatibility', 'udp-mapping-compatibility',
     'lot-handoffs', 'udp-lot-outcomes', 'onboarding-lot-outcomes',
     'lot-preflight', 'lot-grant', 'udp-installed-authorization', 'udp-installed-onboarding',
+    'ingestion-quarantines', 'udp-lot-quarantine-onboarding',
     'udp-lot-head-ingestion', 'udp-lot-head-authorization', 'udp-lot-head-onboarding',
     'onboarding-ingestion-decision', 'authorization-ingestion-decision',
     'udp-onboarding-install', 'udp-onboarding-install-lookup',
@@ -330,7 +331,7 @@ def recheck_response(request, now_ms):
 
 
 def csv_lot_resources():
-    """Five UDP reads, two Onboarding confirmations and two writes."""
+    """Private lot reads, Onboarding confirmations and writes."""
     identifier = {**UUID, 'not': {'enum': ['00000000-0000-0000-0000-000000000000']}}
     ref = {'type': 'string', 'pattern': r'\S'}
     instant = {**TIMESTAMP, 'pattern': r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$'}
@@ -354,7 +355,14 @@ def csv_lot_resources():
                                                       operation={'enum': ['RAW', 'HANDOFF', 'OUTCOME', 'PROMOTE']})
     query = closed(**identity, candidateHash=HASH, attestationRef=identifier)
     query['properties']['extensions'] = EXTENSIONS
+    yield 'ingestion-quarantines', (
+        'POST', INTERNAL + 'ingestion/operations/quarantines', 'ouf-ingestion-runtime',
+        'onboarding', 'ingestion.operations.read'), closed(
+            sourceId={'type': 'string', 'pattern': '^[A-Za-z0-9_.:-]{1,200}$'})
     head = closed(scope=scope, partitionKey=ref)
+    yield 'udp-lot-quarantine-onboarding', (
+        'POST', INTERNAL + 'udp/lot-quarantine/ONBOARDING', UDP, 'onboarding',
+        'ouf.udp.lot.onboarding.quarantine.read'), head
     for role in ('onboarding', 'authorization', 'ingestion'):
         if role != 'ingestion':
             yield f'udp-installed-{role}', (
@@ -975,7 +983,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                     route['labels']['ouf-owner-response-limit'] = str(1024 * 1024)
                 if method == 'GET':
                     limit = 0
-                elif backend == UDP or action in CONFIRMATIONS:
+                elif backend == UDP or action in CONFIRMATIONS or action == 'ingestion-quarantines':
                     limit = 4096
                 else:
                     route['labels']['ouf-exchange'] = 'lot-write'

@@ -82,6 +82,8 @@ Il prefisso E vale `/internal/capabilities/v1/execute/`. I prefissi R, S e V val
 | Stessi produttori RC | ciascuna delle otto consegne precedenti con /lookup | RowControlGateway.exchange | eventId, tenant, sourceId, bodyHash → ricevuta | passa |
 | O,A→U RC | V/udp/mapping-compatibility/installed/{ONBOARDING,AUTHORIZATION} | RowCsvGrant.installedQuery | chiavi candidato, attestazione ed extensions opzionali → stato | passa |
 | O,A,I→U RC o N | V/udp/lot-head/{ONBOARDING,AUTHORIZATION,INGESTION} | RowCsvGrant.headQuery, PublicationGatewayClient.lotHead | scope e partizione → testa | passa |
+| O→I RC o N | V/ingestion/operations/quarantines | promemoria mensile | sourceId → riepilogo per fonte e motivo, partial | passa |
+| O→U RC o N | V/udp/lot-quarantine/ONBOARDING | promemoria mensile | scope e partizione → riepilogo della generazione corrente | passa |
 | I,U→O N | GET /api/onboarding/v1/runtime/publications/{sourceId}/active e /resolve | PublicationGatewayClient.active, PublishedRuntimeConfiguration | fonte o bundleRef → publication | passa |
 | I,U→O N | GET V/onboarding/mapping-bundles/resolve | MappingInstallation, PublishedRuntimeConfiguration.readLot | bundleRef → mapping | passa |
 | I→O N | GET V/onboarding/mapping-evidence/resolve | MappingInstallation, mappingDocument | bundleRef → proof | passa |

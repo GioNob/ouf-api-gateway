@@ -178,7 +178,8 @@ def test_a04_a05_a06(routes, action):
             send(routes, action, token=change)
     with pytest.raises(Denied):
         send(routes, action, certificate='semantic')
-    if action not in OPAQUE | {'raw', 'publication-active', 'lot-run'}:
+    # Ingestion takes only sourceId. The authenticated token supplies the tenant.
+    if action not in OPAQUE | {'raw', 'publication-active', 'lot-run', 'ingestion-quarantines'}:
         with pytest.raises(Denied):
             send(routes, action, token=dict(tenant_id=gw.uid()))
 

@@ -69,6 +69,9 @@ def test_generated_deadlines(package):
         for route in p['routes']:
             assert route not in expected
             expected[route] = read
+    reminders = {'row-model-ingestion-quarantines', 'row-model-udp-lot-quarantine-onboarding'}
+    assert reminders <= {route for p in PROFILES if (p['ownerSeconds'], p['gatewaySeconds'], p['callerSeconds'])
+                         == (10, 15, 20) for route in p['routes']}
     assert expected == OWNER_READ_SECONDS
     assert SEMANTIC_READ_SECONDS == expected['mcp-semantic-search']
     assert read_seconds('r4a-mcp-object-search', 1) == expected['execute-urban-object-search']

@@ -89,4 +89,8 @@ if labels['ouf-exchange'] == 'lot-write' then
     else return fail(503) end
 elseif labels['ouf-source-profile'] == 'csv' then
     if key or branch ~= 'OWNER' then return fail(403) end
+elseif action == 'ingestion-quarantines' then
+    -- Unlike UDP, Ingestion has a single reader and no role segment.
+    if key or labels['ouf-caller'] ~= 'onboarding'
+        or route.uri ~= '/api/internal/v1/ingestion/operations/quarantines' then return fail(400) end
 elseif key or labels['ouf-caller']:upper() ~= route.uri:match('/([^/]+)$') then return fail(400) end

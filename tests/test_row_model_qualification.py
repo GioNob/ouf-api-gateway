@@ -49,7 +49,7 @@ def test_profiles_and_anonymous_status(profiles, tmp_path_factory):
         gw.release_routes(tmp_path_factory, False, exchange=True)
     assert gw.digest(MANIFEST.read_bytes()) == '9973171034251963ad5314c3565653fdbe9f6a533abf869499b28d15f1286aee'
     assert {k for k in off if v2.without_binding_guard(dual[k]) != off[k]} == {'execute-urban-object-search'}
-    for profile, count, key in zip(profiles, [0, 0, 7, 31, 58], [False, True, True, False, True]):
+    for profile, count, key in zip(profiles, [0, 0, 7, 31, 60], [False, True, True, False, True]):
         rows = [r for k, r in profile.items() if k.startswith('row-model-')]
         assert len(rows) == count
         endpoint = profile['public-mcp-endpoint']
@@ -170,7 +170,7 @@ def vectors(name='row-model-exchange'):
 def test_channels(profiles):
     from tests.release_bundle_fixture import CODELIST_IDS
     added = profiles[-1].keys() - profiles[3].keys()
-    assert len([key for key in added if key.startswith('row-model-')]) == 27
+    assert len([key for key in added if key.startswith('row-model-')]) == 29
     assert {key for key in added if not key.startswith('row-model-')} == {
         'onboarding-managed-file-read-own', 'mcp-generic-recovery'} | CODELIST_IDS
     assert_channels(profiles[-1])
@@ -217,6 +217,7 @@ def assert_channels(profile, *, visibility=False, open_data=False):
     additions = {'row-model-pin', 'row-model-source', 'row-model-terms', 'row-model-discovery-assess',
                  'row-model-lot-candidate', 'row-model-lot-run',
                  'row-model-create', 'row-model-adopt', 'row-model-get',
+                 'row-model-ingestion-quarantines', 'row-model-udp-lot-quarantine-onboarding',
                  'row-model-lot-grant', 'row-model-lot-preflight', 'row-model-udp-installed-authorization',
                  'row-model-udp-installed-onboarding', 'row-model-udp-lot-head-onboarding',
                  'row-model-udp-lot-head-authorization', 'row-model-udp-lot-head-ingestion'}
