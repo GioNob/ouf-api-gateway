@@ -20,7 +20,7 @@ from tools.owner_timeouts import SEMANTIC_READ_SECONDS
 from tools.analysis_batch_clock import discipline
 from tools.analysis_batch_mandate import (
     AUTHORIZATION_INVALID, AUTHORIZATION_TLS, AUTHORIZATION_UNAVAILABLE, DISCOVERY_BINDING_HEADER,
-    UNAVAILABLE, BatchMandates, Clock,
+    HUMAN_ACTIONS, UNAVAILABLE, BatchMandates, Clock,
 )
 from tools.analysis_batch_protocol import (
     Denied, INSTALLATIONS, INSTALLATION_V3, MAX_REQUEST, digest, exact, hash_ref, identity_value, local_profile, parse, require,
@@ -31,7 +31,7 @@ from tools.authority_credentials import credential
 
 BASE = '/internal/analysis-batch/v1/'
 LOG = logging.getLogger(__name__)
-ROUTES = {BASE + action: action for action in ('prepare', 'issue', 'dispatch', 'expire', 'revoke', 'read')}
+ROUTES = {BASE + action: action for action in ('prepare', 'issue', 'dispatch', 'expire', 'read', *HUMAN_ACTIONS)}
 AUTHORIZATION_PATH = '/api/internal/v1/authorization/analysis-mandates/'
 AUTHORIZATION_LIMIT = 16_384
 # Each handler runs in its own context. Shared HTTPS clients keep their
@@ -165,6 +165,20 @@ RESULT_STATES = {
 }
 
 
+def mine_page(page):
+    # MandateRecovery.Page for the chatbot is never an operator view.
+    if not (exact(page, 'items truncated canWrite') and page['canWrite'] is False
+            and type(page['truncated']) is bool and isinstance(page['items'], list)
+            and len(page['items']) <= 50 and (not page['truncated'] or len(page['items']) == 50)):
+        return False
+    return all(exact(row, 'id generation version assetId profileId expiresAtMs')
+               and uuid_ref(row['id'], v4=True) and uuid_ref(row['profileId'])
+               and (row['assetId'] is None or uuid_ref(row['assetId']))
+               and all(type(row[k]) is int and 0 < row[k] < 2**63
+                       for k in ('generation', 'version', 'expiresAtMs'))
+               for row in page['items'])
+
+
 class Authorization(HTTPS):
     def __init__(self, config, timeout):
         super().__init__(config, timeout, origin=True)
@@ -173,7 +187,7 @@ class Authorization(HTTPS):
         body = wire(payload)
         require(len(body) <= AUTHORIZATION_LIMIT, 413, 'ANALYSIS_AUTHORIZATION_REQUEST_TOO_LARGE')
         headers = {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}
-        if action == 'revoke' and bearer is not None:
+        if action in HUMAN_ACTIONS and bearer is not None:
             headers['Authorization'] = bearer
         status, raw, response_headers = self.post(AUTHORIZATION_PATH + action, body, headers,
                                                   AUTHORIZATION_LIMIT, AUTHORIZATION_UNAVAILABLE,
@@ -193,6 +207,9 @@ class Authorization(HTTPS):
                 raise Denied(status, code, response_headers.get('Retry-After'))
             require(known, 502, AUTHORIZATION_INVALID)
             raise Denied(status, view['code'])
+        if action == 'mine':
+            require(mine_page(view), 502, AUTHORIZATION_INVALID)
+            return view
         fields = 'mandateRef generation version state analysisId expiresAtMs'
         if isinstance(view, dict) and 'tableDiscoveryVersion' in view:
             require(type(view['tableDiscoveryVersion']) is int and view['tableDiscoveryVersion'] == 1,
@@ -323,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404)
             return
         peer = self.server.pins.get(tls_identity(self.connection))
-        if peer is None or (peer != 'mcp' and action != 'revoke'):
+        if peer is None or (peer != 'mcp' and action not in HUMAN_ACTIONS):
             self.run_action(action, b'', peer, None)
             return
         slot = self.server.data if action in ('dispatch', 'issue', 'prepare') else None

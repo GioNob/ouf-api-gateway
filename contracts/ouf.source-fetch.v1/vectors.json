@@ -19,5 +19,6 @@
   {"id":"c1","request":{"bindingRef":"gateway://sources/sample","correlationId":"fetch-1","parameters":{"resource":"ITEMS","collection":"records","mode":"SNAPSHOT","limit":25,"fields":["x"]}},"error":"SOURCE_REQUEST_INVALID"},
   {"id":"collections","request":{"bindingRef":"gateway://sources/sample","correlationId":"fetch-1","parameters":{"resource":"COLLECTIONS","fields":["Città di nascita","ID.ext"]}},"error":"SOURCE_REQUEST_INVALID"},
   {"id":"schema","request":{"bindingRef":"gateway://sources/sample","correlationId":"fetch-1","parameters":{"resource":"SCHEMA","collection":"records","fields":["Città di nascita","ID.ext"]}},"error":"SOURCE_REQUEST_INVALID"},
-  {"id":"bad-cursor","request":{"bindingRef":"gateway://sources/sample","correlationId":"fetch-1","parameters":{"resource":"ITEMS","collection":"records","mode":"SNAPSHOT","limit":25,"cursor":"?","fields":["Città di nascita","ID.ext"]}},"error":"SOURCE_REQUEST_INVALID"}
+  {"id":"encoded-cursor","request":{"bindingRef":"gateway://sources/sample","correlationId":"fetch-1","parameters":{"resource":"ITEMS","collection":"records","mode":"SNAPSHOT","limit":25,"cursor":"?"}},"query":"mode=SNAPSHOT&limit=25&cursor=%3F"},
+  {"id":"bad-cursor","request":{"bindingRef":"gateway://sources/sample","correlationId":"fetch-1","parameters":{"resource":"ITEMS","collection":"records","mode":"SNAPSHOT","limit":25,"cursor":"?\n","fields":["Città di nascita","ID.ext"]}},"error":"SOURCE_REQUEST_INVALID"}
 ]

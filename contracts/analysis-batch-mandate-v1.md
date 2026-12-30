@@ -15,6 +15,7 @@ Use JSON POST under `/internal/analysis-batch/v1/`. The mandate view contains `m
 | `dispatch` | MCP | `mandateRef`, `generation`, `analysisId`, `mandateBinding`, `operation`, `arguments`, `attemptId`, `correlationId` |
 | `expire` | MCP | `mandateRef`, `generation`, `expectedVersion`, `mandateBinding` |
 | `read` | MCP | `mandateRef`, `generation`, `mandateBinding` |
+| `mine` | HUMAN relay or MCP | HUMAN chatbot bearer in `Authorization`, JSON `{}` or `after` and `expiry` |
 | `revoke` | HUMAN relay or MCP | `mandateRef`, `generation`, `expectedVersion` and a HUMAN bearer in `Authorization` |
 
 APISIX signs the plan after IAM verification, including the verified OIDC `auth_time` claim. `prepare` derives a stable UUIDv4-shaped start reference from installation, issuer, tenant, subject and command key, and signs the original plan binding as `startBinding`. The pending view uses version 0 and shows the start proof deadline. MCP persists the pending reference, signed binding and original policy epoch with the analysis. After its durable commit, MCP calls `issue` in the same HUMAN plan using the original, unexpired start proof. Gateway verifies fresh MCP work evidence and attests to Authorization with a validity of at most 30 seconds. Start proofs and bearer tokens stay request-local.
@@ -27,7 +28,9 @@ For API starts the signed bindings and Authorization `issue` payload retain the 
 
 MCP repeats the identical issue fields with the same key to reconcile an ambiguous response. It can omit `startProof` for replay, including after the original evidence expires. Authorization can return an already committed state and requires fresh proof to create a mandate. A successful active issue returns Authorization's reference, distinct from the pending start reference, and a signed `mandateBinding`. MCP persists both for work and reconciliation. The signed bindings carry context across replicas. Every dispatch still needs a fresh Authorization admission. This ingress supports the first generation.
 
-To end the first round, close or cancel, MCP durably fences work, exposes its phase and calls `expire`. Gateway also sends expiry when dispatch observes a terminal phase. Authorization materializes absolute expiry during its commands. `read` retrieves the primary view for reconciliation. Gateway forwards the bearer only on `revoke`. After an ambiguous revocation it reads the owner for local reconciliation and reports uncertainty to the caller. A valid MCP reconciliation request can retrieve the current state through `read`.
+With LOCAL Authorization, `mine` lists up to 50 active mandates of the authenticated holder across conversations. Authorization derives the identity from the chatbot bearer. The page has `items`, `truncated` and `canWrite=false` (no operator privileges). When truncated, send the last item's `id` and `expiresAtMs` as `after` and `expiry`. To revoke, map `id` to `mandateRef`, keep `generation` and map `version` to `expectedVersion`. The registry checks the bearer again.
+
+To end the first round, close or cancel, MCP durably fences work, exposes its phase and calls `expire`. Gateway also sends expiry when dispatch observes a terminal phase. Authorization materializes absolute expiry during its commands. `read` retrieves the primary view for reconciliation. Gateway forwards the bearer only on `mine` and `revoke`. After an ambiguous revocation it reads the owner for local reconciliation and reports uncertainty to the caller. A valid MCP reconciliation request can retrieve the current state through `read`.
 
 ## Work proof, admission and Semantic
 

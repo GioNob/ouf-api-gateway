@@ -100,7 +100,7 @@ La consegna e il rinnovo dell'evidenza sono parte dell'installazione governata.
   (`fields=Citt%C3%A0%20di%20nascita%2CID.ext`). Corpo in ingresso e percorso con query
   codificata hanno ciascuno un limite di 16 384 byte. Le [prove comuni](../contracts/ouf.source-fetch.v1/vectors.json)
   riportano la query senza il punto interrogativo iniziale.
-- Il token `cursor` è opaco, nell'alfabeto `[A-Za-z0-9._~+/=-]`, fino a 4096 caratteri.
+- Il token `cursor` è opaco e contiene da 1 a 4096 caratteri Unicode validi, senza controlli C0, DEL o C1. Il Gateway lo codifica come singolo parametro della query.
   Ogni valore è codificato in query senza caratteri sicuri, quindi un token non cambia mai percorso
   né host. Ogni altro campo, intestazione o percorso del chiamante è rifiutato con
   `SOURCE_REQUEST_INVALID` **prima** di DNS e connessione.

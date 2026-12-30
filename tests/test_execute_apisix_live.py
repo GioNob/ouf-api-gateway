@@ -1866,8 +1866,12 @@ def test_real_apisix_oidc_delegation_and_execute():
                 ({'cursor':cursor,'limit':1},False),
                 ({'cursor':cursor,'sourceId':'source-a'},False),
                 ({'snapshot':True,'cursor':cursor},False),
-                ({'cursor':'00000000-0000-0000-0000-000000000000'},False),
-                ({'cursor':'11111111-AAAA-4111-8111-111111111111'},False),
+                ({'cursor':'00000000-0000-0000-0000-000000000000'},True),
+                ({'cursor':'11111111-AAAA-4111-8111-111111111111'},True),
+                ({'cursor':'opaque+/='},True),
+                ({'cursor':''},False),
+                ({'cursor':'invalid\n'},False),
+                ({'cursor':'x'*257},False),
             ]:
                 body = envelope()
                 body.update(CapabilityID=capability,GatewayBindingRef='capability://'+capability,

@@ -113,7 +113,7 @@ def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=
         for kind in ('quarantine', 'discovery', 'materialization', 'mandates'):
             read.append(root + 'api/' + kind)
             write.append(root + 'api/' + kind + '/:id')
-        read.append(root + 'api/materialization/:id')
+        read.extend([root + 'api/materialization/:id', root + 'api/reminders'])
     if source:
         root = 'onboarding/source-api/'
         pages.extend(root + name for name in ('notices', 'credential', 'credential/:id', 'time-zero/:id', 'review/:id'))

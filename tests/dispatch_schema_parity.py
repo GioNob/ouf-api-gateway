@@ -184,6 +184,14 @@ def cases(routes):
             result.append((uri, dispatch_body(schema, arguments), True, 'predecessor'))
         elif capability in previous:
             old = dispatch_input_schema(capability, previous[capability])
+            if capability == 'urban.object.search':
+                # Python $ accepts a final LF. The predecessor's wire alphabet does not.
+                cursor = old['properties']['cursor']
+                assert cursor['pattern'] == '^[A-Za-z0-9_-]+$'
+                cursor['pattern'] = r'^[A-Za-z0-9_-]+(?![\s\S])'
+                for value, valid in [('old_A-9', True), ('old_A-9\n', False), ('opaque+/=', True)]:
+                    args = {'cursor': value, 'type': 'a', 'pageSize': 1}
+                    result.append((uri, dispatch_body(schema, args), valid, 'current'))
             old_check = Draft202012Validator(old, format_checker=WIRE_FORMATS)
             for arguments in corpus(old, fixtures(capability)):
                 if old_check.is_valid(arguments):

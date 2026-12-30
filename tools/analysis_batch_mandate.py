@@ -12,6 +12,7 @@ from tools.analysis_batch_protocol import (
     local_profile, mac, parse, require, sign_binding, token, uuid_ref, verify_binding, verify_start, wire,
 )
 
+HUMAN_ACTIONS = ('revoke', 'mine')
 LOG = logging.getLogger(__name__)
 UNAVAILABLE = 'ANALYSIS_AUTHORITY_UNAVAILABLE'
 AUTHORIZATION_UNAVAILABLE = 'ANALYSIS_AUTHORIZATION_UNAVAILABLE'
@@ -204,9 +205,9 @@ class BatchMandates:
     def handle(self, action, data, peer, bearer=None):
         ctx = dict(action=action, correlationId=str(uuid.uuid4()))
         try:
-            require(action in ('prepare', 'issue', 'dispatch', 'expire', 'revoke', 'read'),
+            require(action in ('prepare', 'issue', 'dispatch', 'expire', 'read', *HUMAN_ACTIONS),
                     404, 'ANALYSIS_ROUTE_NOT_FOUND')
-            if action == 'revoke':
+            if action in HUMAN_ACTIONS:
                 require(peer in ('mcp', 'human') and isinstance(bearer, str) and len(bearer) <= 8192
                         and token(bearer, r'(?i:Bearer) [A-Za-z0-9._~+/-]+=*'), 403, 'ANALYSIS_HUMAN_REQUIRED')
             else:
@@ -360,6 +361,16 @@ class BatchMandates:
         view = self.authorization.command('read', {k: binding[k] for k in ('mandateRef', 'generation')},
                                           **self.clock.send_guard())
         return self.checked_view(binding, view)
+
+    def mine(self, request, ctx, bearer):
+        # MandateRecovery.Cursor has no subject or conversation selector.
+        require(isinstance(request, dict) and request.keys() <= {'after', 'expiry'})
+        after, expiry = request.get('after'), request.get('expiry', 0)
+        require(type(expiry) is int and 0 <= expiry < 2**63
+                and (after is None if expiry == 0 else uuid_ref(after, v4=True)))
+        page = self.authorization.command('mine', request, bearer)
+        self.record_event(ctx, 'VERIFIED', 'AUTHORIZATION_MINE')
+        return page
 
     def revoke(self, request, ctx, bearer):
         require(exact(request, 'mandateRef generation expectedVersion'))
