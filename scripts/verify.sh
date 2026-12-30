@@ -29,6 +29,9 @@ tools/lua/execute_object_search.lua:if type(a) == 'table' and a.canonicalType ~=
 tools/lua/execute_object_search.lua:    local allowed = {sourceId=true, canonicalType=true, publicationRef=true, practiceRef=true, limit=true}
 tools/lua/execute_object_search.lua:    for _, key in ipairs({'sourceId','canonicalType','publicationRef','practiceRef'}) do
 tools/lua/execute_related_search_explain.lua:if continuation ~= nil and (CAPABILITY ~= 'urban.object.related_search' or e.Arguments.canonicalType ~= nil
+tools/lua/filter_related.lua:if a.canonicalType then
+tools/lua/filter_related.lua:for _, hit in ipairs(doc.hits) do if not includes(a.targetTypeCodes,hit.canonicalType) then return end end
+tools/release_family_read_operations_mcp.py:    hit = closed(relationshipId=ID, urbanObjectId=ID, canonicalType=props['anchorTypeCode'])
 tools/release_family_row_model.py:    publication = native('source', 'semanticMapping', 'objectTypes',
 tools/release_family_row_model.py:                         semanticMapping=native('sourceType', sourceType=typed),
 tools/release_family_ths_owner_api.py:              for key in ('sourceId', 'canonicalType', 'publicationRef', 'cursor')}
