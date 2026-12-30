@@ -682,7 +682,7 @@ def test_outage_restart_revocation_and_historical_binding(routes):
 
 def test_container_has_worker_schemas():
     root = Path(__file__).resolve().parents[1]
-    inputs = ['tools/owner_timeouts.py'] + [f'schemas/semantic-table-{action}.json'
+    inputs = ['tools/owner_timeouts.py', 'contracts/ouf.exchange-extensions.v1/deadlines.json'] + [f'schemas/semantic-table-{action}.json'
                                           for action in ('request-v1', 'assess-v1', 'assess-v2', 'row-classes-v1')]
     for name in inputs:
         assert (root / name).is_file()
@@ -1599,7 +1599,7 @@ def test_reader_frozen_inputs(typed_routes):
     frozen['authorityInputsLF']['schemas/mcp-gateway-semantic-proposals-v1.json'] = (
         'bbb6cde18aa4d74d3e542e509266220fd459ec87b3e713e72a4d55975b0c6ccd')
     frozen['authorityInputsLF']['tools/owner_timeouts.py'] = (
-        'c320d8358071c4239f1ca75f921cd211e451f2bd2aa80014fd55884469e202d5')
+        '90ec7ff39eb6c8c55b02d626ebcf9d73ffb96c3fe1dfc18c8e35591d31127b6a')
     frozen['authorityInputsLF']['schemas/mcp-gateway-semantic-discovery-candidates-dispatch-v1.json'] = (
         '06a40fd8bf82285bca4632074973d825265c895c4840a94094294ad63751f8c2')
     frozen['schemasLF']['schemas/mcp-gateway-semantic-discovery-candidates-dispatch-v1.json'] = (
@@ -1617,6 +1617,19 @@ def test_reader_frozen_inputs(typed_routes):
         assert digest((root / path).read_bytes()) == expected, path
     for path, expected in frozen['authorityInputsLF'].items():
         source = (root / path).read_bytes().replace(b'\r\n', b'\n')
+        # Reproduce the original inputs after checking only the additive extension package.
+        if path == 'config/shared-contracts.json':
+            from tools.shared_contracts import discrepancies
+            assert not list(discrepancies())
+            registry = json.loads(source)
+            del registry['ouf.exchange-extensions.v1']
+            source = (json.dumps(registry, indent=2, ensure_ascii=False) + '\n').encode()
+        if path.startswith('deploy/authority/Dockerfile'):
+            entry = b'contracts/ouf.exchange-extensions.v1/deadlines.json'
+            line = (b'!' + entry if path.endswith('.dockerignore') else
+                    b'COPY ' + entry + b' contracts/ouf.exchange-extensions.v1/') + b'\n'
+            assert source.count(line) == 1
+            source = source.replace(line, b'')
         if path == 'tools/mcp_dispatch_contract.py':
             source = before_csv_policy(source)
         if path == 'tools/csv_chat.py':

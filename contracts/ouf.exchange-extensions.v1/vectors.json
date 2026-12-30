@@ -1,0 +1,915 @@
+{
+  "terminalREAD": {
+    "valid": [
+      {
+        "authorized": true,
+        "generation": "sha256:847dbd914599c4e12e39663e80a07a220b686f10c6d24132ba1c964980541456",
+        "requestHash": "sha256:6405a53c4d5cea70c026e108f95433a36364a14acee0d1d9aef9f4fb6e6fea18",
+        "status": "REVOKED",
+        "dependency": "UDP",
+        "operation": "READ",
+        "pin": {},
+        "healthy": false,
+        "fence": 1,
+        "contract": "ouf.codelist.probe-read-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "generation": "sha256:847dbd914599c4e12e39663e80a07a220b686f10c6d24132ba1c964980541456",
+        "requestHash": "sha256:6405a53c4d5cea70c026e108f95433a36364a14acee0d1d9aef9f4fb6e6fea18",
+        "status": "DELETED",
+        "dependency": "UDP",
+        "operation": "READ",
+        "pin": {},
+        "healthy": false,
+        "fence": 1,
+        "contract": "ouf.codelist.probe-read-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "generation": "sha256:847dbd914599c4e12e39663e80a07a220b686f10c6d24132ba1c964980541456",
+        "requestHash": "sha256:6405a53c4d5cea70c026e108f95433a36364a14acee0d1d9aef9f4fb6e6fea18",
+        "status": "SUPERSEDED",
+        "dependency": "UDP",
+        "operation": "READ",
+        "pin": {},
+        "healthy": false,
+        "fence": 1,
+        "contract": "ouf.codelist.probe-read-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "generation": "sha256:847dbd914599c4e12e39663e80a07a220b686f10c6d24132ba1c964980541456",
+        "requestHash": "sha256:6405a53c4d5cea70c026e108f95433a36364a14acee0d1d9aef9f4fb6e6fea18",
+        "status": "STALE_TARGET",
+        "dependency": "UDP",
+        "operation": "READ",
+        "pin": {},
+        "healthy": false,
+        "fence": 1,
+        "contract": "ouf.codelist.probe-read-terminal.v1"
+      }
+    ],
+    "invalid": [
+      {
+        "authorized": true,
+        "generation": "sha256:847dbd914599c4e12e39663e80a07a220b686f10c6d24132ba1c964980541456",
+        "requestHash": "sha256:6405a53c4d5cea70c026e108f95433a36364a14acee0d1d9aef9f4fb6e6fea18",
+        "status": "REVOKED",
+        "dependency": "UDP",
+        "operation": "READ",
+        "pin": {},
+        "healthy": false,
+        "fence": 1,
+        "contract": "other"
+      },
+      {
+        "authorized": true,
+        "generation": "sha256:847dbd914599c4e12e39663e80a07a220b686f10c6d24132ba1c964980541456",
+        "requestHash": "sha256:6405a53c4d5cea70c026e108f95433a36364a14acee0d1d9aef9f4fb6e6fea18",
+        "status": "REVOKED",
+        "dependency": "UDP",
+        "operation": "READ",
+        "pin": {},
+        "healthy": true,
+        "fence": 1,
+        "contract": "ouf.codelist.probe-read-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "generation": "sha256:847dbd914599c4e12e39663e80a07a220b686f10c6d24132ba1c964980541456",
+        "requestHash": "sha256:6405a53c4d5cea70c026e108f95433a36364a14acee0d1d9aef9f4fb6e6fea18",
+        "status": "EXPIRED",
+        "dependency": "UDP",
+        "operation": "READ",
+        "pin": {},
+        "healthy": false,
+        "fence": 1,
+        "contract": "ouf.codelist.probe-read-terminal.v1"
+      },
+      {
+        "authorized": false,
+        "generation": "sha256:847dbd914599c4e12e39663e80a07a220b686f10c6d24132ba1c964980541456",
+        "requestHash": "sha256:6405a53c4d5cea70c026e108f95433a36364a14acee0d1d9aef9f4fb6e6fea18",
+        "status": "REVOKED",
+        "dependency": "UDP",
+        "operation": "READ",
+        "pin": {},
+        "healthy": false,
+        "fence": 1,
+        "contract": "ouf.codelist.probe-read-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "generation": "sha256:847dbd914599c4e12e39663e80a07a220b686f10c6d24132ba1c964980541456",
+        "requestHash": "sha256:6405a53c4d5cea70c026e108f95433a36364a14acee0d1d9aef9f4fb6e6fea18",
+        "status": "REVOKED",
+        "dependency": "UDP",
+        "operation": "READ",
+        "pin": {
+          "extra": 1
+        },
+        "healthy": false,
+        "fence": 1,
+        "contract": "ouf.codelist.probe-read-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "generation": "sha256:847dbd914599c4e12e39663e80a07a220b686f10c6d24132ba1c964980541456",
+        "requestHash": "sha256:6405a53c4d5cea70c026e108f95433a36364a14acee0d1d9aef9f4fb6e6fea18",
+        "status": "REVOKED",
+        "dependency": "UDP",
+        "operation": "READ",
+        "pin": {},
+        "healthy": false,
+        "fence": 0,
+        "contract": "ouf.codelist.probe-read-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "generation": "sha256:847dbd914599c4e12e39663e80a07a220b686f10c6d24132ba1c964980541456",
+        "requestHash": "sha256:6405a53c4d5cea70c026e108f95433a36364a14acee0d1d9aef9f4fb6e6fea18",
+        "status": "REVOKED",
+        "dependency": "OTHER",
+        "operation": "READ",
+        "pin": {},
+        "healthy": false,
+        "fence": 1,
+        "contract": "ouf.codelist.probe-read-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "generation": "sha256:847dbd914599c4e12e39663e80a07a220b686f10c6d24132ba1c964980541456",
+        "requestHash": "sha256:6405a53c4d5cea70c026e108f95433a36364a14acee0d1d9aef9f4fb6e6fea18",
+        "status": "REVOKED",
+        "dependency": "UDP",
+        "operation": "READ",
+        "pin": {},
+        "healthy": false,
+        "fence": 1,
+        "contract": "ouf.codelist.probe-read-terminal.v1",
+        "detail": "private"
+      }
+    ]
+  },
+  "terminalMANDATE": {
+    "valid": [
+      {
+        "authorized": true,
+        "requestHash": "sha256:6ac09cbcee27125fc3bf013bd9f5fa088dafd4dc643580977ed80896aca365ed",
+        "generation": "urn:ouf:test:g4",
+        "fence": 1,
+        "status": "REVOKED",
+        "dependency": "SOURCE",
+        "operation": "MANDATE",
+        "pin": {},
+        "healthy": false,
+        "contract": "ouf.codelist.probe-mandate-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "requestHash": "sha256:6ac09cbcee27125fc3bf013bd9f5fa088dafd4dc643580977ed80896aca365ed",
+        "generation": "urn:ouf:test:g4",
+        "fence": 1,
+        "status": "EXPIRED",
+        "dependency": "SOURCE",
+        "operation": "MANDATE",
+        "pin": {},
+        "healthy": false,
+        "contract": "ouf.codelist.probe-mandate-terminal.v1"
+      }
+    ],
+    "invalid": [
+      {
+        "authorized": true,
+        "requestHash": "sha256:6ac09cbcee27125fc3bf013bd9f5fa088dafd4dc643580977ed80896aca365ed",
+        "generation": "urn:ouf:test:g4",
+        "fence": 1,
+        "status": "REVOKED",
+        "dependency": "SOURCE",
+        "operation": "MANDATE",
+        "pin": {},
+        "healthy": false,
+        "contract": "other"
+      },
+      {
+        "authorized": true,
+        "requestHash": "sha256:6ac09cbcee27125fc3bf013bd9f5fa088dafd4dc643580977ed80896aca365ed",
+        "generation": "urn:ouf:test:g4",
+        "fence": 1,
+        "status": "REVOKED",
+        "dependency": "SOURCE",
+        "operation": "MANDATE",
+        "pin": {},
+        "healthy": true,
+        "contract": "ouf.codelist.probe-mandate-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "requestHash": "sha256:6ac09cbcee27125fc3bf013bd9f5fa088dafd4dc643580977ed80896aca365ed",
+        "generation": "urn:ouf:test:g4",
+        "fence": 1,
+        "status": "DELETED",
+        "dependency": "SOURCE",
+        "operation": "MANDATE",
+        "pin": {},
+        "healthy": false,
+        "contract": "ouf.codelist.probe-mandate-terminal.v1"
+      },
+      {
+        "authorized": false,
+        "requestHash": "sha256:6ac09cbcee27125fc3bf013bd9f5fa088dafd4dc643580977ed80896aca365ed",
+        "generation": "urn:ouf:test:g4",
+        "fence": 1,
+        "status": "REVOKED",
+        "dependency": "SOURCE",
+        "operation": "MANDATE",
+        "pin": {},
+        "healthy": false,
+        "contract": "ouf.codelist.probe-mandate-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "requestHash": "sha256:6ac09cbcee27125fc3bf013bd9f5fa088dafd4dc643580977ed80896aca365ed",
+        "generation": "urn:ouf:test:g4",
+        "fence": 1,
+        "status": "REVOKED",
+        "dependency": "SOURCE",
+        "operation": "MANDATE",
+        "pin": {
+          "extra": 1
+        },
+        "healthy": false,
+        "contract": "ouf.codelist.probe-mandate-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "requestHash": "sha256:6ac09cbcee27125fc3bf013bd9f5fa088dafd4dc643580977ed80896aca365ed",
+        "generation": "urn:ouf:test:g4",
+        "fence": 0,
+        "status": "REVOKED",
+        "dependency": "SOURCE",
+        "operation": "MANDATE",
+        "pin": {},
+        "healthy": false,
+        "contract": "ouf.codelist.probe-mandate-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "requestHash": "sha256:6ac09cbcee27125fc3bf013bd9f5fa088dafd4dc643580977ed80896aca365ed",
+        "generation": "urn:ouf:test:g4",
+        "fence": 1,
+        "status": "REVOKED",
+        "dependency": "OTHER",
+        "operation": "MANDATE",
+        "pin": {},
+        "healthy": false,
+        "contract": "ouf.codelist.probe-mandate-terminal.v1"
+      },
+      {
+        "authorized": true,
+        "requestHash": "sha256:6ac09cbcee27125fc3bf013bd9f5fa088dafd4dc643580977ed80896aca365ed",
+        "generation": "urn:ouf:test:g4",
+        "fence": 1,
+        "status": "REVOKED",
+        "dependency": "SOURCE",
+        "operation": "MANDATE",
+        "pin": {},
+        "healthy": false,
+        "contract": "ouf.codelist.probe-mandate-terminal.v1",
+        "detail": "private"
+      }
+    ]
+  },
+  "evidenceRequest": {
+    "valid": [
+      {
+        "practiceRef": "10000000-0000-4000-8000-000000000001",
+        "analysisId": "20000000-0000-4000-8000-000000000002",
+        "expectedVersion": 2,
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "limit": 2
+      },
+      {
+        "practiceRef": "10000000-0000-4000-8000-000000000001",
+        "analysisId": "20000000-0000-4000-8000-000000000002",
+        "expectedVersion": 2,
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "limit": 2,
+        "batchId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "expectedRevision": 0
+      },
+      {
+        "practiceRef": "10000000-0000-4000-8000-000000000001",
+        "analysisId": "20000000-0000-4000-8000-000000000002",
+        "expectedVersion": 2,
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "limit": 2,
+        "batchId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "expectedRevision": 0,
+        "extensions": [
+          "ouf.codelist.v3"
+        ]
+      }
+    ],
+    "invalid": [
+      {
+        "practiceRef": "10000000-0000-4000-8000-000000000001",
+        "analysisId": "20000000-0000-4000-8000-000000000002",
+        "expectedVersion": 2,
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "limit": 0
+      },
+      {
+        "practiceRef": "10000000-0000-4000-8000-000000000001",
+        "analysisId": "20000000-0000-4000-8000-000000000002",
+        "expectedVersion": 2,
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "limit": 2,
+        "batchId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      {
+        "practiceRef": "10000000-0000-4000-8000-000000000001",
+        "analysisId": "20000000-0000-4000-8000-000000000002",
+        "expectedVersion": 2,
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "limit": 2,
+        "expectedRevision": 0
+      },
+      {
+        "practiceRef": "10000000-0000-4000-8000-000000000001",
+        "analysisId": "20000000-0000-4000-8000-000000000002",
+        "expectedVersion": 2,
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "limit": 2,
+        "extensions": [
+          "other"
+        ]
+      },
+      {
+        "practiceRef": "10000000-0000-4000-8000-000000000001",
+        "analysisId": "20000000-0000-4000-8000-000000000002",
+        "expectedVersion": 2,
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "limit": 2,
+        "columns": {}
+      }
+    ]
+  },
+  "evidencePage": {
+    "valid": [
+      {
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "columns": {
+          "G": [
+            "A",
+            "B"
+          ],
+          "X": [
+            null,
+            "3"
+          ]
+        },
+        "notRecords": [
+          2
+        ],
+        "nextOffset": null
+      },
+      {
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "columns": {
+          "G": [
+            "A",
+            "B"
+          ],
+          "X": [
+            null,
+            "3"
+          ]
+        },
+        "notRecords": [],
+        "nextOffset": 3
+      }
+    ],
+    "invalid": [
+      {
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "columns": {
+          "G": [
+            "A",
+            "B"
+          ],
+          "X": [
+            null,
+            "3"
+          ]
+        },
+        "nextOffset": null
+      },
+      {
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "columns": {
+          "G": [
+            "A",
+            "B"
+          ],
+          "X": [
+            null,
+            "3"
+          ]
+        },
+        "notRecords": [
+          1,
+          1
+        ],
+        "nextOffset": null
+      },
+      {
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "columns": {
+          "X": [
+            {
+              "cellType": "OVERSIZED_TEXT"
+            }
+          ]
+        },
+        "notRecords": [
+          2
+        ],
+        "nextOffset": null
+      },
+      {
+        "profileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 1,
+        "columns": {
+          "G": [
+            "A",
+            "B"
+          ],
+          "X": [
+            null,
+            "3"
+          ]
+        },
+        "notRecords": [
+          2
+        ],
+        "nextOffset": null,
+        "extra": 1
+      }
+    ]
+  },
+  "quarantine": {
+    "valid": [
+      {
+        "receiptRef": "10000000-0000-4000-8000-000000000001",
+        "itemsHash": "sha256:dc30b99f3588482bbf8fdf15f08682373cd97c1922f67c394652b48fcd1b9b6a",
+        "received": 8,
+        "duplicate": false,
+        "rejected": [
+          {
+            "handoffId": "b2fe6bfe-57b3-3ef7-9ee8-1f0d1a7b2ad2",
+            "row": 0,
+            "code": "UDP_LOT_INVALID"
+          }
+        ],
+        "rejectionPolicy": "ouf.lot-quarantine.v1"
+      },
+      {
+        "receiptRef": "10000000-0000-4000-8000-000000000001",
+        "itemsHash": "sha256:dc30b99f3588482bbf8fdf15f08682373cd97c1922f67c394652b48fcd1b9b6a",
+        "received": 8,
+        "duplicate": true,
+        "rejected": [
+          {
+            "handoffId": "b2fe6bfe-57b3-3ef7-9ee8-1f0d1a7b2ad2",
+            "row": 0,
+            "code": "UDP_LOT_INVALID"
+          }
+        ],
+        "rejectionPolicy": "ouf.lot-quarantine.v1"
+      }
+    ],
+    "invalid": [
+      {
+        "receiptRef": "10000000-0000-4000-8000-000000000001",
+        "itemsHash": "sha256:dc30b99f3588482bbf8fdf15f08682373cd97c1922f67c394652b48fcd1b9b6a",
+        "received": 8,
+        "duplicate": false,
+        "rejected": [
+          {
+            "handoffId": "b2fe6bfe-57b3-3ef7-9ee8-1f0d1a7b2ad2",
+            "row": 0,
+            "code": "UDP_LOT_INVALID"
+          }
+        ]
+      },
+      {
+        "receiptRef": "10000000-0000-4000-8000-000000000001",
+        "itemsHash": "sha256:dc30b99f3588482bbf8fdf15f08682373cd97c1922f67c394652b48fcd1b9b6a",
+        "received": 8,
+        "duplicate": false,
+        "rejected": [
+          {
+            "handoffId": "b2fe6bfe-57b3-3ef7-9ee8-1f0d1a7b2ad2",
+            "row": 0,
+            "code": "UDP_LOT_INVALID"
+          }
+        ],
+        "rejectionPolicy": "other"
+      },
+      {
+        "receiptRef": "10000000-0000-4000-8000-000000000001",
+        "itemsHash": "sha256:dc30b99f3588482bbf8fdf15f08682373cd97c1922f67c394652b48fcd1b9b6a",
+        "received": 8,
+        "duplicate": false,
+        "rejected": [],
+        "rejectionPolicy": "ouf.lot-quarantine.v1"
+      },
+      {
+        "receiptRef": "10000000-0000-4000-8000-000000000001",
+        "itemsHash": "sha256:dc30b99f3588482bbf8fdf15f08682373cd97c1922f67c394652b48fcd1b9b6a",
+        "received": 8,
+        "duplicate": false,
+        "rejected": [
+          {
+            "handoffId": "b2fe6bfe-57b3-3ef7-9ee8-1f0d1a7b2ad2",
+            "row": 0,
+            "code": "private"
+          }
+        ],
+        "rejectionPolicy": "ouf.lot-quarantine.v1"
+      },
+      {
+        "receiptRef": "10000000-0000-4000-8000-000000000001",
+        "itemsHash": "sha256:dc30b99f3588482bbf8fdf15f08682373cd97c1922f67c394652b48fcd1b9b6a",
+        "received": 8,
+        "duplicate": false,
+        "rejected": [
+          {
+            "handoffId": "b2fe6bfe-57b3-3ef7-9ee8-1f0d1a7b2ad2",
+            "row": 0,
+            "code": "UDP_LOT_INVALID",
+            "detail": "private"
+          }
+        ],
+        "rejectionPolicy": "ouf.lot-quarantine.v1"
+      }
+    ]
+  },
+  "oversized": {
+    "valid": [
+      {
+        "cellType": "OVERSIZED_TEXT"
+      }
+    ],
+    "invalid": [
+      {
+        "cellType": "TEXT"
+      },
+      {
+        "cellType": "OVERSIZED_TEXT",
+        "value": "x"
+      },
+      null,
+      "{\"cellType\":\"OVERSIZED_TEXT\"}"
+    ]
+  },
+  "heldRelations": {
+    "valid": [
+      0,
+      3,
+      9007199254740991
+    ],
+    "invalid": [
+      -1,
+      1.5,
+      "1",
+      [
+        2
+      ],
+      null,
+      9007199254740992
+    ]
+  },
+  "continuation": {
+    "valid": [
+      "abc_9-",
+      "A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-A_9-"
+    ],
+    "invalid": [
+      "",
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "a.b",
+      "abc\n",
+      null,
+      7
+    ]
+  },
+  "reviewRenewal": {
+    "valid": [
+      {
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "replacementChallengeId": "20000000-0000-4000-8000-000000000002",
+        "replacementVersion": 2
+      }
+    ],
+    "invalid": [
+      {
+        "requestId": "bad",
+        "replacementChallengeId": "20000000-0000-4000-8000-000000000002",
+        "replacementVersion": 2
+      },
+      {
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "replacementChallengeId": "20000000-0000-4000-8000-000000000002",
+        "replacementVersion": 0
+      },
+      {
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "replacementChallengeId": null,
+        "replacementVersion": 2
+      },
+      {
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "replacementChallengeId": "20000000-0000-4000-8000-000000000002",
+        "replacementVersion": 2,
+        "extra": 1
+      },
+      {
+        "requestId": "10000000-0000-4000-8000-000000000001"
+      }
+    ]
+  },
+  "publicResponse": {
+    "valid": [
+      {
+        "status": 403,
+        "body": {
+          "code": "UDP_READ_NOT_AUTHORIZED"
+        }
+      },
+      {
+        "status": 403,
+        "body": {
+          "code": "UDP_ACQUISITION_NOT_AUTHORIZED"
+        }
+      },
+      {
+        "status": 403,
+        "body": {
+          "code": "ING_ACQUISITION_NOT_AUTHORIZED"
+        }
+      },
+      {
+        "status": 503,
+        "body": {
+          "code": "ING_ACQUISITION_UNAVAILABLE",
+          "state": "WAITING"
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "status": 403,
+        "body": {
+          "code": "ING_ACQUISITION_UNAVAILABLE",
+          "state": "WAITING"
+        }
+      },
+      {
+        "status": 503,
+        "body": {
+          "code": "UDP_READ_NOT_AUTHORIZED"
+        }
+      },
+      {
+        "status": 403,
+        "body": {
+          "code": "PRIVATE"
+        }
+      },
+      {
+        "status": 403,
+        "body": {
+          "code": "UDP_READ_NOT_AUTHORIZED",
+          "detail": "private"
+        }
+      },
+      {
+        "status": 503,
+        "body": {
+          "code": "ING_ACQUISITION_UNAVAILABLE"
+        }
+      }
+    ]
+  },
+  "upload": {
+    "valid": [
+      {
+        "fileId": "file_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "key": "upload:file_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "fileId": "file_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "key": "upload:sha256:1de1270b0e8f8c35c69e1e4adfc1d9a10fbc521abc678ff60afaa66a504c1d92"
+      },
+      {
+        "fileId": "file_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "key": "upload:sha256:93b326e34d3a9ba34b24108453cc9d45623fa105c198fe60187cede801b58aa6"
+      }
+    ],
+    "invalid": [
+      {
+        "fileId": "file_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "key": "upload:sha256:a8a52df58cc02e02e592427e89ec35235f640081b9eed2814712407cd83094b0"
+      },
+      {
+        "fileId": "file_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "key": "upload:file_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "fileId": "file_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "key": "upload:sha256:abc"
+      },
+      {
+        "fileId": "file_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "key": "upload:sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+    ]
+  },
+  "retrySeconds": {
+    "valid": [
+      1,
+      7200,
+      86401,
+      2678400
+    ],
+    "invalid": [
+      0,
+      -1,
+      "bad",
+      2678401,
+      99999999
+    ]
+  },
+  "snapshotProbeBytes": {
+    "valid": [
+      4097,
+      65536
+    ],
+    "invalid": [
+      0,
+      65537
+    ]
+  },
+  "csvMaxRows": {
+    "valid": [
+      10000,
+      10001,
+      146800,
+      1000000
+    ],
+    "invalid": [
+      9999,
+      1000001
+    ]
+  },
+  "meaningTargets": {
+    "valid": [
+      {
+        "contract": "ouf.csv.meaning-targets.v1",
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "originRevision": 1,
+        "originBasisHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "publicationSetId": "20000000-0000-4000-8000-000000000002",
+        "columns": [
+          {
+            "ordinal": 1,
+            "revisionId": "20000000-0000-4000-8000-000000000002",
+            "semanticId": "urn:test:property",
+            "semanticVersion": "1.0.0"
+          }
+        ]
+      }
+    ],
+    "invalid": [
+      {
+        "contract": "ouf.csv.meaning-targets.v1",
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "originRevision": 1,
+        "originBasisHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "publicationSetId": "20000000-0000-4000-8000-000000000002",
+        "columns": []
+      },
+      {
+        "contract": "ouf.csv.meaning-targets.v1",
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "originRevision": 0,
+        "originBasisHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "publicationSetId": "20000000-0000-4000-8000-000000000002",
+        "columns": [
+          {
+            "ordinal": 1,
+            "revisionId": "20000000-0000-4000-8000-000000000002",
+            "semanticId": "urn:test:property",
+            "semanticVersion": "1.0.0"
+          }
+        ]
+      },
+      {
+        "contract": "ouf.csv.meaning-targets.v1",
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "originRevision": 1,
+        "originBasisHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "publicationSetId": "20000000-0000-4000-8000-000000000002",
+        "columns": [
+          {
+            "ordinal": 1,
+            "revisionId": "20000000-0000-4000-8000-000000000002",
+            "semanticId": "urn:test:property",
+            "semanticVersion": "1.0.0"
+          }
+        ]
+      },
+      {
+        "contract": "ouf.csv.meaning-targets.v1",
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "originRevision": 1,
+        "originBasisHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "publicationSetId": "20000000-0000-4000-8000-000000000002",
+        "columns": [
+          {
+            "ordinal": 1,
+            "revisionId": "20000000-0000-4000-8000-000000000002",
+            "semanticId": "urn:test:property",
+            "semanticVersion": "1.0.0",
+            "value": "private"
+          }
+        ]
+      }
+    ]
+  },
+  "targetStopped": {
+    "valid": [
+      {
+        "state": "TARGET_STOPPED",
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "owner": "HUMAN_THS",
+        "replacementChallengeId": "20000000-0000-4000-8000-000000000002",
+        "targetStop": "INCOMPATIBLE"
+      },
+      {
+        "state": "TARGET_STOPPED",
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "owner": "HUMAN_THS",
+        "replacementChallengeId": "20000000-0000-4000-8000-000000000002",
+        "targetStop": "CATALOG_CHANGED"
+      },
+      {
+        "state": "TARGET_STOPPED",
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "owner": "HUMAN_THS",
+        "replacementChallengeId": "20000000-0000-4000-8000-000000000002",
+        "targetStop": "VERIFICATION_FAILED"
+      }
+    ],
+    "invalid": [
+      {
+        "state": "TARGET_STOPPED",
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "owner": "HUMAN_THS",
+        "replacementChallengeId": "20000000-0000-4000-8000-000000000002",
+        "targetStop": "OTHER"
+      },
+      {
+        "state": "TARGET_STOPPED",
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "owner": "AGENT",
+        "replacementChallengeId": "20000000-0000-4000-8000-000000000002",
+        "targetStop": "INCOMPATIBLE"
+      },
+      {
+        "state": "TARGET_STOPPED",
+        "requestId": "10000000-0000-4000-8000-000000000001",
+        "owner": "HUMAN_THS",
+        "replacementChallengeId": "20000000-0000-4000-8000-000000000002",
+        "targetStop": "INCOMPATIBLE",
+        "extra": 1
+      }
+    ]
+  }
+}

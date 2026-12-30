@@ -175,6 +175,7 @@ def before_owner_limits(route_id, body):
     from tools.csv_lua import lua_source
     source = {'$installation': 'gateway.sourceApi.readTimeoutSeconds'}
     prior = {
+        35: 'codelist-verify',
         3: 'execute-urban-object-search mcp-related-search semantic-proposal-create semantic-proposal-validate '
            'semantic-proposal-review mcp-semantic-discovery-adopt row-model-adopt',
         8: 'mcp-source-api-prepare mcp-source-api-collections-read mcp-source-api-registration-prepare row-model-project row-model-read row-model-propose row-model-reconcile',

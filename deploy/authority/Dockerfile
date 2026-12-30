@@ -12,6 +12,7 @@ COPY tools/analysis_batch_*.py tools/owner_timeouts.py tools/retry_after.py tool
      tools/large_files.py tools/release_family_semantic_mcp.py tools/delegation_functions.py tools/
 COPY config/shared-contracts.json config/
 COPY schemas/mcp-gateway-semantic-proposals-v1.json schemas/
+COPY contracts/ouf.exchange-extensions.v1/deadlines.json contracts/ouf.exchange-extensions.v1/
 COPY contracts/semantic-search-batch-v1.json contracts/semantic-search-batch-v2.json contracts/
 COPY schemas/mcp-gateway-semantic-discovery-request-dispatch-v1.json \
      schemas/mcp-gateway-semantic-discovery-status-dispatch-v1.json \

@@ -1,0 +1,83 @@
+package main
+
+import (
+    "crypto/sha256"
+    "encoding/json"
+    "errors"
+    "fmt"
+    "net/http"
+    "os"
+    "regexp"
+    "slices"
+    "strconv"
+    "strings"
+    "time"
+    "local.test/wire/strictjson"
+)
+
+// Only the wire decisions are under test. The origin of the current card is fixed.
+var ErrConflict = errors.New("conflict")
+var orchestration = struct{CSVChallengeLink func(string,string) bool}{
+    func(link,id string) bool {return link == "/trusted-human/onboarding/?challenge="+id},
+}
+func CanonicalUUID(s string) bool {
+    return regexp.MustCompile("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$").MatchString(s)
+}
+type CSVRevision struct {
+    TargetReplacementVersion int64
+    TargetRequest, TargetReplacement string
+}
+const keyRepeated = "KEY_UNIQUENESS_OR_MINIMALITY"
+const keyIncomplete = "KEY_INCOMPLETE"
+const IdenticalRows = "IDENTICAL_ROWS"
+
+func check(ok bool, name string) {
+    if !ok {panic(name)}
+}
+
+func main(){
+    var vectors map[string]map[string][]json.RawMessage
+    check(json.NewDecoder(os.Stdin).Decode(&vectors)==nil,"vectors")
+    for slot, valid := range map[string]bool{"valid":true,"invalid":false} {
+        for _,raw:=range vectors["reviewRenewal"][slot] {
+            r:=CSVRevision{TargetRequest:"10000000-0000-4000-8000-000000000001",TargetReplacementVersion:2}
+            id:="30000000-0000-4000-8000-000000000003"
+            err:=r.reviewReplacement(raw,id,"/trusted-human/onboarding/?challenge="+id,3)
+            check((err==nil)==valid,"renewal")
+        }
+        for _,raw:=range vectors["heldRelations"][slot] {
+            doc:=fmt.Sprintf(`{"status":"NONE","hasExcluded":false,"hasIdenticalCopies":false,"hasMoreQuestions":false,"reasons":[],"questions":[],"heldRelations":%s}`,raw)
+            rows:=PublicRows([]byte(doc),1)
+            // int64 is wider than the safe JSON domain at the Gateway.
+            check((rows!=nil && rows.HeldRelations!=nil && *rows.HeldRelations<=1<<53-1)==valid,"heldRelations")
+        }
+        for _,raw:=range vectors["upload"][slot] {
+            var v struct{FileID, Key string}
+            check(json.Unmarshal(raw,&v)==nil && (len(v.FileID)<=133 && uploadKey(v.FileID)==v.Key)==valid,"upload")
+        }
+    }
+    for _,raw:=range vectors["publicResponse"]["valid"] {
+        var v struct{Status int; Body struct{Code string}}
+        check(json.Unmarshal(raw,&v)==nil && OwnerDenial(v.Body.Code)==(v.Status==403),"denial")
+    }
+    for _,raw:=range vectors["retrySeconds"]["valid"] {
+        check(UsableDelay(string(raw))==string(raw),"wait")
+    }
+    times:=map[string]int{}
+    for route,id:=range map[string]string{
+        "mcp-source-api-prepare":"ouf.source.api.prepare",
+        "mcp-source-api-collections-read":"ouf.source.api.collections.read",
+        "mcp-source-api-registration-prepare":"ouf.source.api.registration.prepare",
+        "execute-urban-acquisition-read":"urban.acquisition.read",
+        "execute-ouf-ingestion-acquisition-read":"ouf.ingestion.acquisition.read",
+        "mcp-related-search":"urban.object.related_search",
+        "mcp-semantic-search":"ouf.semantic.search",
+        "mcp-managed-file-upload":"ouf.managed-source.file.upload",
+        "mcp-managed-file-review-read":"ouf.managed-source.onboarding.read",
+        "row-model-assess":"ouf.semantic.discovery.assess",
+        "row-model-propose":"ouf.source.api.prepare",
+    } {
+        times[route]=int(OwnerTimeout(id,route=="row-model-propose")/time.Second)
+    }
+    json.NewEncoder(os.Stdout).Encode(times)
+}

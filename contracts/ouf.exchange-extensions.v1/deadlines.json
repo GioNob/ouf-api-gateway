@@ -1,0 +1,416 @@
+{
+  "profiles": [
+    {
+      "ownerSeconds": 2,
+      "gatewaySeconds": 3,
+      "callerSeconds": 8,
+      "routes": [
+        "execute-ouf.ingestion.operations.incidents",
+        "execute-ouf.ingestion.operations.summary"
+      ]
+    },
+    {
+      "ownerSeconds": 2,
+      "gatewaySeconds": 3,
+      "callerSeconds": 20,
+      "routes": [
+        "mcp-ingestion-history",
+        "mcp-ingestion-run-recovery-link",
+        "mcp-ingestion-status",
+        "mcp-operations-explain"
+      ]
+    },
+    {
+      "ownerSeconds": null,
+      "gatewaySeconds": 3,
+      "callerSeconds": 40,
+      "routes": [
+        "mcp-managed-file-handoff",
+        "mcp-managed-file-handoff-issue"
+      ]
+    },
+    {
+      "ownerSeconds": null,
+      "gatewaySeconds": 3,
+      "callerSeconds": 20,
+      "routes": [
+        "mcp-permissions-propose",
+        "mcp-permissions-read",
+        "mcp-permissions-status",
+        "mcp-semantic-review-link"
+      ]
+    },
+    {
+      "ownerSeconds": null,
+      "gatewaySeconds": 3,
+      "callerSeconds": 8,
+      "routes": [
+        "source-api-schema-notices-read"
+      ]
+    },
+    {
+      "ownerSeconds": null,
+      "gatewaySeconds": 5,
+      "callerSeconds": null,
+      "routes": [
+        "mcp-generic-recovery"
+      ]
+    },
+    {
+      "ownerSeconds": null,
+      "gatewaySeconds": 8,
+      "callerSeconds": 20,
+      "routes": [
+        "mcp-source-api-cadence-set",
+        "mcp-source-api-collections-select",
+        "mcp-source-api-delta-read",
+        "mcp-source-api-notices-read",
+        "mcp-source-api-read"
+      ]
+    },
+    {
+      "ownerSeconds": null,
+      "gatewaySeconds": 8,
+      "callerSeconds": 13,
+      "routes": [
+        "source-api-schema-notice"
+      ]
+    },
+    {
+      "ownerSeconds": null,
+      "gatewaySeconds": 10,
+      "callerSeconds": 15,
+      "routes": [
+        "authorization-ths-api",
+        "authorization-ths-login",
+        "authorization-ths-logout",
+        "authorization-ths-page",
+        "onboarding-identity-preflight-read",
+        "r2b-publication-resolution",
+        "r2b-semantic-reference",
+        "r2b-semantic-reference-batch",
+        "r2b-udp-handoff-outcome-read",
+        "r4a-onboarding-ingestion-compatibility-read",
+        "r4a-onboarding-runtime-publications-list",
+        "r4a-udp-runtime-handoff-write",
+        "semantic-human-card",
+        "semantic-human-decision",
+        "semantic-human-publish",
+        "semantic-human-terms",
+        "semantic-rdf-import",
+        "semantic-revision-validate"
+      ]
+    },
+    {
+      "ownerSeconds": null,
+      "gatewaySeconds": 10,
+      "callerSeconds": null,
+      "routes": [
+        "ths-identity-preflight-read",
+        "trusted-human-authorization-delete",
+        "trusted-human-authorization-get",
+        "trusted-human-authorization-post",
+        "trusted-human-authorization-put",
+        "trusted-human-installation-get",
+        "trusted-human-installation-post",
+        "trusted-human-onboarding-approvals-get",
+        "trusted-human-onboarding-lifecycle-get",
+        "trusted-human-onboarding-lifecycle-post",
+        "trusted-human-onboarding-lifecycle-put",
+        "trusted-human-onboarding-sources-get",
+        "trusted-human-onboarding-sources-post"
+      ]
+    },
+    {
+      "ownerSeconds": 10,
+      "gatewaySeconds": 15,
+      "callerSeconds": 20,
+      "routes": [
+        "execute-urban-object-search",
+        "mcp-codelist-doubts-count",
+        "mcp-managed-file-create",
+        "mcp-managed-file-preview",
+        "mcp-managed-file-profile",
+        "mcp-related-search",
+        "mcp-semantic-discovery-adopt",
+        "mcp-semantic-discovery-candidates",
+        "mcp-semantic-discovery-request",
+        "mcp-semantic-discovery-status",
+        "mcp-semantic-get",
+        "mcp-semantic-search",
+        "mcp-semantic-search-batch",
+        "mcp-source-revision-prepare",
+        "mcp-source-revision-read",
+        "row-model-adopt",
+        "row-model-discovery-assess",
+        "row-model-get",
+        "semantic-approval-request",
+        "semantic-artifact-propose",
+        "semantic-artifact-search",
+        "semantic-human-proposal-create",
+        "semantic-human-proposal-read",
+        "semantic-human-proposal-review",
+        "semantic-human-proposal-validate",
+        "semantic-proposal-create",
+        "semantic-proposal-read",
+        "semantic-proposal-review",
+        "semantic-proposal-validate"
+      ]
+    },
+    {
+      "ownerSeconds": 10,
+      "gatewaySeconds": 15,
+      "callerSeconds": null,
+      "routes": [
+        "trusted-human-ingestion-run-abort",
+        "trusted-human-ingestion-run-read",
+        "trusted-human-ingestion-run-resume",
+        "trusted-human-managed-file-preview-get"
+      ]
+    },
+    {
+      "ownerSeconds": 15,
+      "gatewaySeconds": 20,
+      "callerSeconds": 25,
+      "routes": [
+        "ths-codelist-doubts-approve",
+        "ths-codelist-doubts-read",
+        "ths-open-data-preview",
+        "ths-published-data-read",
+        "ths-resolution-package-confirm",
+        "ths-resolution-package-read"
+      ]
+    },
+    {
+      "ownerSeconds": 15,
+      "gatewaySeconds": 20,
+      "callerSeconds": null,
+      "routes": [
+        "trusted-human-semantic-review"
+      ]
+    },
+    {
+      "ownerSeconds": 19,
+      "gatewaySeconds": 25,
+      "callerSeconds": 30,
+      "routes": [
+        "execute-ouf-ingestion-acquisition-read"
+      ]
+    },
+    {
+      "ownerSeconds": 20,
+      "gatewaySeconds": 25,
+      "callerSeconds": 30,
+      "routes": [
+        "execute-urban-acquisition-read"
+      ]
+    },
+    {
+      "ownerSeconds": 25,
+      "gatewaySeconds": 30,
+      "callerSeconds": 40,
+      "routes": [
+        "lot-bulk-group",
+        "lot-bulk-manifest",
+        "lot-bulk-original"
+      ]
+    },
+    {
+      "ownerSeconds": 25,
+      "gatewaySeconds": 30,
+      "callerSeconds": 35,
+      "routes": [
+        "lot-bulk-original-custody"
+      ]
+    },
+    {
+      "ownerSeconds": null,
+      "gatewaySeconds": 30,
+      "callerSeconds": null,
+      "routes": [
+        "trusted-human-codelist-doubts",
+        "trusted-human-codelist-doubts-approve",
+        "trusted-human-open-data",
+        "trusted-human-open-data-post",
+        "trusted-human-published-data",
+        "trusted-human-published-data-post",
+        "trusted-human-resolution-review"
+      ]
+    },
+    {
+      "ownerSeconds": 30,
+      "gatewaySeconds": 35,
+      "callerSeconds": 40,
+      "routes": [
+        "codelist-artifact-i-receipt",
+        "codelist-catalog",
+        "codelist-check-i",
+        "codelist-check-u",
+        "codelist-first-lot",
+        "codelist-mandate",
+        "codelist-manifest-i",
+        "codelist-open",
+        "codelist-pin-csv",
+        "codelist-preflight",
+        "codelist-probe-mandate",
+        "codelist-probe-read",
+        "codelist-probe-recheck",
+        "codelist-probe-snapshot",
+        "codelist-project",
+        "codelist-propose",
+        "codelist-read",
+        "codelist-ready-first-lot",
+        "codelist-ready-verify",
+        "codelist-recheck",
+        "codelist-snapshot",
+        "codelist-source-chat",
+        "codelist-summary",
+        "mcp-managed-file-review-prepare",
+        "mcp-managed-file-review-read",
+        "mcp-managed-file-upload",
+        "mcp-source-api-collections-read",
+        "mcp-source-api-registration-prepare",
+        "onboarding-managed-file-read",
+        "onboarding-managed-file-read-own",
+        "r4a-udp-runtime-lake-write",
+        "row-model-attest",
+        "row-model-attest-ready",
+        "row-model-authorization-ingestion-decision",
+        "row-model-catalog",
+        "row-model-catalog-changed",
+        "row-model-catalog-changed-retry",
+        "row-model-catalog-ready",
+        "row-model-create",
+        "row-model-csv-evidence",
+        "row-model-csv-evidence-ready",
+        "row-model-csv-version-differences",
+        "row-model-csv-version-finish",
+        "row-model-csv-version-group",
+        "row-model-csv-version-lists",
+        "row-model-csv-version-lookup",
+        "row-model-csv-version-resume",
+        "row-model-csv-version-start",
+        "row-model-destinations",
+        "row-model-families",
+        "row-model-handoff-outcomes",
+        "row-model-handoff-read",
+        "row-model-ingestion-authorization-decisions",
+        "row-model-ingestion-authorization-decisions-lookup",
+        "row-model-ingestion-mapping-compatibility",
+        "row-model-ingestion-onboarding-decisions",
+        "row-model-ingestion-onboarding-decisions-lookup",
+        "row-model-ingestion-onboarding-withdrawals",
+        "row-model-ingestion-onboarding-withdrawals-lookup",
+        "row-model-lot-candidate",
+        "row-model-lot-distinct",
+        "row-model-lot-grant",
+        "row-model-lot-handoffs",
+        "row-model-lot-preflight",
+        "row-model-lot-run",
+        "row-model-managed-review-prepare",
+        "row-model-mapping-bundle",
+        "row-model-mapping-evidence",
+        "row-model-onboarding-ingestion-decision",
+        "row-model-onboarding-lot-outcomes",
+        "row-model-pin",
+        "row-model-pin-ready",
+        "row-model-project",
+        "row-model-propose",
+        "row-model-publication",
+        "row-model-publication-active",
+        "row-model-read",
+        "row-model-reconcile",
+        "row-model-source",
+        "row-model-terms",
+        "row-model-udp-authorization-decision",
+        "row-model-udp-authorization-decision-lookup",
+        "row-model-udp-authorization-decisions",
+        "row-model-udp-authorization-decisions-lookup",
+        "row-model-udp-installed-authorization",
+        "row-model-udp-installed-onboarding",
+        "row-model-udp-lot-head-authorization",
+        "row-model-udp-lot-head-ingestion",
+        "row-model-udp-lot-head-onboarding",
+        "row-model-udp-lot-outcomes",
+        "row-model-udp-mapping-compatibility",
+        "row-model-udp-onboarding-decisions",
+        "row-model-udp-onboarding-decisions-lookup",
+        "row-model-udp-onboarding-install",
+        "row-model-udp-onboarding-install-lookup",
+        "row-model-udp-onboarding-open-data",
+        "row-model-udp-onboarding-open-data-lookup",
+        "row-model-udp-onboarding-visibility",
+        "row-model-udp-onboarding-visibility-lookup",
+        "row-model-udp-onboarding-withdrawals",
+        "row-model-udp-onboarding-withdrawals-lookup"
+      ]
+    },
+    {
+      "ownerSeconds": 30,
+      "gatewaySeconds": 35,
+      "callerSeconds": null,
+      "routes": [
+        "trusted-human-ingestion-onboarding-readiness",
+        "trusted-human-ingestion-run-recovery",
+        "trusted-human-managed-file-actions-post",
+        "trusted-human-managed-file-upload"
+      ]
+    },
+    {
+      "ownerSeconds": 45,
+      "gatewaySeconds": 50,
+      "callerSeconds": 55,
+      "routes": [
+        "codelist-verify",
+        "row-model-assess",
+        "row-model-assess-ready",
+        "row-model-codelist"
+      ]
+    },
+    {
+      "ownerSeconds": null,
+      "gatewaySeconds": 55,
+      "callerSeconds": null,
+      "routes": [
+        "trusted-human-onboarding-approvals-post"
+      ]
+    },
+    {
+      "ownerSeconds": null,
+      "gatewaySeconds": 60,
+      "callerSeconds": null,
+      "routes": [
+        "mcp-authorization-policy-bundle-read",
+        "public-open-data",
+        "r4a-ingestion-human-quarantine-list",
+        "r4a-ingestion-human-quarantine-read",
+        "r4a-ingestion-human-quarantine-retry",
+        "r4a-onboarding-ingestion-compatibility",
+        "r4a-onboarding-ingestion-configuration-read",
+        "r4a-udp-human-materialization-list",
+        "r4a-udp-human-materialization-retry",
+        "r4a-udp-human-materialization-review",
+        "semantic-discovery-operations-read",
+        "semantic-discovery-operations-resume",
+        "ths-identity-preflight-create",
+        "trusted-human-onboarding-review"
+      ]
+    },
+    {
+      "ownerSeconds": 60,
+      "gatewaySeconds": 65,
+      "callerSeconds": null,
+      "routes": [
+        "trusted-human-managed-file-picker"
+      ]
+    },
+    {
+      "ownerSeconds": 240,
+      "gatewaySeconds": 245,
+      "callerSeconds": 250,
+      "routes": [
+        "mcp-source-api-prepare"
+      ]
+    }
+  ]
+}

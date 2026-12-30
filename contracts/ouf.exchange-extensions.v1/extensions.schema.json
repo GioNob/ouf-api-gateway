@@ -1,0 +1,645 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ouf.exchange-extensions.v1",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "ascii": {
+      "type": "string",
+      "pattern": "^[!-~]{1,512}$"
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{1,80}$"
+    },
+    "generation": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s<>\"{}|\\\\^`]+$",
+      "maxLength": 256
+    },
+    "terminalREAD": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authorized",
+        "generation",
+        "requestHash",
+        "fence",
+        "status",
+        "dependency",
+        "operation",
+        "pin",
+        "healthy",
+        "contract"
+      ],
+      "properties": {
+        "authorized": {
+          "const": true
+        },
+        "generation": {
+          "$ref": "#/$defs/generation"
+        },
+        "requestHash": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "fence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "status": {
+          "enum": [
+            "REVOKED",
+            "DELETED",
+            "SUPERSEDED",
+            "STALE_TARGET"
+          ]
+        },
+        "dependency": {
+          "const": "UDP"
+        },
+        "operation": {
+          "const": "READ"
+        },
+        "pin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        },
+        "healthy": {
+          "const": false
+        },
+        "contract": {
+          "const": "ouf.codelist.probe-read-terminal.v1"
+        }
+      }
+    },
+    "terminalMANDATE": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authorized",
+        "generation",
+        "requestHash",
+        "fence",
+        "status",
+        "dependency",
+        "operation",
+        "pin",
+        "healthy",
+        "contract"
+      ],
+      "properties": {
+        "authorized": {
+          "const": true
+        },
+        "generation": {
+          "$ref": "#/$defs/generation"
+        },
+        "requestHash": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "fence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "status": {
+          "enum": [
+            "REVOKED",
+            "EXPIRED"
+          ]
+        },
+        "dependency": {
+          "const": "SOURCE"
+        },
+        "operation": {
+          "const": "MANDATE"
+        },
+        "pin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        },
+        "healthy": {
+          "const": false
+        },
+        "contract": {
+          "const": "ouf.codelist.probe-mandate-terminal.v1"
+        }
+      }
+    },
+    "evidenceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "practiceRef",
+        "analysisId",
+        "expectedVersion",
+        "profileHash",
+        "offset",
+        "limit"
+      ],
+      "properties": {
+        "practiceRef": {
+          "$ref": "#/$defs/uuid"
+        },
+        "analysisId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "profileHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "ouf.codelist.v1",
+              "ouf.codelist.v2",
+              "ouf.codelist.v3"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "batchId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "dependentRequired": {
+        "batchId": [
+          "expectedRevision"
+        ],
+        "expectedRevision": [
+          "batchId"
+        ]
+      }
+    },
+    "evidencePage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profileHash",
+        "offset",
+        "columns",
+        "notRecords",
+        "nextOffset"
+      ],
+      "properties": {
+        "profileHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "columns": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 32768
+          }
+        },
+        "notRecords": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "minItems": 0,
+          "maxItems": 32768,
+          "uniqueItems": true
+        },
+        "nextOffset": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "quarantine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "receiptRef",
+        "itemsHash",
+        "received",
+        "duplicate",
+        "rejected",
+        "rejectionPolicy"
+      ],
+      "properties": {
+        "receiptRef": {
+          "$ref": "#/$defs/uuid"
+        },
+        "itemsHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "received": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000
+        },
+        "duplicate": {
+          "type": "boolean"
+        },
+        "rejected": {
+          "type": "array",
+          "maxItems": 5000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "handoffId",
+              "row",
+              "code"
+            ],
+            "properties": {
+              "handoffId": {
+                "$ref": "#/$defs/ascii"
+              },
+              "row": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "code": {
+                "$ref": "#/$defs/code"
+              }
+            }
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "rejectionPolicy": {
+          "const": "ouf.lot-quarantine.v1"
+        }
+      }
+    },
+    "oversized": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cellType"
+      ],
+      "properties": {
+        "cellType": {
+          "const": "OVERSIZED_TEXT"
+        }
+      }
+    },
+    "heldRelations": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "continuation": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])"
+    },
+    "reviewRenewal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requestId",
+        "replacementChallengeId",
+        "replacementVersion"
+      ],
+      "properties": {
+        "requestId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "replacementChallengeId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "replacementVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      }
+    },
+    "publicResponse": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "body"
+          ],
+          "properties": {
+            "status": {
+              "const": 403
+            },
+            "body": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code"
+              ],
+              "properties": {
+                "code": {
+                  "enum": [
+                    "UDP_READ_NOT_AUTHORIZED",
+                    "UDP_ACQUISITION_NOT_AUTHORIZED",
+                    "ING_ACQUISITION_NOT_AUTHORIZED"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "body"
+          ],
+          "properties": {
+            "status": {
+              "const": 503
+            },
+            "body": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "state"
+              ],
+              "properties": {
+                "code": {
+                  "const": "ING_ACQUISITION_UNAVAILABLE"
+                },
+                "state": {
+                  "const": "WAITING"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "upload": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fileId",
+            "key"
+          ],
+          "properties": {
+            "fileId": {
+              "type": "string",
+              "pattern": "^file_[A-Za-z0-9_-]+(?![\\s\\S])",
+              "maxLength": 121
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^upload:file_[A-Za-z0-9_-]+(?![\\s\\S])",
+              "maxLength": 128
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fileId",
+            "key"
+          ],
+          "properties": {
+            "fileId": {
+              "type": "string",
+              "pattern": "^file_[A-Za-z0-9_-]+(?![\\s\\S])",
+              "minLength": 122,
+              "maxLength": 133
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^upload:sha256:[0-9a-f]{64}$",
+              "maxLength": 78
+            }
+          }
+        }
+      ]
+    },
+    "retrySeconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2678400
+    },
+    "snapshotProbeBytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65536
+    },
+    "csvMaxRows": {
+      "type": "integer",
+      "minimum": 10000,
+      "maximum": 1000000
+    },
+    "meaningTargets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "requestId",
+        "originRevision",
+        "originBasisHash",
+        "publicationSetId",
+        "columns"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ouf.csv.meaning-targets.v1"
+        },
+        "requestId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "originRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "originBasisHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "publicationSetId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ordinal",
+              "revisionId",
+              "semanticId",
+              "semanticVersion"
+            ],
+            "properties": {
+              "ordinal": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 511
+              },
+              "revisionId": {
+                "$ref": "#/$defs/uuid"
+              },
+              "semanticId": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:\\S+$",
+                "maxLength": 2048
+              },
+              "semanticVersion": {
+                "type": "string",
+                "pattern": "^\\S+$",
+                "maxLength": 128
+              }
+            }
+          }
+        }
+      }
+    },
+    "targetStopped": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "requestId",
+        "targetStop",
+        "owner",
+        "replacementChallengeId"
+      ],
+      "properties": {
+        "state": {
+          "const": "TARGET_STOPPED"
+        },
+        "requestId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "targetStop": {
+          "enum": [
+            "INCOMPATIBLE",
+            "CATALOG_CHANGED",
+            "VERIFICATION_FAILED"
+          ]
+        },
+        "owner": {
+          "const": "HUMAN_THS"
+        },
+        "replacementChallengeId": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    }
+  },
+  "anyOf": [
+    {
+      "$ref": "#/$defs/terminalREAD"
+    },
+    {
+      "$ref": "#/$defs/terminalMANDATE"
+    },
+    {
+      "$ref": "#/$defs/evidenceRequest"
+    },
+    {
+      "$ref": "#/$defs/evidencePage"
+    },
+    {
+      "$ref": "#/$defs/quarantine"
+    },
+    {
+      "$ref": "#/$defs/oversized"
+    },
+    {
+      "$ref": "#/$defs/heldRelations"
+    },
+    {
+      "$ref": "#/$defs/continuation"
+    },
+    {
+      "$ref": "#/$defs/reviewRenewal"
+    },
+    {
+      "$ref": "#/$defs/publicResponse"
+    },
+    {
+      "$ref": "#/$defs/upload"
+    },
+    {
+      "$ref": "#/$defs/retrySeconds"
+    },
+    {
+      "$ref": "#/$defs/snapshotProbeBytes"
+    },
+    {
+      "$ref": "#/$defs/csvMaxRows"
+    },
+    {
+      "$ref": "#/$defs/meaningTargets"
+    },
+    {
+      "$ref": "#/$defs/targetStopped"
+    }
+  ]
+}

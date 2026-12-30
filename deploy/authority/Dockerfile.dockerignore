@@ -13,6 +13,7 @@
 !tools/large_files.py
 !tools/release_family_semantic_mcp.py
 !tools/delegation_functions.py
+!contracts/ouf.exchange-extensions.v1/deadlines.json
 !contracts/semantic-search-batch-v1.json
 !contracts/semantic-search-batch-v2.json
 !schemas/mcp-gateway-semantic-discovery-request-dispatch-v1.json
