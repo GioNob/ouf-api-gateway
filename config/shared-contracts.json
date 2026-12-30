@@ -3,7 +3,7 @@
     "authority": "Gateway",
     "sha256": {
       "ouf.exchange-extensions.v1/CONTRATTO.md": "418d505edd468d3f5105df18f0cd03ac9a7525af763d808acda2393c837cca09",
-      "ouf.exchange-extensions.v1/deadlines.json": "3ad16997b0af5398b3015846829b626e55f500df174bed49c4b62e4da4f4c8bc",
+      "ouf.exchange-extensions.v1/deadlines.json": "5ede8b180a1d30e32c0fdd5c1e629b3e7bbdf7f6451b4f93600147db98dc7ac1",
       "ouf.exchange-extensions.v1/extends.json": "d01073bf09f747046c63fcc81415260009892380a5c6b41503e96b3abaf9b5f6",
       "ouf.exchange-extensions.v1/extensions.schema.json": "736218af7d8b7a49ef794b23fd55adae183455315467775654f6bda5c5bbc54b",
       "ouf.exchange-extensions.v1/private-pin.json": "43b4546639045a718082913a2a44470455e8b9fa32e8f351149bccea8966e400",
@@ -362,6 +362,12 @@
     "authority": "MCP",
     "sha256": {
       "semantic-search-batch-v2.json": "39ac48ed5812b89baf9a76419d6ca1346384b319f002845cff4a9c68350170f6"
+    }
+  },
+  "row-control-routes.schema.json": {
+    "authority": "Onboarding",
+    "sha256": {
+      "row-control-routes.schema.json": "5bc05d539d747ab39703b21036147155c4dafcd1737beb00f692b17ce4d0c245"
     }
   }
 }

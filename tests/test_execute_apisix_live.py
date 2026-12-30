@@ -107,13 +107,15 @@ def source_bundle_options(bundle, *, conversation, schema_change):
         extra['table_review'] = True
     if 'certificate-settings' in json.dumps(routes.get('trusted-human-onboarding-review', {})):
         extra['certificate_settings'] = True
-    if version:
+    if 'codelist-open' in routes:
         labels = routes['codelist-open']['labels']
+        extra.update(codelist_v3='ouf-contract-v2-sha256' in labels,
+                     codelist_v2='ouf-contract-v1-sha256' in labels)
+    if v2:
         readers = 'row-model-assess-ready' in routes
         typed = 'readerProofsContract' in json.dumps(routes['row-model-create'])
-        extra.update(codelist_v3='ouf-contract-v2-sha256' in labels,
-                     codelist_v2='ouf-contract-v1-sha256' in labels, csv_reader_proofs=typed,
-                     csv_reader_drain=readers and not typed)
+        extra.update(csv_reader_proofs=typed, csv_reader_drain=readers and not typed)
+    if version:
         slots = routes['row-model-csv-version-start']['plugins']['serverless-pre-function']['functions']
         if large_files.admission(1, False, pool='ouf.csv.comparisons') in slots:
             concurrency = 1
@@ -122,6 +124,8 @@ def source_bundle_options(bundle, *, conversation, schema_change):
                 include_analysis_batch_start=any(p['name'] == BATCH_START_KEY for p in bundle['placeholders']),
                 analysis_batch_contract=contract, include_row_model=signed_rows, include_row_model_v2=v2,
                 include_row_model_exchange='row-model-udp-onboarding-withdrawals' in routes,
+                references='row-model-udp-onboarding-references' in routes,
+                verified_meaning_terms='ouf-verify-port' in routes['mcp-semantic-discovery-request']['labels'],
                 csv_meaning_review=v2 and 'meaningOffers' in json.dumps(routes['row-model-propose']),
                 column_meaning='ouf-schema-semantic-search-batch-v2' in routes['mcp-semantic-search-batch']['labels'],
                 publishedData='ths-published-data-read' in routes, codelist_doubts=DOUBTS_COUNT_ID in routes,
@@ -797,6 +801,7 @@ def test_real_apisix_oidc_delegation_and_execute():
                    for o in column['options']]
         review_doc['columns'].append(dict(column, title='Field', choice=None, options=options))
     csv_calls = []
+    related_calls = []
     access_routes = {'trusted-human-onboarding-review', 'trusted-human-onboarding-approvals-post'}
     access_calls = []
     rt=runtime();installation=rt['x-ouf-installation'];issuer=installation['issuerUrl'];aud=installation['gatewayAudience'];workload=installation['mcpServiceIdentity']
@@ -1014,6 +1019,10 @@ def test_real_apisix_oidc_delegation_and_execute():
                                '/api/internal/v1/ingestion/operations/summary', '/api/internal/v1/ingestion/operations/incidents',
                                '/api/internal/v1/gateway/operations/summary', '/api/internal/v1/gateway/operations/incidents'):
                 self.reply({'headers': {k.lower():v for k,v in self.headers.items()}, 'body': json.loads(body)})
+            elif self.path == '/api/udp/v1/objects/related-search' and options['references']:
+                from tests.test_gateway_1254 import fixture
+                related_calls.append({'headers': {k.lower(): v for k, v in self.headers.items()}, 'wire': body.decode()})
+                self.reply(fixture('e-related-page'))
             elif self.path in ('/api/internal/v1/ingestion/operations/status', '/api/internal/v1/ingestion/operations/history',
                                '/api/internal/v1/ingestion/operations/incidents/explain', '/api/udp/v1/objects/related-search',
                                '/api/internal/v1/ingestion/operations/acquisition', '/api/udp/v1/operations/acquisition',
@@ -1205,8 +1214,21 @@ def test_real_apisix_oidc_delegation_and_execute():
                                                          'attest', 'catalog-changed')]
             profile.update(row_model_profile(v2=includes_v2, exchange=includes_exchange,
                                              lot_bulk=options['lot_bulk']))
+            if options['references']:
+                profile.update({'gateway.rowModel.onboardingDelegationKeyEnv': 'ONBOARDING_DELEGATION_KEY',
+                                'gateway.rowModel.referenceReceiptKeyEnv': 'UDP_KEY'})
+                row_ids.extend(('row-model-reference-definitions-read', 'row-model-udp-onboarding-references',
+                                'row-model-udp-onboarding-references-preview', 'row-model-udp-onboarding-references-lookup',
+                                'ths-reference-doubts-read', 'ths-reference-doubts-decide',
+                                'trusted-human-reference-doubts', 'trusted-human-reference-doubts-decide'))
+            if options['verified_meaning_terms']:
+                profile.update({'gateway.rowModel.meaningTokenFile': '/run/test-token',
+                                'gateway.rowModel.meaningVerifyPort': str(server.server_port)})
             if includes_v2:
                 row_ids.extend('row-model-' + name for name in ('reconcile', 'managed-review-prepare', *PRIVATE_EXECUTE, *V2_ROUTES))
+                if options['csv_reader_proofs'] or options['csv_reader_drain']:
+                    from tools.release_family_row_model import READER_PROBES
+                    row_ids.extend('row-model-' + name + '-ready' for name in READER_PROBES)
                 if includes_exchange:
                     from tools.release_family_row_model import csv_lot_resources, exchange_resources
                     row_ids.extend('row-model-' + name for name, _, _ in csv_lot_resources())
@@ -1216,9 +1238,6 @@ def test_real_apisix_oidc_delegation_and_execute():
                         from tests.release_bundle_fixture import CSV_AUTHORITY_PROFILE
                         from tools.csv_version import OPERATIONS
                         profile.update(CSV_AUTHORITY_PROFILE)
-                        from tools.release_family_row_model import READER_PROBES
-                        if options['csv_reader_proofs'] or options['csv_reader_drain']:
-                            row_ids.extend('row-model-' + name + '-ready' for name in READER_PROBES)
                         row_ids.extend('row-model-' + name for name in ('destinations', *OPERATIONS))
                     if options.get('open_data'):
                         row_ids.append('row-model-families')
@@ -1346,7 +1365,7 @@ def test_real_apisix_oidc_delegation_and_execute():
             'plugins': sorted({plugin for route in doc['routes'] for plugin in route.get('plugins', {})}),
             'deployment': {'role': 'data_plane', 'role_data_plane': {'config_provider': 'yaml'}},
             'nginx_config': {
-                'envs': ['OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY', 'UDP_KEY', 'DISCOVERY_KEY',
+                'envs': ['OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY', 'UDP_KEY', 'DISCOVERY_KEY', 'ONBOARDING_DELEGATION_KEY',
                          'READ_KEY', 'GATEWAY_SUMMARY_RECEIPT_KEY', 'INGESTION_SUMMARY_RECEIPT_KEY',
                          'SOURCE_FETCH_KEY', 'SOURCE_BINDINGS_KEY', 'ANALYSIS_START_KEY'],
                 **upstream_tls_configuration('/usr/local/apisix/conf/source-api-ca.pem'),
@@ -1371,7 +1390,7 @@ def test_real_apisix_oidc_delegation_and_execute():
         container_id = subprocess.check_output([
             'docker', 'run', '-d', '--network', 'host', '-e', 'OIDC_SECRET=fixture-only',
             '-e', 'DELEGATION_KEY=' + 'ab' * 32, '-e', 'OWNER_KEY=' + 'cd' * 32,
-            '-e', 'READ_KEY=' + '56' * 32,
+            '-e', 'READ_KEY=' + '56' * 32, '-e', 'ONBOARDING_DELEGATION_KEY=' + '67' * 32,
             '-e', 'DISCOVERY_KEY=' + '45' * 32, '-e', 'UDP_KEY=' + '34' * 32, '-e', 'GATEWAY_SUMMARY_RECEIPT_KEY=' + '12' * 32,
             '-e', 'INGESTION_SUMMARY_RECEIPT_KEY=' + 'ef' * 32,
             '-e', 'SOURCE_FETCH_KEY=' + source_stack[-1],
@@ -1711,7 +1730,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             proof=json.loads(raw)['proof'];assert proof and proof!='forged'
             assert json.loads(raw)['roles']=='ouf:viewer'
             from tests.test_release_family_read_operations_mcp import check_read_owner_http
-            check_read_owner_http(reads, post, token, dispatch_body)
+            check_read_owner_http(reads, post, token, dispatch_body,
+                                  related_calls=related_calls if options['references'] else None)
             if doubts:
                 check_doubts_http(request, token)
             path='/internal/capabilities/v1/execute'

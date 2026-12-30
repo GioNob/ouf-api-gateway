@@ -360,10 +360,13 @@ def test_preview_adoption_from_public_predecessor(artifact):
     assert_preview_adoption(*public_preview_pair(artifact))
 
 
-def check_read_owner_http(reads, post, token, dispatch_body):
+def check_read_owner_http(reads, post, token, dispatch_body, *, related_calls=None):
     """GW-60d-04. Verify the bytes captured by the HTTP owner after APISIX mediation."""
     by_id = {r['id']: r for r in reads}
     related_args = json.loads((ROOT / 'tests/fixtures/mcp-related-search-dispatch.json').read_bytes())['Arguments']
+    if related_calls is not None:
+        from tests.test_gateway_1254 import fixture
+        related_args = fixture('e-related-search')
     for key, scopes, args, header, domain, secret in [
         ('mcp-related-search', 'urban.object.related_search', related_args,
          'x-ouf-udp-search-receipt', 'ouf-udp-search-owner-v1.', '34'),
@@ -394,6 +397,10 @@ def check_read_owner_http(reads, post, token, dispatch_body):
         code, raw = post(route['uri'], body, token('SERVICE'), delegated)
         assert code == 200, (key, code)
         response = json.loads(raw)
+        if key == 'mcp-related-search' and related_calls is not None:
+            # The response filter accepts only UDP pages. Inspect the signed bytes at the synthetic owner.
+            assert response == fixture('e-related-page')
+            response, = related_calls
         assert json.loads(response['wire']) == args
         headers = response['headers']
         assert not {'authorization', 'cookie', 'x-ouf-delegation'} & headers.keys()

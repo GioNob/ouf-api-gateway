@@ -1634,12 +1634,13 @@ def test_reader_frozen_inputs(typed_routes):
         assert digest((root / path).read_bytes()) == expected, path
     for path, expected in frozen['authorityInputsLF'].items():
         source = (root / path).read_bytes().replace(b'\r\n', b'\n')
-        # Reproduce the original inputs after checking only the additive extension package.
+        # Reproduce the original inputs after checking the additive contracts.
         if path == 'config/shared-contracts.json':
             from tools.shared_contracts import discrepancies
             assert not list(discrepancies())
             registry = json.loads(source)
             del registry['ouf.exchange-extensions.v1']
+            del registry['row-control-routes.schema.json']
             source = (json.dumps(registry, indent=2, ensure_ascii=False) + '\n').encode()
         if path.startswith('deploy/authority/Dockerfile'):
             entry = b'contracts/ouf.exchange-extensions.v1/deadlines.json'

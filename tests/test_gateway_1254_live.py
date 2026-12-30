@@ -11,13 +11,14 @@ from tests.test_gateway_1254 import (
 )
 
 
-def send(bench, name, args, *, certificate=None, extra=None):
+def send(bench, name, args, *, certificate=None, extra=None, scope_override=None):
     route = bench.routes[name]
     now = int(time.time())
     role = 'onboarding' if name.startswith(INSTALL) else 'mcp'
     scope = ' '.join(route['plugins']['openid-connect'].get('required_scopes', []))
     claims = dict(iss=bench.issuer_url, aud=bench.audience, iat=now, exp=now+120, sub='service-'+role,
-                  azp=route['labels']['ouf-'+role+'-workload'], scope=scope, tenant_id='t1', ouf_actor_type='SERVICE')
+                  azp=route['labels']['ouf-'+role+'-workload'], scope=scope_override or scope,
+                  tenant_id='t1', ouf_actor_type='SERVICE')
     if role == 'mcp':
         doc, headers = dispatch(route, args)
         doc['Identity'].update(PrincipalID='operator', AuthenticationContextRef='session', ServicePrincipalID='mcp')
@@ -55,6 +56,8 @@ def test_d245_apisix(tmp_path):
             bench.service.answer = 200, media, canonical(receipt)
             event = fixture('e-install')
             assert send(bench, INSTALL, event, certificate='ingestion')[0] == 403
+            for scope in ('authority.override', 'ouf.udp.onboarding.references.write authority.override'):
+                assert send(bench, INSTALL, event, scope_override=scope)[0] == 403
             assert not bench.service.calls
             assert send(bench, INSTALL, event) == (200, canonical(receipt))
             call = bench.service.calls[-1]

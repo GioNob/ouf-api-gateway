@@ -309,7 +309,7 @@ def without_source_pages(body):
     """The onboarding route also names the pages of the conversation. Nothing else may depend on it."""
     from itertools import product
     from tools.ths_browser import onboarding_selector, session_guard
-    names = ('rows', 'csv', 'meanings', 'table', 'certificates')
+    names = ('rows', 'csv', 'meanings', 'table', 'certificates', 'references')
     for values in product((False, True), repeat=len(names)):
         profile = dict(zip(names, values))
         if body['vars'] == onboarding_selector(source=True, **profile):

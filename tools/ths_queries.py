@@ -71,7 +71,10 @@ CURSOR = """
 
 def get_query_guard(surface, endpoint):
     """Return from the current Lua function on either success or rejection."""
-    variants = SURFACES[surface]['getQueries'][endpoint]
+    return query_guard(SURFACES[surface]['getQueries'][endpoint])
+
+
+def query_guard(variants):
     lines = []
     if '' in variants:
         lines.append('    if not query then return end')

@@ -1,4 +1,6 @@
 """D-245 section 4. Private Onboarding deliveries, HUMAN doubt pages and MCP search."""
+import hashlib
+import json
 from copy import deepcopy
 
 from tools.csv_lua import lua_source
@@ -6,7 +8,8 @@ from tools.csv_version import MIB, onboarding_authority
 from tools.d245_contract import COUNTER, HASH, ID, ORDINAL, POSITIVE, REVISION, SOURCE, TENANT, array, closed, guard, nullable
 from tools.published_data import protect
 from tools.release_family_row_model import CSV_PREPARE, TIMESTAMP, UDP, source_guard
-from tools.ths_queries import get_query_guard
+from tools.shared_contracts import CONTRACTS, expected
+from tools.ths_queries import query_guard
 
 BASE = '/api/internal/v1/udp/row-model/onboarding/references'
 DOUBTS = '/api/udp/v1/governance/references/doubts/'
@@ -93,6 +96,27 @@ def constrain_related(schema):
     return result
 
 
+def check_control_routes(routes):
+    """Compare the compiled routes with the same CSV selectors consumed by Deploy."""
+    path = CONTRACTS / 'row-control-routes.schema.json'
+    raw = path.read_bytes().replace(b'\r\n', b'\n')
+    if hashlib.sha256(raw).hexdigest() != expected(path):
+        raise ValueError('row control contract drift')
+    items = json.loads(raw)['properties']['routes']['items']
+    rules = [entry['properties'] for entry in items['then']['oneOf']]
+    for op, operation in [('binding', 'REFERENCES'), ('preview', 'REFERENCE_PREVIEW'),
+                          ('definition', 'REFERENCE_DEFINITION'), ('lookup', 'REFERENCES')]:
+        rule, = (r for r in rules if r['operation']['const'] == operation)
+        route = routes[op]['body']
+        url = 'lookupUrl' if op == 'lookup' else 'url'
+        if (rule[url]['pattern'] != route['uri'] + '$'
+                or rule['sourceId']['const'] != '$CSV'
+                or rule['producer']['const'] != 'ONBOARDING'
+                or rule['recipient']['const'] != ('SEMANTIC' if op == 'definition' else 'UDP')
+                or route['plugins']['openid-connect']['required_scopes'] != [rule['scope']['const']]):
+            raise ValueError('row control route drift: ' + operation)
+
+
 def owner_route(template, op, installation):
     route = deepcopy(template)
     human = op in ('read', 'decide')
@@ -158,14 +182,18 @@ def rule_commands():
 
 
 def browser_routes(template):
-    for method, paths, scope in [('GET', ['', 'api/page'], READ), ('POST', ['api/decide'], DECIDE)]:
+    if (template.get('uri') != '/trusted-human/semantic/*' or 'openid-connect' in template['plugins']
+            or 'proxy-rewrite' in template['plugins'] or template['upstream']['retries'] != 0):
+        raise ValueError('unexpected Onboarding session boundary')
+    for method, paths, scope in [('GET', ['', 'review.js', 'review.css', 'api/page'], READ),
+                                 ('POST', ['api/decide'], DECIDE)]:
         page = deepcopy(template)
         del page['uri']
         page.update(methods=[method], uris=[PAGE + path for path in paths])
         protect(page, 'serverless-post-function', MIB)
         page['labels'].update({'ouf-capability': scope, 'ouf-surface': 'TRUSTED_HUMAN_REFERENCE_DOUBTS'})
         hooks = page['plugins']['serverless-pre-function']['functions']
-        hooks[:] = [lua_source('reference_page.lua').replace('__QUERY__', get_query_guard('codelist-doubts', 'api/page'))]
+        hooks[:] = [lua_source('reference_page.lua').replace('__QUERY__', query_guard(['', 'listId={uuid}&page={page}']))]
         if method == 'POST':
             hooks.append(guard('screen_reference.lua', wire=DECISION))
         yield {'kind': 'routes', 'id': 'trusted-human-reference-doubts' + ('-decide' if method == 'POST' else ''),
@@ -175,7 +203,9 @@ def browser_routes(template):
 def enable(resources, installation):
     routes = {r['id']: r['body'] for r in resources if r['kind'] == 'routes'}
     resources.extend(browser_routes(routes['trusted-human-semantic-review']))
-    resources.extend(owner_route(routes['row-model-catalog'], op, installation) for op in OPERATIONS)
+    owners = {op: owner_route(routes['row-model-catalog'], op, installation) for op in OPERATIONS}
+    check_control_routes(owners)
+    resources.extend(owners.values())
     route = routes['mcp-related-search']
     plugins = route['plugins']
     validation = plugins['request-validation']

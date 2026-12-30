@@ -261,6 +261,7 @@ jobs:
         run: |
           python3 -m pytest -q tests/test_csv_version.py -k d245
           python3 -m pytest -q tests/test_gateway_1254.py tests/test_gateway_1109.py tests/test_ths_page_route_contract.py
+          python3 -m pytest -q tests/test_reference_release.py tests/test_release_roundtrip.py
           python3 -m pytest -q tests/test_live_catalog_gateway.py tests/test_live_catalog.py::Live::test_d245_waits_and_independent_catalog tests/test_live_catalog.py::Live::test_d245_store_and_tls_wait
           python3 -m pytest -q tests/test_open_data_object.py
       - name: Public object GET and HEAD through APISIX
