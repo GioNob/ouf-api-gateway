@@ -149,8 +149,29 @@ def test_summary_through_real_stack(tmp_path):
             both=incidents({'limit':5})
             assert both['partial'] is False and both['unavailableProducers']==[] and both['truncated'] is False,both
             assert sorted(item['impact_summary'] for item in both['items'] if item['module']=='GATEWAY')==['A normalized failure','Second failure'],both
+            assert incidents({'limit':1})['truncated'] is True
+            old = now - timedelta(days=6)
+            with contextlib.closing(SQLiteOperationalIncidentStore(gateway_db, clock=lambda: old)) as store:
+                for i in range(101):
+                    store.open_incident(dedup_key=f'old-{i}',event_type='FAILURE',severity='WARNING',
+                                        error_code='SAFE',impact_summary=f'Old {i}',visibility_class='TENANT_OPERATIONAL')
+            start = incidents({'snapshot':True,'state':'OPEN','limit':80})
+            assert start['truncated'] and not start['partial']
+            page = start
+            seen = []
+            for _ in range(5):
+                assert page['snapshotRef'] == start['snapshotRef'] and not page['partial']
+                seen.extend(item['impact_summary'] for item in page['items'] if item['module']=='GATEWAY')
+                if not page['truncated']:
+                    break
+                page = incidents({'cursor':page['nextCursor']})
+            assert not page['truncated'] and len(seen)==103
+            assert {f'Old {i}' for i in range(101)} <= set(seen)
+            pending = incidents({'snapshot':True,'state':'OPEN','limit':1})
             with contextlib.closing(SQLiteOperationalIncidentStore(gateway_db)) as store:
                 store.resolve_incident('visible','Recovered')
+                for i in range(101):
+                    store.resolve_incident(f'old-{i}','Recovered')
             still=incidents({'limit':5,'state':'OPEN'})
             assert [item['impact_summary'] for item in still['items'] if item['module']=='GATEWAY']==['Second failure'],still
             code,body=invoke([],'ouf.operations.incidents',{'limit':5})
@@ -159,6 +180,10 @@ def test_summary_through_real_stack(tmp_path):
                 store.open_incident(dedup_key='visible',event_type='FAILURE',severity='ERROR',error_code='SAFE',impact_summary='Restricted now',visibility_class='RESTRICTED_OPERATIONAL')
             hidden=incidents({'limit':5,'state':'OPEN'})
             assert hidden['partial'] is True and 'Restricted now' not in str(hidden) and 'Second failure' in str(hidden),hidden
+            # MCP rejects a partial owner snapshot on revalidation.
+            code,body=invoke(['ouf:viewer'],'ouf.operations.incidents',{'cursor':pending['nextCursor']})
+            assert code==200 and json.loads(body)['result'].get('isError') is True,body
+            assert b'Restricted now' not in body and b'A normalized failure' not in body
     except Exception:
         subprocess.run(['docker','logs','--tail','40',name],check=False)
         for log in tmp_path.glob('*.log'):print(log.name,log.read_text()[-6000:])

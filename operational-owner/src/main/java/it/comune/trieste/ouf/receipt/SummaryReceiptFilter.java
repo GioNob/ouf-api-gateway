@@ -40,7 +40,7 @@ public final class SummaryReceiptFilter extends OncePerRequestFilter {
       String secret=Files.readString(keyFile,StandardCharsets.US_ASCII).strip();
       if(!secret.matches("[a-fA-F0-9]{64}"))throw new IllegalStateException();
       key=secret.getBytes(StandardCharsets.US_ASCII);
-    }catch(Exception e){res.sendError(503,"OWNER_IDENTITY_UNAVAILABLE");return;}
+    }catch(Exception e){res.setHeader("Retry-After","5");res.sendError(503,"OWNER_IDENTITY_UNAVAILABLE");return;}
     byte[] body=req.getInputStream().readNBytes(65537);
     if(body.length>65536){res.sendError(413);return;}
     HttpServletRequest wrapped;
