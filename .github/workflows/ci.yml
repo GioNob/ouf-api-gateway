@@ -526,7 +526,8 @@ jobs:
         run: |
           mkdir -p generated
           sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /var/lib/ouf-mcp
-          python -m pytest -q tests/test_gateway_incident_contract.py tests/test_summary_stack_live.py::test_summary_through_real_stack --basetemp=generated/summary-stack
+          python -m pytest -q tests/test_gateway_incident_contract.py
+          python -m pytest -q tests/test_summary_stack_live.py::test_summary_through_real_stack --basetemp=generated/summary-stack
       - if: always()
         uses: actions/upload-artifact@v4
         with:
