@@ -139,9 +139,11 @@ token-audience token-issuer
 """.split())
 SIGNALS = {
     'x-ouf-has-more': {'OnboardingApi.java', 'AuthorizationAdminApi.java'},
-    'x-ouf-truncated': {'ServingApi.java'},
-    'x-ouf-partial': {'ServingApi.java'},
-    'x-ouf-continuation': {'ServingApi.java', 'GraphApi.java', 'SpatialApi.java', 'RelatedSearchApi.java'},
+    'x-ouf-truncated': {'ServingApi.java', 'AuthorizedPage.java'},
+    'x-ouf-partial': {'ServingApi.java', 'AuthorizedPage.java'},
+    # The two governance lists have no gateway route: only the retired R2F page called them.
+    'x-ouf-continuation': {'ServingApi.java', 'GraphApi.java', 'SpatialApi.java', 'RelatedSearchApi.java',
+                           'AuthorizedPage.java', 'PropertyGovernanceApi.java', 'GeometryGovernanceApi.java'},
     'x-ouf-catalog-filtered': {'GatewaySourceApiClient.java'},
     'content-range': {'OpenDataPublic.java'},
     'x-ratelimit-reset': {'GatewayReadPacing.java'},
@@ -150,7 +152,7 @@ HEADER = re.compile(r"""['"\x60]((?:x-ouf-[\w-]+|content-range|x-ratelimit-reset
 
 
 SPRING_WAIT = {
-    'onboarding': 'AnalysisMandateApi CsvDatabaseResolver ProblemHandler RecoveriesThs RowAuthorityApi '
+    'onboarding': 'AnalysisMandateApi CsvDatabaseResolver RowAuthorityApi '
                   'RowCsvReadinessApi RowModelApi SourceApiMcpApi',
     'udp': 'ApiPropertyRetirement CodelistDoubtsApi CodelistWait CsvOwnerFailures CsvVersionApi '
            'LotControl LotGroupApi LotHeadApi',
@@ -158,17 +160,17 @@ SPRING_WAIT = {
 }
 WAIT_FILES = {
     'onboarding': ("""AnalysisMandateRights CodelistDoubtsThsApi GatewayManagedFileObjectStore GatewaySourceApiClient
-        IamKeys KeycloakMandateIam ManagedActivationCoordinator ManagedFilePickerPage ManagedOnboardingHumanApi
-        MinioManagedFileStagingStore PublishedDataThsApi RecoveryGateway RegistryDatatypeResolver
-        RowControlGateway RowCsvValuesThsApi RowSemantic StartupAvailability
-        TableReviewOwner TableReviewThsApi ThsErrors UdpIdentityActivationVerifier WorkflowThsApi certificate-settings
+        IamKeys KeycloakMandateIam ManagedActivationCoordinator ManagedFilePickerPage
+        MinioManagedFileStagingStore PublishedDataThsApi RegistryDatatypeResolver
+        RowControlGateway RowSemantic StartupAvailability
+        TableReviewOwner ThsErrors ThsRetryAfter UdpIdentityActivationVerifier WorkflowThsApi profile-recovery
         codelist-doubts file-expiry managed-file-picker open-data permissions published-data session table-review
         workflow-review""",
-        """CodelistDoubtsThsApi ManagedFilePickerPage ManagedOnboardingHumanApi PublishedDataThsApi RowCsvValuesThsApi
-        StartupAvailability TableReviewThsApi ThsErrors WorkflowThsApi"""),
-    'udp': ("""CodelistExchange HandoffApi IamKeys LotRetry LotServing MaterializationRecoveryService OpenDataPublic
-        PublishedRuntimeConfiguration S3LakeObjectStorageAdapter StartupAvailability""",
-        "HandoffApi LotServing MaterializationRecoveryService OpenDataPublic StartupAvailability"),
+        "StartupAvailability ThsRetryAfter"),
+    'udp': ("""CodelistExchange HandoffApi IamKeys LotRetry LotServing MaterializationRecoveryService
+        ObjectSearchReceiptFilter OpenDataPublic OwnerResponseFilter PublishedRuntimeConfiguration S3LakeObjectStorageAdapter StartupAvailability""",
+        "HandoffApi LotServing MaterializationRecoveryService ObjectSearchReceiptFilter OpenDataPublic "
+        "OwnerResponseFilter StartupAvailability"),
     'mcp': ("""analysis_table_draft batch_mandate clients owner_due probe startup token_source""",
         "analysis_table_draft startup"),
 }
@@ -327,7 +329,7 @@ def test_only_guarded_owner_exits():
     }
     for path in Path('tools/lua').glob('*.lua'):
         source = path.read_text(encoding='utf8')
-        if 'resty.http' in source:
+        if re.search(r'''require\s*\(?\s*['"]resty\.http''', source):
             assert '__OWNER_EXIT__' in source and 'owner_exit_status(' in source, path
         assert list(unchecked_exits(source)) == local.get(path.name, []), path
     for exit in ('return ngx.exit(response.status)', 'return core.response.exit(code, body)',

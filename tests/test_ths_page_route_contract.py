@@ -540,7 +540,7 @@ def test_query_builders_match_onboarding_scripts(owner):
     source = script("workflow-review.js")
     workflow = CONTRACT["surfaces"]["onboarding"]["getQueries"]
     assert "/values?from=${from}`," in source and workflow["api/{challengeId}/values"] == ["from={start}"]
-    assert "askRows(view.source+'?line='+value)" in source and "askRows(view.source)" in source
+    assert {"view.source+'?line='+value", "view.source+'/list'", "view.source"} == set(re.findall(r"(?<!function)askRows\(([^,)]+)", source))
     for path in ("api/{challengeId}/rows", "api/practices/{practiceId}/rows"):
         assert workflow[path] == ["", "line={line}"]
 
