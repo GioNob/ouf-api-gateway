@@ -1062,7 +1062,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
         pre['functions'].insert(0, source_guard('screen_row_model.lua', v2=v2, families=action == 'families',
                                                csv_version=bool(comparison or (version and action == 'create'))))
         if (csv_reader_proofs and action == 'discovery-assess') or (csv_reader_create and action == 'create'):
-            pre['functions'].insert(0, lua_guard('reader_request.lua'))
+            # The caller comes first: a foreign workload learns nothing about the content.
+            pre['functions'].insert(1, lua_guard('reader_request.lua'))
         if csv_reader_proofs and action == 'discovery-assess':
             route['labels'].update(reader_schema_labels())
         upstream = route['upstream']

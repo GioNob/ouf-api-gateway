@@ -1084,8 +1084,8 @@ def test_reader_enabled_bytes(tmp_path_factory):
     frozen = json.loads((PROOFS.parents[1] / 'evidence/csv-reader-proofs-v1.json').read_bytes())
     # Reader profile with the verified chat projection. Retirements stay frozen.
     assert manifest['retiredSha256'] == frozen['bundles']['enabled']['retiredSha256']
-    assert manifest['resourcesSha256'] == '7c5f9f966fefcbb69891cb6ce5ab84284ff9a091dd2c03e2b0fae2d23159220d'
-    assert manifest['bundleSha256'] == '4e69aeacfcd7742597549c2a0dadff0797fad9259e8f357e4798882e0295f824'
+    assert manifest['resourcesSha256'] == '841b14c0d24ce05c5dd42aa7ba5a6d60eef7844cfb46413b26807ec4a908ad3a'
+    assert manifest['bundleSha256'] == '4303875747c366c88a9f4a503719968b6980d9dbd65cd0015d60d116a1b6cce4'
 
 
 def test_reader_disabled_bytes(tmp_path):
@@ -1340,7 +1340,7 @@ def test_reader_drain(tmp_path, typed_routes):
     gw.generate(tmp_path, *base, include_analysis_batch_start=True, include_row_model=True,
                 include_row_model_v2=True, csv_reader_drain=True)
     assert digest(historical_ths_bundle(tmp_path)['bundle.json']) == (
-        'db0be8d43cf32edfac68c16f56f55bb2c901f47278f7a1837ff732c0e9836e58')
+        '3fba0d147559ef5ae0cd15ce183f9a3bb755e2a83d75206f17e64dc4ac47cfb3')
     drain = gw.resolve_routes(tmp_path, base, v2=True, exchange=False)
     assert {key for key in drain if drain[key] != typed_routes[key]} == {'row-model-create'}
     _, cap, args, _ = PRIVATE_CSV_CASES[0]

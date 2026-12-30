@@ -25,6 +25,11 @@ ROOT=Path(__file__).resolve().parents[1]
 KEY='ab'*32
 INSTALL={'issuerUrl':'https://auth.test/realms/ouf','gatewayAudience':'gateway','mcpServiceIdentity':'workload'}
 
+def cjson_text(raw):
+    """cjson does not check UTF-8: the bytes reach the guards that refuse them."""
+    return raw.decode('utf-8', 'surrogateescape') if isinstance(raw, bytes) else raw
+
+
 def runtime():
     projection = json.loads((ROOT/'tests/fixtures/installation-projection-lab.json').read_text())
     projection['gateway']['managedUploadMediaTypes'] = development_upload_media_types()
@@ -66,7 +71,7 @@ class Engine:
         })
         is_array = self.lua.eval(b'function(v, mt) return getmetatable(v) == mt end')
         def primitive(v):
-            if isinstance(v,bytes): return v.decode()
+            if isinstance(v,bytes): return v.decode('utf-8', 'surrogateescape')
             if hasattr(v,'items') and is_array(v, array_mt):
                 return [primitive(v[i]) for i in range(1, len(v)+1)]
             if hasattr(v,'items'): return {primitive(k):primitive(val) for k,val in v.items()}
@@ -74,11 +79,11 @@ class Engine:
         array_mt = self.lua.table()
         setmetatable = self.lua.globals()[b'setmetatable']
         def lua_value(v):
-            if isinstance(v,str):return v.encode()
+            if isinstance(v,str):return v.encode('utf-8', 'surrogateescape')
             if isinstance(v,dict):return self.lua.table_from({lua_value(k):lua_value(val) for k,val in v.items()})
             if isinstance(v,list):return setmetatable(self.lua.table_from([lua_value(val) for val in v]), array_mt)
             return v
-        cjson = self.lua.table_from({b'encode':lambda v:json.dumps(primitive(v),separators=(',',':')).encode(),b'decode':lambda v:lua_value(json.loads(v)),b'array_mt':array_mt})
+        cjson = self.lua.table_from({b'encode':lambda v:json.dumps(primitive(v),separators=(',',':')).encode(),b'decode':lambda v:lua_value(json.loads(cjson_text(v))),b'array_mt':array_mt})
         cjson[b'decode_invalid_numbers'] = lambda enabled: None
         cjson[b'new'] = lambda: cjson
         cjson[b'decode_array_with_array_mt'] = lambda enabled: None

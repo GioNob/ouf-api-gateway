@@ -1586,7 +1586,7 @@ def test_real_apisix_oidc_delegation_and_execute():
                         # The private listener denies this client before dispatch validation.
                         status, _ = request('POST', route['uri'], {}, token('SERVICE', source_id='source-a'),
                                             extra_headers={'Host': route['host']})
-                        assert status == 403
+                        assert status == 403, (route['id'], status)
                         continue
                     schema = route['plugins']['request-validation']['body_schema']
                     invalid = dispatch_body(schema, ['private-source-value'])
