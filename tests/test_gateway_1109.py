@@ -326,6 +326,7 @@ def test_only_guarded_owner_exits():
         'limit_semantic_provider.lua': ['return status', 'return count'],
         'owner_exit.lua': ['return status'],
         'open_data.lua': ['return status'] * 2,
+        'open_data_refusal.lua': ['wrong_method and 405 or 404'],
         'csv_version_owner_failure.lua': ['return status'] * 4,
     }
     for path in Path('tools/lua').glob('*.lua'):
