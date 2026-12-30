@@ -327,6 +327,7 @@ def test_only_guarded_owner_exits():
         'admit_semantic_workload.lua': ['status) end'],
         'delegation.lua': ['status', 'status)'],
         'screen_bulk_lot.lua': ['status', 'status)'],
+        'screen_csv_version.lua': ['status', 'status)'],
         'source_api_errors.lua': ['status', 'status)'],
         'limit_semantic_provider.lua': ['return status', 'return count'],
         'owner_exit.lua': ['return status'],

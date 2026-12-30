@@ -1,5 +1,5 @@
 """Closed browser methods and query shapes behind the shared APISIX prefixes."""
-from tools.ths_queries import get_query_guard
+from tools.ths_queries import UUID, get_query_guard
 
 
 # Paths are Lua patterns relative to /trusted-human/. Keep navigation (including
@@ -51,15 +51,16 @@ QUERIES = """
     end
 """
 
-SESSION_API = """
-    if path:match('^onboarding/recoveries/api/') or path:match('^onboarding/api/[^/]+/term%-plan') then
-        local h = ngx.req.get_headers(0)
+SESSION_HEADERS = """        local h = ngx.req.get_headers(0)
         local cookie, csrf = h.cookie or h.Cookie, h['x-csrf-token'] or h['X-CSRF-TOKEN']
         if type(cookie) ~= 'string' or cookie == '' then return ngx.exit(401) end
         if method == 'POST' and (type(csrf) ~= 'string' or csrf == '') then
             return ngx.exit(403)
         end
-        if method == 'GET' and path == 'onboarding/recoveries/api/materialization' then
+"""
+SESSION_API = """
+    if path:match('^onboarding/recoveries/api/') or path:match('^onboarding/api/[^/]+/term%-plan') then
+""" + SESSION_HEADERS + """        if method == 'GET' and path == 'onboarding/recoveries/api/materialization' then
 """ + get_query_guard('recoveries', 'api/materialization') + """        end
         return plain()
     end
@@ -87,7 +88,7 @@ TABLE = """
 
 
 def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=False, certificates=False,
-                  recoveries=True, references=False):
+                  recoveries=True, references=False, csv_version=False):
     """Compile only enabled actions. The picker also supplies the templates for sibling pages."""
     pages = ['managed-files/', 'managed-files/expiry/', 'managed-files/recovery/',
              'ingestion-run-recovery/', 'resolution/', 'onboarding/', 'semantic/']
@@ -134,6 +135,11 @@ def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=
             read.extend([path, path + '/list'])
             write.append(path)
         write.extend(['onboarding/api/:id/access', 'onboarding/api/:id/continue-visible'])
+    if csv_version:
+        read.append('onboarding/api/destinations/:uuid')
+        write.append('onboarding/api/destinations/:uuid/choose')
+        write.extend('onboarding/api/:uuid/csv-version/' + action
+                     for action in ('lookup', 'differences', 'renew', 'rename'))
     if meanings:
         write.append('onboarding/api/:id/meanings')
     if certificates:
@@ -160,7 +166,15 @@ def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=
 def onboarding_selector(**profile):
     # Filter disabled subtrees during APISIX selection, before any body hooks.
     uuid = '[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}'
-    paths = {path.replace('.', r'\.').replace(':id', uuid if path.startswith('onboarding/recoveries/') or '/references' in path else '[^/]+')
+
+    def selector(path):
+        if ':uuid' in path:
+            from tools.ths_csv_version import PATH_ID
+            return path.replace(':uuid', PATH_ID)
+        strict = path.startswith('onboarding/recoveries/') or '/references' in path
+        return path.replace('.', r'\.').replace(':id', uuid if strict else '[^/]+')
+
+    paths = {selector(path)
              for group in session_paths(**profile) for path in group
              if path.startswith(('onboarding/', 'table-review/'))}
     return [['uri', '~~', '^/trusted-human/(?:' + '|'.join(sorted(paths)) + ')$']]
@@ -169,7 +183,7 @@ def onboarding_selector(**profile):
 def session_guard(**profile):
     def choices(paths):
         def pattern(path):
-            return path.replace('-', '%-').replace('.', '%.').replace(':id', '[^/]+')
+            return path.replace('-', '%-').replace('.', '%.').replace(':id', '[^/]+').replace(':uuid', UUID)
         return ' or\n        '.join(f"path:match('^{pattern(path)}$')" for path in paths)
 
     pages, read, write = session_paths(**profile)
@@ -181,6 +195,11 @@ def session_guard(**profile):
         if {choices(pages)} then return end
         if not ({choices(read)}) then return ngx.exit(404) end
     elseif method ~= 'POST' or not ({choices(write)}) then return ngx.exit(404) end'''
+    version_api = ''
+    if profile.get('csv_version'):
+        from tools.ths_csv_version import API, NAVIGATION
+        navigation += NAVIGATION
+        version_api = API.replace('__SESSION__', SESSION_HEADERS)
     if profile.get('references'):
         navigation += """
     if path:match('^onboarding/api/[^/]+/references') then
@@ -190,7 +209,7 @@ def session_guard(**profile):
         if method == 'POST' and (type(csrf) ~= 'string' or csrf == '') then return ngx.exit(403) end
     end
 """
-    return (SESSION + navigation + rules + QUERIES
+    return (SESSION + navigation + rules + QUERIES + version_api
             + (SESSION_API if recoveries or profile.get('csv') else '')
             + (CSV if profile.get('csv') else '')
             + (TABLE if profile.get('table') else '') + '    return plain()\nend')

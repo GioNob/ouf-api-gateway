@@ -150,7 +150,7 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     onboarding = 'BUNDLE_INPUT_ONBOARDING'
     managed = managed_file(runtime, secret_ref, delegation, onboarding, use_route_labels=True)
     reviewed = onboarding_review(managed, runtime, delegation, onboarding, use_route_labels=True)
-    for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2,
+    for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2, csv_version=csv_version,
                            release_template=True, publishedData=publishedData, csv_meaning_review=csv_meaning_review,
                            open_data=open_data, source=include_source_api_conversation, rows=include_row_model,
                            table_review=table_review, certificate_settings=certificate_settings, references=references):
