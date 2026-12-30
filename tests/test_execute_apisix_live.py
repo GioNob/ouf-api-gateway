@@ -86,12 +86,12 @@ def source_bundle_options(bundle, *, conversation, schema_change):
     hooks = routes[ENDPOINT_ID]['plugins']['serverless-post-function']['functions']
     signed_rows = any('local ROW_MODEL = true' in code for code in hooks)
     v2 = 'row-model-reconcile' in routes
-    v3_signer = lua_source('issue_analysis_batch_start.lua', csv=signed_rows and v2, batch_v3=True)
+    version = 'row-model-csv-version-start' in routes
+    v3_signer = lua_source('issue_analysis_batch_start.lua', csv=signed_rows and v2, batch_v3=True, csv_version=version)
     contract = INSTALLATION_V3 if any(v3_signer in code for code in hooks) else INSTALLATION_V2
     assess = routes['row-model-assess']['plugins']['request-validation']['body_schema'] if v2 else {}
     check = routes['row-model-ingestion-mapping-compatibility']['plugins']['request-validation']['body_schema'] if v2 else {}
     concurrency = large_files.DEFAULT_CONCURRENCY
-    version = 'row-model-csv-version-start' in routes
     asset = check['properties']['asset']['properties'] if v2 else {}
     rows = (asset['rows']['maximum'] if version else asset['rowHashes']['maxItems']) if v2 else 10_000
     if rows > 10_000:
@@ -105,6 +105,8 @@ def source_bundle_options(bundle, *, conversation, schema_change):
         extra['open_data_object_url'] = True
     if 'ths-table-review-read' in routes:
         extra['table_review'] = True
+    if 'certificate-settings' in json.dumps(routes.get('trusted-human-onboarding-review', {})):
+        extra['certificate_settings'] = True
     if version:
         labels = routes['codelist-open']['labels']
         readers = 'row-model-assess-ready' in routes
