@@ -1561,28 +1561,28 @@ def test_reader_frozen_inputs(typed_routes):
     from tools.release_family_row_model import reader_schema_hashes
     root = PROOFS.parents[1]
     frozen = json.loads((root / 'evidence/csv-reader-proofs-v1.json').read_bytes())
-    # Task 1052 supersedes only the public projections and admission checks.
+    # 1052 public projections and 1195 optional previousProof in both assessment schemas.
     frozen['schemasLF']['schemas/semantic-table-assess-v1.json'] = (
-        '4a53c438155447faccc7b19a363981b80f94b862f236483fcb8e5c7aac001d3e')
+        'fbecf127d2c7be6c7a3b3d48a52517412ae7d55ba74cff881650ac9279052f7c')
     frozen['schemasLF']['schemas/semantic-table-assess-v2.json'] = (
-        '3512ac8cd665d24e2d6ca56bfdf8acb8431e664ca77ebb2d67f994cd59b26f9a')
+        'efb0ef0c63243a6583f18197c254c458f8a84c0784801064879a489d09a0357c')
     frozen['schemasLF']['schemas/semantic-table-row-classes-v1.json'] = (
         'e1f2045e32052113f5d3d744d372efc6b5f0d7dc8b639b2b018dbfbb345427d1')
     frozen['authorityInputsLF']['schemas/semantic-table-assess-v1.json'] = (
-        '4a53c438155447faccc7b19a363981b80f94b862f236483fcb8e5c7aac001d3e')
+        'fbecf127d2c7be6c7a3b3d48a52517412ae7d55ba74cff881650ac9279052f7c')
     frozen['authorityInputsLF']['schemas/semantic-table-assess-v2.json'] = (
-        '3512ac8cd665d24e2d6ca56bfdf8acb8431e664ca77ebb2d67f994cd59b26f9a')
+        'efb0ef0c63243a6583f18197c254c458f8a84c0784801064879a489d09a0357c')
     frozen['authorityInputsLF']['schemas/semantic-table-row-classes-v1.json'] = (
         'e1f2045e32052113f5d3d744d372efc6b5f0d7dc8b639b2b018dbfbb345427d1')
     # 1058 binds the reduced batch to the authenticated Onboarding profile.
     # 1109/1116 preserve service waits and validate the final owner projection.
-    # 1176 adds mine to both authority inputs. 1183 pins the mandate and fetch vectors.
+    # 1176 adds mine, 1183 pins the mandate and fetch vectors, 1195 adds csv-target.
     frozen['authorityInputsLF']['tools/analysis_batch_service.py'] = (
-        'ce40af7f9fdff70e0686737e2af58762beef0acc72acc75cb45607cd22c04d27')
+        '9adf184816dd04fb7fb3a1a660c2c3446c6cc73f2696238d421eefe9afd13462')
     frozen['authorityInputsLF']['tools/delegation_functions.py'] = (
         '8036bb3f87329b12c7506d365b3edea0a7737013b7a2006a9b495af57b8fe9cb')
     frozen['authorityInputsLF']['tools/analysis_batch_mandate.py'] = (
-        'a0d1037ccf58793b559d83c7f60f6362e9cc39601b0e408aca7859d1b541c0e8')
+        'e4805d067e9f8d475b6f393f85e68bbd4dea39b0a060e7bcb682c7f1ab70a243')
     frozen['authorityInputsLF']['tools/analysis_batch_protocol.py'] = (
         'ab940505edda1cf7493fc41eb5a413e9eb76d663b70a7188428573b1f1ae3ba6')
     frozen['authorityInputsLF']['tools/mcp_dispatch_contract.py'] = (
@@ -1596,7 +1596,7 @@ def test_reader_frozen_inputs(typed_routes):
     frozen['authorityInputsLF']['tools/shared_contracts.py'] = (
         '489976638902bf8debb0df2a94eaea677b951bb93ee7d2f8e9385d531785847a')
     frozen['authorityInputsLF']['config/shared-contracts.json'] = (
-        '546cd97bbdb3cca92ce7e86b3b9f1ac9839a9839f36d9910ac80716c2ef7f669')
+        'd0c9e72a17e3aad179e676d8485a8980db1a9bfd05f572604d0c1d44b3b7022c')
     frozen['authorityInputsLF']['schemas/mcp-gateway-semantic-proposals-v1.json'] = (
         'bbb6cde18aa4d74d3e542e509266220fd459ec87b3e713e72a4d55975b0c6ccd')
     frozen['authorityInputsLF']['tools/owner_timeouts.py'] = (

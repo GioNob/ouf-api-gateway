@@ -217,6 +217,19 @@ def before_owner_limits(route_id, body):
 def before_ths_queries(route_id, body):
     """Undo fingerprinted additions for byte comparisons with frozen releases."""
     body = before_route_exposure(route_id, before_recoveries(route_id, body))
+    if route_id == 'row-model-discovery-assess':
+        body = copy.deepcopy(body)
+        args = body['plugins']['request-validation']['body_schema']['properties']['Arguments']
+        for variant in args.get('oneOf', [args]):
+            proof = variant['properties'].pop('previousProof')
+            assert proof == json.loads((Path(__file__).parents[1] / 'schemas/semantic-table-assess-v1.json')
+                                       .read_bytes())['properties']['Arguments']['properties']['previousProof']
+        labels = body.get('labels', {})
+        if 'ouf-schema-semantic-table-assess-v1' in labels:
+            labels['ouf-schema-semantic-table-assess-v1'] = (
+                '4a53c438155447faccc7b19a363981b80f94b862f236483fcb8e5c7aac001d3e')
+            labels['ouf-schema-semantic-table-assess-v2'] = (
+                '3512ac8cd665d24e2d6ca56bfdf8acb8431e664ca77ebb2d67f994cd59b26f9a')
     if route_id in ('semantic-proposal-create', 'mcp-semantic-create'):
         # Reconstruct the frozen pre-D-219 input only after comparing the
         # whole projected schema with the independently pinned MCP delivery.

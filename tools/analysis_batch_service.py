@@ -20,7 +20,7 @@ from tools.owner_timeouts import SEMANTIC_READ_SECONDS
 from tools.analysis_batch_clock import discipline
 from tools.analysis_batch_mandate import (
     AUTHORIZATION_INVALID, AUTHORIZATION_TLS, AUTHORIZATION_UNAVAILABLE, DISCOVERY_BINDING_HEADER,
-    HUMAN_ACTIONS, UNAVAILABLE, BatchMandates, Clock,
+    ACTIONS, HUMAN_ACTIONS, UNAVAILABLE, BatchMandates, Clock,
 )
 from tools.analysis_batch_protocol import (
     Denied, INSTALLATIONS, INSTALLATION_V3, MAX_REQUEST, digest, exact, hash_ref, identity_value, local_profile, parse, require,
@@ -31,7 +31,7 @@ from tools.authority_credentials import credential
 
 BASE = '/internal/analysis-batch/v1/'
 LOG = logging.getLogger(__name__)
-ROUTES = {BASE + action: action for action in ('prepare', 'issue', 'dispatch', 'expire', 'read', *HUMAN_ACTIONS)}
+ROUTES = {BASE + action: action for action in ACTIONS}
 AUTHORIZATION_PATH = '/api/internal/v1/authorization/analysis-mandates/'
 AUTHORIZATION_LIMIT = 16_384
 # Each handler runs in its own context. Shared HTTPS clients keep their
@@ -45,7 +45,7 @@ AUTHORIZATION_ERRORS = {
           'CURRENT_RIGHTS_DENIED', 'RIGHTS_CHANGED', 'POLICY_EPOCH_CHANGED', 'POLICY_CHANGED',
           'MANDATE_REVOKED', 'MANDATE_EXPIRED', 'REVOCATION_DENIED'},
     404: {'MANDATE_NOT_FOUND'},
-    409: {'ISSUE_KEY_CONFLICT', 'MANDATE_VERSION_CHANGED', 'MANDATE_GENERATION_CHANGED',
+    409: {'CSV_TARGET_ALREADY_ADMITTED', 'ISSUE_KEY_CONFLICT', 'MANDATE_VERSION_CHANGED', 'MANDATE_GENERATION_CHANGED',
           'MANDATE_NOT_RENEWABLE', 'DEADLINE_NOT_REACHED'},
     500: {'REGISTRY_FAILURE'},
     503: {'CURRENT_RIGHTS_UNAVAILABLE', 'RIGHTS_EVIDENCE_INVALID', 'CLOCK_UNVERIFIED', 'REGISTRY_UNAVAILABLE'},
@@ -142,6 +142,8 @@ class HTTPS:
             raise Denied(status, UNAVAILABLE, headers.get('Retry-After'))
         if status in (401, 403):
             raise Denied(403, 'ANALYSIS_EVIDENCE_CHANNEL_DENIED')
+        if status in (400, 404, 405, 422) and parse(body).get('action') == 'csv-target':
+            raise Denied(403, 'ANALYSIS_WORK_NOT_BOUND')
         require(status == 200, 503, UNAVAILABLE)
         try:
             return parse(raw)
@@ -217,6 +219,8 @@ class Authorization(HTTPS):
             fields += ' tableDiscoveryVersion'
         if action == 'admit':
             fields += ' receiptContext'
+            if payload['operation'] == 'csv-target':
+                fields += ' authentication'
         require(exact(view, fields)
                 and uuid_ref(view['mandateRef'], v4=True) and hash_ref(view['analysisId'])
                 and type(view['generation']) is int and view['generation'] == payload['generation']
@@ -343,7 +347,7 @@ class Handler(BaseHTTPRequestHandler):
         if peer is None or (peer != 'mcp' and action not in HUMAN_ACTIONS):
             self.run_action(action, b'', peer, None)
             return
-        slot = self.server.data if action in ('dispatch', 'issue', 'prepare') else None
+        slot = self.server.data if action in ('dispatch', 'issue', 'prepare', 'csv-target') else None
         if slot and not slot.acquire(blocking=False):
             self.reject(action, Denied(429, 'ANALYSIS_CAPACITY_EXCEEDED', '1'))
             return
@@ -374,11 +378,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def run_action(self, action, body, peer, bearer):
         token = None
-        if action == 'dispatch':
+        if action in ('dispatch', 'csv-target'):
             token = DISPATCH_DEADLINE.set(time.monotonic() + SEMANTIC_READ_SECONDS)
         try:
             status, result, headers = self.server.api.handle(action, body, peer, bearer)
         except Denied as error:
+            if action == 'csv-target' and transient(error.status):
+                error.retry_after = str(retry_seconds(error.retry_after, time.time()) or 5)
             self.problem(error)
             return
         finally:

@@ -16,6 +16,27 @@
         "target"
       ],
       "properties": {
+        "previousProof": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "assessRef",
+            "bindingHash"
+          ],
+          "properties": {
+            "assessRef": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+              "maxLength": 36
+            },
+            "bindingHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "maxLength": 64
+            }
+          }
+        },
         "analysisId": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$",

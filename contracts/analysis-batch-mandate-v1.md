@@ -13,6 +13,7 @@ Use JSON POST under `/internal/analysis-batch/v1/`. The mandate view contains `m
 | `prepare` | MCP | `startProof` from the Gateway's `X-OUF-Analysis-Batch-Start` on the same authenticated HUMAN `source.analysis.plan(BATCH_V1)` |
 | `issue` | MCP | `mandateRef` (the pending start reference), `generation`, `commandKey`, `analysisId`, `policyEpoch`, `startBinding`, and optional `startProof` |
 | `dispatch` | MCP | `mandateRef`, `generation`, `analysisId`, `mandateBinding`, `operation`, `arguments`, `attemptId`, `correlationId` |
+| `csv-target` | MCP | `mandateRef`, `generation`, `mandateBinding`, `analysisId`, `practiceRef`, `serial`, `revision` and optional `requestId` |
 | `expire` | MCP | `mandateRef`, `generation`, `expectedVersion`, `mandateBinding` |
 | `read` | MCP | `mandateRef`, `generation`, `mandateBinding` |
 | `mine` | HUMAN relay or MCP | HUMAN chatbot bearer in `Authorization`, JSON `{}` or `after` and `expiry` |
@@ -41,6 +42,55 @@ The context contains `contract` (`ouf.analysis.batch.mandate.v1`), `action`, `in
 - **MCP state** returns `bound`, `analysisId`, `policyEpoch`, and `phase` (`FIRST_ROUND`, `FIRST_ROUND_COMPLETE`, `CLOSED`, `CANCELLED`). It attests the durable analysis, verified profile, start command and fenced attempt with the exact arguments. Discovery also supplies the stable SHA-256 `workRef` and the durable `discoveryArgumentsHash` for the creation arguments. MCP persists the `X-OUF-Analysis-Discovery-Binding` returned with a successful Semantic creation response and supplies it as `discoveryBinding` in status/candidates evidence. Gateway verifies that the signature binds the Semantic request UUID to the installation, analysis, mandate, generation, work reference and create digest. The same human's different analyses receive separate Semantic idempotency keys, even if the original keys match. A retry derives the same Semantic key for the same work and relies on Semantic's atomic deduplication.
 - **Authorization** receives one mTLS POST to `/api/internal/v1/authorization/analysis-mandates/admit` immediately before each Semantic dispatch that passes work validation. This includes retries using the same attempt ID and both discovery reads. The request includes the mandate reference and generation, expected version, analysis, policy epoch, pinned MCP workload, operation, arguments hash and attempt/correlation UUIDs. Discovery reads include the bound request UUID. The hash covers the canonical `Arguments` sent to Semantic, including the derived discovery `idempotencyKey`, and is reused as Semantic's `RequestHash`. The MCP work proof continues to verify the original arguments.
 - A committed `admit` 200 includes the mandate view and a `receiptContext` object with `issuer`, `tenant`, `subject`, `client`, `workload`, `actorType` (`HUMAN`), `decisionRef`, `acr`, `scope` and `roles` arrays, and `validUntilMs` in epoch milliseconds. Authorization returns the identity and claims verified by that admission and the deadline for using them. Gateway checks the identity and scope against the mandate, uses these claims to build the Semantic envelope and receipt, and bounds receipt expiry by the admission evidence, mandate and MCP work proof. A call admitted before revocation commits can finish. Gateway preserves bounded `Retry-After` from recognized transient errors. MCP owns the durable retry and reconciliation budget.
+
+## Ripresa CSV dopo la sessione
+
+Il listener privato accetta `POST /internal/analysis-batch/v1/csv-target` solo da MCP con mTLS,
+senza bearer. Il corpo è chiuso. `serial` è un intero int64 non negativo e `revision` è un int64
+positivo. Per osservare la scheda prima di una richiesta esplicita, MCP omette `requestId`.
+Quando presente, deve essere l'UUID della richiesta corrente. La chiusura della conversazione
+lascia invariata la scadenza del mandato. Sono ammessi solo mandati CSV tabellari attivi nel
+primo turno di analisi. Il comando non invoca mai `issue` o `expire`.
+
+### Estensioni necessarie per l'integrazione
+
+1. Il produttore di stato MCP deve accettare `action=csv-target` nel contesto ordinario con
+   `mandateRef`, `practiceRef`, `serial`, `revision` e l'eventuale `requestId`. La prova con nonce
+   e `requestHash` deve verificare identità, mandato, pratica e ultimo checkpoint sotto il vincolo
+   della prenotazione persistente. Restituisce `bound`, fase, analisi, epoca e tempi ordinari,
+   più `turnRef` (UUIDv4 della prenotazione), `publicationSetId` atteso e `currentPublicationSetId`
+   verificato presso il titolare del catalogo. Il Gateway rifiuta prove incomplete o cataloghi diversi.
+2. Authorization deve ammettere `operation=csv-target` tramite `admit`, controllando diritti attuali,
+   versione e revoca. `attemptId` è `turnRef`. `argumentsHash` copre il JSON canonico della richiesta
+   senza `mandateBinding`, con `turnRef` e `publicationSetId`. Il registro deve garantire atomicamente
+   una sola ammissione per mandato, generazione e turno anche tra repliche. Un duplicato restituisce
+   409 `CSV_TARGET_ALREADY_ADMITTED`. Oltre alla vista e a `receiptContext` occorre l'oggetto chiuso
+   `authentication` con `turnRef`, `authTime` originario in secondi e `amr` ordinati. In caso di esito
+   incerto MCP deve riconciliare il turno prima di procedere con una nuova prenotazione.
+3. Il 200 contiene il selettore, turno e catalogo, `purpose=csv-target`, identità HUMAN del mandato
+   (`servicePrincipalId=client`), claims, ambiti, installazione, workload, versione, epoca ed `exp`.
+   `delegation` firma questi campi con `v=1`, `purpose=mcp-execute` e `targetPurpose=csv-target`
+   nel dominio separato `ouf-analysis-csv-target-v1` (v2 per il profilo locale). La validità termina
+   alla prima scadenza tra prova MCP, ammissione e mandato, arrotondata per difetto al secondo.
+   MCP riserva 20 secondi per la chiamata. Il Gateway attende se il margine è insufficiente.
+   Il consumatore deve verificare turno, serie e revisione, limitare le operazioni alla pratica e
+   invalidare la prova alla fine del turno. È vietato inserirla nella coda HUMAN.
+
+Il produttore MCP attuale accetta solo `issue`, `dispatch` ed `expire` e risponde 400 alla nuova
+richiesta di stato. Il Gateway nega la ripresa. Il worker attuale non confronta serie, revisione
+e prenotazione nella risposta. Le rotte di esecuzione interattive verificano un altro dominio
+(`ouf-mcp-delegation-v1`). Occorre un verificatore dedicato prima dell'uso reale. Le prove locali
+simulano stato e ammissione, senza qualificare il consumo distribuito.
+
+Il listener usa la capacità dati e la scadenza complessiva di dispatch. È una porta di controllo
+privata, esclusa dai profili APISIX di `deadlines.json`. Per 408, 425, 429 e 5xx transitori il
+Gateway conserva `Retry-After` normalizzato secondo `retrySeconds` o indica 5 secondi.
+MCP persiste l'attesa e riprova entro il mandato. Il Gateway non introduce contatori di tentativi.
+
+Per `semantic.discovery.assess` entrambe le versioni accettano in `Arguments` l'oggetto facoltativo
+chiuso `previousProof` con `assessRef` UUID minuscolo e `bindingHash` di 64 cifre esadecimali
+minuscole. La prova entra nell'hash degli argomenti. La risposta `reuse` di Semantic transita
+inalterata, senza prolungare la validità della valutazione.
 
 ## Installation profile v2 (default)
 

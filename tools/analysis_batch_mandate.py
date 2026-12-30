@@ -4,6 +4,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 
 from tools.analysis_batch_clock import UNSYNC
 from tools.analysis_batch_protocol import (
@@ -13,6 +14,8 @@ from tools.analysis_batch_protocol import (
 )
 
 HUMAN_ACTIONS = ('revoke', 'mine')
+ACTIONS = ('prepare', 'issue', 'dispatch', 'expire', 'read', 'csv-target', *HUMAN_ACTIONS)
+CSV_TARGET_BINDING = 'ouf-analysis-csv-target-v1'
 LOG = logging.getLogger(__name__)
 UNAVAILABLE = 'ANALYSIS_AUTHORITY_UNAVAILABLE'
 AUTHORIZATION_UNAVAILABLE = 'ANALYSIS_AUTHORIZATION_UNAVAILABLE'
@@ -205,7 +208,7 @@ class BatchMandates:
     def handle(self, action, data, peer, bearer=None):
         ctx = dict(action=action, correlationId=str(uuid.uuid4()))
         try:
-            require(action in ('prepare', 'issue', 'dispatch', 'expire', 'read', *HUMAN_ACTIONS),
+            require(action in ACTIONS,
                     404, 'ANALYSIS_ROUTE_NOT_FOUND')
             if action in HUMAN_ACTIONS:
                 require(peer in ('mcp', 'human') and isinstance(bearer, str) and len(bearer) <= 8192
@@ -214,7 +217,7 @@ class BatchMandates:
                 require(peer == 'mcp' and bearer is None, 403, 'ANALYSIS_WORKLOAD_PROOF_REQUIRED')
                 ctx['workload'] = self.config.workload
             require(0 < len(data) <= MAX_REQUEST, 413, 'ANALYSIS_REQUEST_TOO_LARGE')
-            result = getattr(self, action)(parse(data), ctx, bearer)
+            result = getattr(self, action.replace('-', '_'))(parse(data), ctx, bearer)
         except Denied as error:
             self.record_event(ctx, 'DENIED', error.code)
             raise
@@ -469,6 +472,74 @@ class BatchMandates:
             raise Denied(503, 'CSV_PROFILE_REQUIRED', '5')
         return pin['exp'] * 1000
 
+    def admit(self, binding, state, bound, correlation):
+        admission = {k: binding[k] for k in ('mandateRef', 'generation', 'analysisId', 'workload', 'policyEpoch')}
+        admission.update(bound, expectedVersion=binding['version'], correlationId=correlation)
+        limits = dict(deadline=binding['expiresAtMs'], active=True)
+        state.check(self.clock, self.clock.checked(), **limits)
+        view = self.authorization.command('admit', admission, **self.clock.send_guard(state, **limits))
+        admitted = self.checked_view(binding, view)
+        claims = self.admitted_claims(admitted, binding)
+        return admission, admitted, claims, limits
+
+    def csv_target(self, request, ctx, _):
+        fields = 'mandateRef generation mandateBinding analysisId practiceRef serial revision'
+        require(exact(request, fields) or (exact(request, fields + ' requestId') and uuid_ref(request['requestId'])))
+        require(uuid_ref(request['mandateRef'], v4=True) and uuid_ref(request['practiceRef'])
+                and hash_ref(request['analysisId']) and type(request['generation']) is int
+                and type(request['serial']) is int and 0 <= request['serial'] < 2**63
+                and type(request['revision']) is int and 0 < request['revision'] < 2**63)
+        binding = self.mandate_binding(request, ctx)
+        require(binding.get('tableMandate') is True and table_plan(binding, self.config)
+                and binding['state'] == 'ACTIVE', 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
+        deadline = binding['expiresAtMs']
+        require(self.clock.checked() < deadline, 403, 'ANALYSIS_MANDATE_EXPIRED')
+        target = {k: v for k, v in request.items() if k != 'mandateBinding'}
+        state = self.state_proof(binding, 'csv-target', **target)
+        evidence = state.value
+        require(evidence['phase'] == 'FIRST_ROUND', 403, 'ANALYSIS_MANDATE_EXPIRED')
+        require(evidence['policyEpoch'] == binding['policyEpoch'], 403, 'ANALYSIS_POLICY_EPOCH_CHANGED')
+        turn, catalog = evidence.get('turnRef'), evidence.get('publicationSetId')
+        require(uuid_ref(turn, v4=True) and uuid_ref(catalog)
+                and uuid_ref(evidence.get('currentPublicationSetId')), 403, 'ANALYSIS_WORK_NOT_BOUND')
+        require(catalog == evidence['currentPublicationSetId'], 409, 'CATALOG_CHANGED')
+        now = self.clock.checked()
+        require(now < deadline, 403, 'ANALYSIS_MANDATE_EXPIRED')
+        require(min(deadline, evidence['validUntilMs']) // 1000 * 1000 > now + 20_000, 503, EVIDENCE)
+        target.update(turnRef=turn, publicationSetId=catalog)
+        # The durable claim, not the HTTP correlation or evidence nonce, fences admission across replicas.
+        bound = dict(operation='csv-target', argumentsHash=digest(canonical(target)), attemptId=turn)
+        _, admitted, claims, limits = self.admit(binding, state, bound, ctx['correlationId'])
+        auth = admitted['authentication']
+        now = self.clock.checked()
+        require(now < deadline, 403, 'ANALYSIS_MANDATE_EXPIRED')
+        require(exact(auth, 'turnRef authTime amr') and auth['turnRef'] == turn
+                and type(auth['authTime']) is int and 0 < auth['authTime'] <= now // 1000
+                and isinstance(auth['amr'], list) and len(auth['amr']) <= 16
+                and all(token(m, r'[!-~]{1,64}') for m in auth['amr'])
+                and auth['amr'] == sorted(set(auth['amr'])), 502, AUTHORIZATION_INVALID)
+        if local_profile(self.config):
+            require(binding['consentHash'] == digest(wire([auth['authTime'], claims['acr'], auth['amr']])),
+                    403, 'ANALYSIS_MANDATE_BINDING_MISMATCH')
+        expires = min(deadline, claims['validUntilMs'], evidence['validUntilMs'],
+                      state.check(self.clock, now, **limits)) // 1000
+        # MCP reserves one StandardTimeout before accepting a turn.
+        require(expires * 1000 > now + 20_000, 503, EVIDENCE)
+        ticket = dict(target, purpose='csv-target', actorType='HUMAN', issuer=binding['issuer'],
+                      installation=binding['installation'], policyEpoch=binding['policyEpoch'],
+                      workload=binding['workload'], version=binding['version'],
+                      audience=binding['audience'], servicePrincipalId=binding['client'],
+                      principalId=binding['subject'], tenantId=binding['tenant'], scopes=claims['scope'],
+                      authenticationContextRef=claims['acr'], exp=expires,
+                      claims=dict(externalRoleRefs=claims['roles'], acr=claims['acr'], amr=auth['amr'],
+                                  authenticatedAt=datetime.fromtimestamp(auth['authTime'], timezone.utc).isoformat()))
+        # Never sign a general interactive delegation with the HUMAN execution key.
+        ticket['delegation'] = self.sign(CSV_TARGET_BINDING, dict(ticket, purpose='mcp-execute',
+                                                                 targetPurpose='csv-target', v=1))
+        require(len(wire(ticket)) <= 16384, 502, AUTHORIZATION_INVALID)
+        self.record_event(ctx, 'VERIFIED', 'CSV_TARGET_ADMITTED')
+        return ticket
+
     def dispatch(self, request, ctx, _):
         fields = 'mandateRef generation analysisId mandateBinding operation arguments attemptId correlationId'
         require(isinstance(request, dict))
@@ -521,14 +592,8 @@ class BatchMandates:
             idem = 'analysis-batch-v1:' + mac(self.config.binding_key, 'ouf-analysis-discovery-key-v1', b64(wire(namespace)))
             args = dict(args, idempotencyKey=idem)
             owner_arguments_hash = digest(canonical(args) if table else wire(args))
-        admission = {k: binding[k] for k in ('mandateRef', 'generation', 'analysisId', 'workload', 'policyEpoch')}
-        admission.update(bound, argumentsHash=owner_arguments_hash,
-                         expectedVersion=binding['version'], correlationId=request['correlationId'])
-        limits = dict(deadline=binding['expiresAtMs'], active=True)
-        state.check(self.clock, self.clock.checked(), **limits)
-        view = self.authorization.command('admit', admission, **self.clock.send_guard(state, **limits))
-        admitted = self.checked_view(binding, view)
-        claims = self.admitted_claims(admitted, binding)
+        admission, admitted, claims, limits = self.admit(
+            binding, state, dict(bound, argumentsHash=owner_arguments_hash), request['correlationId'])
         body, headers = self.owner_call(op, args, idem, admission, claims, context, table=table,
                                         verified=profile_expiry is not None)
         now = self.clock.checked()
