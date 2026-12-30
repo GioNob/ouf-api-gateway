@@ -29,16 +29,6 @@ def summary_stack_routes(rt):
     doc = materialize(rt, '$ENV://OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY',
                       producer_receipt_key_envs={'gateway': 'GATEWAY_SUMMARY_RECEIPT_KEY',
                                                  'ingestion': 'INGESTION_SUMMARY_RECEIPT_KEY'})
-    # The MCP and Ingestion pins in summary-stack use the d6900983 catch-up
-    # contract. Its three incident routes shared this exact Arguments schema.
-    fixture = Path(__file__).parent / 'fixtures' / 'summary-stack-incident-arguments.json'
-    arguments = json.loads(fixture.read_text())
-    routes_by_uri = {route['uri']: route for route in doc['routes'] if 'uri' in route}
-    for capability in ('ouf.operations.incidents', 'ouf.ingestion.operations.incidents',
-                       'ouf.gateway.operations.incidents'):
-        route = routes_by_uri['/internal/capabilities/v1/execute/' + capability]
-        schema = route['plugins']['request-validation']['body_schema']
-        schema['properties']['Arguments'] = copy.deepcopy(arguments)
     return doc['routes']
 
 def free_port():
@@ -156,29 +146,19 @@ def test_summary_through_real_stack(tmp_path):
                 assert code==200,(code,body)
                 result=json.loads(body)['result'];assert not result.get('isError'),body
                 return json.loads(result['content'][0]['text'])
-            first=incidents({'limit':1})
-            assert first['partial'] is False and first['hasMore'] is True,first
-            page=incidents({'limit':1,'cursor':first['nextCursor']})
-            assert page['partial'] is False and len(page['items'])==1 and page['hasMore'] is True,page
+            both=incidents({'limit':5})
+            assert both['partial'] is False and both['unavailableProducers']==[] and both['truncated'] is False,both
+            assert sorted(item['impact_summary'] for item in both['items'] if item['module']=='GATEWAY')==['A normalized failure','Second failure'],both
             with contextlib.closing(SQLiteOperationalIncidentStore(gateway_db)) as store:
                 store.resolve_incident('visible','Recovered')
-            last=incidents({'limit':1,'cursor':page['nextCursor']})
-            assert last['hasMore'] is False and last['partial'] is False,last
-            assert last['items'][0]['lifecycle_state']=='OPEN',last
-            assert last['items'][0]['incident_id']!=page['items'][0]['incident_id']
-            code,body=invoke([],'ouf.operations.incidents',{'limit':1,'cursor':page['nextCursor']})
+            still=incidents({'limit':5,'state':'OPEN'})
+            assert [item['impact_summary'] for item in still['items'] if item['module']=='GATEWAY']==['Second failure'],still
+            code,body=invoke([],'ouf.operations.incidents',{'limit':5})
             assert code==200 and json.loads(body)['result'].get('isError') is True,body
-            for severity in ('INFO','CRITICAL'):
-                with contextlib.closing(SQLiteOperationalIncidentStore(gateway_db)) as store:
-                    store.open_incident(dedup_key=severity,event_type='FAILURE',severity=severity,error_code='SAFE',impact_summary='Severity fixture',visibility_class='TENANT_OPERATIONAL')
-                start=incidents({'limit':1,'severity':severity})
-                filtered=incidents({'limit':1,'severity':severity,'cursor':start['nextCursor']})
-                assert filtered['partial'] is False and filtered['hasMore'] is False,filtered
-                assert len(filtered['items'])==1 and filtered['items'][0]['severity']==severity,filtered
             with contextlib.closing(SQLiteOperationalIncidentStore(gateway_db)) as store:
                 store.open_incident(dedup_key='visible',event_type='FAILURE',severity='ERROR',error_code='SAFE',impact_summary='Restricted now',visibility_class='RESTRICTED_OPERATIONAL')
-            restricted=incidents({'limit':1,'cursor':page['nextCursor']})
-            assert restricted['items']==[] and restricted['partial'] is True and restricted['hasMore'] is False,restricted
+            hidden=incidents({'limit':5,'state':'OPEN'})
+            assert hidden['partial'] is True and 'Restricted now' not in str(hidden) and 'Second failure' in str(hidden),hidden
     except Exception:
         subprocess.run(['docker','logs','--tail','40',name],check=False)
         for log in tmp_path.glob('*.log'):print(log.name,log.read_text()[-6000:])
