@@ -156,6 +156,7 @@ class Request:
         ngx[b'var'][b'ssl_client_raw_cert'] = (certificate or who).encode()
         ngx[b'req'][b'get_method'] = lambda: b'POST'
         ngx[b'print'] = self.output.append
+        ngx[b'say'] = self.output.append
         original = ngx[b're'][b'find']
         # The Python harness uses re, which has no PCRE Unicode general category escape.
         ngx[b're'][b'find'] = lambda v,p,o: original(v,p.replace(br'\p{L}',br'[^\W\d_]'),o)
@@ -406,7 +407,9 @@ def test_related_bounds(routes):
     for change in (dict(anchorTypeCode='*'),dict(anchorTypeCode='A B'),dict(direction='BOTH'),dict(limit=1.0),
                    dict(targetTypeCodes=['A','A']),dict(targetTypeCodes=['%']),dict(targetTypeCodes=[]),dict(limit=201),
                    dict(relationIri='urn:'+'a'*253),dict(continuation='x'*257),dict(continuation='x+')):
-        Request(route,*dispatch(route,dict(args,**change))).run(400)
+        refused = Request(route,*dispatch(route,dict(args,**change)))
+        refused.run(400)
+        assert b'"code":"INVALID_TOOL_ARGUMENTS"' in b''.join(refused.output)
     doc, headers = dispatch(route,dict(args,continuation='abc'))
     Request(route,doc,{**headers,'X-OUF-Continuation':'wrong'}).run(400)
     count = dict(sourceId=fixture('e-binding')['sourceId'],practiceRef=fixture('e-binding')['practiceRef'],

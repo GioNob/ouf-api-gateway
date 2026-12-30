@@ -1611,6 +1611,8 @@ def test_real_apisix_oidc_delegation_and_execute():
                     invalid = dispatch_body(schema, ['private-source-value'])
                     status, result = post(route['uri'], invalid, token('SERVICE'), delegation)
                     expected_error = route['plugins']['request-validation']['rejected_msg']
+                    if route['id'] == 'mcp-semantic-discovery-request' and 'ouf-verify-port' in route['labels']:
+                        expected_error = 'SEM_DISCOVERY_ARGUMENTS_INVALID'  # Owned by screen_meaning.lua.
                     assert status == 400 and expected_error.encode() in result, (route['id'], status)
                     assert b'private-source-value' not in result
 
