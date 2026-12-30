@@ -28,6 +28,7 @@ tools/lua/admit_row_model_service.lua:            or not matches(pub.semanticMap
 tools/lua/execute_object_search.lua:if type(a) == 'table' and a.canonicalType ~= nil then
 tools/lua/execute_object_search.lua:    local allowed = {sourceId=true, canonicalType=true, publicationRef=true, practiceRef=true, limit=true}
 tools/lua/execute_object_search.lua:    for _, key in ipairs({'sourceId','canonicalType','publicationRef','practiceRef'}) do
+tools/lua/execute_related_search_explain.lua:if continuation ~= nil and (CAPABILITY ~= 'urban.object.related_search' or e.Arguments.canonicalType ~= nil
 tools/release_family_row_model.py:    publication = native('source', 'semanticMapping', 'objectTypes',
 tools/release_family_row_model.py:                         semanticMapping=native('sourceType', sourceType=typed),
 tools/release_family_ths_owner_api.py:              for key in ('sourceId', 'canonicalType', 'publicationRef', 'cursor')}
