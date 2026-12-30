@@ -1,6 +1,14 @@
 {
   "profiles": [
     {
+      "ownerSeconds": null,
+      "gatewaySeconds": 3,
+      "callerSeconds": 4,
+      "routes": [
+        "row-model-reference-definitions-read"
+      ]
+    },
+    {
       "ownerSeconds": 2,
       "gatewaySeconds": 3,
       "callerSeconds": 8,
@@ -192,6 +200,15 @@
       ]
     },
     {
+      "ownerSeconds": null,
+      "gatewaySeconds": 20,
+      "callerSeconds": 25,
+      "routes": [
+        "ths-reference-doubts-decide",
+        "ths-reference-doubts-read"
+      ]
+    },
+    {
       "ownerSeconds": 19,
       "gatewaySeconds": 25,
       "callerSeconds": 30,
@@ -236,6 +253,8 @@
         "trusted-human-open-data-post",
         "trusted-human-published-data",
         "trusted-human-published-data-post",
+        "trusted-human-reference-doubts",
+        "trusted-human-reference-doubts-decide",
         "trusted-human-resolution-review"
       ]
     },
@@ -356,6 +375,16 @@
         "trusted-human-ingestion-run-recovery",
         "trusted-human-managed-file-actions-post",
         "trusted-human-managed-file-upload"
+      ]
+    },
+    {
+      "ownerSeconds": null,
+      "gatewaySeconds": 35,
+      "callerSeconds": 40,
+      "routes": [
+        "row-model-udp-onboarding-references",
+        "row-model-udp-onboarding-references-lookup",
+        "row-model-udp-onboarding-references-preview"
       ]
     },
     {

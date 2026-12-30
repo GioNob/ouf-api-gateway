@@ -19,7 +19,7 @@ CSV = dict(include_row_model=True, include_row_model_v2=True)
 EXCHANGE = dict(CSV, include_row_model_exchange=True)
 FULL = dict(EXCHANGE, include_schema_change=True, include_handoff_outcome_read=True,
             publishedData=True, open_data=True, codelist_v2=True, codelist_v3=True, lot_bulk=True,
-            csv_version=True, table_review=True, certificate_settings=True, csv_reader_proofs=True,
+            csv_version=True, table_review=True, certificate_settings=True, csv_reader_proofs=True, references=True,
             column_meaning=True, csv_meaning_review=True, codelist_doubts=True, include_analysis_batch_start=True)
 
 
@@ -129,16 +129,17 @@ def test_generated_related_contract(package):
     args = row['body']['plugins']['request-validation']['body_schema']['properties']['Arguments']
     Draft7Validator(args).validate(dict(ORDINARY, continuation='next'))
     profile = [row] + [r for r in package if r['id'] == 'row-model-reconcile']
-    verify_dispatch_arguments(profile)
+    references = any(r['id'] == 'row-model-udp-onboarding-references' for r in package)
+    verify_dispatch_arguments(profile, references=references)
     if len(profile) > 1:
         Draft7Validator(args).validate(PUBLICATION)
         args['oneOf'][1]['additionalProperties'] = True
         with pytest.raises(ValueError, match='dispatch contract'):
-            verify_dispatch_arguments(profile)
+            verify_dispatch_arguments(profile, references=references)
         args['oneOf'][1]['additionalProperties'] = False
         args = args['oneOf'][0]
     else:
         assert not Draft7Validator(args).is_valid(PUBLICATION)
     del args['properties']['continuation']['maxLength']
     with pytest.raises(ValueError, match='dispatch contract'):
-        verify_dispatch_arguments(profile)
+        verify_dispatch_arguments(profile, references=references)

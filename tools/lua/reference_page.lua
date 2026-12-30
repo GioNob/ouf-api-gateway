@@ -20,4 +20,8 @@ return function()
         if query then return ngx.exit(400) end
         return
     end
+    if uri ~= '/trusted-human/reference-doubts/api/page' then
+        if query then return ngx.exit(400) end
+        return
+    end
 __QUERY__end

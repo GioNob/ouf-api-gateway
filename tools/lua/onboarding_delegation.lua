@@ -69,6 +69,12 @@ if p.binding.comparisonRef ~= selector.comparisonRef or p.binding.comparisonHash
 end
 -- Sign only a validated closed document. Keep the original deadline even on an identical page retry.
 -- BEGIN REFERENCES
+-- Onboarding signs the reviewer's full scope. Neither operation delegates a doubt decision.
+local scopes = {}
+for word in p.scope:gmatch('%S+') do
+    if word ~= 'authority.override' then scopes[#scopes+1] = word end
+end
+p.scope = table.concat(scopes, ' ')
 p.iat, p.exp = now, math.min(p.exp,claims.exp)
 p.purpose = preview and 'udp-reference-preview-owner' or 'udp-reference-binding-owner'
 local part = encode64(canonical(p))
