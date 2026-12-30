@@ -75,7 +75,10 @@ def test_summary_through_real_stack(tmp_path):
     bundle={'bundleId':'bundle','version':6,'publishedAt':now.isoformat(),'capabilities':[],'grants':[]}
     for cap in caps:
         bundle['capabilities'].append(dict(capabilityId=cap,operation='READ',requiredScope='operations.incident.read' if cap.endswith('incidents') or cap=='operations.incident.read' else 'operations.status.read',allowedActors=['HUMAN']))
-        bundle['grants'].append(dict(grantId=cap,capabilityId=cap,tenantId='tenant-a',validFrom=(now-timedelta(minutes=1)).isoformat(),validUntil=(now+timedelta(hours=1)).isoformat(),constraints=dict(externalRoleRef='ouf:viewer',resourceType='operational' if cap in ['operations.status.read','operations.incident.read'] else 'capability',allowedDetailLevels=['TENANT_OPERATIONAL'])))
+        # The two grants the installer publishes: MCP admits without a detail level, each owner then requires its own.
+        levels=['TENANT_OPERATIONAL']+(['RESTRICTED_OPERATIONAL'] if cap.startswith('ouf.gateway.') else [])
+        for level,limits in (('base',{}),('detail',dict(allowedDetailLevels=levels))):
+            bundle['grants'].append(dict(grantId=cap+'-'+level,capabilityId=cap,tenantId='tenant-a',validFrom=(now-timedelta(minutes=1)).isoformat(),validUntil=(now+timedelta(hours=1)).isoformat(),constraints=dict(externalRoleRef='ouf:viewer',**limits)))
     raw=json.dumps(bundle,separators=(',',':')).encode();digest=hashlib.sha256(raw).hexdigest()
     active=dict(bundleId='bundle',bundleVersion=6,activatedAt=now.isoformat(),contentHash=digest,bundle=bundle)
     class Issuer(BaseHTTPRequestHandler):

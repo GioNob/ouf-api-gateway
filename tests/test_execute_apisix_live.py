@@ -1380,6 +1380,10 @@ def test_real_apisix_oidc_delegation_and_execute():
         Path(folder,'config.yaml').write_text(yaml.safe_dump(config))
         retired = bundle['retired']
         assert {e['id'] for e in retired}.isdisjoint(r.get('id') for r in doc['routes'])
+        for route in doc['routes']:
+            # This suite calls the chatbot door more often than a person may in a minute; other tests own its limit.
+            if route.get('uri') == '/mcp':
+                route['plugins']['limit-count']['count'] = 10_000
         if exercise_iam:
             for route in doc['routes']:
                 if route.get('uri') in ('/mcp', R2B_GET):
@@ -1968,11 +1972,8 @@ def test_real_apisix_oidc_delegation_and_execute():
                 assert code==200,(code,raw)
                 result=json.loads(raw)
                 assert len(result['items'])==1 and result['items'][0]['urbanObjectId']=='00000000-0000-4000-8000-000000000022'
-                assert result['nextCursor'] and result['partial'] is False
-                code,raw=post(search_path,search_request({'type':'ouf:Asset','pageSize':1,'cursor':result['nextCursor']}),token('SERVICE'),search_proof)
-                assert code==200,(code,raw)
-                result=json.loads(raw)
-                assert result['items']==[] and result['nextCursor'] is None and result['partial'] is True
+                # The remaining objects are hidden from this reader: no further page may reveal that they exist.
+                assert result['nextCursor'] is None and result['partial'] is False
                 assert '000000000033' not in raw.decode() and '000000000044' not in raw.decode()
                 if includes_v2:
                     # The disposable PostgreSQL contains no promoted generation for this practice.
