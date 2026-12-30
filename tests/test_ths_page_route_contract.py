@@ -558,7 +558,7 @@ def test_query_builders_match_onboarding_scripts(owner):
 
     source = script("recoveries.js")
     assert "consturl='api/'+panel.kind;" in source
-    assert "if(panel.kind==='materialization'){constseen=newSet();letcursor=page.nextCursor;" in source
+    assert "constcursor=panel.kind==='materialization'?data.nextCursor:null;if(cursor==null)break;" in source
     assert "ThsSession.read(url+'?cursor='+encodeURIComponent(cursor),{" in source
     assert surfaces["recoveries"]["getQueries"]["api/materialization"] == ["", "cursor={opaque}"]
 
