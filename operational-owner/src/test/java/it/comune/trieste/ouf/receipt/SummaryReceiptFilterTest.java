@@ -26,11 +26,15 @@ class SummaryReceiptFilterTest {
     TestAuthorization.install(engine,new PolicyBundle("bundle",version,Instant.EPOCH,List.of(new CapabilityDescriptor(cap,"READ",operation.equals("incidents")?"operations.incident.read":"operations.status.read",Set.of(PrincipalContext.ActorType.HUMAN))),grants));return engine;
   }
   int call(JsonNode vector,String body,String receipt,LocalAuthorization engine,Clock requestClock,String targetOwner,String tenant)throws Exception{
+    return call(vector,body,receipt,engine,requestClock,targetOwner,tenant,Map.of());
+  }
+  int call(JsonNode vector,String body,String receipt,LocalAuthorization engine,Clock requestClock,String targetOwner,String tenant,Map<String,String> extra)throws Exception{
     Path key=tmp.resolve("key");Files.writeString(key,"ab".repeat(32));
     var filter=new SummaryReceiptFilter(targetOwner,tenant,"https://auth.test/realms/ouf","gateway","workload",key,requestClock);
     var req=new MockHttpServletRequest("POST","/api/internal/v1/"+targetOwner+"/operations/"+vector.path("operation").asText("summary"));
     req.getServletContext().setAttribute(ServletAuthorization.RUNTIME,engine);req.setContent(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     if(receipt!=null)req.addHeader(SummaryReceiptFilter.HEADER,receipt);
+    extra.forEach(req::addHeader);
     req.addHeader("X-OUF-Principal-ID","forged-admin");req.addHeader("X-OUF-External-Role-Refs","ouf:admin");
     var res=new MockHttpServletResponse();var read=new AtomicBoolean();
     filter.doFilter(req,res,(request,response)->{
@@ -57,6 +61,8 @@ class SummaryReceiptFilterTest {
       assertEquals(v.path("hasRole").asBoolean()?204:403,call(v,body,receipt,auth,clock,owner,"tenant-a"));
       assertEquals(403,call(v,body,receipt,engine(owner,false,6,operation),clock,owner,"tenant-a"));
       assertEquals(403,call(v,body,receipt,engine(owner,true,7,operation),clock,owner,"tenant-a"));
+      for(var extra:List.of(Map.of(SummaryReceiptFilter.HEADER,receipt),Map.of("Authorization","Bearer x")))
+        assertEquals(403,call(v,body,receipt,auth,clock,owner,"tenant-a",extra));
       assertEquals(403,call(v,body+" ",receipt,auth,clock,owner,"tenant-a"));
       assertEquals(403,call(v,body,null,auth,clock,owner,"tenant-a"));
       assertEquals(403,call(v,body,receipt,auth,Clock.offset(clock,Duration.ofSeconds(30)),owner,"tenant-a"));

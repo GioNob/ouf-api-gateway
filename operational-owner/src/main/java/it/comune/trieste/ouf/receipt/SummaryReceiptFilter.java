@@ -46,8 +46,11 @@ public final class SummaryReceiptFilter extends OncePerRequestFilter {
     HttpServletRequest wrapped;
     JsonNode receipt;
     try{
-      String signed=req.getHeader(HEADER);
-      if(signed==null||signed.length()>16384)throw new SecurityException();
+      // One receipt, and no second identity: Ingestion applies the same rule.
+      if(req.getHeaders("Authorization").hasMoreElements())throw new SecurityException();
+      var values=req.getHeaders(HEADER);
+      String signed=values.hasMoreElements()?values.nextElement():null;
+      if(signed==null||values.hasMoreElements()||signed.length()>16384)throw new SecurityException();
       String[] parts=signed.split("\\.",-1);
       if(parts.length!=2||!parts[0].matches("[A-Za-z0-9_-]+")||!parts[1].matches("[A-Za-z0-9_-]+"))throw new SecurityException();
       Mac mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec(key,"HmacSHA256"));

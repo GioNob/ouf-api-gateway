@@ -20,6 +20,12 @@ MODULES = ('onboarding', 'udp', 'ingestion', 'mcp', 'semantic')
 JAVA = 'src/main/java/it/comune/trieste/ouf/'
 
 
+def filename(module, name):
+    if module == 'mcp' or name.startswith('contracts/'):
+        return name
+    return JAVA + module + '/' + name + '.java'
+
+
 @pytest.fixture(scope='module')
 def head():
     paths = {m: os.getenv(f'OUF_{m.upper()}_CHECKOUT') for m in MODULES}
@@ -43,22 +49,50 @@ def head():
 
     @lru_cache(None)
     def read(module, name):
-        if module != 'mcp' and not name.startswith('contracts/'):
-            name = JAVA + module + '/' + name + '.java'
-        return git(module, 'show', pins[module] + ':' + name)
+        path = filename(module, name)
+        try:
+            return git(module, 'show', pins[module] + ':' + path)
+        except subprocess.CalledProcessError as error:
+            raise AssertionError(f'{module}/{path} missing at {pins[module]}') from error
 
     return read
 
 
-def part(text, first, after):
-    start = text.index(first)
-    return text[start:text.index(after, start)]
+def fragment(head, module, file, first, after=None):
+    text = head(module, file)
+    start = text.find(first)
+    end = text.find(after, start + len(first)) if after else len(text)
+    path = module + '/' + filename(module, file)
+    assert start >= 0, f'{path} missing {first!r}'
+    assert end >= 0, f'{path} missing {after!r} after {first!r}'
+    return path, text[start:end]
 
 
-def run(cmd, work, data=None, **env):
+def render(template, parts):
+    # Keep a source map even for inline placeholders and multi-line expressions.
+    lines, origins = [], {}
+    for line in template.splitlines():
+        match = re.search(r'@([A-Z_]+)@', line)
+        if match:
+            path, code = parts[match[1]]
+            first = len(lines) + 1
+            lines.extend(line.replace(match[0], code).split('\n'))
+            origins.update(dict.fromkeys(range(first, len(lines) + 1), path))
+        else:
+            lines.append(line)
+    return '\n'.join(lines) + '\n', origins
+
+
+def diagnostic(message, origins):
+    def owner(match):
+        return origins.get(int(match[1]), 'ExchangeWire.java.in') + ' ' + match[0]
+    return re.sub(r'ExchangeWire\.java:(\d+):', owner, message)
+
+
+def run(cmd, work, data=None, *, origins=None, **env):
     result = subprocess.run(cmd, input=data, text=True, capture_output=True, encoding='utf-8',
                             cwd=work, timeout=180, env={**os.environ, **env})
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 0, diagnostic(result.stderr, origins or {})
     return result.stdout
 
 
@@ -67,11 +101,14 @@ def java_wire(head, tmp_path_factory):
     tmp_path = tmp_path_factory.mktemp('java-wire')
     # Compile Ingestion's unmodified validator alongside the wire code from each HEAD.
     jars = Path(os.getenv('OUF_M2', Path.home() / '.m2/repository')) / 'com/fasterxml/jackson/core'
-    cp = os.pathsep.join(str(jars / name / v / f'{name}-{v}.jar') for name, v in (
-        ('jackson-databind', '2.21.9'), ('jackson-core', '2.21.9'), ('jackson-annotations', '2.21')))
+    manifest = Path(__file__).with_name('jackson.sha256').read_text('ascii')
+    cp = os.pathsep.join(str(jars / line.split()[1]) for line in manifest.splitlines())
     java = Path(os.environ['JAVA_HOME']) / 'bin' if 'JAVA_HOME' in os.environ else Path()
-    (tmp_path / 'CompiledSchema.java').write_text(head('ingestion', 'CompiledSchema'), 'utf-8')
+    schema = Path('ingestion/CompiledSchema.java')
+    (tmp_path / schema).parent.mkdir()
+    (tmp_path / schema).write_text(head('ingestion', 'CompiledSchema'), 'utf-8')
     source = (Path(__file__).with_name('ExchangeWire.java.in')).read_text('utf-8')
+    parts = {}
     for name, module, file, first, after in [
         ('SEM_POLICY', 'semantic', 'application/RowModelLocalKey', 'static final String POLICY =', '\n'),
         ('SEM_PROOF_TYPES', 'semantic', 'application/CsvReaderProofs', 'record CsvReaderProofs(', '  /**\n   * An invalid cell'),
@@ -94,7 +131,7 @@ def java_wire(head, tmp_path_factory):
         ('MANDATE', 'onboarding', 'application/CodelistSource', 'var result=JSON.createObjectNode().put("authorized"', '\n  }'),
         ('MANDATE_STATES', 'onboarding', 'application/RowModelArchive', 'enum MandateState', '\n'),
         ('TERMINALS', 'ingestion', 'CodelistExchange', 'static final Set<String> TERMINAL_STATES', 'static void validateTerminalRead'),
-        ('RECEIPT', 'udp', 'LotGroupIntake', 'static ObjectNode groupReceipt(', '\n  }\n'),
+        ('RECEIPT', 'udp', 'LotGroupIntake', 'static final String QUARANTINE', '\n  }\n'),
         ('GROUP', 'ingestion', 'LotBulkContract', 'var rejected=answer.required("rejected")', 'return answer;'),
         ('MARKER', 'onboarding', 'application/RowCsv', 'if (oversized) included.', '\n'),
         ('TEXT', 'ingestion', 'ManagedTabularAdapter', 'private static Object evidenceText(', '\n  }\n'),
@@ -108,18 +145,20 @@ def java_wire(head, tmp_path_factory):
         ('HELD', 'onboarding', 'application/RowCsvRowOutcome', 'if (counts.has("relations"))', '\n'),
         ('UPLOAD', 'onboarding', 'api/PermissionDelegationVerifier', 'r.fileId()==null', '||r.subject()==null'),
     ]:
-        snippet = part(head(module, file), first, after)
-        source = source.replace('@' + name + '@', snippet)
-    readers = part(head('onboarding', 'application/RowCsvReaderProofs'), 'enum Reader {', 'private final Pattern form')
-    source = source.replace('@ONB_IDS@', ','.join(re.findall(r'^    ([A-Z0-9_]+)\(', readers, re.M)))
+        parts[name] = fragment(head, module, file, first, after)
+    path, readers = fragment(head, 'onboarding', 'application/RowCsvReaderProofs',
+                             'enum Reader {', 'private final Pattern form')
+    ids = re.findall(r'^    ([A-Z0-9_]+)\(', readers, re.M)
+    assert ids, f'{path} missing Reader constants'
+    parts['ONB_IDS'] = path, ','.join(ids)
     # Keep UDP's codec as-is, omitting only Spring metadata and the database scope builder.
-    cursor = head('udp', 'PageCursor')
-    source += cursor[cursor.index('final class PageCursor'):cursor.index('  static String scope(')]
-    source += cursor[cursor.index('  private static byte[] mac('):]
-    source = re.sub(r'  @org.springframework.web.bind.annotation.ResponseStatus.*', '', source)
+    path, cursor = fragment(head, 'udp', 'PageCursor', 'final class PageCursor', '  static String scope(')
+    parts['CURSOR'] = path, re.sub(r'  @org.springframework.web.bind.annotation.ResponseStatus.*', '', cursor)
+    parts['CODEC'] = fragment(head, 'udp', 'PageCursor', '  private static byte[] mac(')
+    source, origins = render(source + '\n@CURSOR@\n@CODEC@\n', parts)
     (tmp_path / 'ExchangeWire.java').write_text(source, 'utf-8')
     run([java / 'javac', '-proc:none', '-encoding', 'UTF-8', '-cp', cp, '-d', '.',
-         'CompiledSchema.java', 'ExchangeWire.java'], tmp_path)
+         schema, 'ExchangeWire.java'], tmp_path, origins=origins)
     exchange = 'contracts/ouf.codelist-exchange.v1/'
     bulk = 'contracts/ouf.lot-bulk.v1/'
     data = dict(VECTORS,
@@ -135,24 +174,34 @@ def java_wire(head, tmp_path_factory):
 @pytest.fixture(scope='module')
 def go_wire(head, tmp_path_factory):
     tmp_path = tmp_path_factory.mktemp('go-wire')
-    def go(name):
-        return head('mcp', 'internal/' + name + '.go')
+
+    def go(name, first, after):
+        file = 'internal/' + name + '.go'
+        path, code = fragment(head, 'mcp', file, first, after)
+        line = head('mcp', file).split(first, 1)[0].count('\n') + 1
+        return f'\n//line {path}:{line}\n{code}'
 
     def function(file, signature):
-        return part(go(file), 'func ' + signature, '\n}\n') + '\n}\n'
+        return go(file, 'func ' + signature, '\n}\n') + '\n}\n'
 
     source = Path(__file__).with_name('exchange_wire.go.in').read_text('utf-8')
     source += function('kernel/kernel', 'uploadKey(')
     source += function('orchestration/codelist', 'UsableDelay(')
     source += function('analysis/published_result', 'closedFields(')
     source += function('analysis/csv_workflow', '(r *CSVRevision) reviewReplacement(')
-    source += part(go('manifest/owner_timeout'), 'const (', 'func (c Capability)')
-    source += part(go('orchestration/service'), 'func OwnerDenial(', 'type IdentityClaims')
-    source += part(go('orchestration/public_outcome'), 'type RowDecision', 'func PublicLoad(')
-    strict = tmp_path / 'strictjson'
-    strict.mkdir()
-    (strict / 'valid.go').write_text(go('strictjson/valid'), 'utf-8')
-    (tmp_path / 'go.mod').write_text('module local.test/wire\n\ngo 1.24\n', 'utf-8')
+    source += go('orchestration/service', 'func OwnerDenial(', 'type IdentityClaims')
+    # Keep whole standard-library-only packages at their real import paths.
+    # Only the uncalled method receiver and sibling constants need extra declarations.
+    for file in ('strictjson/valid', 'manifest/owner_timeout', 'orchestration/public_outcome'):
+        path = 'internal/' + file + '.go'
+        (tmp_path / path).parent.mkdir(parents=True)
+        (tmp_path / path).write_text(head('mcp', path), 'utf-8')
+    (tmp_path / 'internal/manifest/receiver.go').write_text(
+        'package manifest\ntype Capability struct { CapabilityID string }\n', 'utf-8')
+    (tmp_path / 'internal/orchestration/constants.go').write_text(
+        'package orchestration\n' + go('orchestration/key_return', 'const (', '\n)') + '\n)\n', 'utf-8')
+    mod = head('mcp', 'go.mod')
+    (tmp_path / 'go.mod').write_text('\n'.join(re.findall(r'^(?:module|go) .+$', mod, re.M)) + '\n', 'utf-8')
     (tmp_path / 'main.go').write_text(source, 'utf-8')
     env = dict(GOPROXY='off', GOSUMDB='off', GOWORK='off', GOTOOLCHAIN='local',
                GOENV='off', GOFLAGS='-mod=readonly', CGO_ENABLED='0', GOCACHE=str(tmp_path / 'cache'))
@@ -196,7 +245,8 @@ def test_related(head, java_wire):
 
 
 def test_transport_limits(head):
-    assert 'put("responseBytes",65536)' in head('ingestion', 'CodelistExchange')
+    owner = json.loads(head('ingestion', 'contracts/ouf.codelist-exchange.v1/routes.json'))
+    assert owner['routes']['PROBE_SNAPSHOT']['responseBytes'] == 65536
     for module, file in [('ingestion', 'LotBulkSettings'), ('udp', 'LotOccurrence')]:
         limit = re.search(r'MAX_ROWS\s*=\s*([0-9_]+)', head(module, file))[1]
         assert int(limit) == max(VECTORS['csvMaxRows']['valid'])
@@ -220,8 +270,9 @@ def test_projections(head):
     assert 'reviewReplacement(reply.ReviewRenewal' in head('mcp', 'internal/analysis/csv_workflow.go')
     assert 'delete(body, "reviewRenewal")' in head('mcp', 'internal/kernel/csv_meaning_review.go')
     pin = json.loads((PACK / 'private-pin.json').read_bytes())['valid']
-    fields = re.findall(r'answer.set\("(\w+)"', part(head('onboarding', 'application/RowCsvPractice'),
-                                                    'static ObjectNode semanticPin(', 'return RowCsvReaderProofs.bounded'))
+    _, projection = fragment(head, 'onboarding', 'application/RowCsvPractice',
+                             'static ObjectNode semanticPin(', 'return RowCsvReaderProofs.bounded')
+    fields = re.findall(r'answer.set\("(\w+)"', projection)
     assert set(fields) == set(pin)
     semantic = head('semantic', 'application/RowModelPins')
     assert all(f'raw.path("{k}").isObject()' in semantic for k in pin)
