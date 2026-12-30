@@ -42,7 +42,7 @@ generate(Path('baseline'), '1' * 40, '.github/workflows/ci.yml', '246', **%r)
     assert hashlib.sha256(previous['bundle.json']).hexdigest() == (
         'cc4370f6cd8f974bf596031aab61096109d5a2f7e5c485818d824bc410ec0c80')
     assert hashlib.sha256(current['bundle.json']).hexdigest() == (
-        '3fa2623bec98b1629cb5f92b1c88daa2dd69ea56516fa32d49c4499b3d73a69a')
+        '9f3a9fbf0d00aecda4d8cf57f2c22a65507c2459ba390de055f9cf992a42824e')
     old, new = (json.loads(files['bundle.json']) for files in (previous, current))
     reminders = {'row-model-ingestion-quarantines', 'row-model-udp-lot-quarantine-onboarding'}
     assert {r['id'] for r in new['resources']} - {r['id'] for r in old['resources']} == reminders

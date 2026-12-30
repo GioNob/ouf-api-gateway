@@ -102,7 +102,7 @@ READS.update({f'udp-lot-head-{role}': (role, 'udp/lot-head/' + role.upper(), f'o
 READS['udp-lot-quarantine-onboarding'] = (
     'onboarding', 'udp/lot-quarantine/ONBOARDING', 'ouf.udp.lot.onboarding.quarantine.read', HEAD)
 READS['ingestion-quarantines'] = (
-    'onboarding', 'ingestion/operations/quarantines', 'ingestion.operations.read', dict(sourceId=SCOPE['sourceId']))
+    'onboarding', 'ingestion/operations/quarantines', 'ouf.ingestion.onboarding.quarantines.read', dict(sourceId=SCOPE['sourceId']))
 
 
 def deliver(bundle, action, body=None, headers=None, claims=None, **options):

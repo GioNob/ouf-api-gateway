@@ -357,7 +357,7 @@ def csv_lot_resources():
     query['properties']['extensions'] = EXTENSIONS
     yield 'ingestion-quarantines', (
         'POST', INTERNAL + 'ingestion/operations/quarantines', 'ouf-ingestion-runtime',
-        'onboarding', 'ingestion.operations.read'), closed(
+        'onboarding', 'ouf.ingestion.onboarding.quarantines.read'), closed(
             sourceId={'type': 'string', 'pattern': '^[A-Za-z0-9_.:-]{1,200}$'})
     head = closed(scope=scope, partitionKey=ref)
     yield 'udp-lot-quarantine-onboarding', (

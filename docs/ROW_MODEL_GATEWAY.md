@@ -237,7 +237,7 @@ switch. Keep the profile closed until the installed artifact is verified.
 | POST `ingestion/lot-preflights` | Onboarding | `ouf.ingestion.lot-preflight.write` |
 | POST `udp/mapping-compatibility/installed/{producer}` | ONBOARDING or AUTHORIZATION | `ouf.udp.lot.{producer}.installed.read` |
 | POST `udp/lot-head/{reader}` | ONBOARDING, AUTHORIZATION or INGESTION | `ouf.udp.lot.{reader}.head.read` |
-| POST `ingestion/operations/quarantines` | Onboarding | `ingestion.operations.read` |
+| POST `ingestion/operations/quarantines` | Onboarding | `ouf.ingestion.onboarding.quarantines.read` |
 | POST `udp/lot-quarantine/ONBOARDING` | Onboarding | `ouf.udp.lot.onboarding.quarantine.read` |
 | POST `onboarding/lot-grants` | Ingestion | `ouf.onboarding.lot-grant.request` |
 
@@ -444,7 +444,7 @@ or individual scopes. MCP dispatch still requires HUMAN delegation.
 | API + CSV | POST `/api/internal/v1/ingestion/row-model/onboarding/decisions/lookup` | onboarding | `ouf.ingestion.onboarding.decisions.write` |
 | API + CSV | POST `/api/internal/v1/ingestion/row-model/onboarding/withdrawals` | onboarding | `ouf.ingestion.onboarding.withdrawals.write` |
 | API + CSV | POST `/api/internal/v1/ingestion/row-model/onboarding/withdrawals/lookup` | onboarding | `ouf.ingestion.onboarding.withdrawals.write` |
-| API + CSV | POST `/api/internal/v1/ingestion/operations/quarantines` | onboarding | `ingestion.operations.read` |
+| API + CSV | POST `/api/internal/v1/ingestion/operations/quarantines` | onboarding | `ouf.ingestion.onboarding.quarantines.read` |
 | CSV | POST `/api/internal/v1/onboarding/lot-candidates/resolve` | ingestion / udp | `ouf.onboarding.lot-candidate.read` |
 | API | POST `/api/internal/v1/ingestion/lot-distinct/resolve` | onboarding | `ouf.ingestion.lot-distinct.read` |
 | API + CSV | POST `/api/internal/v1/onboarding/lot-grants` | ingestion | `ouf.onboarding.lot-grant.request` |
