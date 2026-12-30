@@ -275,7 +275,7 @@ def assert_channels(profile, *, visibility=False, open_data=False):
 
 def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', local_key='', codelist_v2='', codelist_v3='',
                meaning_review='', reader_proofs='', lot_bulk='', csv_version='', csv_max_rows='', csv_concurrency='',
-               open_data='', open_prefix='', open_stem=''):
+               open_data='', open_prefix='', open_stem='', object_url=''):
     """Run the actual packaging step with synthetic Actions variables and no inherited opt-ins."""
     workflow = Path('.github/workflows/ci.yml')
     steps = yaml.safe_load(workflow.read_bytes())['jobs']['config-contract']['steps']
@@ -286,6 +286,7 @@ def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', loca
         env[key] = ''
     settings = {'OUF_GATEWAY_INCLUDE_ROW_MODEL': signed, 'OUF_GATEWAY_INCLUDE_ROW_MODEL_V2': v2,
                 'OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE': exchange,
+                'OUF_GATEWAY_INCLUDE_OPEN_DATA_OBJECT_URL': object_url,
                 'OUF_GATEWAY_INCLUDE_OPEN_DATA': open_data, 'OUF_GATEWAY_OPEN_DATA_PREFIX': open_prefix,
                 'OUF_GATEWAY_OPEN_DATA_FILE_STEM': open_stem,
                 'OUF_GATEWAY_INCLUDE_CODELIST_V2': codelist_v2, 'OUF_GATEWAY_INCLUDE_LOT_BULK': lot_bulk,
@@ -1332,3 +1333,13 @@ def test_external_issuer_and_separate_hosts(tmp_path_factory):
         seen.add((node['host'], node['port']))
     assert seen == set(bindings.values())
     assert routes['row-model-catalog-changed-retry']['desc'] == 'https://trusted-alt.invalid:9999'
+
+
+def test_ci_object_url(tmp_path):
+    result = ci_package(tmp_path, '1243', open_data='true', object_url='true')
+    assert result.returncode == 0, result.stderr
+    options = json.loads((tmp_path / 'gateway-release-options.json').read_bytes())['options']
+    assert '--open-data-object-url' in options
+    release = json.loads((tmp_path / 'gateway-release-bundle/bundle.json').read_bytes())
+    public = next(r['body'] for r in release['resources'] if r['id'] == 'public-open-data')
+    assert '/oggetti/' in public['vars'][0][2]

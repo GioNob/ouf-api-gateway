@@ -24,7 +24,7 @@ from tools.release_family_module_api import module_api_routes
 from tools.release_family_read_operations_mcp import materialize as read_operations
 from tools.release_family_mcp_recovery import recovery_resource
 from tools.release_family_public_mcp import public_mcp_resources
-from tools.release_family_open_data import public_route, DEFAULT_PREFIX, DEFAULT_STEM
+from tools.release_family_open_data import public_route, object_refusals, DEFAULT_PREFIX, DEFAULT_STEM
 from tools.release_family_row_model import bind_row_model_file, bind_row_model_raw, lot_scope_guard, row_model_resources
 from tools.release_family_ths_pages import materialize as ths_pages
 from tools.materialize_managed_file_mcp import materialize as managed_file
@@ -445,8 +445,10 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
              csv_reader_proofs=False, csv_reader_drain=False, publishedData=False, codelist_v2=False,
              codelist_v3=False, column_meaning=False, csv_meaning_review=False, codelist_doubts=False,
              lot_bulk=False, csv_version=False, csv_max_rows=CSV_ROWS, csv_concurrency=DEFAULT_CONCURRENCY,
-             open_data=False, open_data_prefix=DEFAULT_PREFIX, open_data_file_stem=DEFAULT_STEM,
+             open_data=False, open_data_object_url=False, open_data_prefix=DEFAULT_PREFIX, open_data_file_stem=DEFAULT_STEM,
              table_review=False, certificate_settings=False):
+    if type(open_data_object_url) is not bool or open_data_object_url and not open_data:
+        raise ValueError('--open-data-object-url requires --open-data and a boolean switch')
     if type(csv_concurrency) is not int or not 1 <= csv_concurrency <= 2:
         raise ValueError('csv_concurrency must be 1 or 2')
     if type(csv_max_rows) is not int or not CSV_ROWS <= csv_max_rows <= MOST_CSV_ROWS:
@@ -542,7 +544,10 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         protect_source_binding(resources)
     # Public requests discard all identity headers, including the reserved source binding.
     if open_data:
-        resources.append(public_route(installation, open_data_prefix, open_data_file_stem))
+        resources.append(public_route(installation, open_data_prefix, open_data_file_stem,
+                                      object_url=open_data_object_url))
+        if open_data_object_url:
+            resources.append(object_refusals(installation, open_data_prefix))
     align_owner_reads(resources)
     resources = ordered_resources(resources)
     verify_dispatch_arguments(resources, column_meaning=column_meaning,
@@ -634,6 +639,7 @@ def main():
     readers.add_argument('--csv-reader-drain', action='store_true', help='retain typed assess without new typed creates')
     parser.add_argument('--publishedData', action='store_true', help='include THS published data and HUMAN UDP read')
     parser.add_argument('--open-data', action='store_true', help='publish anonymous GET/HEAD and enabled owner routes')
+    parser.add_argument('--open-data-object-url', action='store_true', help='enable public GET/HEAD of approved objects')
     parser.add_argument('--open-data-prefix', default=DEFAULT_PREFIX)
     parser.add_argument('--open-data-file-stem', default=DEFAULT_STEM)
     args = parser.parse_args()
@@ -649,6 +655,8 @@ def main():
         parser.error('--codelist-v3 requires --include-row-model-exchange')
     if args.codelist_v2 and not args.include_row_model_exchange:
         parser.error('--codelist-v2 requires --include-row-model-exchange')
+    if args.open_data_object_url and not args.open_data:
+        parser.error('--open-data-object-url requires --open-data')
     if args.csv_version and not args.include_row_model_exchange:
         parser.error('--csv-version requires --include-row-model-exchange')
     if args.lot_bulk and not args.include_row_model_exchange:
@@ -683,7 +691,8 @@ def main():
              codelist_v2=args.codelist_v2, codelist_v3=args.codelist_v3,
              csv_reader_proofs=args.csv_reader_proofs, csv_reader_drain=args.csv_reader_drain,
              publishedData=args.publishedData, codelist_doubts=args.codelist_doubts, lot_bulk=args.lot_bulk,
-             open_data=args.open_data, open_data_prefix=args.open_data_prefix,
+             open_data=args.open_data, open_data_object_url=args.open_data_object_url,
+             open_data_prefix=args.open_data_prefix,
              open_data_file_stem=args.open_data_file_stem,
              csv_version=args.csv_version, csv_max_rows=args.csv_max_rows, csv_concurrency=args.csv_concurrency)
 

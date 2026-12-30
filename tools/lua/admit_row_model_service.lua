@@ -264,6 +264,9 @@ if method == 'POST' and action ~= 'catalog' then
 -- BEGIN CSV
     local source = claims.source_id
 -- BEGIN CSV_VERSION
+    if action == 'csv-version-differences' then
+        ctx.ouf_onboarding_delegation = headers['x-ouf-onboarding-delegation']
+    end
     -- All follow-ups carry only an opaque reference. UDP rebinds tenant,
     -- source and practice on each call, including each differences page.
     if owner and (not action:match('^csv%-version%-') or action == 'csv-version-start') then

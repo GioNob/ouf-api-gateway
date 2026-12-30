@@ -30,13 +30,14 @@ def _literal(value):
 def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_reader_proofs=False,
                codelist=False, dual=False, triple=False,
                meaning_review=False, reader_versions=False, lot_state=False, exchange=False,
-               turns=False, visibility=False, open_data=False, families=False, csv_version=False):
+               turns=False, visibility=False, open_data=False, object_url=False, families=False, csv_version=False):
     if type(csv_version) is not bool:
         raise ValueError('csv_version must be boolean')
     source = (Path(__file__).with_name('lua') / name).read_text(encoding='utf-8')
     source = _select(name, source, 'CSV_VERSION', csv_version)
     source = _select(name, source, 'TURNS', turns)
     source = _select(name, source, 'OPEN_DATA', open_data)
+    source = _select(name, source, 'OBJECT_URL', object_url)
     source = _select(name, source, 'FAMILIES', families)
     source = _select(name, source, 'VISIBILITY', visibility)
     source = _select(name, source, 'EXCHANGE', exchange)
@@ -49,6 +50,9 @@ def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_read
     source = _select(name, source, 'READER_PROOFS', csv_reader_proofs)
     source = _select(name, source, 'CSV_LOCAL_KEY', csv_local_key)
     source = _select(name, _select(name, source, 'CSV', csv), 'M8', batch_v3)
+    if '__CSV_PUBLICATION__' in source:
+        from tools.csv_version import PUBLICATION
+        source = source.replace('__CSV_PUBLICATION__', PUBLICATION)
     if '__OWNER_EXIT__' in source:
         source = source.replace('__OWNER_EXIT__', lua_source('owner_exit.lua').rstrip())
     if '__RETRY_AFTER__' in source:

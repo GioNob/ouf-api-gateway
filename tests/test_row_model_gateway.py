@@ -46,12 +46,13 @@ def uid():
 
 
 def release_routes(tmp_path_factory, enabled, conversation=True, *, v2=False, batch=True, exchange=False,
-                   overrides=None, published_data=False, open_data=False):
+                   overrides=None, published_data=False, open_data=False, open_data_object_url=False):
     directory = tmp_path_factory.mktemp('bundle')
     args = ('1' * 40, '.github/workflows/ci.yml', '11')
     generate(directory, *args, include_analysis_batch_start=batch,
              include_source_api_conversation=conversation, include_row_model=enabled, include_row_model_v2=v2,
-             include_row_model_exchange=exchange, publishedData=published_data, open_data=open_data)
+             include_row_model_exchange=exchange, publishedData=published_data, open_data=open_data,
+             open_data_object_url=open_data_object_url)
     if open_data:
         from tests.release_bundle_fixture import OPEN_DATA_PROFILE
         overrides = {**OPEN_DATA_PROFILE, **(overrides or {})}
@@ -68,6 +69,8 @@ def resolve_routes(directory, args, *, v2, exchange, overrides=None):
                'gateway.rateLimits.sourceApiNotices.count': 12,
                'gateway.rateLimits.sourceApiNotices.timeWindowSeconds': 60,
                **row_model_profile(v2=v2, exchange=exchange)}
+    from tests.release_bundle_fixture import CSV_AUTHORITY_PROFILE
+    profile.update(CSV_AUTHORITY_PROFILE)
     placeholders = json.loads((directory / 'manifest.json').read_bytes())['placeholders']
     if overrides:
         assert overrides.keys() <= set(placeholders)

@@ -31,7 +31,7 @@ local function whole(reader, limit)
         if err then return end
         if not part or #part == 0 then return table.concat(parts), size end
         size = size + #part
-        if size > limit then return end
+        if size > limit then return nil, size end
         parts[#parts+1] = part
     end
 end

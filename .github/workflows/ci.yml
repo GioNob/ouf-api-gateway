@@ -200,6 +200,7 @@ jobs:
           OUF_GATEWAY_INCLUDE_ROW_MODEL: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_V2: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_V2 }}
           OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY: ${{ vars.OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY }}
+          OUF_GATEWAY_INCLUDE_OPEN_DATA_OBJECT_URL: ${{ vars.OUF_GATEWAY_INCLUDE_OPEN_DATA_OBJECT_URL }}
           OUF_GATEWAY_INCLUDE_OPEN_DATA: ${{ vars.OUF_GATEWAY_INCLUDE_OPEN_DATA }}
           OUF_GATEWAY_OPEN_DATA_PREFIX: ${{ vars.OUF_GATEWAY_OPEN_DATA_PREFIX }}
           OUF_GATEWAY_OPEN_DATA_FILE_STEM: ${{ vars.OUF_GATEWAY_OPEN_DATA_FILE_STEM }}
@@ -230,6 +231,7 @@ jobs:
           if [[ "$OUF_GATEWAY_INCLUDE_CERTIFICATE_SETTINGS" == 'true' ]]; then options+=(--certificate-settings); fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL" == 'true' ]]; then options+=(--include-row-model); fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_V2" == 'true' ]]; then options+=(--include-row-model-v2); fi
+          if [[ "${OUF_GATEWAY_INCLUDE_OPEN_DATA_OBJECT_URL:-}" == 'true' ]]; then options+=(--open-data-object-url); fi
           if [[ "$OUF_GATEWAY_INCLUDE_OPEN_DATA" == 'true' ]]; then
             options+=(--open-data)
             if [[ -n "$OUF_GATEWAY_OPEN_DATA_PREFIX" ]]; then options+=(--open-data-prefix "$OUF_GATEWAY_OPEN_DATA_PREFIX"); fi
@@ -315,6 +317,14 @@ jobs:
         env:
           OUF_APISIX_LIVE_TEST: '1'
         run: python3 -m pytest -q tests/test_codelist_exchange_live.py
+      - name: D-245 destinations, delegated pages and public objects
+        run: |
+          python3 -m pytest -q tests/test_csv_version.py -k d245
+          python3 -m pytest -q tests/test_open_data_object.py
+      - name: Public object GET and HEAD through APISIX
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+        run: python3 -m pytest -q tests/test_open_data_apisix_live.py::test_object_http
       - name: Waits and refusals of a published list version through APISIX
         env:
           OUF_APISIX_LIVE_TEST: '1'

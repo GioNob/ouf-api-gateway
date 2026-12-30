@@ -1084,6 +1084,12 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             pre['functions'].append(version.guard(comparison or action))
         if version and action == VISIBILITY:
             pre['functions'].append(version.guard('close'))
+        if comparison == 'differences':
+            route['labels'].update({
+                'ouf-delegation-key-env': installation('gateway.rowModel.onboardingDelegationKeyEnv'),
+                'ouf-owner-key-env': installation('gateway.rowModel.csvDifferencesReceiptKeyEnv'),
+            })
+            plugins['serverless-post-function']['functions'].append(version.differences_authority(path, CSV_PREPARE))
         if comparison or action == 'destinations':
             route['labels'].setdefault('ouf-owner-response-limit', '65536')
             plugins['limit-count'].setdefault('_meta', {})['priority'] = -1999

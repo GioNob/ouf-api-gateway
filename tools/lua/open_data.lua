@@ -25,6 +25,15 @@ return function(conf, ctx)
 
     -- The router uses the normalized URI. Only the exact original spelling is a capability.
     local raw = ngx.var.request_uri
+-- BEGIN OBJECT_URL
+    local object = ngx.var.uri:sub(#route.uri - 1):match('^/[^/]+/oggetti/') ~= nil
+    if object then
+        ngx.header['Access-Control-Allow-Origin'] = '*'
+        ngx.header['X-Content-Type-Options'] = 'nosniff'
+        ngx.header['Cache-Control'] = 'no-store'
+        if method ~= 'GET' and method ~= 'HEAD' then return reject(405) end
+    end
+-- END OBJECT_URL
     if raw:find('?', 1, true) then return reject(400) end
     if (method ~= 'GET' and method ~= 'HEAD') or raw ~= ngx.var.uri
         or not ngx.re.find(raw, route.vars[1][3], 'j') then return reject(404) end
@@ -41,7 +50,12 @@ return function(conf, ctx)
         ngx.header['Content-Security-Policy'] = "default-src 'none'; script-src 'none'; base-uri 'none'; frame-ancestors 'none'"
     end
     -- Build a new request. No client authority, forwarding chain, bearer, cookie or custom headers.
+-- BEGIN OBJECT_URL
+    local incoming = not object and ngx.req.get_headers(0) or {}
+--[[ LEGACY
     local incoming = ngx.req.get_headers(0)
+--]]
+-- END OBJECT_URL
     local outgoing = {Connection='close'}
     for _, key in ipairs({'range', 'if-range', 'if-none-match', 'if-modified-since'}) do
         if incoming[key] and type(incoming[key]) ~= 'string' then return reject(400) end
@@ -113,6 +127,12 @@ return function(conf, ctx)
         local response = client:request({method=method, path='/api/public/v1/open-data' .. suffix, headers=outgoing})
         if not response then client:close() return 503 end
         local status, headers = response.status, response.headers
+-- BEGIN OBJECT_URL
+        if object then
+            local cjson = require('cjson.safe')
+            __OBJECT_HANDLER__
+        end
+-- END OBJECT_URL
         -- The page of a withdrawn table stays readable and says so. A withdrawn file has only the fixed text.
         local media = headers['Content-Type']
         local withdrawn = status == 410 and not suffix:find('.', 1, true)

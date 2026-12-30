@@ -12,6 +12,7 @@ from tests import test_large_files as large
 from tests.test_codelist_exchange import INVALID as INVALID_CODELIST
 from tests.test_codelist_exchange_live import SERVICE, Bench, der, pytestmark, wire
 from tests.test_codelist_triple import CASES
+from tests.test_csv_version import DELEGATION, OWNER_HEADER, PAGE, PAGE_BYTES, check_receipt, delegation, signed
 from tests.test_csv_version import FAILURES, INVALID, LIMITED, REPLACE, UNAVAILABLE, versioned_exchange
 
 FINISH, GROUP, DIFFERENCES = ('row-model-csv-version-' + op for op in ('finish', 'group', 'differences'))
@@ -34,12 +35,13 @@ def bench(tmp_path_factory):
     bench.close()
 
 
-def ask(bench, name, raw, *, role='onboarding', bearer=True, **claims):
+def ask(bench, name, raw, *, role='onboarding', bearer=True, extra=None, **claims):
     route, now = bench.routes[name], int(time.time())
     token = dict(iss=bench.issuer_url, aud=bench.audience, iat=now, exp=now + 120, sub='service-' + role,
                  azp=route['labels'][f'ouf-{role}-workload'], scope=' '.join(route['plugins']['openid-connect']['required_scopes']),
                  ouf_actor_type='SERVICE', tenant_id='test', **claims)
     headers = {'Host': 'exchange.invalid', 'Content-Type': 'application/json'}
+    headers.update(extra or {})
     if bearer:
         headers['Authorization'] = 'Bearer ' + jwt.encode(token, bench.signer, 'RS256', {'kid': 'fixture'})
     status, body = bench.send('POST', route['uri'], raw, headers, role)
@@ -79,10 +81,17 @@ def test_failures_through_apisix(bench):
         assert ask(bench, 'row-model-create', b'{}', role='mcp')[:2] == (400, ARGUMENTS)
         assert len(bench.service.calls) == before
 
-        owner(200, REPLACE['pages'][0], None)
-        page = wire(REPLACE['differences'])
-        assert ask(bench, DIFFERENCES, page)[0] == 200
-        assert ask(bench, DIFFERENCES, page) == (429, LIMITED, '47')
+        owner(200, PAGE, None)
+        proof = delegation(bench.routes[DIFFERENCES], PAGE_BYTES, int(time.time()))
+        extra = {DELEGATION: signed(proof), OWNER_HEADER: 'forged'}
+        assert ask(bench, DIFFERENCES, PAGE_BYTES, extra=extra) == (200, wire(PAGE), None)
+        call = bench.service.calls[-1]
+        headers = {k.lower(): v for k, v in call['headers'].items()}
+        assert call['body'] == PAGE_BYTES and call['path'] == proof['path']
+        assert DELEGATION.lower() not in headers and headers['authorization'].startswith('Bearer ')
+        assert headers['x-ouf-source-binding'] == 'OWNER'
+        check_receipt(headers[OWNER_HEADER.lower()], proof)
+        assert ask(bench, DIFFERENCES, PAGE_BYTES, extra=extra) == (429, LIMITED, '47')
 
         # The routes of the vocabularies.
         for name in ('OPEN', 'CHECK_U'):
@@ -119,3 +128,16 @@ def test_failures_through_apisix(bench):
             first.join()
             assert send()[0] != 503
         assert 'failed to call' not in logs() and 'runtime error' not in logs() and 'failed to run' not in logs()
+
+
+def test_d245_apisix_authority(bench, monkeypatch):
+    route = bench.routes[DIFFERENCES]
+    monkeypatch.setitem(route['plugins']['limit-count'], 'count', 50)
+    with bench.apisix():
+        proof = delegation(route, PAGE_BYTES, int(time.time()))
+        before = len(bench.service.calls)
+        for extra in ({}, {DELEGATION: signed(dict(proof, audience='other'))},
+                      {DELEGATION: signed(dict(proof, tenant='other'))}, {DELEGATION: signed(proof)+'a'}):
+            assert ask(bench, DIFFERENCES, PAGE_BYTES, extra=extra) == (403, DENIED, None)
+        assert ask(bench, DIFFERENCES, PAGE_BYTES+b' ', extra={DELEGATION: signed(proof)}) == (403, DENIED, None)
+        assert len(bench.service.calls) == before

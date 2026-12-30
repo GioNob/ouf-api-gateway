@@ -13,7 +13,8 @@ import pytest
 import yaml
 
 from tests.test_row_model_gateway import release_routes
-from tools.release_family_open_data import PUBLIC_ID, QUOTA, SERVICE, TEXTS, nginx_configuration
+from tests.test_open_data_object import PATH, RAW, URL
+from tools.release_family_open_data import PUBLIC_ID, REFUSAL_ID, QUOTA, SERVICE, TEXTS, nginx_configuration
 
 pytestmark = pytest.mark.skipif(os.environ.get('OUF_APISIX_LIVE_TEST') != '1', reason='requires Docker APISIX')
 HOST = '127.0.0.1'
@@ -34,6 +35,9 @@ class Owner(BaseHTTPRequestHandler):
         server.calls.append((self.command, self.path, {k.lower(): v for k, v in self.headers.items()}))
         status = server.status
         body = b'abcdef' if status == 200 else b'private owner diagnostic'
+        obj = '/oggetti/' in self.path
+        if obj and status == 200:
+            body = RAW
         big = '/big/' in self.path
         if '/pending/' in self.path:
             server.resume.wait(10)
@@ -43,7 +47,8 @@ class Owner(BaseHTTPRequestHandler):
             status, body = 206, b'bcd'
         try:
             self.send_response(status)
-            self.send_header('Content-Type', 'text/csv' if self.path.endswith('.csv') else 'text/html')
+            media = 'text/csv' if self.path.endswith('.csv') else 'text/html'
+            self.send_header('Content-Type', 'application/json' if obj else media)
             self.send_header('Content-Length', str(SIZE if big else len(body)))
             self.send_header('ETag', '"tag"')
             self.send_header('Access-Control-Allow-Origin', '*')
@@ -76,7 +81,7 @@ class Owner(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def gateway(tmp_path, tmp_path_factory, *, count=100, duration=60, downloads=1, server=''):
+def gateway(tmp_path, tmp_path_factory, *, count=100, duration=60, downloads=1, server='', objects=False):
     with ThreadingHTTPServer((HOST, 0), Owner) as owner:
         owner.status, owner.calls = 200, []
         owner.resume, owner.aborted = threading.Event(), threading.Event()
@@ -86,8 +91,12 @@ def gateway(tmp_path, tmp_path_factory, *, count=100, duration=60, downloads=1, 
         overrides = {QUOTA + 'count': count, QUOTA + 'maxDurationSeconds': str(duration),
                      QUOTA + 'downloadsPerAddress': str(downloads), QUOTA + 'downloadsTotal': '2',
                      'services.bindings.' + SERVICE: HOST, 'services.ports.' + SERVICE: owner.server_port}
-        route = release_routes(tmp_path_factory, False, False, batch=False, open_data=True,
-                               overrides=overrides)[PUBLIC_ID]
+        if objects:
+            overrides['gateway.publicApiHost'] = URL.hostname
+        compiled = release_routes(tmp_path_factory, False, False, batch=False, open_data=True,
+                                  open_data_object_url=objects, overrides=overrides)
+        route = compiled[PUBLIC_ID]
+        routes = [route, compiled[REFUSAL_ID]] if objects else [route]
         nginx = nginx_configuration([HOST + '/32'])
         nginx.update(worker_processes=2, http_server_configuration_snippet=server)
         config = {
@@ -98,7 +107,7 @@ def gateway(tmp_path, tmp_path_factory, *, count=100, duration=60, downloads=1, 
             'nginx_config': nginx,
         }
         mounts = []
-        for name, doc in [('config.yaml', config), ('apisix.yaml', {'routes': [route]})]:
+        for name, doc in [('config.yaml', config), ('apisix.yaml', {'routes': routes})]:
             (tmp_path / name).write_text(yaml.safe_dump(doc) + '\n#END\n', encoding='utf8')
             mounts.extend(['-v', f'{tmp_path / name}:/usr/local/apisix/conf/{name}:ro'])
         container = subprocess.check_output(
@@ -108,7 +117,8 @@ def gateway(tmp_path, tmp_path_factory, *, count=100, duration=60, downloads=1, 
         try:
             for _ in range(60):
                 try:
-                    if request(port, FILE, source='192.0.2.240')[0] == 200:
+                    host = {'Host': URL.hostname} if objects else {}
+                    if request(port, FILE, headers=host, source='192.0.2.240')[0] == 200:
                         break
                 except OSError:
                     pass
@@ -292,3 +302,41 @@ def test_unreadable_address(tmp_path, tmp_path_factory):
                               capture_output=True, timeout=30, check=True)
         assert done.stdout.startswith(b'HTTP/1.1 503 ') and done.stdout.endswith(TEXTS[503].encode())
         assert b'Retry-After: 5' in done.stdout and not owner.calls
+
+
+def test_object_http(tmp_path, tmp_path_factory):
+    with gateway(tmp_path, tmp_path_factory, objects=True) as (port, owner, _):
+        def read(path=PATH, method='GET', body=None):
+            return request(port, path, method, {'Host': URL.hostname, 'Range': 'bytes=1-3',
+                           'If-None-Match': '"tag"', 'Cookie': 'private', 'Authorization': 'private',
+                           'X-OUF-Onboarding-Delegation': 'private'}, body)
+
+        for method in ('GET', 'HEAD'):
+            status, headers, body = read(method=method)
+            assert (status, body) == (200, RAW if method == 'GET' else b'')
+            assert headers['content-type'] == 'application/json; charset=utf-8'
+            assert headers['cache-control'] == 'no-store' and headers['access-control-allow-origin'] == '*'
+            assert headers['x-content-type-options'] == 'nosniff'
+            assert not headers.keys() & {'etag', 'last-modified', 'content-range', 'set-cookie', 'location'}
+            verb, path, sent = owner.calls[-1]
+            assert verb == method and path == PATH.replace('/opendata/', '/api/public/v1/open-data/')
+            assert sent.keys() <= {'host', 'connection', 'user-agent', 'content-length'}
+
+        before = len(owner.calls)
+        for path in (PATH+'/', PATH+'/more', PATH[:-1], PATH[:-1]+'A',
+                     *(PATH.replace('gruppo-a', slug) for slug in ('catalogo', 'ente', 'ufficio', 'a--b',
+                       '%67ruppo-a', 'a/../gruppo-a', './gruppo-a', '/gruppo-a'))):
+            assert read(path)[::2] == (404, TEXTS[404].encode()), path
+        assert request(port, PATH)[0] == 404
+        for query in ('?', '?a=1'):
+            assert read(PATH+query)[::2] == (400, TEXTS[400].encode())
+        for method in ('POST', 'DELETE', 'PUT', 'PATCH', 'OPTIONS'):
+            assert read(method=method)[0] == 405
+        assert read(body=b'xx')[::2] == (400, TEXTS[400].encode())
+        assert len(owner.calls) == before
+        for owner.status in (403, 404, 410):
+            assert read()[::2] == (404, TEXTS[404].encode())
+            assert read(method='HEAD')[::2] == (404, b'')
+        owner.status = 503
+        status, headers, body = read()
+        assert (status, headers['retry-after'], body) == (503, '27', TEXTS[503].encode())

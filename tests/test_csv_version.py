@@ -1,4 +1,7 @@
 """Run the generated route guards on the private CSV version messages."""
+import base64
+import hashlib
+import hmac
 import json
 import random
 from copy import deepcopy
@@ -23,7 +26,46 @@ def routes(tmp_path_factory):
                           csv_local_key=True)
 
 
-def send(route, doc, *, role='onboarding', claims=None, **options):
+FIXTURES = Path(__file__).parent / 'fixtures/d245'
+PAGE_BYTES = (FIXTURES / 'b-differences-request.json').read_bytes()
+SELECTOR = json.loads(PAGE_BYTES)
+PAGE = json.loads((FIXTURES / 'b-differences-page.json').read_bytes())
+RECEIPT = json.loads((FIXTURES / 'b-receipt.json').read_bytes())
+DELEGATION = 'X-OUF-Onboarding-Delegation'
+OWNER_HEADER = 'X-OUF-UDP-Csv-Differences-Receipt'
+DIFF = 'row-model-csv-version-differences'
+
+
+def encode(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b'=').decode()
+
+
+def signed(payload, domain='ouf-onboarding-human-delegation-v1.', key=gw.lua.KEY):
+    part = encode(payload if isinstance(payload, bytes) else json.dumps(payload).encode())
+    return part + '.' + encode(hmac.digest(key.encode(), (domain + part).encode(), 'sha256'))
+
+
+def delegation(route, raw, now=1000):
+    doc = json.loads(raw)
+    oidc = route['plugins']['openid-connect']
+    binding = dict(RECEIPT['binding'], comparisonRef=doc['comparisonRef'], comparisonHash=doc['comparisonHash'])
+    return dict(RECEIPT, purpose='onboarding-human-delegation', tenant='test', iat=now, exp=now+30,
+                issuer=oidc['claim_validator']['issuer']['valid_issuers'][0], audience=oidc['client_id'],
+                workload=route['labels']['ouf-onboarding-workload'], binding=binding,
+                bodyHash=hashlib.sha256(raw).hexdigest(),
+                requestHash=hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(',', ':')).encode()).hexdigest())
+
+
+def check_receipt(token, proof):
+    part, _ = token.split('.')
+    raw = base64.urlsafe_b64decode(part + '==')
+    assert token == signed(raw, 'ouf-udp-csv-differences-owner-v1.', gw.OWNER_KEY)
+    receipt = json.loads(raw)
+    assert receipt == dict(proof, purpose=RECEIPT['purpose'], iat=receipt['iat'])
+    assert proof['iat'] <= receipt['iat'] < receipt['exp'] <= proof['exp']
+
+
+def send(route, doc, *, headers=None, role='onboarding', claims=None, **options):
     labels = route['labels']
     token = dict(workload(), tenant_id='test', azp=labels['ouf-' + role + '-workload'],
                  scope=labels['ouf-capability'])
@@ -31,11 +73,13 @@ def send(route, doc, *, role='onboarding', claims=None, **options):
     if route['id'].startswith('row-model-csv-version-'):
         route = deepcopy(route)
         route['plugins']['serverless-post-function']['functions'].pop()  # run separately with a synthetic owner
-    return gw.mediate(route, token, doc, {}, **options)
+    if headers is None and route['id'] == DIFF:
+        headers = {DELEGATION: signed(delegation(route, json.dumps(doc).encode()))}
+    return gw.mediate(route, token, doc, headers or {}, **options)
 
 
 CHOICE = 'c' * 64
-DESTINATION = dict(mode='REPLACE', sourceId='csv-' + gw.uid(), basePracticeRef=gw.uid(), basePublicationRef='sha256:' + 'b' * 64)
+DESTINATION = dict(mode='REPLACE', sourceId='csv-' + gw.uid(), basePracticeRef=gw.uid(), basePublicationRef='bundle:1:sha256:' + 'b' * 64)
 
 
 def plan_start(routes, *, unit='table:0', **choice):
@@ -210,6 +254,9 @@ def ask(engine, script, body=b'', status=200, delay=None, *, broken=None, sent=1
         calls.append(outbound)
         assert outbound[b'body'] == engine.body
         headers = outbound[b'headers']
+        if outbound[b'path'] == RECEIPT['path'].encode():
+            assert not headers[DELEGATION.encode()]
+            assert headers[OWNER_HEADER.encode()] == engine.request_context[b'ouf_differences_receipt']
         if b'authorization' in engine.headers:
             assert headers[b'X-OUF-Source-Binding'] == b'OWNER'
             assert headers[b'Authorization'] == engine.headers[b'authorization']
@@ -251,7 +298,13 @@ def answer(engine, script, body, status=200, expected=None, delay=None):
         raw = body if isinstance(body, bytes) else large.proofs.exchange.wire(body)
         assert got == (status, raw, delay and delay.encode())
     else:
-        assert got == (expected, INVALID, None)
+        path = engine.request_context[b'matched_route'][b'value'][b'uri']
+        if path.endswith(b'/destinations'):
+            assert got == (502, UNAVAILABLE, b'5')
+        elif expected == 409:
+            assert got == (409, b'{"code":"CSV_REF","status":"REJECTED"}', None)
+        else:
+            assert got == (expected, INVALID, None)
 
 
 INVALID = b'{"code":"CSV_VERSION_RESPONSE_INVALID","status":"REJECTED"}'
@@ -303,12 +356,14 @@ def test_failures(routes, op):
         script = route['plugins']['serverless-post-function']['functions'][-1]
         sent = send(route, REPLACE[op], role='ingestion' if op == 'lists' else 'onboarding')
     for status, body, delay, expected in FAILURES:
+        if status == 413 and op == 'destinations':
+            expected = (413, b'{"code":"ROW_SIZE","status":"REJECTED"}', None)
         assert ask(sent, script, body, status, delay) == expected, (status, body)
     assert ask(sent, script, WAITING, 408, '137', broken='short') == (503, UNAVAILABLE, b'137')
     assert ask(sent, script, compact(CHANGED).ljust(4097), 409) == (409, BLOCKED, None)
     assert ask(sent, script, b'{', broken='short') == (502, UNAVAILABLE, b'5')
     assert ask(sent, script, b'{') == (503, UNAVAILABLE, b'5')
-    assert ask(sent, script, b'{}') == (502, INVALID, None)
+    answer(sent, script, b'{}', expected=502)
     assert ask(sent, script, broken='timeout', sent=0) == (504, UNAVAILABLE, b'5')
     assert ask(sent, script, broken='refused', sent=0) == (502, UNAVAILABLE, b'5')
     assert ask(sent, script, broken='answer') == (504, UNAVAILABLE, b'5')
@@ -438,9 +493,10 @@ def test_replies(routes, case):
         sent = send(route, case[op], role='ingestion' if op == 'lists' else 'onboarding')
         doc = case[key][0] if key == 'pages' else case[key]
         answer(sent, script, doc)
-        answer(sent, script, dict(doc, keyHash='private'), expected=502)
+        invalid = 409 if op == 'differences' else 502
+        answer(sent, script, dict(doc, keyHash='private'), expected=invalid)
         if op != 'start':
-            answer(sent, script, dict(doc, comparisonRef=gw.uid()), expected=502)
+            answer(sent, script, dict(doc, comparisonRef=gw.uid()), expected=invalid)
 
 
 def test_version_negatives(routes):
@@ -757,3 +813,131 @@ def test_pinned_matrices():
     from tests.test_row_model_qualification import vectors
     for name in ('row-model-exchange', 'open-data'):
         vectors(name)
+
+
+def test_d245_destinations(routes):
+    from tests import test_csv_discovery_gateway as draft
+    new, replace, legacy = [json.loads((FIXTURES / ('b-destination-' + name + '.json')).read_bytes())
+                            for name in ('new', 'replace', 'legacy')]
+    for choice in (new, replace):
+        args = dict(NEW['create'], destination=choice)
+        created = draft.delegated(routes['row-model-create'], draft.PRIVATE_CSV_CASES[0][1], args, source=None)
+        assert json.loads(created.body)['Arguments']['destination'] == choice
+    route = deepcopy(routes['row-model-destinations'])
+    response = route['plugins']['serverless-post-function']['functions'].pop()
+    sent = draft.delegated(route, draft.CSV_READ, {}, scope=draft.CSV_READ + ' ' + draft.REVIEW, source=None)
+    item = dict(destination=replace, visibleSince='2026-12-30T09:00:00Z')
+    other = dict(item, destination=dict(replace, sourceId='csv-' + gw.uid(), basePublicationRef='urn:ouf:publication:a'))
+    answer(sent, response, [])
+    answer(sent, response, [item, other, legacy])
+    raw = compact([item, legacy]).ljust(65536)
+    answer(sent, response, raw)
+    assert ask(sent, response, raw+b' ', framing={b'Transfer-Encoding': b'chunked'})[0] == 413
+    assert ask(sent, response, raw+b' ') == (413, b'{"code":"ROW_SIZE","status":"REJECTED"}', None)
+    for bad in ([item, item], [dict(item, **legacy)], [dict(legacy, extra=True)], [dict(item, destination=new)],
+                [dict(item, visibleSince='2026-02-29T00:00:00Z')], [dict(item, visibleSince='2026-01-01T24:00:00Z')],
+                [dict(item, destination=dict(replace, basePublicationRef='x:1:sha256:bad'))],
+                [dict(item, destination=dict(replace, basePublicationRef='x'*513))]):
+        assert ask(sent, response, bad)[0] != 200
+
+
+def test_d245_authority(routes):
+    route = routes[DIFF]
+    proof = delegation(route, PAGE_BYTES)
+    assert (proof['bodyHash'], proof['requestHash']) == (RECEIPT['bodyHash'], RECEIPT['requestHash'])
+    token = signed(proof)
+    for headers in ({}, {OWNER_HEADER: token}, {DELEGATION: token+'='}, {DELEGATION: token+'x'},
+                    {DELEGATION: signed(proof, 'wrong.')}, {DELEGATION: signed(proof, key=gw.OWNER_KEY)},
+                    {DELEGATION: 'x'*16385}, {DELEGATION: [token, token]}):
+        with pytest.raises(Denied):
+            send(route, SELECTOR, raw=PAGE_BYTES, headers=headers)
+    for mutation in (dict(tenant='other'), dict(audience='other'), dict(issuer='other'), dict(workload='other'),
+                     dict(v=0), dict(v=True), dict(iat=1001), dict(iat=970, exp=1000), dict(exp=1031),
+                     dict(iat=1000.0), dict(subject=None), dict(extra=True), dict(correlationId='bad'),
+                     dict(scope='other'), dict(scope=proof['scope']+' '+proof['scope']),
+                     dict(roles='r r'), dict(roles=' '.join(map(str, range(33)))), dict(scope='x'*8193),
+                     dict(method='GET'), dict(path='/other'), dict(capability='other'), dict(purpose='other'),
+                     dict(bodyHash='0'*64), dict(requestHash='0'*64),
+                     *(dict(binding=dict(proof['binding'], **change)) for change in (
+                         dict(revision=0), dict(revision=2147483648), dict(revision='1'), dict(extra=False),
+                         dict(sourceId='bad'), dict(practiceRef=None), dict(comparisonRef=gw.uid()),
+                         dict(comparisonHash='sha256:'+'1'*64)))):
+        with pytest.raises(Denied):
+            send(route, SELECTOR, raw=PAGE_BYTES, headers={DELEGATION: signed(dict(proof, **mutation))})
+    for bad in (b'{"v":1,'+compact(proof)[1:], compact(proof)+b'{}',
+                compact({k: v for k, v in proof.items() if k != 'roles'})):
+        with pytest.raises(Denied):
+            send(route, SELECTOR, raw=PAGE_BYTES, headers={DELEGATION: signed(bad)})
+    for raw in (PAGE_BYTES+b' ', compact(dict(SELECTOR, offset=1)), compact(dict(SELECTOR, limit=2)),
+                b'{"limit":1,'+PAGE_BYTES[1:], PAGE_BYTES.replace(b'"limit":1', b'"limit":1.0'),
+                *(compact(dict(SELECTOR, **change)) for change in (dict(offset=-1), dict(offset=2**53),
+                  dict(limit=0), dict(limit=1001), dict(offset=None), dict(comparisonHash='bad'), dict(extra=1)))):
+        with pytest.raises(Denied):
+            send(route, SELECTOR, raw=raw, headers={DELEGATION: token})
+    script = route['plugins']['serverless-post-function']['functions'][-1]
+    for status in (200, 403):
+        sent = send(route, SELECTOR, raw=PAGE_BYTES, headers={DELEGATION: token, OWNER_HEADER: 'forged'})
+        assert DELEGATION.lower().encode() not in sent.headers and OWNER_HEADER.lower().encode() not in sent.headers
+        check_receipt(sent.request_context[b'ouf_differences_receipt'].decode(), proof)
+        if status == 403:
+            answer(sent, script, dict(code='CSV_AUTHORITY', status='REJECTED'), 403)
+        else:
+            answer(sent, script, PAGE)
+            for change in (dict(ordinal=None), dict(previous=None), dict(uncertain=True), dict(action='NEW'),
+                           dict(action='KEPT'), dict(action='CEASED')):
+                assert ask(sent, script, dict(PAGE, items=[dict(PAGE['items'][0], **change)]))[0] != 200
+
+
+def test_d245_limits_and_recovery(routes):
+    route = routes[DIFF]
+    script = route['plugins']['serverless-post-function']['functions'][-1]
+    proof = dict(delegation(route, PAGE_BYTES), iat=971, exp=1001)
+    sent = send(route, SELECTOR, raw=PAGE_BYTES, headers={DELEGATION: signed(proof)})
+    check_receipt(sent.request_context[b'ouf_differences_receipt'].decode(), proof)
+    sent.lua.globals()[b'ngx'][b'time'] = lambda: proof['exp']
+    assert ask(sent, script, PAGE, sent=0) == (403, b'{"code":"CSV_AUTHORITY","status":"REJECTED"}', None)
+    wrong = deepcopy(route)
+    wrong['labels']['ouf-owner-key-env'] = wrong['labels']['ouf-delegation-key-env']
+    with pytest.raises(Denied, match='503'):
+        send(wrong, SELECTOR)
+    for name in ('start', 'finish', 'lookup'):
+        other = routes['row-model-csv-version-' + name]
+        sent = send(other, REPLACE[name], headers={DELEGATION: signed(proof), OWNER_HEADER: 'forged'})
+        assert DELEGATION.lower().encode() not in sent.headers and OWNER_HEADER.lower().encode() not in sent.headers
+        assert sent.request_context[b'ouf_differences_receipt'] is None
+
+    for offset, limit in ((0, 1000), (2**53-1, 1)):
+        selector = dict(SELECTOR, offset=offset, limit=limit)
+        raw = compact(selector)
+        proof = delegation(route, raw)
+        proof['binding']['revision'] = 2147483647
+        proof['roles'] = ' '.join(map(str, range(32)))
+        proof['scope'] += ' ' + 'x'*(8191-len(proof['scope']))
+        sent = send(route, selector, raw=raw, headers={DELEGATION: signed(proof)})
+        check_receipt(sent.request_context[b'ouf_differences_receipt'].decode(), proof)
+
+    sent = send(route, SELECTOR)
+    for status in (408, 425, 429, 500, 503, 599):
+        code, raw, delay = ask(sent, script, CHANGED, status, '71')
+        assert code == (503 if status == 408 else status) and delay == b'71' and json.loads(raw)['status'] == 'WAITING'
+    assert ask(sent, script, broken='refused', sent=0)[2] == b'5'
+    answer(sent, script, PAGE)
+    for bad in (dict(PAGE, offset=1), dict(PAGE, nextOffset=0), dict(PAGE, items=[]),
+                dict(PAGE, items=PAGE['items']*2, nextOffset=2), dict(PAGE, comparisonHash='sha256:'+'1'*64),
+                b'{"offset":0,'+compact(PAGE)[1:]):
+        answer(sent, script, bad, expected=409)
+    for action in ('NEW', 'RETURNED', 'KEPT', 'CEASED'):
+        absent = action in ('KEPT', 'CEASED')
+        row = dict(PAGE['items'][0], action=action, ordinal=None if absent else 0, uncertain=absent)
+        if action == 'NEW':
+            row['previous'] = None
+        answer(sent, script, dict(PAGE, items=[row], nextOffset=None))
+
+
+def test_d245_plan_destination(routes):
+    for mode in ('new', 'replace'):
+        choice = json.loads((FIXTURES / ('b-destination-' + mode + '.json')).read_bytes())
+        assert plan_start(routes, destination=choice)
+    for invalid in ('sha256:'+'1'*64, 'x:1:sha256:bad', 'x/y', 'x'*513):
+        with pytest.raises(Denied):
+            plan_start(routes, destination=dict(DESTINATION, basePublicationRef=invalid))

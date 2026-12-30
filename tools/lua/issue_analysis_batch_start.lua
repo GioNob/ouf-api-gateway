@@ -72,9 +72,12 @@ if a.unitProfileRef ~= nil then
             for k in pairs(d) do
                 if not fields[k] then return fail(400) end
             end
-            if d.mode ~= 'REPLACE' or not text(d.sourceId) or not d.sourceId:match('^csv%-' .. uuid:sub(2))
+            if d.mode == 'NEW' then
+                if d.sourceId ~= nil or d.basePracticeRef ~= nil or d.basePublicationRef ~= nil then return fail(400) end
+            elseif d.mode ~= 'REPLACE' or not text(d.sourceId) or not d.sourceId:match('^csv%-' .. uuid:sub(2))
                 or not text(d.basePracticeRef) or not d.basePracticeRef:match(uuid)
-                or not text(d.basePublicationRef) or #d.basePublicationRef > 512 or d.basePublicationRef:find('%s') then return fail(400) end
+                or not text(d.basePublicationRef) or #d.basePublicationRef > 512
+                or not ngx.re.find(d.basePublicationRef, [[__CSV_PUBLICATION__]], 'j') then return fail(400) end
         end
 -- END CSV_VERSION
         if a.descriptions ~= nil then

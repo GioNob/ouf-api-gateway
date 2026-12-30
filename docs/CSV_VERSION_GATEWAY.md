@@ -26,18 +26,31 @@ dell'adattatore risponde con un'attesa. Per il trasporto il Gateway segue
 `CsvVersionApi`. Anche il collegamento HTTP di Ingestion per `lists` resta da
 verificare nel produttore. Nessun accesso diretto MCP o HUMAN a UDP.
 
-Il percorso di ricerca è una proposta di integrazione. Onboarding contiene
-`CsvVersionDestinations.list`, manca il controller e manca il collegamento MCP.
-Usare la busta READ del modello con `Arguments` uguale a `{}`. La delega HUMAN
+Il controller Onboarding delle destinazioni riceve dal Gateway la busta READ
+del modello con `Arguments` uguale a `{}`. La delega HUMAN
 deve comprendere sia la lettura sia
 `ouf.managed-source.onboarding.review.prepare`. Tenant e soggetto della ricevuta
 firmata provengono dalla delega verificata. Onboarding verifica proprietà,
 pubblicazione attiva e diritti correnti su ogni fonte. La risposta ammette
-solo una lista di oggetti con quattro campi obbligatori e nessun altro campo.
-`name` è il nome e `destination` ha forma REPLACE. `visibleSince` indica
-l'istante UTC al secondo (`YYYY-MM-DDTHH:MM:SSZ`) e `visibleRows` è un intero
-da 0 al limite di righe configurato, estremi inclusi. Vale il budget della
-busta, massimo 65.536 byte. Per elenchi più grandi serve concordare la paginazione.
+un array anche vuoto. Ogni elemento contiene soltanto `destination` in forma
+REPLACE e `visibleSince` UTC al secondo, oppure il solo
+`reasonCode` uguale a `CSV_BEFORE_VERSIONS`. Le date possono coincidere.
+Ogni sorgente aggiornabile compare una volta. Vale il budget della busta fino
+a 65.536 byte. Oltre il limite, `413 ROW_SIZE` rimanda alla scelta paginata THS.
+
+Su ogni POST `differences`, dopo mTLS e OIDC, il Gateway verifica
+`X-OUF-Onboarding-Delegation` e genera `X-OUF-UDP-Csv-Differences-Receipt`.
+I parametri privati `gateway.rowModel.onboardingDelegationKeyEnv` e
+`gateway.rowModel.csvDifferencesReceiptKeyEnv` indicano i nomi delle variabili
+dei worker APISIX. I valori sono due chiavi testuali distinte di 64 caratteri
+esadecimali, riservate rispettivamente a Onboarding→Gateway e Gateway→UDP.
+I domini HMAC-SHA256 sono `ouf-onboarding-human-delegation-v1.`
+e `ouf-udp-csv-differences-owner-v1.`. La firma copre il dominio seguito dal
+payload base64url senza padding. La ricevuta conserva la scadenza della delega
+(massimo 30 secondi), il binding, l'impronta canonica e quella dei byte inoltrati.
+Una delega assente o invalida dà `403 CSV_AUTHORITY`. Una pagina incoerente
+dà `409 CSV_REF`. La verifica della pratica e degli oggetti collegati compete
+agli owner anche quando il selettore è identico.
 
 Nel piano di identità e nelle parti della chiave, `type` usa il dominio
 `keyType` (TEXT, NUMBER, BOOLEAN, DATE, INSTANT). Il campo `reader` è escluso.

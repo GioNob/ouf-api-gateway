@@ -848,6 +848,12 @@ def before_route_exposure(route_id, body):
     return restored
 
 
+CSV_AUTHORITY_PROFILE = {
+    'gateway.rowModel.onboardingDelegationKeyEnv': 'ONBOARDING_DELEGATION_KEY',
+    'gateway.rowModel.csvDifferencesReceiptKeyEnv': 'OWNER_KEY',
+}
+
+
 def row_model_profile(*, v2, exchange, lot_bulk=True):
     profile = {'gateway.rateLimits.rowModel.count': 12, 'gateway.rateLimits.rowModel.timeWindowSeconds': 60}
     if not v2:

@@ -30,6 +30,24 @@ The handler constructs a fresh request to `/api/public/v1/open-data/` with only 
 
 Only representation, cache, range, Retry-After and CORS headers in the contract cross the boundary. Pages receive a script-free CSP. All matched responses receive nosniff. Owner errors have fixed bodies, short Italian sentences for citizens (`TEXTS` in `tools/release_family_open_data.py`), also when limit-count refuses. The only exception is the HTML page of a withdrawn table, which passes with its 410 status, the same header filter and the same CSP. A withdrawn file has the fixed text. UDP accepts a slashless index too. The Gateway follows the narrower contract. Transport failures before response return 503 with Retry-After. So does a duration limit before headers. Any other UDP status outside the contract also becomes 503. After headers the only safe action is to abort the stream. A client must discard incomplete downloads.
 
+## Public objects
+
+`--open-data-object-url` requires `--open-data` and defaults to off. Set
+`OUF_GATEWAY_INCLUDE_OPEN_DATA_OBJECT_URL` to literal `true` for CI packaging.
+Both GET and HEAD use the configured public host and prefix followed by
+`/{stableSlug}/oggetti/{objectId}`. The only upstream is the corresponding
+public UDP path under `/api/public/v1/open-data`. Keep the HTTPS origin and
+prefix aligned with UDP. Remove `public-open-data-object-refusal` and update
+`public-open-data` together when disabling the option.
+
+The object handler discards credentials, conditional headers and ranges.
+It checks the complete GET representation (at most 3 MiB) before responding.
+HEAD calls UDP directly without returning a body. UDP checks the approved
+edition and current visibility of the object, columns and link targets on
+every request. An absent, excluded, revoked or withdrawn object returns
+the same 404. Responses use `no-store`, `nosniff` and anonymous CORS.
+Only UDP can establish that a field was approved for publication.
+
 ## Authenticated routes
 
 With `--publishedData`, two separate session routes add GET `api/open-data?practice=…` and POST `api/open-data/{prepare,preview,decide,stop}` under the published-data THS root. For "Aggiorna lo stato", send `api/open-data?practice=<value>&refresh=true` in that order. The raw GET requires a nonempty unreserved practice value. Encoded fragments, duplicate or extra parameters, other refresh values and any POST query return 400. The existing session and XSRF headers reach Onboarding, which owns validation. HUMAN POST `/api/udp/v1/open-data/preview` uses the published read OIDC chain and `urban.object.search`. The selector is `ouf.open-data.v1`, up to 4096 bytes with a required nullable cursor. UDP owns cursor validation, 50-row and 3 MiB limits and stale-draft 409.

@@ -14,6 +14,8 @@ ROUTES = {'codelist-open', 'codelist-check-i', 'codelist-check-u',
           *('row-model-' + action for action in (*OPERATIONS, *CHECKS, 'create', 'destinations',
                                                  'udp-onboarding-visibility'))}
 MIB = 1024 * 1024
+PUBLICATION = (r'^(?:[A-Za-z0-9][A-Za-z0-9_.:-]*:[A-Za-z0-9][A-Za-z0-9_.-]*:sha256:[0-9a-f]{64}'
+               r'|urn:ouf:publication:[A-Za-z0-9._:-]+|[a-z0-9][a-z0-9.-]*)$')
 
 
 class CsvVersion:
@@ -22,6 +24,8 @@ class CsvVersion:
         if hashlib.sha256(raw).hexdigest() != DIGEST:
             raise ValueError('CSV version schema drift')
         self.defs = json.loads(raw)['$defs']
+        self.defs['destination']['oneOf'][1]['properties']['basePublicationRef'] = {
+            'type': 'string', 'pattern': PUBLICATION, 'maxLength': 512}
         self.rows = rows
         self.concurrency = concurrency
         self.profiles = ['ouf.codelist.v2'] if dual or triple else []
@@ -89,6 +93,24 @@ class CsvVersion:
     def asset_guard(self):
         return lua_source('csv_version_asset.lua').replace('__ROW_LIMIT__', str(self.rows))
 
+    def differences_authority(self, path, capability):
+        from tools.release_family_codelist import document_guard
+        from tools.release_family_row_model import closed
+        identity = {'type': 'string', 'minLength': 1, 'pattern': r'^[^\u0000-\u001f\u007f-\u009f]+$'}
+        digest = {'type': 'string', 'pattern': '^[0-9a-f]{64}$'}
+        binding = closed(sourceId=self.schema('sourceId'), practiceRef=self.schema('uuid'),
+                         revision={'type': 'integer', 'minimum': 1, 'maximum': 2147483647},
+                         comparisonRef=self.schema('uuid'), comparisonHash=self.schema('hash'))
+        proof = closed(v={'const': 1}, purpose={'const': 'onboarding-human-delegation'},
+                       path={'const': path}, method={'const': 'POST'}, capability={'const': capability},
+                       bodyHash=digest, requestHash=digest, iat=self.schema('counter'), exp=self.schema('counter'),
+                       issuer=identity, audience=identity, workload=identity, subject=identity,
+                       tenant=dict(identity, maxLength=256), client=identity, acr=identity,
+                       roles={'type': 'string'}, scope=dict(identity, maxLength=8192),
+                       correlationId=self.schema('uuid'), binding=binding)
+        guard = document_guard({'proof': proof}, ['proof'], True, 'onboarding_delegation.lua')
+        return guard.replace('__DELEGATION__', lua_source('delegation.lua'))
+
     def response_guard(self, op):
         from tools.release_family_codelist import document_guard
         defs = self.defs.copy()
@@ -98,7 +120,9 @@ class CsvVersion:
                     'properties': {'destination': self.schema('destination')['oneOf'][1],
                                    'visibleSince': {'type': 'string',
                                                     'pattern': r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$'}}}
-            answer = {'type': 'array', 'items': item}
+            from tools.release_family_row_model import closed
+            legacy = closed(reasonCode={'const': 'CSV_BEFORE_VERSIONS'})
+            answer = {'type': 'array', 'items': {'oneOf': [item, legacy]}}
         elif op in ('differences', 'lists'):
             answer = defs['page' if op == 'differences' else 'listGroup']
         else:

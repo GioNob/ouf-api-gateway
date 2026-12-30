@@ -1,4 +1,24 @@
 return function(conf, ctx)
+-- BEGIN OBJECT_URL
+    local suffix = ngx.var.uri:sub(#ctx.matched_route.value.uri - 1)
+    if suffix:match('^/[^/]+/oggetti/') then
+        ngx.header['Access-Control-Allow-Origin'] = '*'
+        ngx.header['Cache-Control'] = 'no-store'
+        ngx.header['X-Content-Type-Options'] = 'nosniff'
+        -- Disable nginx's own conditional and range filters as well as owner forwarding.
+        for _, name in ipairs({'Range','If-Range','If-Match','If-None-Match','If-Modified-Since','If-Unmodified-Since'}) do
+            ngx.req.clear_header(name)
+        end
+        if ngx.var.http_transfer_encoding or ngx.var.content_length and ngx.var.content_length ~= '0' then
+            ngx.status = 400
+            local message = __BAD_REQUEST__
+            ngx.header['Content-Type'] = 'text/plain; charset=utf-8'
+            ngx.header['Content-Length'] = #message
+            if ngx.req.get_method() == 'HEAD' then ngx.send_headers() else ngx.print(message) end
+            return ngx.exit(ngx.HTTP_OK)
+        end
+    end
+-- END OBJECT_URL
     -- First hook of the route: the headers also cover the requests refused by the plugins that follow.
     local plugins = {}
     for i, item in ipairs(ctx.plugins) do plugins[i] = item end

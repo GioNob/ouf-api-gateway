@@ -101,6 +101,8 @@ def source_bundle_options(bundle, *, conversation, schema_change):
     public = routes.get('public-open-data')
     extra = dict(open_data=True, open_data_prefix=public['uri'].removesuffix('/*'),
                  open_data_file_stem=public['labels']['ouf-file-stem']) if public else {}
+    if 'public-open-data-object-refusal' in routes:
+        extra['open_data_object_url'] = True
     if 'ths-table-review-read' in routes:
         extra['table_review'] = True
     if version:
@@ -1209,7 +1211,9 @@ def test_real_apisix_oidc_delegation_and_execute():
                     row_ids.extend('row-model-' + name for name, _, _ in exchange_resources(
                         visibility=options['publishedData'], open_data=options.get('open_data', False)))
                     if options['csv_version']:
+                        from tests.release_bundle_fixture import CSV_AUTHORITY_PROFILE
                         from tools.csv_version import OPERATIONS
+                        profile.update(CSV_AUTHORITY_PROFILE)
                         from tools.release_family_row_model import READER_PROBES
                         if options['csv_reader_proofs'] or options['csv_reader_drain']:
                             row_ids.extend('row-model-' + name + '-ready' for name in READER_PROBES)
@@ -1286,6 +1290,8 @@ def test_real_apisix_oidc_delegation_and_execute():
             optional_ids.extend(published_ids)
         if options.get('open_data'):
             optional_ids.append('public-open-data')
+            if options.get('open_data_object_url'):
+                optional_ids.append('public-open-data-object-refusal')
             if options['publishedData']:
                 optional_ids.extend(['trusted-human-open-data', 'trusted-human-open-data-post', 'ths-open-data-preview'])
         assert [route['id'] for route in release] == sorted(RELEASE_ROUTE_IDS + row_ids + optional_ids

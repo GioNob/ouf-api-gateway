@@ -38,6 +38,10 @@ local headers = {Accept='application/json', ['Content-Type']='application/json'}
 if search then
     headers['X-OUF-Source-Api-Receipt'] = h['x-ouf-source-api-receipt']
 else
+    if op == 'differences' then
+        if not ctx.ouf_differences_receipt or ngx.time() >= ctx.ouf_differences_exp then return reply(403) end
+        headers['X-OUF-UDP-Csv-Differences-Receipt'] = ctx.ouf_differences_receipt
+    end
     headers.Authorization = h.authorization
     headers['X-OUF-Source-Binding'] = h['x-ouf-source-binding']
 end
@@ -48,7 +52,11 @@ local status, fields = response.status, response.headers
 local length, media = fields['Content-Length'], fields['Content-Type']
 local readable = not fields['Content-Encoding'] and type(media) == 'string'
     and media:match('^([^;%s]+)') == 'application/json'
+local function oversized()
+    return reply(413, '{"code":"ROW_SIZE","status":"REJECTED"}')
+end
 if status >= 400 and status <= 599 then
+    if search and status == 413 then return oversized() end
     local after = retry_after(fields['Retry-After'])
     local raw, size = whole(readable and response.body_reader, 4096)
     if length and (fields['Transfer-Encoding'] or type(length) ~= 'string'
@@ -62,13 +70,18 @@ if status >= 400 and status <= 599 then
     end
     return reply(verdict, body, pause)
 end
+if search and status == 200 and type(length) == 'string' and length:match('^%d+$')
+    and tonumber(length) > limit then return oversized() end
 if status ~= 200 or not readable or length and (fields['Transfer-Encoding'] or type(length) ~= 'string'
     or not length:match('^%d+$') or tonumber(length) > limit) then return reply(502) end
 local raw, size = whole(response.body_reader, limit)
+if search and size and size > limit then return oversized() end
 if not raw or length and size ~= tonumber(length) then return reply(502) end
 local function invalid()
     -- A broken transfer is not a verdict. Parsed contradictions remain readable.
     if json.decode(raw) == nil then return reply(503, nil, fields['Retry-After']) end
+    if op == 'differences' then return reply(409, '{"code":"CSV_REF","status":"REJECTED"}') end
+    if search then return reply(502) end
     ctx.ouf_response_invalid = true
     return reply(502, '{"code":"CSV_VERSION_RESPONSE_INVALID","status":"REJECTED"}')
 end
@@ -78,6 +91,21 @@ if search then
     local items = json.decode(raw)
     if type(items) ~= 'table' or not array(items) or not unique_members(json,raw,nil,true)
         or not matches(defs.answer,items) then return invalid() end
+    local seen = {}
+    for _, item in ipairs(items) do
+        if item.destination then
+            local source = item.destination.sourceId
+            local y,m,d,h,n,s = item.visibleSince:match('^(%d+)%-(%d+)%-(%d+)T(%d+):(%d+):(%d+)Z$')
+            if not y or seen[source] then return invalid() end
+            seen[source] = true
+            y,m,d = tonumber(y),tonumber(m),tonumber(d)
+            local leap = y%4 == 0 and (y%100 ~= 0 or y%400 == 0)
+            local days = {31,leap and 29 or 28,31,30,31,30,31,31,30,31,30,31}
+            if not days[m] or d < 1 or d > days[m] or tonumber(h)>23 or tonumber(n)>59 or tonumber(s)>59 then
+                return invalid()
+            end
+        end
+    end
     return reply(200,raw)
 end
 local doc = document(raw)
@@ -93,5 +121,10 @@ if op == 'lists' then
 elseif op == 'differences' then
     if input.offset ~= doc.offset or #doc.items > input.limit or doc.nextOffset ~= json.null
         and (#doc.items == 0 or doc.nextOffset ~= doc.offset + #doc.items) then return invalid() end
+    for _, item in ipairs(doc.items) do
+        local absent = item.action == 'KEPT' or item.action == 'CEASED'
+        if absent ~= (item.ordinal == json.null) or (item.action == 'NEW') ~= (item.previous == json.null)
+            or not absent and item.uncertain then return invalid() end
+    end
 elseif doc.state == 'RECEIVING' and size > 1048576 then return invalid() end
 return reply(200,raw)
