@@ -15,6 +15,7 @@ import uuid
 from datetime import datetime,timedelta,timezone
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import pytest
 import yaml
@@ -87,6 +88,13 @@ def test_summary_through_real_stack(tmp_path):
             elif self.path=='/jwks':value={'keys':[jwk]}
             elif self.path=='/active' and self.headers.get('Authorization')=='Bearer '+workload_token:value=active
             else:self.send_error(403);return
+            self.reply(value)
+        def do_POST(self):
+            # MCP recognises its own delegated calls by the client that obtains this token, as the installer configures it.
+            form=parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode())
+            if self.path!='/token' or (form.get('client_id'),form.get('client_secret'),form.get('grant_type'))!=([workload],['fixture-only'],['client_credentials']):self.send_error(401);return
+            self.reply(dict(access_token=workload_token,expires_in=600,token_type='Bearer'))
+        def reply(self,value):
             body=json.dumps(value,separators=(',',':')).encode();self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
         def log_message(self,*args):pass
     workload_token=token(service=True)
@@ -101,7 +109,8 @@ def test_summary_through_real_stack(tmp_path):
                       f'--ouf.summary.receipt-key-file={ing_key}','--ouf.summary.tenant-id=tenant-a',f'--ouf.summary.issuer={issuer}',f'--ouf.summary.audience={aud}',f'--ouf.summary.workload={workload}',
                       f'--ouf.authorization.bundle-file={tmp_path / "policy.json"}','--ouf.authorization.bundle-id=bundle','--ouf.authorization.bundle-version=6',f'--ouf.authorization.bundle-sha256={digest}']
             stack.enter_context(process(ing_args,tmp_path/'ingestion.log',ing_port))
-            env=dict(os.environ,MCP_DATABASE_URL=os.environ['SUMMARY_PG_URL'],MCP_WORKLOAD_TOKEN=workload_token,MCP_FINGERPRINT_KEY='ci-only-fingerprint-key-material-32-bytes',MCP_AUTHORIZATION_BUNDLE_ENDPOINT=f'http://127.0.0.1:{server.server_port}/active',MCP_GATEWAY_ENDPOINT=f'http://127.0.0.1:{api_port}/internal/capabilities/v1/execute')
+            mcp_secret=tmp_path/'mcp-client.secret';mcp_secret.write_text('fixture-only');mcp_secret.chmod(0o600)
+            env=dict(os.environ,MCP_DATABASE_URL=os.environ['SUMMARY_PG_URL'],MCP_OIDC_CLIENT_ID=workload,MCP_OIDC_CLIENT_SECRET_FILE=str(mcp_secret),MCP_OIDC_TOKEN_ENDPOINT=f'http://127.0.0.1:{server.server_port}/token',MCP_FINGERPRINT_KEY='ci-only-fingerprint-key-material-32-bytes',MCP_AUTHORIZATION_BUNDLE_ENDPOINT=f'http://127.0.0.1:{server.server_port}/active',MCP_GATEWAY_ENDPOINT=f'http://127.0.0.1:{api_port}/internal/capabilities/v1/execute')
             subprocess.run([os.environ['OUF_MCP_BINARY'],'migrate'],env=env,check=True,capture_output=True,timeout=30)
             stack.enter_context(process([os.environ['OUF_MCP_BINARY'],'server','--http',f'127.0.0.1:{mcp_port}'],tmp_path/'mcp.log',mcp_port,env))
             routes = summary_stack_routes(rt)
