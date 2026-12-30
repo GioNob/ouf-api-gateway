@@ -307,9 +307,11 @@ def before_ths_queries(route_id, body):
 
 def without_source_pages(body):
     """The onboarding route also names the pages of the conversation. Nothing else may depend on it."""
+    from inspect import signature
     from itertools import product
-    from tools.ths_browser import onboarding_selector, session_guard
-    names = ('rows', 'csv', 'meanings', 'table', 'certificates', 'references')
+    from tools.ths_browser import onboarding_selector, session_guard, session_paths
+    # A new page switch must reach this comparison without another list to update.
+    names = signature(session_paths).parameters.keys() - {'source', 'recoveries'}
     for values in product((False, True), repeat=len(names)):
         profile = dict(zip(names, values))
         if body['vars'] == onboarding_selector(source=True, **profile):
