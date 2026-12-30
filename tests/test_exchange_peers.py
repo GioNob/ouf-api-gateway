@@ -84,7 +84,7 @@ def java_wire(head, tmp_path_factory):
         ('UDP_DELAY', 'udp', 'PublicationAccessFailure', 'static Instant retryAfter(', '\n  }'),
         ('ONB_DELAY', 'onboarding', 'application/RowRetry', 'static final int DAY=', 'static RowDelivery.Transient unavailable'),
         ('IRI', 'udp', 'RelatedSearchService', 'private static boolean invalidIri(', '\n  }'),
-        ('MASK', 'onboarding', 'application/RowCsv', 'if (value.length()>MAX_CELL_CHARS) ((ArrayNode)', '\n'),
+        ('MASK', 'onboarding', 'application/RowCsv', 'return raw.length()>MAX_CELL_CHARS', '\n'),
         ('FREQUENCIES', 'semantic', 'application/RowModelProfile', 'var frequencies = new HashMap<String, Integer>();', 'values.put(field, cells);'),
         ('DECISION', 'semantic', 'adapters/discovery/ProviderFailurePolicy', 'public enum Kind', 'private static final Set<String> BLOCKED_CODES'),
         ('TRANSIENT', 'semantic', 'adapters/discovery/ProviderFailurePolicy', 'static boolean transientStatus(', '\n  }'),
@@ -96,10 +96,11 @@ def java_wire(head, tmp_path_factory):
         ('TERMINALS', 'ingestion', 'CodelistExchange', 'static final Set<String> TERMINAL_STATES', 'static void validateTerminalRead'),
         ('RECEIPT', 'udp', 'LotGroupIntake', 'static ObjectNode groupReceipt(', '\n  }\n'),
         ('GROUP', 'ingestion', 'LotBulkContract', 'var rejected=answer.required("rejected")', 'return answer;'),
-        ('MARKER', 'onboarding', 'application/RowCsv', 'if (value.length()>MAX_CELL_CHARS) included.', '\n'),
+        ('MARKER', 'onboarding', 'application/RowCsv', 'if (oversized) included.', '\n'),
         ('TEXT', 'ingestion', 'ManagedTabularAdapter', 'private static Object evidenceText(', '\n  }\n'),
         ('CELL', 'ingestion', 'LotCells', 'require(cell.isMissingNode()', 'if(!cell.isMissingNode())'),
-        ('PAGE', 'onboarding', 'application/RowCsv', 'var page=JSON.createObjectNode().put("profileHash"', 'if (canonical(page)'),
+        ('PAGE_HEADER', 'onboarding', 'application/RowCsv', 'private static ObjectNode pageHeader(', '\n  }'),
+        ('PAGE', 'onboarding', 'application/RowCsv', 'var page=pageHeader(digest,offset);', 'if (canonical(page)'),
         ('NEXT', 'semantic', 'application/RowModelCsv', 'require(size > 0 && offset < profile.rowCount', '\n'),
         ('COLUMNS', 'semantic', 'application/RowModelCsv', 'var columns = response.path("columns");', 'if (next.isNull()) {'),
         ('RENEWAL', 'onboarding', 'application/CsvReviewRenewal', 'record CsvReviewRenewal(', ' {'),
@@ -279,14 +280,10 @@ def test_owner_deadlines(head):
     assert (turn + timeout) * 2 * attempts == profile('mcp-source-api-prepare')['ownerSeconds']
 
 
-# Only the three measured discrepancies are expected. Setup/compile errors and unrelated
-# drift remain failures. --runxfail makes them hard failures for the adoption gate.
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason='Onboarding masks a counted cell before Semantic recounts it')
 def test_large_cell_recount(java_wire):
     assert java_wire['oversizedCountMatches']
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason='MCP permits 512 characters, UDP stops at 256')
 def test_related_iri(head, java_wire):
     manifest = json.loads(head('mcp', 'internal/manifest/capabilities.json'))
     schema, = (c['inputSchema'] for c in manifest['capabilities'] if c['capabilityId'] == 'urban.object.related_search')
@@ -296,6 +293,5 @@ def test_related_iri(head, java_wire):
 
 @pytest.mark.parametrize('route', ['mcp-source-api-prepare', 'mcp-source-api-collections-read',
                                    'mcp-source-api-registration-prepare'])
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason='MCP standard timeout is shorter than the source API read')
 def test_source_api_caller(go_wire, route):
     assert profile(route)['gatewaySeconds'] < go_wire[route] == profile(route)['callerSeconds']

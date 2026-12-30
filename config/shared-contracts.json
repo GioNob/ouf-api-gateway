@@ -14,7 +14,7 @@
   "analysis-batch-mandate-v1.md": {
     "authority": "Gateway",
     "sha256": {
-      "analysis-batch-mandate-v1.md": "1fec66e3f484e4fc503ce9945c6d6d255b5617a472284755e45b7f34df4baae0"
+      "analysis-batch-mandate-v1.md": "12fbdec5afb990ff7f69a42b3b906d4d9a4a0f46ab39752c9266ae43aabb4e6f"
     }
   },
   "codelist-doubts-count.json": {
@@ -335,7 +335,7 @@
   "ouf.source-fetch.v1": {
     "authority": "Ingestion",
     "sha256": {
-      "ouf.source-fetch.v1/vectors.json": "456c556a3a7753b5635130b218c0098705eec280dbe2c1f20dee1ba7871fa50f"
+      "ouf.source-fetch.v1/vectors.json": "652db2797f98c211175926a9c6d7c2ca0e8a8ec2b3c0877ee85612ecbf53e9f2"
     }
   },
   "schema-change-revision-arguments.json": {

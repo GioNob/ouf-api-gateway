@@ -120,16 +120,16 @@ class ExchangeWire {
       return "sha256:"+HexFormat.of().formatHex(digest);
     }catch(Exception e){throw new AssertionError(e);}
   }
+  static String delivered(String raw,int MAX_CELL_CHARS){
+    @MASK@
+  }
   static boolean recount(String text,int MAX_CELL_CHARS){
-    int i=0;
-    var column=JSON.createArrayNode().add(text);
-    {
-      String value=column.get(i).textValue();
-      @MASK@
-    }
-    List<String> cells=Collections.singletonList(column.get(i).textValue());
-    var counts=obj().put("frequenciesHash",hash(obj().put(text,1)));
-    int remaining=1,distinct=1;
+    var sent=delivered(text,MAX_CELL_CHARS);
+    List<String> cells=Collections.singletonList(sent.isEmpty()?null:sent);
+    var delivered=obj();
+    if(!sent.isEmpty())delivered.put(sent,1);
+    var counts=obj().put("frequenciesHash",hash(delivered));
+    int remaining=delivered.size(),distinct=delivered.size();
     try{
       @FREQUENCIES@
       return true;
@@ -166,6 +166,8 @@ class ExchangeWire {
     boolean covers(String field,long count){return columns.has(field);}
     JsonNode at(String field,int i){return columns.get(field).get(i-offset);}
     boolean notRecord(int i){return excluded.get(i);}
+  }
+  @PAGE_HEADER@
   }
   static JsonNode producePage(JsonNode doc){
     int offset=doc.get("offset").asInt(),end=offset+2,count=doc.get("nextOffset").isNull()?end:end+1;
@@ -247,6 +249,7 @@ class ExchangeWire {
     var column=Map.entry("field",0);
     var value="x".repeat(MAX_CELL_CHARS+1);
     var included=obj();
+    boolean oversized=value.length()>MAX_CELL_CHARS;
     @MARKER@
     same(included.get("field"),data.at("/oversized/valid/0"));
     same(included.get("field"),JSON.valueToTree(evidenceText(value,new Limits(MAX_CELL_CHARS))));
