@@ -890,7 +890,9 @@ def test_reader_vectors():
     assert hashes == dict(fileHash='sha256:' + sha256(v['csv'].encode()).hexdigest(),
                           schemaHash=H({k: v['source'][k] for k in ('schemaVersion', 'projection')}),
                           profileHash=H(v['source']), fullHash=H(p), proofHash=H(v['transport']),
-                          columnHashes=[H([p['contract'], p['profileHash'], c]) for c in p['columns']])
+                          columnHashes=[H([p['contract'], p['profileHash'], c]) for c in p['columns']],
+                          bindingSchemaSha256='sha256:' + sha256((root / 'binding.schema.json').read_bytes()).hexdigest(),
+                          bindingVectorSha256='sha256:' + sha256((root / 'vectors/02-binding.json').read_bytes()).hexdigest())
     assert hashes['proofHash'] == v['proofHash']
 
 
