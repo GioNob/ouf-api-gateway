@@ -77,6 +77,26 @@ def search_schema():
     return json.loads((LUA.parents[1] / 'schemas/mcp-gateway-object-search-dispatch-v1.json').read_bytes())
 
 
+def related_pages(plugins, schema, screen):
+    from tools.d245_contract import COUNTER, ID, array, closed
+    from tools.release_family_codelist import document_guard
+    props = schema['properties']['Arguments']['oneOf'][0]['properties']
+    hit = closed(relationshipId=ID, urbanObjectId=ID, canonicalType=props['anchorTypeCode'])
+    plan = closed(anchorObjectId=ID, anchorType=props['anchorTypeCode'], relationIri=props['relationIri'],
+                  direction=props['direction'], targetTypes=props['targetTypeCodes'], maxResults=props['limit'],
+                  physicalStrategy={'const': 'FIXED_RELATIONSHIP_JOIN'})
+    page = closed(hits=array(hit, 200), truncated={'type': 'boolean'}, partial={'type': 'boolean'}, plan=plan)
+    page['properties']['nextCursor'] = props['continuation']
+    schemas = dict(page=page, count=closed(unit={'const': 'LINKS'}, count=COUNTER))
+    # Like csv_search_plugins, keep the access signer and reserve the pre hook for the response.
+    access = plugins['serverless-post-function']['functions']
+    access[:0] = [screen, *plugins['serverless-pre-function']['functions']]
+    plugins['serverless-pre-function'] = {'phase': 'body_filter', 'functions': [
+        document_guard(schemas, list(schemas), True, 'filter_related.lua')]}
+    plugins['response-rewrite'] = {'headers': {'remove': ['Content-Length', 'ETag', 'Last-Modified'],
+                                               'set': {'Cache-Control': 'no-store'}}}
+
+
 def csv_search_plugins(plugins):
     # The stock validator rewrites the request. Run its schema check on
     # original bytes in the access signer, reserving the other hook for UDP.

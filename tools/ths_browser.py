@@ -87,7 +87,7 @@ TABLE = """
 
 
 def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=False, certificates=False,
-                  recoveries=True):
+                  recoveries=True, references=False):
     """Compile only enabled actions. The picker also supplies the templates for sibling pages."""
     pages = ['managed-files/', 'managed-files/expiry/', 'managed-files/recovery/',
              'ingestion-run-recovery/', 'resolution/', 'onboarding/', 'semantic/']
@@ -147,6 +147,10 @@ def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=
         pages.append('table-review/')
         read.extend(['table-review/api/:id', 'table-review/api/:id/semantic'])
         write.extend('table-review/api/:id/' + name for name in ('patch', 'submit', 'confirm', 'semantic/decision'))
+    if references:
+        root = 'onboarding/api/:id/references'
+        read.append(root)
+        write.extend([root + '/preview', root + '/decide'])
     for root in reviews:
         assets.extend([root + 'review.js', root + 'review.css'])
 
@@ -156,7 +160,7 @@ def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=
 def onboarding_selector(**profile):
     # Filter disabled subtrees during APISIX selection, before any body hooks.
     uuid = '[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}'
-    paths = {path.replace('.', r'\.').replace(':id', uuid if path.startswith('onboarding/recoveries/') else '[^/]+')
+    paths = {path.replace('.', r'\.').replace(':id', uuid if path.startswith('onboarding/recoveries/') or '/references' in path else '[^/]+')
              for group in session_paths(**profile) for path in group
              if path.startswith(('onboarding/', 'table-review/'))}
     return [['uri', '~~', '^/trusted-human/(?:' + '|'.join(sorted(paths)) + ')$']]
@@ -177,6 +181,15 @@ def session_guard(**profile):
         if {choices(pages)} then return end
         if not ({choices(read)}) then return ngx.exit(404) end
     elseif method ~= 'POST' or not ({choices(write)}) then return ngx.exit(404) end'''
+    if profile.get('references'):
+        navigation += """
+    if path:match('^onboarding/api/[^/]+/references') then
+        local h = ngx.req.get_headers(0)
+        local cookie, csrf = h.cookie or h.Cookie, h['x-csrf-token'] or h['X-CSRF-TOKEN']
+        if type(cookie) ~= 'string' or cookie == '' then return ngx.exit(401) end
+        if method == 'POST' and (type(csrf) ~= 'string' or csrf == '') then return ngx.exit(403) end
+    end
+"""
     return (SESSION + navigation + rules + QUERIES
             + (SESSION_API if recoveries or profile.get('csv') else '')
             + (CSV if profile.get('csv') else '')

@@ -59,6 +59,10 @@ else
         if client ~= labels['ouf-onboarding-workload'] and client ~= labels['ouf-ingestion-workload'] then
             return fail(403)
         end
+-- BEGIN REFERENCES
+    elseif caller == 'onboarding-or-udp' then
+        if client ~= labels['ouf-onboarding-workload'] and client ~= labels['ouf-udp-workload'] then return fail(403) end
+-- END REFERENCES
     elseif caller == 'mcp-or-semantic' then
         if client ~= labels['ouf-mcp-workload'] and client ~= labels['ouf-semantic-workload'] then
             return fail(403)
@@ -279,6 +283,11 @@ if method == 'POST' and action ~= 'catalog' then
             local scope = candidate.mapping.scope
             if type(scope) ~= 'table' then return fail(400) end
             source = scope.sourceId
+-- BEGIN REFERENCES
+        elseif doc.binding then
+            if doc.binding.tenant ~= claims.tenant_id then return fail(403) end
+            source = doc.binding.sourceId
+-- END REFERENCES
         elseif doc.lot then source = doc.lot.scope.sourceId
         elseif type(doc.scope) == 'table' then source = doc.scope.sourceId
         else source = doc.sourceId end

@@ -1,4 +1,4 @@
-// Run with Node.js. The only required input is the portable 01.json.
+// Run with Node.js. Use the exported contract directory.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -41,4 +41,21 @@ for (const column of redacted.columns) {
 }
 assert.deepEqual(redacted,transport);
 assert.equal(hash(redacted),proofHash);
+const sums = JSON.parse(read('impronte.json'));
+const context = read('vectors/02-binding.json');
+assert.equal(sha(context), sums.bindingVectorSha256);
+assert.equal(sha(read('binding.schema.json')), sums.bindingSchemaSha256);
+const {positive, negative, discovery, basis, contract} = JSON.parse(context);
+assert.equal(contract, proofs.contract);
+assert.equal(positive.analysisId, basis.analysisId);
+assert.equal(positive.batchId, discovery.analysisId);
+assert.match(positive.batchId, /^[0-9a-f]{64}$/);
+assert.equal(positive.expectedRevision, 17);
+assert.notEqual(positive.expectedRevision, basis.revision);
+const matches = value => Object.keys(value).length === 4
+    && value.practiceRef === positive.practiceRef && value.analysisId === basis.analysisId
+    && value.batchId === discovery.analysisId && value.expectedRevision === 17;
+assert.equal(matches(positive), true);
+assert.equal(negative.length, 6);
+for (const bad of negative) assert.equal(matches(bad), false);
 console.log(proofHash);

@@ -1,0 +1,12 @@
+{
+  "contract": "ReferenceDecisionV1",
+  "commandKey": "00000000-0000-4000-8000-000000000044",
+  "listId": "00000000-0000-4000-8000-000000000040",
+  "page": 1,
+  "groupId": "00000000-0000-4000-8000-000000000041",
+  "expectedVersion": 1,
+  "groupHash": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "choice": "SELECT",
+  "optionId": "00000000-0000-4000-8000-000000000042",
+  "reason": "CONFIRMED_TARGET"
+}

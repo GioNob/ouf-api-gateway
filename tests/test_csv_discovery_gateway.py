@@ -1577,16 +1577,19 @@ def test_reader_frozen_inputs(typed_routes):
     # 1058 binds the reduced batch to the authenticated Onboarding profile.
     # 1109/1116 preserve service waits and validate the final owner projection.
     # 1176 adds mine, 1183 pins the mandate and fetch vectors, 1195 adds csv-target.
+    # 1254 adds the opt-in table mandate verification before signing external terms.
+    frozen['authorityInputsLF']['tools/analysis_batch_meaning.py'] = (
+        '5e4e5f926efe0f5e194c7198db10d1e284b8b2263a53ed544378b093549cb67e')
     frozen['authorityInputsLF']['tools/analysis_batch_service.py'] = (
-        '9adf184816dd04fb7fb3a1a660c2c3446c6cc73f2696238d421eefe9afd13462')
+        '4158bf909a4e404cd6ab96ba764dfda5b3c1c62668f246683f18d5dff3a838a4')
     frozen['authorityInputsLF']['tools/delegation_functions.py'] = (
-        '8036bb3f87329b12c7506d365b3edea0a7737013b7a2006a9b495af57b8fe9cb')
+        '096bd6394703b269cdf512c1afda509f0b75a4738357067dc2a730cc3f1f6e59')
     frozen['authorityInputsLF']['tools/analysis_batch_mandate.py'] = (
-        'e4805d067e9f8d475b6f393f85e68bbd4dea39b0a060e7bcb682c7f1ab70a243')
+        'c4bfd05734b8c8e9f6343dc3ef8b18051341d92eeaad1eb6343fb168c0248234')
     frozen['authorityInputsLF']['tools/analysis_batch_protocol.py'] = (
-        'ab940505edda1cf7493fc41eb5a413e9eb76d663b70a7188428573b1f1ae3ba6')
+        '7ded62a0427e36ae889bf15624055c01bccea25d281474eabb33f37cdcd228da')
     frozen['authorityInputsLF']['tools/mcp_dispatch_contract.py'] = (
-        '08a24c4b0f632c49b12f7967e77caa1fa328313eeae800cdd6db78197c409d6e')
+        '5d5204cfe6a420640a8c3f36814267f00d41fe1c9ba2704b89cbb4acbdcff991')
     frozen['authorityInputsLF']['deploy/authority/Dockerfile'] = (
         '66fc82024f8dcc1a8c0ad8838066d76319d66887c726ead342de3fee1a98ea55')
     frozen['authorityInputsLF']['deploy/authority/Dockerfile.dockerignore'] = (
@@ -1596,7 +1599,7 @@ def test_reader_frozen_inputs(typed_routes):
     frozen['authorityInputsLF']['tools/shared_contracts.py'] = (
         '489976638902bf8debb0df2a94eaea677b951bb93ee7d2f8e9385d531785847a')
     frozen['authorityInputsLF']['config/shared-contracts.json'] = (
-        'd0c9e72a17e3aad179e676d8485a8980db1a9bfd05f572604d0c1d44b3b7022c')
+        '5c00d00c06e1c21a8f5fa6601cc4f24668def744074c74d5a4747ba4024df5db')
     frozen['authorityInputsLF']['schemas/mcp-gateway-semantic-proposals-v1.json'] = (
         'bbb6cde18aa4d74d3e542e509266220fd459ec87b3e713e72a4d55975b0c6ccd')
     frozen['authorityInputsLF']['tools/owner_timeouts.py'] = (
@@ -1614,6 +1617,19 @@ def test_reader_frozen_inputs(typed_routes):
         later = name.parent.name.startswith('ouf.csv-reader-proofs.') and name.parent != PROOFS.relative_to(root)
         label = name.parent.name + '.' + name.stem if later else name.stem
         assert labels['ouf-schema-' + label] == expected
+    # 1250: the Onboarding binding and both reader vectors are part of the same delivery.
+    frozen['vectors'].update({
+        'contracts/ouf.csv-reader-proofs.v1/CONTRATTO.md':
+            '92b575e294b7d6455599f9f17a514937931aa315fa5ad0287c8d25de4eac23da',
+        'contracts/ouf.csv-reader-proofs.v1/binding.schema.json':
+            '79961f83fd773ce57b89b5c018cd858deb4fc69c79ccaa545294a3d4b07bfab9',
+        'contracts/ouf.csv-reader-proofs.v1/impronte.json':
+            '9d1fe8822ff4113215b2960f746e42a941dacc8a570288c39ed0fc65454862e2',
+        'contracts/ouf.csv-reader-proofs.v1/vectors/02-binding.json':
+            '4656556f010d92cadb32272d7196f1ffed487756804e4b8a43afcd07799a0151',
+        'contracts/ouf.csv-reader-proofs.v1/verify.mjs':
+            '73d0021f4b62b3a2d7565ea2fb21a33bc5fad689235780b1161bb32435b13568',
+    })
     for path, expected in frozen['vectors'].items():
         assert digest((root / path).read_bytes()) == expected, path
     for path, expected in frozen['authorityInputsLF'].items():

@@ -351,6 +351,37 @@ class Live(unittest.TestCase):
         self.now += 1
         self.assertEqual(self.post().status, 200)
 
+    def test_d245_waits_and_independent_catalog(self):
+        self.entries.append(self.other)
+        for status in (408, 425, 429, 503):
+            self.open()
+            self.wire.reply(status, headers='Retry-After: 10800\r\n')
+            first = self.post()
+            self.assertEqual((first.status, first.headers.get('Retry-After')),
+                             (429 if status == 429 else 503, '10800'))
+            self.wire.reply()
+            self.open()
+            self.assertEqual(self.post(name='two').status, 200)
+            self.now += 10799
+            self.assertEqual(self.post().headers['Retry-After'], '1')
+            self.now += 1
+            self.assertEqual(self.post().status, 200)
+            self.now += 60
+
+    def test_d245_store_and_tls_wait(self):
+        import sqlite3
+        unavailable = sqlite3.OperationalError()
+        unavailable.sqlite_errorcode = sqlite3.SQLITE_CANTOPEN
+        with patch.object(self.app.gate, 'enter', side_effect=unavailable):
+            self.assertEqual(self.post().status, 503)
+        self.wrap.side_effect = ssl.SSLEOFError()
+        result = self.post()
+        self.assertEqual(result.status, 503)
+        self.wrap.side_effect = None
+        self.now += int(result.headers['Retry-After'])
+        self.open()
+        self.assertEqual(self.post().status, 200)
+
     def test_rate_limit_and_quota(self):
         self.entry['quotaPerMinute'] = 1
         self.open()

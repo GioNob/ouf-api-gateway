@@ -305,7 +305,7 @@ def capability_contracts():
     return by_id
 
 
-def dispatch_input_schema(capability, schema):
+def dispatch_input_schema(capability, schema, *, verified_meaning_terms=False):
     """The MCP kernel consumes optional local context before dispatch for these tools.
 
     analysisId accompanies search, discovery, review and Semantic MCP commands. The draft and
@@ -363,6 +363,9 @@ def dispatch_input_schema(capability, schema):
         projected['properties'] = properties
     if 'oneOf' in schema:
         projected['oneOf'] = [dispatch_input_schema(capability, branch) for branch in schema['oneOf']]
+    if verified_meaning_terms and capability == DISCOVERY_SCOPE:
+        from tools.analysis_batch_meaning import discovery_arguments
+        return discovery_arguments(projected)
     return projected
 
 

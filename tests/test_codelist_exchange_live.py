@@ -155,7 +155,9 @@ class Issuer(BaseHTTPRequestHandler):
 
     def do_POST(self):
         """The plain recipient of the state of a practice."""
-        self.rfile.read(int(self.headers['Content-Length']))
+        raw = self.rfile.read(int(self.headers['Content-Length']))
+        if hasattr(self.server, 'calls'):
+            self.server.calls.append((self.path, self.headers, raw))
         self.do_GET()
 
     def log_message(self, *_):
@@ -224,7 +226,7 @@ class Bench:
             server.server_close()
 
     @contextmanager
-    def apisix(self, *, client=True):
+    def apisix(self, *, client=True, meaning_token=None):
         listener = self.ca.issue('exchange.invalid')
         config = {
             'apisix': {'node_listen': 9080, 'enable_admin': False,
@@ -252,6 +254,10 @@ class Bench:
         env = dict(os.environ, OIDC_SECRET='fixture-only', **self.keys,
                    OUF_CODELIST_NATIVE_BINDINGS=json.dumps(bindings))
         passed = [part for key in ('OIDC_SECRET', 'OUF_CODELIST_NATIVE_BINDINGS', *self.keys) for part in ('-e', key)]
+        if meaning_token:
+            token = folder / 'verify-token'
+            token.write_text(meaning_token)
+            passed += ['-v', f'{token}:{CONF}verify-token:ro']
         if client:
             env.update(OUF_CODELIST_CLIENT_CERT=self.gateway[0].read_text(),
                        OUF_CODELIST_CLIENT_KEY=self.gateway[1].read_text())

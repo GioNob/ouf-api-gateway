@@ -77,7 +77,7 @@ end""")
 
 def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_template=False,
                 publishedData=False, csv_meaning_review=False, open_data=False, source=False,
-                rows=False, table_review=False, certificate_settings=False):
+                rows=False, table_review=False, certificate_settings=False, references=False):
     if csv:
         # Keep the identifier in JSON data, never splice a site value into Lua.
         if release_template:
@@ -99,9 +99,12 @@ def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_t
                 route['uris'] = [route.pop('uri'), '/trusted-human/table-review/*']
             hooks = route['plugins']['serverless-pre-function']['functions']
             profile = dict(source=source, rows=rows, csv=csv, meanings=csv_meaning_review,
-                           table=table_review, certificates=certificate_settings)
+                           table=table_review, certificates=certificate_settings, references=references)
             route['vars'] = onboarding_selector(**profile)
             hooks[hooks.index(session_guard(recoveries=False))] = session_guard(**profile)
+            if references:
+                from tools.release_family_references import rule_commands
+                hooks.append(rule_commands())
             route['plugins']['serverless-post-function'] = recovery_filter(browser=True)
         if csv and route_id == 'trusted-human-onboarding-review':
             functions = route['plugins']['serverless-pre-function']['functions']

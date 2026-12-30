@@ -129,15 +129,17 @@
     "authority": "Onboarding",
     "sha256": {
       "ouf.csv-reader-proofs.v1/01.json": "eafa90c6a3246340dbf78dd7cf2b416c8816c97ef710c0481bcd984eb1e5f2cd",
-      "ouf.csv-reader-proofs.v1/CONTRATTO.md": "84ddc6f0a5b7c1f510dae6653704144048f52495a083c25c18d92c9754ae4713",
-      "ouf.csv-reader-proofs.v1/impronte.json": "013c102ca34c6876c17eb24ed03bff6736201f0e35e82fdf66b6dcb135facab9",
+      "ouf.csv-reader-proofs.v1/CONTRATTO.md": "92b575e294b7d6455599f9f17a514937931aa315fa5ad0287c8d25de4eac23da",
+      "ouf.csv-reader-proofs.v1/binding.schema.json": "79961f83fd773ce57b89b5c018cd858deb4fc69c79ccaa545294a3d4b07bfab9",
+      "ouf.csv-reader-proofs.v1/impronte.json": "9d1fe8822ff4113215b2960f746e42a941dacc8a570288c39ed0fc65454862e2",
       "ouf.csv-reader-proofs.v1/proofs.schema.json": "8001d586376f25a0b586dd6a2212fa4a7b8369dd2d05e85090a496d3e10e5367",
       "ouf.csv-reader-proofs.v1/transport.schema.json": "fb7a2a5e6f7799589379eb9daa3290d7ba044cdb3756c253ebaadef7ae2d138c",
       "ouf.csv-reader-proofs.v1/vectors/01-intero-data.csv": "8588edd35e1465102aeb1950f21819f0a631da7110a4bc7a422ac9e55c1d3ac9",
       "ouf.csv-reader-proofs.v1/vectors/01-proofs.json": "b71e03b7437073e9036c11bcea18837152d6c759b721a1df0530d963b2d18064",
       "ouf.csv-reader-proofs.v1/vectors/01-source.json": "4251b5f969afc492a0db03e5255a604d89da5855e5fc09ec7ac0ef0d3a178f16",
       "ouf.csv-reader-proofs.v1/vectors/01-transport.json": "c8c9ed50c948e28576e6e9289801bc01a0f18920b6e8f44e6b2a18834ad7195f",
-      "ouf.csv-reader-proofs.v1/verify.mjs": "4a05646ace8a7210a39cf845e2865825cb73bc210032cf0231e3d9ab2fffa04a"
+      "ouf.csv-reader-proofs.v1/vectors/02-binding.json": "4656556f010d92cadb32272d7196f1ffed487756804e4b8a43afcd07799a0151",
+      "ouf.csv-reader-proofs.v1/verify.mjs": "73d0021f4b62b3a2d7565ea2fb21a33bc5fad689235780b1161bb32435b13568"
     }
   },
   "ouf.csv-reader-proofs.v2": {

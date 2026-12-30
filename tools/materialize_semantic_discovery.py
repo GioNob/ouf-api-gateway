@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 65536
 
 
-def materialize_governed(existing, runtime, delegation_key_env, discovery_key_env, proposal_key_env):
+def materialize_governed(existing, runtime, delegation_key_env, discovery_key_env, proposal_key_env, *,
+                         verified_meaning_terms=False):
     installation = runtime['x-ouf-installation']
     bindings = {route['id']: route for route in runtime['routes']}
     ids = {mode: 'mcp-semantic-discovery-' + mode for mode in DISCOVERY_MODES}
@@ -40,7 +41,8 @@ def materialize_governed(existing, runtime, delegation_key_env, discovery_key_en
         upstream = {'scheme': 'http', 'nodes': {f"{backend['service']}:{backend['port']}": 1}}
         owner_key = proposal_key_env if mode == 'adopt' else discovery_key_env
         route = _route(existing, template, mode, route_id, installation, delegation_key_env, owner_key,
-                       upstream, binding['plugins']['request-validation'], use_route_labels=True)
+                       upstream, binding['plugins']['request-validation'], use_route_labels=True,
+                       verified_meaning_terms=verified_meaning_terms and mode == 'request')
         route.update(priority=0, status=1)
         route['labels']['ouf-exposure'] = binding['labels']['exposure']
         route['plugins']['request-id'] = binding['plugins']['request-id']
@@ -70,7 +72,7 @@ def _template(existing):
 
 
 def _route(existing, template, mode, route_id, installation, delegation_key, owner_key, upstream,
-           validation, *, use_route_labels=False):
+           validation, *, use_route_labels=False, verified_meaning_terms=False):
     if delegation_key == owner_key:
         raise ValueError('distinct delegation and semantic owner signing keys required')
     uri = _uri(mode)
@@ -92,7 +94,7 @@ def _route(existing, template, mode, route_id, installation, delegation_key, own
         plugins['serverless-pre-function']['functions'].append(capture_original_body(LIMIT))
     kind = 'execute_discovery_adopt' if adopt else 'execute_semantic_discovery'
     post = function(kind, installation, delegation_key, owner_key, use_route_labels=use_route_labels,
-                    discovery_mode=mode)
+                    discovery_mode=mode, verified_meaning_terms=verified_meaning_terms)
     plugins['serverless-post-function'] = {'phase': 'access', 'functions': [post]}
     route['upstream'] = {**copy.deepcopy(upstream), 'retries': 0, 'timeout': dict(connect=3, send=3, read=read_seconds('mcp-semantic-discovery-' + mode, 3))}
     return route

@@ -209,7 +209,11 @@ class Operation:
         channel = 'consultation' if self.family == 'read' else self.family
         return f'/api/internal/v1/semantic/{channel}/{self.action}'
 
-    def receipt(self, key, audience, claims, body, now_ms, expires_ms):
+    def receipt(self, key, audience, claims, body, now_ms, expires_ms, *, verified_terms=False):
+        origin = {}
+        if verified_terms:
+            require(self.capability == 'ouf.semantic.discovery', 403, 'MEANING_ORIGIN_DENIED')
+            origin['termsOrigin'] = 'MCP_ONBOARDING_METADATA_V1'
         issued_at = now_ms // 1000
         exp = min(expires_ms // 1000, issued_at + 30)
         require(exp > issued_at, 403, 'ANALYSIS_EVIDENCE_EXPIRED')
@@ -218,7 +222,9 @@ class Operation:
                                 bodyHash=digest(body), capability=self.capability, iat=issued_at, exp=exp,
                                 issuer=claims['issuer'], audience=audience, workload=claims['workload'],
                                 subject=claims['subject'], tenant=claims['tenant'], acr=claims['acr'],
-                                scope=' '.join(claims['scope']), roles=' '.join(claims['roles']))))
+                                scope=' '.join(claims['scope']), roles=' '.join(claims['roles']), **origin)))
+        if verified_terms:
+            require(len(payload) + 44 <= 16384, 403, 'MEANING_ORIGIN_DENIED')
         return (f'X-OUF-Semantic-{self.family.title()}-Receipt',
                 payload + '.' + mac(key, f'ouf-{purpose}-v1', payload))
 

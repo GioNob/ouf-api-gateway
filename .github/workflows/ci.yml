@@ -183,6 +183,7 @@ jobs:
       - name: Verify shared contracts before building private routes
         run: |
           python -m tools.shared_contracts
+          node contracts/ouf.csv-reader-proofs.v1/verify.mjs
           node contracts/ouf.csv-version.v1/verify.mjs
           node contracts/ouf.codelist-exchange.v1/verify.mjs
           node contracts/ouf.codelist-exchange.v2/verify.mjs
@@ -210,6 +211,8 @@ jobs:
           OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS: ${{ vars.OUF_GATEWAY_INCLUDE_CODELIST_DOUBTS }}
           OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE }}
           OUF_GATEWAY_INCLUDE_LOT_BULK: ${{ vars.OUF_GATEWAY_INCLUDE_LOT_BULK }}
+          OUF_GATEWAY_VERIFIED_MEANING_TERMS: ${{ vars.OUF_GATEWAY_VERIFIED_MEANING_TERMS }}
+          OUF_GATEWAY_REFERENCES: ${{ vars.OUF_GATEWAY_REFERENCES }}
           OUF_GATEWAY_INCLUDE_CSV_VERSION: ${{ vars.OUF_GATEWAY_INCLUDE_CSV_VERSION }}
           OUF_GATEWAY_CSV_CONCURRENCY: ${{ vars.OUF_GATEWAY_CSV_CONCURRENCY }}
           OUF_GATEWAY_CSV_MAX_ROWS: ${{ vars.OUF_GATEWAY_CSV_MAX_ROWS }}
@@ -248,6 +251,8 @@ jobs:
           fi
           if [[ "$OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE" == 'true' ]]; then options+=(--include-row-model-exchange); fi
           if [[ "$OUF_GATEWAY_INCLUDE_LOT_BULK" == 'true' ]]; then options+=(--lot-bulk); fi
+          if [[ "${OUF_GATEWAY_VERIFIED_MEANING_TERMS:-}" == 'true' ]]; then options+=(--verified-meaning-terms); fi
+          if [[ "${OUF_GATEWAY_REFERENCES:-}" == 'true' ]]; then options+=(--references); fi
           if [[ "$OUF_GATEWAY_INCLUDE_CSV_VERSION" == 'true' ]]; then options+=(--csv-version); fi
           if [[ -n "$OUF_GATEWAY_CSV_CONCURRENCY" ]]; then options+=(--csv-concurrency "$OUF_GATEWAY_CSV_CONCURRENCY"); fi
           if [[ -n "$OUF_GATEWAY_CSV_MAX_ROWS" ]]; then options+=(--csv-max-rows "$OUF_GATEWAY_CSV_MAX_ROWS"); fi
@@ -320,6 +325,8 @@ jobs:
       - name: D-245 destinations, delegated pages and public objects
         run: |
           python3 -m pytest -q tests/test_csv_version.py -k d245
+          python3 -m pytest -q tests/test_gateway_1254.py tests/test_gateway_1109.py tests/test_ths_page_route_contract.py
+          python3 -m pytest -q tests/test_live_catalog_gateway.py tests/test_live_catalog.py::Live::test_d245_waits_and_independent_catalog tests/test_live_catalog.py::Live::test_d245_store_and_tls_wait
           python3 -m pytest -q tests/test_open_data_object.py
       - name: Public object GET and HEAD through APISIX
         env:
@@ -329,6 +336,10 @@ jobs:
         env:
           OUF_APISIX_LIVE_TEST: '1'
         run: python3 -m pytest -q tests/test_csv_version_live.py
+      - name: D-245 verified discovery and references through APISIX
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+        run: python3 -m pytest -q tests/test_gateway_1254_live.py
       - name: Bulk delivery of a lot through APISIX without buffering
         env:
           OUF_APISIX_LIVE_TEST: '1'

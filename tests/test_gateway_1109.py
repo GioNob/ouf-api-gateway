@@ -148,6 +148,10 @@ SIGNALS = {
     'x-ouf-catalog-filtered': {'GatewaySourceApiClient.java'},
     'content-range': {'OpenDataPublic.java'},
     'x-ratelimit-reset': {'GatewayReadPacing.java'},
+    'x-ouf-onboarding-delegation': {'RowControlGateway.java'},
+    'x-ouf-udp-csv-differences-receipt': {'CsvDifferences.java'},
+    'x-ouf-udp-reference-preview-receipt': {'ReferenceApi.java'},
+    'x-ouf-udp-reference-binding-receipt': {'ReferenceApi.java'},
 }
 HEADER = re.compile(r"""['"\x60]((?:x-ouf-[\w-]+|content-range|x-ratelimit-reset|retry-after|(?:x-|ouf-)[\w-]*(?:more|truncat|cursor|next|partial|page|total|continu|incomplete|offset|filter)[\w-]*))['"\x60]""", re.I)
 
@@ -156,18 +160,19 @@ SPRING_WAIT = {
     'onboarding': 'AnalysisMandateApi CsvDatabaseResolver RowAuthorityApi '
                   'RowCsvReadinessApi RowModelApi SourceApiMcpApi',
     'udp': 'ApiPropertyRetirement CodelistDoubtsApi CodelistWait CsvOwnerFailures CsvVersionApi '
-           'LotControl LotGroupApi LotHeadApi',
+           'LotControl LotGroupApi LotHeadApi ReferenceApi',
     'mcp': '',
 }
 WAIT_FILES = {
     'onboarding': ("""AnalysisMandateRights CodelistDoubtsThsApi GatewayManagedFileObjectStore GatewaySourceApiClient
         IamKeys KeycloakMandateIam ManagedActivationCoordinator ManagedFilePickerPage
-        MinioManagedFileStagingStore PublishedDataThsApi RegistryDatatypeResolver
+        MinioManagedFileStagingStore PublishedDataThsApi ReferenceDoubtsThsApi ReferenceThsApi
+        RegistryDatatypeResolver RowCsvVersionThsApi
         RowControlGateway RowSemantic StartupAvailability
         TableReviewOwner ThsErrors ThsRetryAfter UdpIdentityActivationVerifier WorkflowThsApi profile-recovery
         codelist-doubts file-expiry managed-file-picker open-data permissions published-data session table-review
         workflow-review""",
-        "StartupAvailability ThsRetryAfter"),
+        "ReferenceThsApi RowCsvVersionThsApi StartupAvailability ThsRetryAfter"),
     'udp': ("""CodelistExchange HandoffApi IamKeys LotRetry LotServing MaterializationRecoveryService
         ObjectSearchReceiptFilter OpenDataPublic OwnerResponseFilter PublishedRuntimeConfiguration S3LakeObjectStorageAdapter StartupAvailability""",
         "HandoffApi LotServing MaterializationRecoveryService ObjectSearchReceiptFilter OpenDataPublic "
@@ -267,7 +272,7 @@ def test_wait_analysis():
 def test_response_filters(review):
     # A terminating owner client needs a specific wire test. Direct proxies preserve these fields.
     clients = {p.name for p in Path('tools/lua').glob('*.lua') if "require('resty.http')" in p.read_text(encoding='utf8')}
-    assert clients == {'codelist_exchange.lua', 'csv_owner_call.lua', 'csv_version_response.lua',
+    assert clients == {'codelist_exchange.lua', 'd245_owner.lua', 'csv_owner_call.lua', 'csv_version_response.lua',
                        'live_catalog.lua', 'mcp_recovery.lua', 'oidc_availability.lua', 'open_data.lua',
                        'search_batch_v2.lua'}
     for name, route in review.items():

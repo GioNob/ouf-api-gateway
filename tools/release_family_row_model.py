@@ -617,17 +617,17 @@ def managed_arguments(legacy):
 
 
 def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False,
-              exchange=False, turns=False, visibility=False, open_data=False, families=False, csv_version=False):
+              exchange=False, turns=False, visibility=False, open_data=False, families=False, csv_version=False, references=False):
     source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key,
                                    csv_reader_proofs=csv_reader_proofs, codelist=codelist, lot_state=lot_state,
-                                   exchange=exchange, turns=turns, families=families, csv_version=csv_version, open_data=open_data,
+                                   exchange=exchange, turns=turns, families=families, references=references, csv_version=csv_version, open_data=open_data,
                                    visibility=visibility or (open_data and name == 'source_api_json.lua'))
                        for name in files)
     return 'return function(conf, ctx)\n' + source + '\nend'
 
 
 def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False,
-                 families=False, csv_version=False):
+                 families=False, csv_version=False, references=False):
     files = ['delegation.lua']
     if v2:
         files.append('source_branch.lua')
@@ -636,7 +636,7 @@ def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False,
     if name == 'screen_row_model.lua':
         files.append('tls_identity.lua')
     return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key, csv_reader_proofs=csv_reader_proofs,
-                     codelist=codelist, lot_state=lot_state, families=families, csv_version=csv_version)
+                     codelist=codelist, lot_state=lot_state, families=families, csv_version=csv_version, references=references)
 
 
 def workload_bindings(installation, v2, exchange):

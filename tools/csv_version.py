@@ -94,22 +94,11 @@ class CsvVersion:
         return lua_source('csv_version_asset.lua').replace('__ROW_LIMIT__', str(self.rows))
 
     def differences_authority(self, path, capability):
-        from tools.release_family_codelist import document_guard
         from tools.release_family_row_model import closed
-        identity = {'type': 'string', 'minLength': 1, 'pattern': r'^[^\u0000-\u001f\u007f-\u009f]+$'}
-        digest = {'type': 'string', 'pattern': '^[0-9a-f]{64}$'}
         binding = closed(sourceId=self.schema('sourceId'), practiceRef=self.schema('uuid'),
                          revision={'type': 'integer', 'minimum': 1, 'maximum': 2147483647},
                          comparisonRef=self.schema('uuid'), comparisonHash=self.schema('hash'))
-        proof = closed(v={'const': 1}, purpose={'const': 'onboarding-human-delegation'},
-                       path={'const': path}, method={'const': 'POST'}, capability={'const': capability},
-                       bodyHash=digest, requestHash=digest, iat=self.schema('counter'), exp=self.schema('counter'),
-                       issuer=identity, audience=identity, workload=identity, subject=identity,
-                       tenant=dict(identity, maxLength=256), client=identity, acr=identity,
-                       roles={'type': 'string'}, scope=dict(identity, maxLength=8192),
-                       correlationId=self.schema('uuid'), binding=binding)
-        guard = document_guard({'proof': proof}, ['proof'], True, 'onboarding_delegation.lua')
-        return guard.replace('__DELEGATION__', lua_source('delegation.lua'))
+        return onboarding_authority(path, capability, binding, self.schema('uuid'), self.schema('counter'))
 
     def response_guard(self, op):
         from tools.release_family_codelist import document_guard
@@ -139,3 +128,19 @@ class CsvVersion:
         script = document_guard({'wire': schema}, ['wire'], True, 'csv_version.lua', turns=True)
         helper = self.asset_guard() if key == 'asset' else ''
         return script.replace('__OP__', key).replace('__VALID_ASSET__', helper)
+
+
+def onboarding_authority(path, capability, binding, uuid, counter, *, references=False):
+    from tools.release_family_codelist import document_guard
+    from tools.release_family_row_model import closed
+    digest = {'type': 'string', 'pattern': '^[0-9a-f]{64}$'}
+    identity = {'type': 'string', 'minLength': 1, 'pattern': r'^[^\u0000-\u001f\u007f-\u009f]+$'}
+    proof = closed(v={'const': 1}, purpose={'const': 'onboarding-human-delegation'},
+                   path={'const': path}, method={'const': 'POST'}, capability={'const': capability},
+                   bodyHash=digest, requestHash=digest, iat=counter, exp=counter,
+                   issuer=identity, audience=identity, workload=identity, subject=identity,
+                   tenant=dict(identity, maxLength=256), client=identity, acr=identity,
+                   roles={'type': 'string'}, scope=dict(identity, maxLength=8192),
+                   correlationId=uuid, binding=binding)
+    guard = document_guard({'proof': proof}, ['proof'], True, 'onboarding_delegation.lua', references=references)
+    return guard.replace('__DELEGATION__', lua_source('delegation.lua'))

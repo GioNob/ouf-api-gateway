@@ -179,7 +179,9 @@ def exchange(binding, form, *, accepted, resolver=None, connection_factory=Pinne
         raise
     except (TimeoutError, ConnectionError):
         raise ProviderTransient('PROVIDER_UNAVAILABLE') from None
-    except ssl.SSLError:
+    except ssl.SSLError as exc:
+        if live and isinstance(exc, (ssl.SSLWantReadError, ssl.SSLWantWriteError, ssl.SSLEOFError)):
+            raise ProviderTransient('PROVIDER_UNAVAILABLE') from None
         raise RelayDenied('PROVIDER_TLS_REJECTED' if live else 'PROVIDER_UNAVAILABLE') from None
     except OSError as exc:
         if live and exc.errno in (errno.ENETDOWN, errno.ENETUNREACH, errno.ENETRESET,

@@ -420,6 +420,14 @@ def application(config):
         raise ValueError('columnMeaningEnabled requires both row model flags')
     if config.get('csvReaderProofsEnabled') and not (config.get('rowModelEnabled') and config.get('rowModelV2Enabled')):
         raise ValueError('csvReaderProofsEnabled requires both row model flags')
+    if 'meaningVerification' in config:
+        fields += ' meaningVerification'
+        peer = config['meaningVerification']
+        if not (config.get('rowModelEnabled') and config.get('rowModelV2Enabled')
+                and exact(peer, 'endpoint tokenFile receiptKeyFile')
+                and all(isinstance(peer[k], str) and Path(peer[k]).is_absolute()
+                        for k in ('tokenFile', 'receiptKeyFile')) and peer['tokenFile'] != peer['receiptKeyFile']):
+            raise ValueError('invalid meaningVerification')
     key_names = ('startKey', 'bindingKey', 'semanticReadKey', 'semanticDiscoveryKey')
     fields += ''.join(f' {name}{suffix}' for name in key_names
                       for suffix in ('File', 'Env') if name + suffix in config)
@@ -464,6 +472,12 @@ def application(config):
                                start_key=keys[0], binding_key=keys[1],
                                owner_keys={'read': keys[2], 'discovery': keys[3]},
                                max_result_bytes=positive_int(config, 'maxResultBytes', 1, 264192))
+    if 'meaningVerification' in config:
+        key = signing_key(credential(peer, 'receiptKeyFile', 'receiptKeyEnv'))
+        if key in keys:
+            raise ValueError('signing keys must be independent')
+        settings.meaning = SimpleNamespace(client=HTTPS(peer['endpoint'], timeout, origin=True),
+                                           key=key, token_file=peer['tokenFile'])
     audit = BatchMandateAudit(config['store'], settings.installation) if 'store' in config else None
     api = BatchMandates(settings, audit, Authorization(config['authorization'], timeout),
                         None if local else HTTPS(config['rights'], timeout), HTTPS(config['mcpState'], timeout),

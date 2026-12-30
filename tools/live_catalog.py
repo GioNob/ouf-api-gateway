@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import re
+import sqlite3
 import time
 from urllib.parse import urlsplit
 
@@ -117,7 +118,13 @@ class Service:
             return shared or paused(503, 1)
         result = None
         try:
-            result = self._send(catalog, send)
+            try:
+                result = self._send(catalog, send)
+            except sqlite3.OperationalError as exc:
+                if getattr(exc, 'sqlite_errorcode', 0) & 255 not in (
+                        sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_IOERR):
+                    raise
+                result = paused(503, 5)
             result = Reply(result.status, result.body, {
                 **result.headers, 'X-OUF-Catalog': catalog.id,
                 'X-OUF-Authority': catalog.public['authority']})
@@ -135,7 +142,7 @@ class Service:
             result = send()
             status = 200
         except relay.ProviderHTTPError as exc:
-            if exc.status == 429 or 500 <= exc.status < 600:
+            if exc.status in (408, 425, 429) or 500 <= exc.status < 600:
                 status, hint = (429 if exc.status == 429 else 503), exc.retry_after
             elif exc.status in (400, 404, 406, 409, 410, 414, 422, 451):
                 status = exc.status

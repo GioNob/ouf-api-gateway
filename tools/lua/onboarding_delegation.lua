@@ -45,14 +45,43 @@ if not p or not matches(defs.proof, p) or p.path ~= route.uri or ngx.var.request
     or p.correlationId == '00000000-0000-0000-0000-000000000000' then return fail(403) end
 
 local selector = ctx.ouf_row_document
+-- BEGIN REFERENCES
+local binding = selector.binding
+local expected_binding = {sourceId=binding.sourceId, practiceRef=binding.practiceRef,
+    revision=binding.revision, ruleId=binding.ruleId}
+local preview = selector.samples ~= nil
+if preview then
+    expected_binding.configurationHash = binding.configurationHash
+else
+    expected_binding.expectedVersion = binding.expectedVersion
+    expected_binding.decisionRef = selector.decisionRef
+    expected_binding.previewHash = selector.previewHash
+end
+if binding.tenant ~= p.tenant or not equal(p.binding, expected_binding)
+    or not scope_has(p.scope, 'ouf.managed-source.onboarding.review.prepare')
+    or not scope_has(p.scope, 'ouf.onboarding.configuration.write')
+--[[ LEGACY
 if p.binding.comparisonRef ~= selector.comparisonRef or p.binding.comparisonHash ~= selector.comparisonHash
+--]]
+-- END REFERENCES
     or p.bodyHash ~= digest(ctx.ouf_row_body) or p.requestHash ~= digest(canonical(selector)) then
     return fail(403)
 end
 -- Sign only a validated closed document. Keep the original deadline even on an identical page retry.
+-- BEGIN REFERENCES
+p.iat, p.exp = now, math.min(p.exp,claims.exp)
+p.purpose = preview and 'udp-reference-preview-owner' or 'udp-reference-binding-owner'
+local part = encode64(canonical(p))
+local signed = mac(outgoing, 'ouf-'..p.purpose..'-v1.', part)
+if not signed or #part + #signed + 1 > 16384 then return fail(503) end
+ctx.ouf_reference_exp = p.exp
+ctx.ouf_reference_receipt = part .. '.' .. signed
+--[[ LEGACY
 p.iat, p.purpose = now, 'udp-csv-differences-owner'
 local part = encode64(canonical(p))
 local signed = mac(outgoing, 'ouf-udp-csv-differences-owner-v1.', part)
 if not signed or #part + #signed + 1 > 16384 then return fail(503) end
 ctx.ouf_differences_exp = p.exp
 ctx.ouf_differences_receipt = part .. '.' .. signed
+--]]
+-- END REFERENCES

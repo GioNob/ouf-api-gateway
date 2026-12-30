@@ -1,0 +1,35 @@
+{
+  "contract": "ReferenceDoubtsV1",
+  "listId": "00000000-0000-4000-8000-000000000040",
+  "page": 1,
+  "groups": 1,
+  "arrivedLater": 0,
+  "expiresAt": "2026-12-30T09:15:00Z",
+  "nextPage": null,
+  "items": [
+    {
+      "groupId": "00000000-0000-4000-8000-000000000041",
+      "version": 1,
+      "groupHash": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "ruleId": "00000000-0000-4000-8000-000000000009",
+      "ruleVersion": 1,
+      "reason": "MULTIPLE",
+      "ordinal": 1,
+      "original": ["A"],
+      "rows": 3,
+      "complete": true,
+      "candidates": [
+        {
+          "optionId": "00000000-0000-4000-8000-000000000042",
+          "label": "Oggetto sintetico A",
+          "detail": null
+        },
+        {
+          "optionId": "00000000-0000-4000-8000-000000000043",
+          "label": "Oggetto sintetico B",
+          "detail": null
+        }
+      ]
+    }
+  ]
+}

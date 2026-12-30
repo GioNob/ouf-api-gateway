@@ -1,0 +1,14 @@
+{
+  "eventId": "00000000-0000-4000-8000-000000000012",
+  "bodyHash": "sha256:10cef465471fee22883a710f6d77f471c5130ad08c1343197eb40979b329c475",
+  "duplicate": false,
+  "applied": true,
+  "receiptRef": "00000000-0000-4000-8000-000000000038",
+  "state": {
+    "ruleId": "00000000-0000-4000-8000-000000000009",
+    "version": 1,
+    "activeVersion": null,
+    "status": "PREPARING",
+    "code": null
+  }
+}

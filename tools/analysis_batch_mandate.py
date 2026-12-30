@@ -562,7 +562,13 @@ class BatchMandates:
         require(name in operations, 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
         op = operations[name]
         args, context = request['arguments'], request.get('tableContext')
-        if table:
+        external = (table and name == DISCOVERY_REQUEST and isinstance(args, dict)
+                    and 'meaningEvidence' in args and getattr(self.config, 'meaning', None) is not None)
+        if external:
+            from tools import analysis_batch_meaning as meaning
+            require(op.scope in binding['scope'], 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
+            fingerprint = meaning.fingerprint(args)
+        elif table:
             require(op.scope in binding['scope'], 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
             fingerprint = table_arguments(name, args, context, binding,
                                           column_meaning=getattr(self.config, 'column_meaning', False),
@@ -589,20 +595,33 @@ class BatchMandates:
         if name == DISCOVERY_REQUEST:
             # Namespace Semantic deduplication by admitted analysis/work.
             namespace = [work[k] for k in ('installation', 'analysisId', 'mandateRef', 'workRef')]
+            if external:
+                namespace.append(args['meaningEvidence']['evidenceHash'])
             idem = 'analysis-batch-v1:' + mac(self.config.binding_key, 'ouf-analysis-discovery-key-v1', b64(wire(namespace)))
             args = dict(args, idempotencyKey=idem)
             owner_arguments_hash = digest(canonical(args) if table else wire(args))
         admission, admitted, claims, limits = self.admit(
-            binding, state, dict(bound, argumentsHash=owner_arguments_hash), request['correlationId'])
+            binding, state, bound if external else dict(bound, argumentsHash=owner_arguments_hash), request['correlationId'])
+        if external:
+            now = self.clock.checked()
+            deadline = min(now//1000 + 30, admitted['expiresAtMs']//1000, claims['validUntilMs']//1000,
+                           state.check(self.clock, now, **limits)//1000)
+            guard = self.clock.send_guard(state, **limits, valid_until=deadline*1000)
+            meaning.verify(self.config.meaning, binding, claims, args, self.config.audience, now//1000, deadline, guard)
+            del args['meaningEvidence']
+            admission = dict(admission, argumentsHash=digest(canonical(args)))
         body, headers = self.owner_call(op, args, idem, admission, claims, context, table=table,
                                         verified=profile_expiry is not None)
         now = self.clock.checked()
         expires = min(admitted['expiresAtMs'], state.check(self.clock, now, **limits), claims['validUntilMs'])
+        if external:
+            expires = min(expires, deadline*1000)
         if profile_expiry is not None:
             if now >= profile_expiry:
                 raise Denied(503, 'CSV_PROFILE_REQUIRED', '5')
             expires = min(expires, profile_expiry)
-        header, value = op.receipt(self.config.owner_keys[op.family], self.config.audience, claims, body, now, expires)
+        header, value = op.receipt(self.config.owner_keys[op.family], self.config.audience, claims, body, now, expires,
+                                   verified_terms=external)
         headers[header] = value
         # The receipt is signed in whole seconds, possibly earlier than the
         # mandate, admission context and MCP proof that bound its lifetime.
