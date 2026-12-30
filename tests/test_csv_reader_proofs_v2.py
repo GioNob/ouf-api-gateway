@@ -439,11 +439,10 @@ def test_exchange_refusals(door, name):
 def test_search_pin_with_dates(door):
     """The search of the meanings reads the pin before the practice has a scope."""
     routes, cases = door
-    if cases is exchange.CASES:
-        pytest.skip('only from the second profile')
     case = restated(cases['PIN_CSV_MIXED'])
     case['request']['query'] = {k: case['request']['query'][k] for k in ('profileId', 'profileVersion')}
-    assert ask(door, 'PIN_CSV_MIXED', case)[0] == 200
+    # The first exchange profile requires the practice binding.
+    assert ask(door, 'PIN_CSV_MIXED', case)[0] == (409 if cases is exchange.CASES else 200)
 
 
 @pytest.mark.parametrize('name', MIXED)

@@ -310,11 +310,9 @@ def test_exchange(door, name):
 def test_search_pin(door):
     """The search of the meanings reads the pin before the practice has a scope."""
     routes, cases = door
-    if cases is italian.exchange.CASES:
-        pytest.skip('only from the second profile')
     case = italian.restated(cases['PIN_CSV_MIXED'], V3)
     case['request']['query'] = {k: case['request']['query'][k] for k in ('profileId', 'profileVersion')}
-    assert italian.ask(door, 'PIN_CSV_MIXED', case)[0] == 200
+    assert italian.ask(door, 'PIN_CSV_MIXED', case)[0] == (409 if cases is italian.exchange.CASES else 200)
 
 
 @pytest.mark.parametrize('name', italian.MIXED)
