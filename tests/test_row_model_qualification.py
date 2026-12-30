@@ -276,35 +276,39 @@ def assert_channels(profile, *, visibility=False, open_data=False):
 def ci_package(root, run_id, *, signed='', v2='', exchange='', batch_v3='', local_key='', codelist_v2='', codelist_v3='',
                meaning_review='', reader_proofs='', lot_bulk='', csv_version='', csv_max_rows='', csv_concurrency='',
                open_data='', open_prefix='', open_stem='', object_url=''):
-    """Run the actual packaging step with synthetic Actions variables and no inherited opt-ins."""
+    """Run the actual packaging step on a synthetic selection in place of the versioned one."""
     workflow = Path('.github/workflows/ci.yml')
     steps = yaml.safe_load(workflow.read_bytes())['jobs']['config-contract']['steps']
     step, = (s for s in steps if 'tools.gateway_release_bundle' in s.get('run', ''))
-    env = dict(os.environ, RUNNER_TEMP=root.as_posix(), GITHUB_RUN_ID=run_id, PYTHON=sys.executable)
-    for key, expression in step['env'].items():
-        assert expression == '${{ vars.' + key + ' }}'
-        env[key] = ''
-    settings = {'OUF_GATEWAY_INCLUDE_ROW_MODEL': signed, 'OUF_GATEWAY_INCLUDE_ROW_MODEL_V2': v2,
-                'OUF_GATEWAY_INCLUDE_ROW_MODEL_EXCHANGE': exchange,
-                'OUF_GATEWAY_INCLUDE_OPEN_DATA_OBJECT_URL': object_url,
-                'OUF_GATEWAY_INCLUDE_OPEN_DATA': open_data, 'OUF_GATEWAY_OPEN_DATA_PREFIX': open_prefix,
-                'OUF_GATEWAY_OPEN_DATA_FILE_STEM': open_stem,
-                'OUF_GATEWAY_INCLUDE_CODELIST_V2': codelist_v2, 'OUF_GATEWAY_INCLUDE_LOT_BULK': lot_bulk,
-                'OUF_GATEWAY_INCLUDE_CSV_VERSION': csv_version,
-                'OUF_GATEWAY_CSV_MAX_ROWS': csv_max_rows, 'OUF_GATEWAY_CSV_CONCURRENCY': csv_concurrency,
-                'OUF_GATEWAY_INCLUDE_CODELIST_V3': codelist_v3,
-                'OUF_GATEWAY_CSV_MEANING_REVIEW': meaning_review, 'OUF_GATEWAY_CSV_READER_PROOFS': reader_proofs,
-                'OUF_GATEWAY_INCLUDE_ANALYSIS_BATCH_V3': batch_v3, 'OUF_GATEWAY_INCLUDE_CSV_LOCAL_KEY': local_key}
-    assert settings.keys() <= step['env'].keys()
-    env.update(settings)
+    assert 'env' not in step
+    options = ['--include-analysis-batch-start']
+    for value, *flags in ((batch_v3, '--analysis-batch-contract', 'ouf.analysis.batch.installation.v3'),
+                          (signed, '--include-row-model'), (v2, '--include-row-model-v2'),
+                          (local_key, '--csv-local-key'), (exchange, '--include-row-model-exchange'),
+                          (lot_bulk, '--lot-bulk'), (csv_version, '--csv-version'),
+                          (codelist_v2, '--codelist-v2'), (codelist_v3, '--codelist-v3'),
+                          (meaning_review, '--csv-meaning-review'), (reader_proofs, '--csv-reader-proofs'),
+                          (open_data, '--open-data'), (object_url, '--open-data-object-url')):
+        assert value in ('', 'true')
+        if value:
+            options.extend(flags)
+    for value, flag in ((open_prefix, '--open-data-prefix'), (open_stem, '--open-data-file-stem'),
+                        (csv_max_rows, '--csv-max-rows'), (csv_concurrency, '--csv-concurrency')):
+        if value:
+            options.extend([flag, value])
+    root.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, RUNNER_TEMP=root.as_posix(), GITHUB_RUN_ID=run_id, PYTHON=sys.executable, MSYS_NO_PATHCONV='1',
+               SELECTION='\n'.join(options))
     # Git Bash on Windows may not have a python3 alias.
-    script = 'python3() { echo "python3 $1 $2" >&2; "$PYTHON" "$@"; }\n' + step['run']
+    script = ('python3() { echo "python3 $1 $2" >&2; '
+              'if [[ $2 == tools.release_options ]]; then echo "$SELECTION"; else "$PYTHON" "$@"; fi; }\n' + step['run'])
     return subprocess.run([shutil.which('bash'), '-e', '-c', script], env=env, capture_output=True, text=True)
 
 
-@pytest.mark.parametrize('literal', ['true', 'TRUE', '1'])
+@pytest.mark.parametrize('literal', ['true', ''])
 def test_ci_open_data(tmp_path, literal):
-    result = ci_package(tmp_path, '554', open_data=literal, open_prefix='/public/export', open_stem='table')
+    result = ci_package(tmp_path, '554', open_data=literal,
+                        **(dict(open_prefix='/public/export', open_stem='table') if literal else {}))
     assert result.returncode == 0, result.stderr
     options = json.loads((tmp_path / 'gateway-release-options.json').read_bytes())['options']
     expected = ['--open-data', '--open-data-prefix', '/public/export', '--open-data-file-stem', 'table']
@@ -319,7 +323,6 @@ def test_ci_open_data(tmp_path, literal):
 
 @pytest.mark.parametrize('batch_v3,local_key,v2', [
     ('', '', ''), ('true', '', ''), ('', 'true', 'true'), ('true', 'true', 'true'),
-    ('TRUE', '1', 'true'), ('1', 'true ', 'true'),
 ])
 def test_ci_batch_v3_and_csv_local_key(tmp_path, batch_v3, local_key, v2):
     result = ci_package(tmp_path, '754', v2=v2, batch_v3=batch_v3, local_key=local_key)
@@ -359,7 +362,7 @@ def test_ci_batch_v3_and_csv_local_key(tmp_path, batch_v3, local_key, v2):
     assert comparable(candidate) == comparable(original['resources'])
 
 
-@pytest.mark.parametrize('literal', ['true', 'TRUE', '1'])
+@pytest.mark.parametrize('literal', ['true', ''])
 def test_ci_csv_meaning_review_and_reader_proofs(tmp_path, literal):
     enabled = literal == 'true'
     options = dict(meaning_review=literal, reader_proofs=literal)
@@ -408,22 +411,17 @@ def test_apisix_batch_start_without_regeneration(tmp_path, contract):
         live.check_batch_start_http(request, token, installation, gw.lua.KEY, contract=probe['analysis_batch_contract'])
 
 
-@pytest.mark.parametrize('v2,batch_v3', [('', ''), ('TRUE', 'true')])
+@pytest.mark.parametrize('v2,batch_v3', [('', ''), ('', 'true')])
 def test_ci_csv_local_key_requires_v2(tmp_path, v2, batch_v3):
     failed = ci_package(tmp_path, '755', signed='true', v2=v2, batch_v3=batch_v3, local_key='true')
     assert failed.returncode == 2 and '--csv-local-key requires --include-row-model-v2' in failed.stderr
-    assert 'python3 -m tools.gateway_release_bundle' not in failed.stderr
-    assert not list(tmp_path.iterdir())
+    assert not (tmp_path / 'gateway-release-bundle').exists()
 
 
-def test_ci_exchange_requires_v2_and_literal_true(tmp_path):
+def test_ci_exchange_requires_v2(tmp_path):
     failed = ci_package(tmp_path, '750', exchange='true')
     assert failed.returncode == 2 and '--include-row-model-exchange requires --include-row-model-v2' in failed.stderr
-    assert not list(tmp_path.iterdir())
-    default = ci_package(tmp_path, '751', exchange='TRUE')
-    assert default.returncode == 0, default.stderr
-    manifest = json.loads((tmp_path / 'gateway-release-options.json').read_bytes())
-    assert manifest['options'] == ['--include-analysis-batch-start']
+    assert not (tmp_path / 'gateway-release-bundle').exists()
 
 
 @pytest.mark.parametrize('version', ['v2', 'v3'])
@@ -432,7 +430,7 @@ def test_ci_codelist(tmp_path, version):
     option = 'codelist_' + version
     failed = ci_package(tmp_path, '359', v2='true', **{option: 'true'})
     assert failed.returncode == 2 and flag + ' requires --include-row-model-exchange' in failed.stderr
-    for literal in ('TRUE', 'true'):
+    for literal in ('', 'true'):
         root = tmp_path / ('on' if literal == 'true' else 'off')
         result = ci_package(root, '359', v2='true', exchange='true', **{option: literal})
         assert result.returncode == 0, result.stderr
@@ -447,7 +445,7 @@ def test_ci_exchange_variants(tmp_path):
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
     private = []
     digests = set()
-    for run_id, literal in [('752', 'false'), ('753', 'true')]:
+    for run_id, literal in [('752', ''), ('753', 'true')]:
         root = tmp_path / run_id
         result = ci_package(root, run_id, signed=literal, v2='true', exchange='true')
         assert result.returncode == 0, result.stderr
@@ -466,7 +464,7 @@ def test_ci_exchange_variants(tmp_path):
         endpoint = routes.pop('public-mcp-endpoint')
         hooks = endpoint['plugins']['serverless-post-function']['functions']
         assert [line for hook in hooks for line in hook.splitlines() if 'local ROW_MODEL =' in line] == [
-            'local ROW_MODEL = ' + literal]
+            'local ROW_MODEL = ' + (literal or 'false')]
         assert_channels(routes)
         private.append(routes)
     assert private[0] == private[1]

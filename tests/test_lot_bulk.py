@@ -93,8 +93,8 @@ def test_switch_adds_four_routes_and_the_state_of_the_lot(options):
     assert {k for k in others.keys() | before.keys() if others.get(k) != before.get(k)} == {DECISION}
 
 
-@pytest.mark.parametrize('literal', ['true', 'TRUE', '1', ''])
-def test_ci_switch_needs_the_literal(tmp_path, literal):
+@pytest.mark.parametrize('literal', ['true', ''])
+def test_ci_switch(tmp_path, literal):
     result = ci_package(tmp_path, '445', v2='true', exchange='true', lot_bulk=literal)
     assert result.returncode == 0, result.stderr
     options = json.loads((tmp_path / 'gateway-release-options.json').read_bytes())['options']
