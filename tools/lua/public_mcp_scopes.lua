@@ -22,14 +22,15 @@ local function check(call)
     end
 end
 local plugins = ctx.matched_route.value.plugins
--- The full consent path does not need to decode or reserialize tool arguments.
+-- A HUMAN with full consent still needs request-scoped mandate selection.
 local complete = granted[connect]
 for scope in plugins['openid-connect'].scope:gmatch('%S+') do
     if not granted[scope] then complete = false break end
 end
-if complete then return end
+if complete and claims.ouf_actor_type ~= 'HUMAN' then return end
 local body = require('apisix.core').request.get_body(plugins['client-control'].max_body_size)
-local rpc = body and json.decode(body)
+if not body then return ngx.exit(503) end
+local rpc = json.decode(body)
 if type(rpc) ~= 'table' then return ngx.exit(400) end
 if rpc[1] then
     for _, call in ipairs(rpc) do check(call) end
@@ -47,4 +48,15 @@ if next(missing) then
     ngx.header['WWW-Authenticate'] = 'Bearer error="insufficient_scope", ' .. resource
         .. ', scope="' .. table.concat(names, ' ') .. '"'
     return ngx.exit(403)
+end
+
+-- A bearer applies to the whole HTTP request, never to a JSON-RPC batch.
+if claims.ouf_actor_type ~= 'HUMAN' or rpc.method ~= 'tools/call' then return end
+local params = rpc.params
+if type(params) ~= 'table' or not tools[params.name] then return end
+local args = params.arguments
+if type(args) ~= 'table' then return end
+if (params.name == 'source.analysis.read' and args.view == 'MINE')
+    or (params.name == 'source.analysis.decide' and args.stopConfirmed == true) then
+    ngx.req.set_header('X-OUF-Analysis-Mandate-Authorization', auth)
 end

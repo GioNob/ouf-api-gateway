@@ -151,3 +151,41 @@ def test_step_up_only_for_proven_scope_denials(release):
     with pytest.raises(Denied, match='403'):
         execute(engine, endpoint, ['serverless-post-function'])
     assert not engine.lua.globals()[b'ngx'][b'header'][b'WWW-Authenticate']
+
+
+def test_mandate_authorization(release):
+    endpoint, _, tools = release
+    header = b'x-ouf-analysis-mandate-authorization'
+    for name, args, expected in [
+        ('source.analysis.read', {'view': 'MINE'}, True),
+        ('source.analysis.read', {'view': 'MINE', 'analysisId': 'a'}, True),
+        ('source.analysis.decide', {'stopConfirmed': True}, True),
+        ('source.analysis.decide', {'stopConfirmed': 'true'}, False),
+        ('source.analysis.decide', {'stopConfirmed': 1}, False),
+        ('source.analysis.read', {'view': 'mine'}, False),
+        ('semantic.search', {'view': 'MINE', 'stopConfirmed': True}, False),
+    ]:
+        call = rpc(name)
+        call['params']['arguments'] = args
+        if expected:
+            for scope in ('mcp.connect', ' '.join(['mcp.connect', *tools[name]])):
+                engine = Engine(dict(human(), scope=scope), {header.decode(): 'forged'}, call)
+                execute(engine, endpoint, ['serverless-pre-function'])
+                assert header not in engine.headers
+                if scope == 'mcp.connect':
+                    with pytest.raises(Denied, match='403'):
+                        execute(engine, endpoint, ['serverless-post-function'])
+                    assert header not in engine.headers
+                else:
+                    bearer = engine.headers[b'authorization']
+                    execute(engine, endpoint, ['serverless-post-function'])
+                    assert engine.headers[header] == bearer
+        for actor, body, allow in [('HUMAN', call, expected), ('SERVICE', call, False),
+                                   ('HUMAN', [call, rpc('semantic.search')], False),
+                                   ('HUMAN', dict(call, method='tools/list'), False)]:
+            claims = dict(human(), ouf_actor_type=actor, scope=endpoint['plugins']['openid-connect']['scope'])
+            engine = Engine(claims, {header.decode().title(): 'forged'}, body)
+            bearer = engine.headers[b'authorization']
+            execute(engine, endpoint, ['serverless-pre-function', 'serverless-post-function'])
+            assert engine.headers.get(header) == (bearer if allow else None)
+            assert b'authorization' not in engine.headers

@@ -138,6 +138,7 @@ external-role-refs file-id gateway-verified granted-scopes principal-id service-
 token-audience token-issuer
 """.split())
 SIGNALS = {
+    "x-ouf-analysis-mandate-authorization": {"mandate_recovery.go"},
     'x-ouf-has-more': {'OnboardingApi.java', 'AuthorizationAdminApi.java'},
     'x-ouf-truncated': {'ServingApi.java', 'AuthorizedPage.java'},
     'x-ouf-partial': {'ServingApi.java', 'AuthorizedPage.java'},

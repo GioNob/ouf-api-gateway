@@ -66,6 +66,7 @@
           "required": ["stripClientHeaders", "claimProjection"],
           "properties": {
             "stripClientHeaders": {
+              "contains": {"const": "X-OUF-Analysis-Mandate-Authorization"},
               "type": "array",
               "minItems": 1,
               "uniqueItems": true,

@@ -95,7 +95,7 @@ def test_remote_mcp_protocol_endpoint_strips_all_client_trusted_headers():
         "X-OUF-Tenant-ID","X-OUF-Actor-Type","X-OUF-Authentication-Context-Ref",
         "X-OUF-Token-Issuer","X-OUF-Token-Audience","X-OUF-Granted-Scopes",
     }
-    assert set(trusted["stripClientHeaders"])==required
+    assert set(trusted["stripClientHeaders"])==required | {"X-OUF-Analysis-Mandate-Authorization"}
     assert set(trusted["claimProjection"])==required-{"X-OUF-Gateway-Verified"}
     assert trusted["injectAfterVerification"]=={"X-OUF-Gateway-Verified":"true"}
 

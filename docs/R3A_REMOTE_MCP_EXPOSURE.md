@@ -59,6 +59,7 @@ The Gateway must remove every client-supplied trusted OUF identity header before
 - `X-OUF-Token-Issuer`
 - `X-OUF-Token-Audience`
 - `X-OUF-Granted-Scopes`
+- `X-OUF-Analysis-Mandate-Authorization` (delega condizionale per la singola richiesta)
 
 After successful token verification, the Gateway reconstructs the trusted identity from validated claims and injects `X-OUF-Gateway-Verified: true`. Client headers are never an authority.
 

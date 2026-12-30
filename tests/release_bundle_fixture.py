@@ -20,6 +20,10 @@ def before_oidc_availability(body):
     if restored.get('uri') == '/mcp':
         from tools.public_mcp_scopes import published_tools, scope_guard, supported_scopes
         hooks = restored['plugins']['serverless-post-function']['functions']
+        pre = restored['plugins']['serverless-pre-function']['functions']
+        added = '"X-OUF-Analysis-Mandate-Authorization",'
+        assert pre[0].count(added) == 1
+        pre[0] = pre[0].replace(added, '')
         guard = hooks.pop(0)
         tools = published_tools(row_model_v2='["semantic.discovery.assess"]="ouf.semantic.discovery"' in guard,
                                 codelist_doubts='source.values.doubts.read' in guard)
