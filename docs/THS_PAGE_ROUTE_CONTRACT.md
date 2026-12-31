@@ -24,16 +24,27 @@ Con `OUF_ONBOARDING_CHECKOUT` il test confronta i mapping Spring e i prefissi di
 
 Senza checkout vengono saltati solo i controlli delle sorgenti esterne. Il [test locale](../tests/test_ths_page_route_contract.py) genera i pacchetti base e completo, verifica i selettori `uri`, `uris` e `vars`, i metodi, la destinazione e `ouf-exposure: public`. Nei prefissi condivisi confronta anche le azioni ammesse in [ths_browser.py](../tools/ths_browser.py) e prova le funzioni Lua di rewrite con query valide e non valide. I test delle famiglie verificano separatamente i corpi dei comandi di autorizzazione, accesso e significati CSV. Le [regole del bundle](GATEWAY_RELEASE_BUNDLE.md#esposizione-delle-rotte-apisix) tengono interne le API chiamate dal server THS con il bearer della persona.
 
-## Collegamenti fra elenchi (1268, Gateway 1272)
+## Collegamenti fra elenchi (1268, Gateway 1272 e 1286)
 
 Con `--references` il selettore di Onboarding comprende la pagina
-`GET /trusted-human/onboarding/references/`. Per la pratica si usa
+`GET /trusted-human/onboarding/references/` e lo script relativo `review.js`.
+La pagina ammette un solo parametro facoltativo `practice` con UUID canonico
+minuscolo diverso da zero. Il rientro dalla sessione può aggiungere il
+suffisso `__ths_login`. Per le domande della pratica si usa
 `/trusted-human/onboarding/api/{practiceRef}/references`. La GET ammette
 solo il cursore opzionale, anche per proseguire le alternative. I POST
 `/prepare`, `/preview` e `/decide` richiedono sessione e CSRF.
 La consultazione non genera comandi Semantic. La preparazione esplicita usa
 il percorso HUMAN di proposta esistente. Onboarding verifica la sessione,
-la pratica, le colonne, l'opzione e i permessi correnti.
+la pratica, le colonne, l'opzione e i permessi correnti. Per consultare
+le chiavi servono lettura e preparazione della pratica. La decisione
+richiede anche `ouf.onboarding.configuration.write`.
+
+Ogni alternativa dichiara i propri `ordinals`, da 1 a 16 interi distinti
+fra 0 e 511 in ordine di chiave. La domanda conserva i suoi ordinali.
+Solo la ricevuta `NOT_A_REFERENCE` ammette la versione zero. Il filtro
+conserva `409 IDEMPOTENCY_CONFLICT`, `400 REFERENCE_ARGUMENTS`, `413 REFERENCE_ARGUMENTS`
+e `429 RATE_LIMITED` con `retryAfterSeconds`.
 
 Il filtro attende l'intero JSON di Onboarding prima di mostrare le domande
 o l'anteprima. Solo il risultato locale può trasportare gli esempi. Un
@@ -42,11 +53,10 @@ le intestazioni sono già partite, quindi il browser deve trattare un corpo
 vuoto come risposta inutilizzabile. Le risposte 202 consentono di rileggere
 la pratica senza ripetere una scrittura dall'esito incerto.
 
-La revisione Onboarding registrata in questo repository precede la pagina
-e il POST di preparazione. Il test di inventario distingue espressamente
-questi due percorsi. Al primo aggiornamento con i controller 1268, rimuovere
-la differenza attesa e verificare anche gli asset richiesti dall'HTML reale.
-Il contratto congelato non indica nuovi URL per script o fogli di stile.
+La revisione Onboarding registrata in questo repository precede la pagina,
+lo script annidato e il POST di preparazione. Il test di inventario elenca
+questi tre percorsi separatamente fino all'aggiornamento della revisione.
+Il foglio di stile relativo `../review.css` usa il percorso già registrato.
 
 ### Qualificazione offline
 
@@ -58,6 +68,25 @@ alla pratica e alla configurazione, con durata massima di 30 secondi.
 La variante precedente ammette solo `samples: []`. Coordinare il passaggio
 con Onboarding prima di abilitare il profilo su un produttore precedente.
 
+Per `INSTALL` il Gateway verifica la forma SHA-256 di `binding.keyId` nella
+delega firmata e lo riporta nella ricevuta per UDP. Per `REVOKE` il campo
+deve essere assente. Il corpo conserva i cinque campi originari. La verifica
+dell'offerta corrente alla prima installazione compete a UDP. La prova
+`test_key_in_signed_binding_only` usa i documenti `install`, `receipt` e
+`ReferenceKeysPageV1` di Onboarding, copiati come `e-discovery-*.json`.
+La prova `test_same_components_distinct_signed_keys` usa anche l'offerta
+`e-keys-page.json` di UDP, copiata come `e-udp-keys-page.json`, per verificare
+che due chiavi con le stesse componenti restino distinte.
+
+Le [prove MCP](../tests/test_gateway_1254.py) verificano tipi fino a 256
+caratteri e IRI con codifica percentuale nella richiesta, nel piano e nei
+risultati. UDP emette `nextCursor` solo per una scansione parziale.
+Il solo troncamento al limite lascia visibili i risultati. La ricevuta
+firma il corpo comprensivo di `continuation` e il Gateway inoltra lo stesso
+token in `X-OUF-Continuation`. Nella verifica offline con Spring Boot 4.0.11
+e Jackson 2 di UDP, la conversione in `RelatedSearchService.Request`
+ha prodotto lo stesso record con e senza il campo aggiuntivo.
+
 Le [fixture](../tests/fixtures/d245/) usano proiezioni sintetiche. La prova
 `test_discovery_hashes` esplicita gli ingressi canonici. La risposta di
 scoperta non contiene il catalogo completo, le policy, la scheda di revisione
@@ -68,11 +97,12 @@ Per una verifica identica tra repository occorre condividere anche gli
 ingressi sintetici delle impronte, separatamente dai messaggi trasportati.
 
 Il Gateway esegue un solo inoltro, conserva il segnale di attesa e il
-`Retry-After` secondo il profilo D-245. Ripresa persistente, riconciliazione,
-revoca e budget restano al proprietario dell'operazione. La qualifica
+`Retry-After` secondo il profilo D-245. Ripresa persistente, riconciliazione
+e revoca restano al proprietario dell'operazione. Per D-155 le attese
+temporanee riprendono automaticamente anche dopo guasti prolungati. La qualifica
 integrata deve ancora coprire un avvio senza definizioni o modelli precaricati,
 l'equivalenza fra elenco invisibile e assente, guasti prolungati, risposte
-perse, ripartenze e rinnovo autorizzato del budget.
+perse e ripartenze.
 
 La prima installazione dipende da chiavi governate semplici o composte,
 con componenti tipizzate e separatori confermati. Indirizzi liberi e percorsi

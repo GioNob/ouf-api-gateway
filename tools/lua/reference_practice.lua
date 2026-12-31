@@ -97,7 +97,7 @@ end, body_filter=function(_, request)
     if not doc then return end
     local status = ngx.status
     if status >= 400 then
-        if matches(defs.error, doc) and defs.failures[doc.code] == status then ngx.arg[1] = raw end
+        if matches(defs.error, doc) and includes(defs.failures[doc.code], status) then ngx.arg[1] = raw end
     elseif valid(doc, status) then
         ngx.arg[1] = raw
     end

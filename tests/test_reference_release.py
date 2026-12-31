@@ -265,10 +265,72 @@ def test_only_onboarding_searches(routes):
     req.run(200)
 
 
+@pytest.mark.parametrize('action', ['INSTALL', 'REVOKE'])
+def test_key_in_signed_binding_only(routes, action):
+    route = routes[INSTALL]
+    event, reply = fixture('e-discovery-install'), fixture('e-discovery-receipt')
+    offer, = fixture('e-discovery-keys-page')['items']
+    key = offer['keyId']
+    assert event['binding']['spec']['target'] == {k:offer[k] for k in ('sourceId','type')}
+    assert reply['bodyHash'] == 'sha256:'+digest(event)
+    if action == 'REVOKE':
+        event.update(eventId=gw.uid(), action=action, decisionRef=gw.uid())
+        event['binding']['expectedVersion'] = 1
+        reply.update(eventId=event['eventId'], bodyHash='sha256:'+digest(event), duplicate=False)
+        reply['state'].update(version=2, activeVersion=None, status='REVOKED')
+    proof = service_proof(route, canonical(event))
+    without = {k:v for k,v in proof['binding'].items() if k != 'keyId'}
+    invalid = [dict(without, keyId=key)] if action == 'REVOKE' else [
+        without, *(dict(without, keyId=v) for v in (None, key[7:], key[:-1], key+'0', key.upper(), key+'\n'))]
+    for bad in invalid:
+        req = Request(route, event, {csv.DELEGATION:csv.signed(dict(proof, binding=bad))})
+        req.run(403)
+        assert not req.calls
+    for bad in (dict(event, keyId=key), dict(event, binding=dict(event['binding'], keyId=key))):
+        Request(route, bad, {csv.DELEGATION:csv.signed(proof)}).run(400)
+    req = Request(route, event, {csv.DELEGATION:csv.signed(proof)})
+    req.answer = reply
+    req.run(200)
+    call, = req.calls
+    assert call[b'body'] == canonical(event) and len(event) == 5
+    signed = signed_document(call[b'headers'][b'X-OUF-UDP-Reference-Binding-Receipt'],
+                             'ouf-udp-reference-binding-owner-v1.', gw.OWNER_KEY)
+    assert signed['binding'] == (dict(without, keyId=key) if action == 'INSTALL' else without)
+
+
+def test_same_components_distinct_signed_keys(routes):
+    event = fixture('e-discovery-install')
+    body = canonical(event)
+    pages = [fixture('e-discovery-keys-page'), fixture('e-udp-keys-page')]
+    assert pages[0]['items'][0]['components'] == pages[1]['items'][0]['components']
+    ids = set()
+    for page in pages:
+        preview = discovery(routes, KEYS, fixture('e-keys'))
+        preview.answer = page
+        preview.run(200)
+        key = json.loads(preview.output[0])['items'][0]['keyId']
+        proof = service_proof(routes[INSTALL], body)
+        proof['binding']['keyId'] = key
+        req = Request(routes[INSTALL], event, {csv.DELEGATION:csv.signed(proof)})
+        req.status = 412
+        req.answer = dict(status='REJECTED', code='REFERENCE_PREVIEW_CHANGED')
+        req.run(412)
+        assert json.loads(req.output[0]) == req.answer
+        call, = req.calls
+        assert call[b'body'] == body
+        receipt = signed_document(call[b'headers'][b'X-OUF-UDP-Reference-Binding-Receipt'],
+                                  'ouf-udp-reference-binding-owner-v1.', gw.OWNER_KEY)
+        assert receipt['binding']['keyId'] == key
+        ids.add(key)
+    assert len(ids) == 2
+
+
 def test_keys_receipt(routes):
     route, doc = routes[KEYS], fixture('e-keys')
     raw = json.dumps(doc, indent=2).encode()
     proof = service_proof(route, raw)
+    assert set(proof['scope'].split()) == {'ouf.managed-source.onboarding.read',
+                                           'ouf.managed-source.onboarding.review.prepare'}
     header = 'X-OUF-UDP-Reference-Preview-Receipt'
     for change in [None, dict(iat=970, exp=1000), dict(exp=1031), dict(binding=dict(proof['binding'], practiceRef=gw.uid())),
                    dict(requestHash='0'*64), dict(bodyHash=digest(doc)), dict(tenant='wrong')]:
@@ -392,6 +454,73 @@ def browser_result(route, path, body, answer, status):
         if not eof:
             assert not arg[1]
     return arg[1]
+
+
+def test_published_practice_link(routes):
+    route = routes[THS]
+    home = '/trusted-human/onboarding/references/'
+    practice = 'practice=' + fixture('e-questions')['practiceRef']
+    run = guard(route, 'GET', home)
+    assert run(practice) is None
+    assert run(practice + '&__ths_login') is None
+    assert guard(route, 'GET', home, cookie=None)(practice) == 401
+    for bad in ['practice=', 'practice=00000000-0000-0000-0000-000000000000', practice[:-1]+'A',
+                practice+'&'+practice, practice+'&actor=x', practice+'%26', practice+'&__ths_login&__ths_login']:
+        assert run(bad) == 400
+
+
+def test_published_practice_script(routes):
+    route = routes[THS]
+    script = '/trusted-human/onboarding/references/review.js'
+    assert covers(route, 'GET', script)
+    assert guard(route, 'GET', script, cookie=None)() == 401
+    assert guard(route, 'GET', script)() is None
+    assert guard(route, 'GET', script)('practice='+gw.uid()) == 400
+    assert guard(route, 'POST', script)() == 404
+
+
+def test_option_ordinals(routes):
+    page = fixture('e-questions')
+    item, = page['items']
+    option, = item['options']
+    item['options'].append(dict(option, optionId=gw.uid(), ordinals=[3, 511, 0]))
+
+    def result():
+        return browser_result(routes[THS], API, None, page, 200)
+
+    assert result() == canonical(page)
+    option['ordinals'] = list(range(3, 19))
+    assert result() == canonical(page)
+    for invalid in [[], [3,3], [3,512], [3,-1], [3,True], [3,1.0], list(range(3, 20)), None]:
+        option['ordinals'] = invalid
+        assert not result()
+    del option['ordinals']
+    assert not result()
+
+
+@pytest.mark.parametrize('decision,state', [('CONFIRM','APPROVED'), ('REVOKE','REVOKED'),
+                                           ('NOT_A_REFERENCE','NOT_A_REFERENCE')])
+def test_decision_version(routes, decision, state):
+    command = dict(fixture('e-confirm'), decision=decision)
+    for version in [0, 1, -1, 0.0, False, 2**53]:
+        reply = dict(ruleId=command['ruleId'], decisionRef=gw.uid(), version=version, state=state)
+        result = browser_result(routes[THS], API+'/decide', command, reply, 200)
+        if type(version) is int and (version == 1 or version == 0 and decision == 'NOT_A_REFERENCE'):
+            assert result == canonical(reply)
+        else:
+            assert not result
+
+
+@pytest.mark.parametrize('status,code', [
+    (400,'REFERENCE_ARGUMENTS'), (413,'REFERENCE_ARGUMENTS'), (409,'IDEMPOTENCY_CONFLICT'),
+    (409,'REFERENCE_EVENT_CONFLICT'), (409,'REFERENCE_CURSOR_STALE'), (422,'REFERENCE_COMPONENT_INVALID'),
+    (429,'RATE_LIMITED'), (503,'REFERENCE_INSTALL_WAIT'), (503,'REFERENCE_POLICY_WAIT')])
+def test_practice_errors(routes, status, code):
+    reply = (dict(status='WAITING', code=code, retryAfterSeconds=5) if status in (429, 503)
+             else dict(status='REJECTED', code=code))
+    assert browser_result(routes[THS], API, None, reply, status) == canonical(reply)
+    assert not browser_result(routes[THS], API, None, dict(reply, details='private'), status)
+    assert not browser_result(routes[THS], API, None, reply, 503 if status == 429 else 429)
 
 
 def test_ths_filtered_responses(routes):

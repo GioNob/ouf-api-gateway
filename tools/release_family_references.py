@@ -120,9 +120,10 @@ PREPARE = closed(contract={'const': 'ReferencePrepareV1'}, commandKey=ID, **VERS
 LOCAL = closed(contract={'const': 'ReferenceLocalPreviewV1'}, **VERSION, **CHOICE,
                **{k: SPEC['properties'][k] for k in ('profileId', 'separator', 'placeholders',
                                                      'visibility', 'precisionConfirmed')})
-ALTERNATIVE = closed(optionId=ID, label=LABEL, direction=DIRECTION, profiles=PROFILES,
+ORDINALS = array(ORDINAL, 16, 1, uniqueItems=True)
+ALTERNATIVE = closed(optionId=ID, label=LABEL, direction=DIRECTION, ordinals=ORDINALS, profiles=PROFILES,
                      requiresPublication=BOOL, precise=BOOL)
-QUESTION = closed(ruleId=ID, ordinal=ORDINAL, ordinals=array(ORDINAL, 16, 1, uniqueItems=True),
+QUESTION = closed(ruleId=ID, ordinal=ORDINAL, ordinals=ORDINALS,
                   state={'enum': ['PROPOSED', 'PREVIEWED', 'APPROVED', 'DELIVERY_PENDING', 'WAITING', 'DELIVERED',
                                   'NEEDS_REVIEW', 'NOT_A_REFERENCE', 'REVOKED', 'PREPARING_DEFINITION', 'WAITING_APPROVAL']},
                   question=dict(LABEL, maxLength=512), options=array(ALTERNATIVE, 25), nextCursor=CURSOR)
@@ -145,7 +146,9 @@ CITATION = closed(parts=VALUES, effect={'enum': ['LOOKUP', 'IGNORED', 'INCOMPLET
 EXAMPLE = closed(row=dict(COUNTER, maximum=9999), values=VALUES, citations=array(CITATION, 1024))
 LOCAL_RESULT = closed(contract={'const': 'ReferenceLocalPreviewResultV1'}, **CHOICE, **VERSION,
                       examples=array(EXAMPLE, 20), publication=nullable(PUBLICATION), previewHash=HASH, expiresAt=TIMESTAMP)
-CONFIRMED = closed(ruleId=ID, version=POSITIVE, decisionRef=ID, state={'enum': ['APPROVED', 'REVOKED', 'NOT_A_REFERENCE']})
+CONFIRMED = {'oneOf': [
+    closed(ruleId=ID, version=POSITIVE, decisionRef=ID, state={'enum': ['APPROVED', 'REVOKED']}),
+    closed(ruleId=ID, version=COUNTER, decisionRef=ID, state={'const': 'NOT_A_REFERENCE'})]}
 
 FAILURES = dict(REFERENCE_ARGUMENTS=400, REFERENCE_AUTHORITY=403, REFERENCE_TARGET_DENIED=403,
                 REFERENCE_GROUP_NOT_FOUND=404, REFERENCE_VERSION_CONFLICT=409, REFERENCE_GROUP_CHANGED=409,
@@ -171,7 +174,9 @@ def constrain_related(schema):
     props['anchorObjectId'] = ID
     props['relationIri'] = dict(IRI, maxLength=256)
     for code in (props['anchorTypeCode'], props['targetTypeCodes']['items']):
-        code['pattern'] = r'^[^\s*%\x00-\x1f\x7f]+$'
+        # Preserve simple type codes. In an IRI each percent starts an encoded octet.
+        code.update(maxLength=256, pattern=r'^(?:[^\s*%\x00-\x1f\x7f]+|[A-Za-z][A-Za-z0-9+.-]*:'
+                    r'(?:[^\s*%<>"{}|\\^\x00-\x1f\x7f]|%[0-9a-fA-F]{2})+)(?![\s\S])')
     return result
 
 
@@ -240,8 +245,11 @@ def owner_route(template, op, installation):
     if op in ('binding', 'preview'):
         labels.update({'ouf-delegation-key-env': installation('gateway.rowModel.onboardingDelegationKeyEnv'),
                        'ouf-owner-key-env': installation('gateway.rowModel.referenceReceiptKeyEnv')})
-        binding = (closed(**SCOPE, configurationHash=HASH) if op == 'preview' else
-                   closed(**SCOPE, decisionRef=ID, expectedVersion=COUNTER, previewHash=HASH))
+        if op == 'preview':
+            binding = closed(**SCOPE, configurationHash=HASH)
+        else:
+            decision = dict(**SCOPE, decisionRef=ID, expectedVersion=COUNTER, previewHash=HASH)
+            binding = {'oneOf': [closed(**decision, keyId=HASH), closed(**decision)]}
         access.append(onboarding_authority(path, CSV_PREPARE if op == 'preview' else CONFIG,
                                            binding, ID, COUNTER, references=True))
     discovery = op in ('definition', 'preview')
@@ -254,11 +262,14 @@ def owner_route(template, op, installation):
 
 def practice_filter():
     waits = dict(RATE_LIMITED=429, REFERENCE_INSTALL_WAIT=503, REFERENCE_POLICY_WAIT=503)
-    error = {'oneOf': [closed(status={'const': 'REJECTED'}, code={'enum': list(FAILURES)}),
+    rejected = dict(FAILURES, IDEMPOTENCY_CONFLICT=409)
+    statuses = {code: [status] for code, status in {**rejected, **waits}.items()}
+    statuses['REFERENCE_ARGUMENTS'].append(413)
+    error = {'oneOf': [closed(status={'const': 'REJECTED'}, code={'enum': list(rejected)}),
                        closed(status={'const': 'WAITING'}, code={'enum': list(waits)},
                               retryAfterSeconds=dict(POSITIVE, maximum=86400))]}
     schemas = dict(questions=QUESTIONS, ready=READY, pending=PENDING, confirmed=CONFIRMED, preview=LOCAL_RESULT,
-                   previous=PREVIOUS, legacy=LEGACY_RESULT, failures={**FAILURES, **waits}, error=error)
+                   previous=PREVIOUS, legacy=LEGACY_RESULT, failures=statuses, error=error)
     # A body filter cannot yield to the event loop.
     return guard('reference_practice.lua', references=True, turns=False, **schemas)
 

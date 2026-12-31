@@ -28,7 +28,7 @@ if a.canonicalType then
     return
 end
 if not matches(defs.page,doc) or #doc.hits > a.limit
-    or (doc.truncated or doc.partial) ~= (doc.nextCursor ~= nil) then return end
+    or doc.partial ~= (doc.nextCursor ~= nil) then return end
 local plan = doc.plan
 if plan.anchorObjectId ~= a.anchorObjectId or plan.anchorType ~= a.anchorTypeCode
     or plan.relationIri ~= a.relationIri or plan.direction ~= a.direction

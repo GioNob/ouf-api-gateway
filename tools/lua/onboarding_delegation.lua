@@ -56,10 +56,15 @@ else
     expected_binding.expectedVersion = binding.expectedVersion
     expected_binding.decisionRef = selector.decisionRef
     expected_binding.previewHash = selector.previewHash
+    if selector.action == 'INSTALL' then
+        -- Only the signed delegation identifies the approved offer. UDP checks it against the current keys.
+        if not p.binding.keyId then return fail(403) end
+        expected_binding.keyId = p.binding.keyId
+    end
 end
 if binding.tenant ~= p.tenant or not equal(p.binding, expected_binding)
     or not scope_has(p.scope, 'ouf.managed-source.onboarding.review.prepare')
-    or not scope_has(p.scope, 'ouf.onboarding.configuration.write')
+    or (not preview and not scope_has(p.scope, 'ouf.onboarding.configuration.write'))
 --[[ LEGACY
 if p.binding.comparisonRef ~= selector.comparisonRef or p.binding.comparisonHash ~= selector.comparisonHash
 --]]

@@ -108,7 +108,11 @@ def service_proof(route, body, now=1000):
     binding = {key: doc['binding'][key] for key in fields}
     if not preview:
         binding.update(decisionRef=doc['decisionRef'], previewHash=doc['previewHash'])
-    scopes = 'ouf.managed-source.onboarding.read ouf.managed-source.onboarding.review.prepare ouf.onboarding.configuration.write'
+        if doc['action'] == 'INSTALL':
+            binding['keyId'] = fixture('e-discovery-keys-page')['items'][0]['keyId']
+    scopes = 'ouf.managed-source.onboarding.read ouf.managed-source.onboarding.review.prepare'
+    if not preview:
+        scopes += ' ouf.onboarding.configuration.write'
     base = csv.delegation(route, csv.PAGE_BYTES, now)
     return dict(base, tenant=doc['binding']['tenant'], path=route['uri'], binding=binding,
                 scope=scopes, capability=scopes.split()[1 if preview else 2], bodyHash=digest(body), requestHash=digest(doc))
@@ -285,6 +289,8 @@ def test_related(routes):
         engine = req.run()
         assert json.loads(engine.body) == args
         assert engine.headers[b'x-ouf-continuation'] == args['continuation'].encode()
+        receipt = signed_document(engine.headers[b'x-ouf-udp-search-receipt'], 'ouf-udp-search-owner-v1.', gw.OWNER_KEY)
+        assert receipt['bodyHash'] == digest(engine.body) and receipt['requestHash'] == digest(args)
 
 
 def test_local_and_no_self_attestation(routes):
@@ -466,10 +472,12 @@ def test_analysis_batch(routes, tmp_path, monkeypatch):
     peers.dispatch(batch.REMOTE,args,403)
     assert len(sent) == 2
 
-def test_related_response(routes):
+
+@pytest.fixture
+def related_response(routes):
     route = routes[RELATED]
     args = fixture('e-related-search')
-    page = fixture('e-related-page')
+
     def send(doc, query=args, status=200):
         req = Request(route,*dispatch(route,query))
         engine = req.run()
@@ -484,9 +492,15 @@ def test_related_response(routes):
             if not eof:
                 assert not arg[1]
         return arg[1]
-    for obj in [page,dict(page,partial=True,hits=[],nextCursor='c1'),dict(page,truncated=True,nextCursor='c2')]:
+    return send
+
+
+def test_related_response(related_response):
+    send = related_response
+    args, page = fixture('e-related-search'), fixture('e-related-page')
+    for obj in [page,dict(page,partial=True,hits=[],nextCursor='c1')]:
         assert send(obj) == canonical(obj)
-    for obj in [dict(page,partial=True),dict(page,truncated=True),dict(page,nextCursor='c3'),
+    for obj in [dict(page,partial=True),dict(page,truncated=True,nextCursor='c2'),dict(page,nextCursor='c3'),
                 dict(page,plan=dict(page['plan'],direction='INBOUND')),dict(page,values=['private']),
                 dict(page,hits=[dict(page['hits'][0],canonicalType='T3')])]:
         assert not send(obj)
@@ -496,6 +510,33 @@ def test_related_response(routes):
     assert not send(page,count)
     stale = dict(status='REJECTED',code='REFERENCE_CURSOR_STALE')
     assert json.loads(send(dict(stale,private='a'),dict(args,continuation='c1'),409)) == stale
+
+
+def test_related_truncated(related_response):
+    page = fixture('e-related-page')
+    hit, = page['hits']
+    page.update(truncated=True, hits=[dict(hit, relationshipId=gw.uid(), urbanObjectId=gw.uid())
+                                     for _ in range(page['plan']['maxResults'])])
+    assert related_response(page) == canonical(page)
+
+
+@pytest.mark.parametrize('length,suffix', [(64, '%2f'), (256, 'x'), (256, '%2F')])
+def test_related_iri(routes, related_response, length, suffix):
+    keys = fixture('e-keys')
+    anchor, target = [keys[name].ljust(length-len(suffix), 'x') + suffix for name in ('recordType', 'targetType')]
+    args = dict(fixture('e-related-search'), anchorTypeCode=anchor, targetTypeCodes=[target])
+    route = routes[RELATED]
+    schema = Draft7Validator(route['plugins']['request-validation']['body_schema']['properties']['Arguments'])
+    assert schema.is_valid(args)
+    page = fixture('e-related-page')
+    page['plan'].update(anchorType=anchor, targetTypes=[target])
+    page['hits'][0].update(canonicalType=target)
+    assert related_response(page, args) == canonical(page)
+    for bad in [dict(args, anchorTypeCode=anchor.ljust(257, 'x')), dict(args, targetTypeCodes=[target.ljust(257, 'x')]),
+                dict(args, anchorTypeCode=keys['recordType']+'%2'), dict(args, targetTypeCodes=[keys['targetType']+'%GG'])]:
+        assert not schema.is_valid(bad)
+        Request(route, *dispatch(route, bad)).run(400)
+
 
 def test_browser(routes):
     from tests.test_ths_page_route_contract import covers, guard

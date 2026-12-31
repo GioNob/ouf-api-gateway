@@ -233,7 +233,9 @@
     },
     "reference-questions": {
       "profile": "references",
-      "page": "/trusted-human/onboarding/references/"
+      "page": "/trusted-human/onboarding/references/",
+      "pageQueries": ["", "practice={uuid}"],
+      "scripts": ["review.js"]
     },
     "reference-doubts": {
       "profile": "references",

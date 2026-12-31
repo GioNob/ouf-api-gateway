@@ -155,6 +155,7 @@ def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=
         write.extend('table-review/api/:id/' + name for name in ('patch', 'submit', 'confirm', 'semantic/decision'))
     if references:
         pages.append('onboarding/references/')
+        assets.append('onboarding/references/review.js')
         root = 'onboarding/api/:uuid/references'
         read.append(root)
         write.extend([root + '/prepare', root + '/preview', root + '/decide'])
@@ -203,9 +204,14 @@ def session_guard(**profile):
         version_api = API.replace('__SESSION__', SESSION_HEADERS)
     if profile.get('references'):
         navigation += """
-    if path == 'onboarding/references/' and query and query ~= '__ths_login' then return ngx.exit(400) end
     local practice = path:match('^onboarding/api/([^/]+)/references')
-    if practice or path == 'onboarding/references/' then
+    local home = path == 'onboarding/references/'
+    if home and query and query ~= '__ths_login' then
+        local q = query:gsub('&__ths_login$', '')
+        practice = q:match('^practice=(""" + UUID + """)$')
+        if not practice then return ngx.exit(400) end
+    end
+    if practice or home or path == 'onboarding/references/review.js' then
         if practice == '00000000-0000-0000-0000-000000000000' then return ngx.exit(400) end
 """ + SESSION_HEADERS + """        if method == 'GET' and path:match('/references$') then
             if ngx.var.http_transfer_encoding or (ngx.var.content_length and ngx.var.content_length ~= '0') then

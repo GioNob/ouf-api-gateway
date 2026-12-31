@@ -23,7 +23,10 @@
             "p1"
           ],
           "requiresPublication": false,
-          "precise": false
+          "precise": false,
+          "ordinals": [
+            3
+          ]
         }
       ],
       "nextCursor": null
