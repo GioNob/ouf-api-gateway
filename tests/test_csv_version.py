@@ -199,6 +199,77 @@ def test_destinations(routes):
             request({field: 'outside'})
 
 
+SELECTION_REF = '00000000-0000-4000-8000-000000000022'
+
+
+def test_destination_selection(routes):
+    """The question and the answer are those of the caller (B3) and of the owner (CsvDestinationSelection)."""
+    from tests import test_csv_discovery_gateway as draft
+    route = deepcopy(routes['row-model-destination-selection'])
+    twin = routes['row-model-destinations']
+    response = route['plugins']['serverless-post-function']['functions'].pop()
+    scope = draft.CSV_READ + ' ' + draft.REVIEW
+
+    def request(args, grants=scope, **options):
+        return draft.delegated(route, draft.CSV_READ, args, source=None, scope=grants, **options)
+
+    assert route['uri'] == '/api/internal/v2/onboarding/row-model/destination-selection'
+    assert (route['host'], route['methods'], route['upstream']) == (twin['host'], ['POST'], twin['upstream'])
+    opening = dict(analysisId='a' * 64, selectionRevision=1, commandKey=gw.uid())
+    reading = dict(selectionRef=SELECTION_REF)
+    for args in (opening, dict(opening, selectionRevision=2**53 - 1), reading):
+        sent = request(args)
+        assert json.loads(sent.body)['Arguments'] == args
+        assert b'x-ouf-source-api-receipt' in sent.headers
+    for bad in ({}, dict(opening, **reading), dict(reading, name='private'), dict(selectionRef=None),
+                dict(selectionRef='x'), dict(opening, analysisId='A' * 64), dict(opening, commandKey='x'),
+                *(dict(opening, selectionRevision=n) for n in (0, -1, 1.5, '1', None, 2**53)),
+                *({k: v for k, v in opening.items() if k != field} for field in opening)):
+        with pytest.raises(Denied):
+            request(bad, request_hash='0' * 64)
+    with pytest.raises(Denied):
+        request(reading, draft.CSV_READ)
+
+    replace = json.loads((FIXTURES / 'b-destination-replace.json').read_bytes())
+    pending = dict(selectionRef=SELECTION_REF, state='PENDING', expiresAt='2026-12-30T09:15:00Z', destination=None)
+    chosen = [dict(pending, state='SELECTED', destination=choice) for choice in ({'mode': 'NEW'}, replace)]
+    for args in (opening, reading):
+        sent = request(args)
+        for body in (pending, dict(pending, state='STALE'), dict(pending, state='EXPIRED'), *chosen,
+                     dict(pending, expiresAt='2026-12-30T09:15:00.123456789Z')):
+            answer(sent, response, body)
+        for body in ([], [pending], dict(pending, state='OTHER'), dict(pending, name='PRIVATE'),
+                     dict(pending, destination=replace), dict(chosen[0], destination=None),
+                     dict(chosen[0], destination=dict(replace, name='PRIVATE')),
+                     dict(pending, expiresAt='2026-12-30'), dict(pending, selectionRef='x'),
+                     {k: v for k, v in pending.items() if k != 'destination'}):
+            answer(sent, response, body, expected=502)
+    # Only the page that was asked for may answer.
+    answer(request(reading), response, dict(pending, selectionRef=gw.uid()), expected=502)
+    answer(request(opening), response, dict(pending, selectionRef=gw.uid()))
+
+
+def test_every_row_model_address_of_the_owner_and_of_the_caller_is_served(routes):
+    """An address without a route answers 404 only on an installed site, when a person gets there."""
+    import os
+    import re
+    served = {route['uri'] for route in routes.values() if 'uri' in route}
+    base = '/api/internal/v2/onboarding/row-model/'
+    known = 0
+    for key, name, pattern in (
+            ('OUF_ONBOARDING_CHECKOUT', 'src/main/java/it/comune/trieste/ouf/onboarding/api/RowModelApi.java',
+             r'@(?:Get|Post)Mapping\((?:value ?= ?)?"/([a-z-]+)"'),
+            ('OUF_MCP_CHECKOUT', 'internal/adapter/httpclient/clients.go', r'root ?\+ ?"([a-z-]+)"')):
+        folder = os.environ.get(key)
+        if folder:
+            found = set(re.findall(pattern, (Path(folder) / name).read_text(encoding='utf-8')))
+            assert 'destination-selection' in found
+            assert {base + address for address in found} <= served
+            known += 1
+    if not known:
+        pytest.skip('OUF_ONBOARDING_CHECKOUT and OUF_MCP_CHECKOUT are not available')
+
+
 def install(doc):
     m = doc['mapping']
     proofs = [dict(consumer=name, attestationRef=ref, compatible=True, expiresAt='2027-01-01T00:00:00Z',
@@ -299,7 +370,7 @@ def answer(engine, script, body, status=200, expected=None, delay=None):
         assert got == (status, raw, delay and delay.encode())
     else:
         path = engine.request_context[b'matched_route'][b'value'][b'uri']
-        if path.endswith(b'/destinations'):
+        if path.endswith((b'/destinations', b'/destination-selection')):
             assert got == (502, UNAVAILABLE, b'5')
         elif expected == 409:
             assert got == (409, b'{"code":"CSV_REF","status":"REJECTED"}', None)
@@ -344,19 +415,20 @@ FAILURES = [
 ]
 
 
-@pytest.mark.parametrize('op', ['finish', 'lists', 'destinations'])
+@pytest.mark.parametrize('op', ['finish', 'lists', 'destinations', 'destination-selection'])
 def test_failures(routes, op):
     from tests import test_csv_discovery_gateway as draft
-    if op == 'destinations':
-        route = deepcopy(routes['row-model-destinations'])
+    listed = op.startswith('destination')
+    if listed:
+        route = deepcopy(routes['row-model-' + op])
         script = route['plugins']['serverless-post-function']['functions'].pop()
-        sent = draft.delegated(route, draft.CSV_READ, {}, source=None, scope=draft.CSV_READ + ' ' + draft.REVIEW)
+        sent = draft.delegated(route, draft.CSV_READ, {} if op == 'destinations' else dict(selectionRef=SELECTION_REF), source=None, scope=draft.CSV_READ + ' ' + draft.REVIEW)
     else:
         route = routes['row-model-csv-version-' + op]
         script = route['plugins']['serverless-post-function']['functions'][-1]
         sent = send(route, REPLACE[op], role='ingestion' if op == 'lists' else 'onboarding')
     for status, body, delay, expected in FAILURES:
-        if status == 413 and op == 'destinations':
+        if status == 413 and listed:
             expected = (413, b'{"code":"ROW_SIZE","status":"REJECTED"}', None)
         assert ask(sent, script, body, status, delay) == expected, (status, body)
     assert ask(sent, script, WAITING, 408, '137', broken='short') == (503, UNAVAILABLE, b'137')
@@ -378,7 +450,7 @@ def test_failures(routes, op):
             503, UNAVAILABLE, b'5')
     # A comparison that has ended keeps its own form, but never on a temporary status.
     ended = dict(comparisonRef=REPLACE['finish']['comparisonRef'], state='STALE', code='CSV_BASE_CHANGED')
-    assert ask(sent, script, ended, 409) == (409, BLOCKED if op == 'destinations' else compact(ended), None)
+    assert ask(sent, script, ended, 409) == (409, BLOCKED if listed else compact(ended), None)
     assert ask(sent, script, ended, 503) == (503, UNAVAILABLE, b'5')
     assert ask(sent, script, dict(ended, comparisonRef=gw.uid()), 409) == (409, BLOCKED, None)
 
@@ -741,7 +813,7 @@ def test_switch():
     options = dict(large.OPTIONS, csv_max_rows=100000)
     assert large.bundle(**options) == large.bundle(**options, csv_version=False)
     off = large.resources(**options)
-    assert 'row-model-destinations' not in off
+    assert not {'row-model-destinations', 'row-model-destination-selection'} & off.keys()
     assert not any(name.startswith('row-model-csv-version-') for name in off)
     with pytest.raises(ValueError):
         large.bundle(csv_version=True)

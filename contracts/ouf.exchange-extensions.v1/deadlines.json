@@ -321,6 +321,7 @@
         "row-model-csv-version-lookup",
         "row-model-csv-version-resume",
         "row-model-csv-version-start",
+        "row-model-destination-selection",
         "row-model-destinations",
         "row-model-families",
         "row-model-handoff-outcomes",

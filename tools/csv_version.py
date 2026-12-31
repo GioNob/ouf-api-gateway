@@ -10,8 +10,10 @@ SCHEMA = Path(__file__).resolve().parents[1] / 'contracts/ouf.csv-version.v1/ouf
 DIGEST = expected(SCHEMA)
 OPERATIONS = {'csv-version-' + op: op for op in ('start', 'group', 'resume', 'finish', 'lookup', 'differences', 'lists')}
 CHECKS = ('ingestion-mapping-compatibility', 'udp-mapping-compatibility', 'udp-onboarding-install')
+# What the chat reads about the published lists: which can be updated, and what the person chose on the protected page.
+DESTINATIONS = ('destinations', 'destination-selection')
 ROUTES = {'codelist-open', 'codelist-check-i', 'codelist-check-u',
-          *('row-model-' + action for action in (*OPERATIONS, *CHECKS, 'create', 'destinations',
+          *('row-model-' + action for action in (*OPERATIONS, *CHECKS, 'create', *DESTINATIONS,
                                                  'udp-onboarding-visibility'))}
 MIB = 1024 * 1024
 PUBLICATION = (r'^(?:[A-Za-z0-9][A-Za-z0-9_.:-]*:[A-Za-z0-9][A-Za-z0-9_.-]*:sha256:[0-9a-f]{64}'
@@ -100,6 +102,23 @@ class CsvVersion:
                          comparisonRef=self.schema('uuid'), comparisonHash=self.schema('hash'))
         return onboarding_authority(path, capability, binding, self.schema('uuid'), self.schema('counter'))
 
+    def selection(self):
+        """Open the protected choice of one analysis, or read back the answer given there."""
+        from tools.release_family_row_model import closed
+        return {'type': 'object', 'oneOf': [
+            closed(selectionRef=self.schema('uuid')),
+            closed(analysisId={'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                   selectionRevision={'type': 'integer', 'minimum': 1, 'maximum': 2**53 - 1},
+                   commandKey=self.schema('uuid'))]}
+
+    def selected(self):
+        from tools.release_family_row_model import closed
+        fields = dict(selectionRef=self.schema('uuid'),
+                      expiresAt={'type': 'string', 'pattern': r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$'})
+        return {'oneOf': [
+            closed(**fields, state={'const': 'SELECTED'}, destination=self.schema('destination')),
+            closed(**fields, state={'enum': ['PENDING', 'STALE', 'EXPIRED']}, destination={'type': 'null'})]}
+
     def response_guard(self, op):
         from tools.release_family_codelist import document_guard
         defs = self.defs.copy()
@@ -112,12 +131,14 @@ class CsvVersion:
             from tools.release_family_row_model import closed
             legacy = closed(reasonCode={'const': 'CSV_BEFORE_VERSIONS'})
             answer = {'type': 'array', 'items': {'oneOf': [item, legacy]}}
+        elif op == 'destination-selection':
+            answer = self.selected()
         elif op in ('differences', 'lists'):
             answer = defs['page' if op == 'differences' else 'listGroup']
         else:
             answer = {'oneOf': [{'$ref': '#/$defs/result'}, {'$ref': '#/$defs/progress'}]}
         defs['answer'] = answer
-        names = ['answer'] + ([] if op == 'destinations' else ['result'])
+        names = ['answer'] + ([] if op in DESTINATIONS else ['result'])
         guard = document_guard(defs, names, True, 'csv_version_response.lua', turns=True)
         return guard.replace('__OP__', op).replace('__VERSION_FAILURE__', self.failures())
 

@@ -1,7 +1,8 @@
 -- Terminate access before sending headers. A single verified owner call, no redirect or retry.
 local route = ctx.matched_route.value
 local op = '__OP__'
-local search = op == 'destinations'
+local selection = op == 'destination-selection'
+local search = selection or op == 'destinations'
 local input = search and ctx.ouf_source_api_envelope or ctx.ouf_row_document
 local limit = tonumber(route.labels['ouf-owner-response-limit'])
 __VERSION_FAILURE__
@@ -20,7 +21,7 @@ end
 if search then
     local request = document(ctx.ouf_source_api_body)
     if not request or type(request.Arguments) ~= 'table' or array(request.Arguments)
-        or next(request.Arguments) then return reply(400) end
+        or not selection and next(request.Arguments) then return reply(400) end
     limit = math.min(limit, input.MaxResultBytes)
 end
 -- The owner admits only the certificate of this Gateway. While it is being installed or renewed the work waits.
@@ -89,6 +90,12 @@ if search then
     -- CodelistChatProjection.destinations exposes the selector and visibility instant only.
     if not ngx.re.find(raw, [[\A.*\z]], 'jsu') then return invalid() end
     local items = json.decode(raw)
+    if selection then
+        local asked = input.Arguments.selectionRef
+        if type(items) ~= 'table' or array(items) or not unique_members(json,raw)
+            or not matches(defs.answer,items) or asked and asked ~= items.selectionRef then return invalid() end
+        return reply(200,raw)
+    end
     if type(items) ~= 'table' or not array(items) or not unique_members(json,raw,nil,true)
         or not matches(defs.answer,items) then return invalid() end
     local seen = {}

@@ -7,7 +7,7 @@ from pathlib import Path
 from tools.apisix_request_schema import apisix_dialect, dispatch_validation
 from tools.csv_lua import lua_source
 from tools.delegation_functions import INSTALLATION_LABELS
-from tools.csv_version import CHECKS, DIGEST as CSV_VERSION_SHA256, MIB, OPERATIONS
+from tools.csv_version import CHECKS, DESTINATIONS, DIGEST as CSV_VERSION_SHA256, MIB, OPERATIONS
 from tools.large_files import CANDIDATES, admission
 from tools.materialize_apisix_authorization_runtime import workload_guard
 from tools.mcp_dispatch_contract import READER_PROOFS, READER_PROOFS_DEFAULT, reader_transports
@@ -891,6 +891,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
         if version:
             arguments['create'] = {'Arguments': version.create()}
             arguments['destinations'] = {'type': 'object', 'additionalProperties': False, 'properties': {}}
+            arguments['destination-selection'] = version.selection()
             for action, op in OPERATIONS.items():
                 caller, scope = (('ingestion', 'udp.candidate.write') if op == 'lists'
                                  else ('onboarding', 'ouf.udp.mapping.check'))
@@ -952,7 +953,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                              or (csv_reader_create and not version and action == 'create')))
         elif action in arguments:
             # Keep the existing execute envelope, workload admission and byte-exact receipt.
-            suffix = 'read' if action in ('read', 'reconcile', 'destinations') else 'prepare'
+            suffix = 'read' if action in ('read', 'reconcile', *DESTINATIONS) else 'prepare'
             route = copy.deepcopy(templates['mcp-source-api-' + suffix])
             plugins = route['plugins']
             schema = plugins['request-validation']['body_schema']['properties']
@@ -963,7 +964,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                 schema['MaxResultBytes']['maximum'] = 65536
             if action == 'reconcile':
                 route['labels']['ouf-original-scope'] = 'ouf.source.api.prepare'
-            if action == 'destinations':
+            if action in DESTINATIONS:
                 schema['CapabilityID'] = {'const': CSV_READ}
                 schema['GatewayBindingRef'] = {'const': 'capability://' + CSV_READ}
                 plugins['openid-connect']['required_scopes'] = [CSV_READ]
@@ -989,8 +990,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             path = ONBOARDING + action
             plugins['serverless-post-function']['functions'] = [
                 lua_dispatch(INSTALLATION_LABELS, schema['CapabilityID']['const'], 'onboarding',
-                             schema['OperationClass']['const'], path, csv_branch=v2 and action in ('propose', 'read', 'reconcile', 'destinations'),
-                             destinations=action == 'destinations')]
+                             schema['OperationClass']['const'], path, csv_branch=v2 and action in ('propose', 'read', 'reconcile', *DESTINATIONS),
+                             destinations=action in DESTINATIONS)]
             backend = 'ouf-onboarding'
         else:
             if action in extra:
@@ -1123,7 +1124,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             pre['functions'].append(lua_guard('source_api_json.lua', 'screen_row_model_document.lua',
                                               exchange=exchange, turns=bool(comparison or (large and route_id in CANDIDATES)),
                                               visibility=action == VISIBILITY, open_data=action == OPEN_DATA))
-        if versioned or (version and action in ('create', 'destinations')):
+        if versioned or (version and action in ('create', *DESTINATIONS)):
             route['labels']['ouf-csv-version'] = 'ouf.csv-version.v1'
             route['labels']['ouf-csv-version-sha256'] = CSV_VERSION_SHA256
         if versioned or (version and action == 'create'):
@@ -1136,7 +1137,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                 'ouf-owner-key-env': installation('gateway.rowModel.csvDifferencesReceiptKeyEnv'),
             })
             plugins['serverless-post-function']['functions'].append(version.differences_authority(path, CSV_PREPARE))
-        if comparison or action == 'destinations':
+        if comparison or action in DESTINATIONS:
             route['labels'].setdefault('ouf-owner-response-limit', '65536')
             plugins['limit-count'].setdefault('_meta', {})['priority'] = -1999
             plugins['serverless-post-function']['functions'].append(version.response_guard(comparison or action))

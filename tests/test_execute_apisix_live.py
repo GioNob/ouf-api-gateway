@@ -1237,9 +1237,9 @@ def test_real_apisix_oidc_delegation_and_execute():
                         visibility=options['publishedData'], open_data=options.get('open_data', False)))
                     if options['csv_version']:
                         from tests.release_bundle_fixture import CSV_AUTHORITY_PROFILE
-                        from tools.csv_version import OPERATIONS
+                        from tools.csv_version import DESTINATIONS, OPERATIONS
                         profile.update(CSV_AUTHORITY_PROFILE)
-                        row_ids.extend('row-model-' + name for name in ('destinations', *OPERATIONS))
+                        row_ids.extend('row-model-' + name for name in (*DESTINATIONS, *OPERATIONS))
                     if options.get('open_data'):
                         row_ids.append('row-model-families')
                     from tests.release_bundle_fixture import CODELIST_IDS
