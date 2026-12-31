@@ -14,7 +14,7 @@ documenti di questa cartella, non hanno più effetto sulla pubblicazione.
 
 ## Ricerca CSV nei cataloghi esterni
 
-Il pacchetto pubblicato lascia spenta `--csv-external-discovery-v2`.
+Il pacchetto pubblicato accende `--csv-external-discovery-v2` dal 31/12/2026, dopo la verifica dei contratti fra i moduli.
 L'opzione richiede `--include-row-model-v2` e `--verified-meaning-terms`.
 Seleziona insieme la verifica iniziale V2, la rilettura dell'autorità
 `row-model-meaning-current`, la prova `row-model-discovery-proof`, l'adozione
@@ -26,6 +26,6 @@ riconciliazione. Il listener dei mandati richiede in parallelo
 Per la prova usare su Semantic lo scope già previsto per `csv-evidence`.
 Su Onboarding usare lo scope di lettura Row Model per la prova di Semantic.
 Verificare [ricevute, limiti e contratti](CSV_EXTERNAL_DISCOVERY_V2.md)
-con i tre moduli prima di aggiungere il flag a `release-options.json`.
+con i tre moduli a ogni cambio del contratto.
 Disattivandolo, verificare la rimozione delle rotte dall'installazione.
 Il generatore le esclude dal pacchetto e non modifica un'istanza già avviata.

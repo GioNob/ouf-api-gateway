@@ -6,6 +6,7 @@
     "--open-data-object-url",
     "--references",
     "--verified-meaning-terms",
+    "--csv-external-discovery-v2",
     "--include-analysis-batch-start",
     "--analysis-batch-contract",
     "ouf.analysis.batch.installation.v3",
