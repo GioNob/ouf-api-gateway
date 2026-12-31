@@ -110,6 +110,8 @@ class ExchangeWire {
     }
     @SEM_DELAY@
     }
+    @SEM_HINT@
+    }
   }
   @ONB_DELAY@
   @IRI@

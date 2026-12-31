@@ -126,6 +126,7 @@ def java_wire(head, tmp_path_factory):
         ('DECISION', 'semantic', 'adapters/discovery/ProviderFailurePolicy', 'public enum Kind', 'private static final Set<String> BLOCKED_CODES'),
         ('TRANSIENT', 'semantic', 'adapters/discovery/ProviderFailurePolicy', 'static boolean transientStatus(', '\n  }'),
         ('SEM_DELAY', 'semantic', 'adapters/discovery/ProviderFailurePolicy', 'public static Decision http(', '\n  }'),
+        ('SEM_HINT', 'semantic', 'adapters/discovery/ProviderFailurePolicy', 'static java.util.Optional<Duration> retryHint(', '\n  }'),
         ('UDP_CONSTANTS', 'udp', 'CodelistExchange', 'static final String TERMINAL_PROBE', 'private static final SchemaRules CLOSED_READ'),
         ('UDP_REPLY', 'udp', 'CodelistReadApi', 'var q=body.get("request");\n    var answer=', 'if(!"CURRENT".equals(state))return answer;'),
         ('MANDATE', 'onboarding', 'application/CodelistSource', 'var result=JSON.createObjectNode().put("authorized"', '\n  }'),
