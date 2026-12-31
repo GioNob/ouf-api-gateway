@@ -1270,6 +1270,10 @@ def test_real_apisix_oidc_delegation_and_execute():
         private_execute_uris = {r['uri'] for r in candidate if r['id'] in private_ids}
         fetch, = (route for route in candidate if route['id'] == FETCH_ID)
         release = [route for route in candidate if route['id'] != FETCH_ID]
+        if options['references']:
+            decision, = (r for r in release if r['id'] == 'ths-reference-doubts-decide')
+            assert decision['plugins']['openid-connect']['required_scopes'] == [
+                'reference.doubt.read', 'reference.doubt.decide']
         conversation_ids = set(dispatch_declarations(schema_change=exercise_schema_change)) | {NOTICE_ID, NOTICE_HUMAN_READ_ID} | {
             'source-api-control-' + operation for operation in CONTROL_PATHS.values()}
         conversation = [route for route in release if route['id'] in conversation_ids]

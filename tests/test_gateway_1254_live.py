@@ -7,19 +7,22 @@ import jwt
 
 from tests.test_codelist_exchange_live import Bench, CONF, SERVICE, der, pytestmark
 from tests.test_gateway_1254 import (
-    ARGS, DISCOVERY, INSTALL, RELATED, canonical, csv, digest, dispatch, fixture, gw, service_proof, signed_document,
+    ARGS, DECIDE, DISCOVERY, INSTALL, RELATED, canonical, csv, digest, dispatch, fixture, gw, service_proof, signed_document,
 )
 
 
 def send(bench, name, args, *, certificate=None, extra=None, scope_override=None):
     route = bench.routes[name]
     now = int(time.time())
-    role = 'onboarding' if name.startswith(INSTALL) else 'mcp'
+    role = 'onboarding' if name.startswith(INSTALL) or name == DECIDE else 'mcp'
     scope = ' '.join(route['plugins']['openid-connect'].get('required_scopes', []))
     claims = dict(iss=bench.issuer_url, aud=bench.audience, iat=now, exp=now+120, sub='service-'+role,
                   azp=route['labels']['ouf-'+role+'-workload'], scope=scope_override or scope,
                   tenant_id='t1', ouf_actor_type='SERVICE')
-    if role == 'mcp':
+    if name == DECIDE:
+        claims.update(sub='operator', azp=route['labels']['ouf-ths-client-id'], ouf_actor_type='HUMAN')
+        doc, headers = args, {}
+    elif role == 'mcp':
         doc, headers = dispatch(route, args)
         doc['Identity'].update(PrincipalID='operator', AuthenticationContextRef='session', ServicePrincipalID='mcp')
         claims['scope'] = doc['CapabilityID']
@@ -41,7 +44,7 @@ def test_d245_apisix(tmp_path):
     routes = gw.resolve_routes(tmp_path, ARGS, v2=True, exchange=True, overrides={
         'gateway.rowModel.referenceReceiptKeyEnv':'OWNER', 'gateway.rowModel.meaningVerifyPort':'18080',
         'gateway.rowModel.meaningTokenFile':CONF+'verify-token', 'iam.workloadClients.onboarding':'client-o'})
-    with closing(Bench(tmp_path, routes, (INSTALL, INSTALL+'-lookup', DISCOVERY, RELATED))) as bench:
+    with closing(Bench(tmp_path, routes, (INSTALL, INSTALL+'-lookup', DECIDE, DISCOVERY, RELATED))) as bench:
         bench.routes[DISCOVERY]['labels'].update({'ouf-verify-host':SERVICE, 'ouf-verify-key-env':'VERIFY_KEY',
                                                  'ouf-verify-port':str(bench.service.server_port)})
         bench.keys['VERIFY_KEY'] = 'cd'*32
@@ -66,6 +69,18 @@ def test_d245_apisix(tmp_path):
             lookup = dict(tenant='t1',sourceId=event['binding']['sourceId'],eventId=event['eventId'],bodyHash=receipt['bodyHash'])
             bench.service.answer = 200, media, canonical(dict(receipt,duplicate=True))
             assert send(bench, INSTALL+'-lookup', lookup)[0] == 200
+            command = fixture('e-decision')
+            decided = dict(commandKey=command['commandKey'], groupId=command['groupId'],
+                           version=command['expectedVersion']+1, decisionRef=gw.uid(), state='DECIDED', affected=3)
+            bench.service.answer = 200, media, canonical(decided)
+            before = len(bench.service.calls)
+            assert send(bench, DECIDE, command, scope_override='reference.doubt.read')[0] == 403
+            assert len(bench.service.calls) == before
+            scopes = 'reference.doubt.read reference.doubt.decide'
+            status, body = send(bench, DECIDE, command, scope_override=scopes)
+            assert status == 200 and json.loads(body) == decided
+            call, = bench.service.calls[before:]
+            assert call['body'] == canonical(command) and call['peer'] == der(bench.gateway[0])
             args = fixture('d-discovery-request')
             before = len(bench.service.calls)
             assert send(bench, DISCOVERY, args, extra={'X-OUF-Terms-Origin':'forged'})[0] == 403

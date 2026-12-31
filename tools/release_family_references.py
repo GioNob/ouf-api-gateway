@@ -241,7 +241,7 @@ def owner_route(template, op, installation):
     scopes = [scope]
     if human:
         labels['ouf-ths-client-id'] = installation('iam.thsClientId')
-        scopes = [READ, 'urban.object.read', 'urban.relationship.read'] if op == 'read' else [READ, DECIDE, 'authority.override']
+        scopes = [READ, 'urban.object.read', 'urban.relationship.read'] if op == 'read' else [READ, DECIDE]
     plugins['openid-connect']['required_scopes'] = scopes
     plugins['serverless-pre-function']['functions'] = [
         source_guard('screen_row_model.lua', references=True, csv_version=not human and op != 'definition'),

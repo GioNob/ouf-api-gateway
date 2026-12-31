@@ -130,8 +130,18 @@ con componenti tipizzate e separatori confermati. Indirizzi liberi e percorsi
 fra più oggetti richiedono lettori e proiezioni adeguati. Un nome da solo
 non determina una destinazione. Senza evidenza occorre la scelta esplicita
 della persona. Gli esempi richiedono materiale ancora disponibile e autorizzato.
-Il riscontro dei collegamenti avviene dopo la pubblicazione. Rimane da provare
-anche la concessione di `authority.override` circoscritta al gruppo di dubbi.
+Il riscontro dei collegamenti avviene dopo la pubblicazione.
+
+Per `ths-reference-doubts-decide` il Gateway richiede insieme
+`reference.doubt.read` e `reference.doubt.decide` nel bearer HUMAN di THS,
+trasmesso da Onboarding con mTLS. La sola lettura non consente di decidere.
+La rotta di lettura mantiene anche `urban.object.read` e `urban.relationship.read`.
+Resta vietata la concessione generale di `authority.override`.
+
+La soluzione A richiede conferma umana e rilascio coordinato con Deploy e UDP.
+UDP verifica i permessi correnti della persona, l'ente, il gruppo, la versione
+e l'impronta. La motivazione e la ricevuta idempotente restano obbligatorie.
+Le decisioni storiche conservano validità.
 
 ## Revisione delle tabelle
 

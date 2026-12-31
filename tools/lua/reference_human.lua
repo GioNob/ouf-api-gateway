@@ -9,7 +9,7 @@ if not claims or claims.ouf_actor_type ~= 'HUMAN' or not text(claims.sub) or not
     or type(claims.exp) ~= 'number' or claims.exp <= ngx.time()
     or ngx.var.ssl_client_verify ~= 'SUCCESS' or not ngx.var.ssl_client_raw_cert
     or tls_identity(ngx.var.ssl_client_raw_cert) ~= route.labels['ouf-onboarding-cert'] then return fail(403) end
--- This is only a necessary scope check. UDP resolves the group and enforces the resource-specific IAM grant.
+-- UDP checks the person's IAM permissions and the current group within the tenant.
 for _, scope in ipairs(oidc.required_scopes) do
     if not scope_has(claims.scope,scope) then return fail(403) end
 end

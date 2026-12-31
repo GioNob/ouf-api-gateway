@@ -98,9 +98,16 @@ def test_reference_pagination(routes):
         assert guard(page, 'GET', ROOT + 'api/page')(bad) == 400
 
 
-def test_override_is_only_a_prerequisite_for_a_human_decision(routes):
+def test_doubt_scopes_in_release(routes):
+    assert routes[DECIDE]['plugins']['openid-connect']['required_scopes'] == [
+        'reference.doubt.read', 'reference.doubt.decide']
+    assert routes[READ]['plugins']['openid-connect']['required_scopes'] == [
+        'reference.doubt.read', 'urban.object.read', 'urban.relationship.read']
     assert {name for name, route in routes.items() if OVERRIDE in
-            route['plugins'].get('openid-connect', {}).get('required_scopes', [])} == {DECIDE}
+            route['plugins'].get('openid-connect', {}).get('required_scopes', [])} == set()
+
+
+def test_human_doubt_access_requires_all_scopes_and_valid_identity(routes):
     for name in (DECIDE, READ):
         route = routes[name]
         doc = fixture('e-decision') if name == DECIDE else dict(contract='ReferenceDoubtsV1')
@@ -136,7 +143,7 @@ def test_override_never_delegated_to_udp(routes, name, sample, answer, kind):
     assert receipt == dict(proof, purpose=purpose)
 
 
-def test_owner_can_deny_scoped_override(routes):
+def test_owner_can_deny_doubt_decision(routes):
     # Even with all scopes the resource decision belongs to UDP. Never mint an override locally.
     doc = fixture('e-decision')
     req = Request(routes[DECIDE], doc, {'X-OUF-Override': 'forged'})

@@ -345,13 +345,16 @@ def test_current_origin_only(routes):
 
 @pytest.mark.parametrize('status',[408,425,429,500,502,503,504,None])
 def test_wait(status,routes):
-    for name, args in [(DISCOVERY,fixture('d-discovery-request')), (READ,dict(contract='ReferenceDoubtsV1'))]:
+    for name, args in [(DISCOVERY,fixture('d-discovery-request')), (READ,dict(contract='ReferenceDoubtsV1')),
+                       (DECIDE,fixture('e-decision'))]:
         route = routes[name]
         req = Request(route,*dispatch(route,args)) if name == DISCOVERY else Request(route,args)
         req.connected = status is not None
         req.status = status
         req.answer = dict(status='REJECTED',code='REFERENCE_GROUP_CHANGED',secret='private')
         req.run(429 if status == 429 else 503)
+        if name == DECIDE:
+            assert len(req.calls) == int(req.connected)
         result = json.loads(req.output[0])
         assert result['status'] == 'WAITING' and b'private' not in req.output[0]
         assert result['retryAfterSeconds'] == int(req.ngx[b'header'][b'Retry-After']) == (137 if status else 5)
@@ -391,8 +394,18 @@ def test_reference_authority(routes):
 def test_doubt_authority(routes):
     doc = fixture('e-decision')
     route = routes[DECIDE]
-    for scope in ('reference.doubt.read reference.doubt.decide','authority.override','reference.doubt.decide'):
-        Request(route,doc,claims=dict(scope=scope)).run(403)
+    for scope in ('reference.doubt.read', 'reference.doubt.decide', 'authority.override',
+                  'reference.doubt.read authority.override', 'reference.doubt.decide authority.override'):
+        denied = Request(route, doc, claims=dict(scope=scope))
+        denied.run(403)
+        assert not denied.calls
+    allowed = Request(route, doc, claims=dict(scope='reference.doubt.read reference.doubt.decide'))
+    allowed.answer = dict(commandKey=doc['commandKey'], groupId=doc['groupId'], version=doc['expectedVersion']+1,
+                          decisionRef=gw.uid(), state='DECIDED', affected=3)
+    allowed.run(200)
+    call, = allowed.calls
+    assert call[b'body'] == canonical(doc)
+    assert json.loads(allowed.output[0]) == allowed.answer
     Request(route,doc,certificate='udp').run(403)
     for change in (dict(actor='HUMAN'),dict(decisionRef=gw.uid()),dict(optionId=None),dict(reason='NO_VALID_TARGET'),
                    dict(choice='REJECT'),dict(page=0),dict(page=1000001),dict(expectedVersion=0),dict(groupHash='bad')):
