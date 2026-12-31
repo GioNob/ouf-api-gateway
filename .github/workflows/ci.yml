@@ -76,6 +76,7 @@ jobs:
             sha256sum --strict -c "$manifest"
           )
           python -m pytest -q tests/test_exchange_peers.py
+          python -m pytest -q tests/test_gateway_incident_contract.py
           python -m pytest -q tests/test_gateway_1109.py
       - name: Check pinned Onboarding inventory and generated THS profiles
         run: |
@@ -513,10 +514,6 @@ jobs:
           mvn -B -ntp -f .pairwise/ingestion/vendor/authorization-sdk/pom.xml -DskipTests install
           mvn -B -ntp -f .pairwise/ingestion/pom.xml -DskipTests package
           (cd .pairwise/mcp && go build -o build/ouf-mcp ./cmd/ouf-mcp)
-      - name: Incident contract shared with the connector
-        env:
-          OUF_MCP_CHECKOUT: .pairwise/mcp
-        run: python -m pytest -q tests/test_gateway_incident_contract.py
       - name: Summary and paginated incidents through real stack with revoked role
         env:
           OUF_SUMMARY_STACK_TEST: '1'

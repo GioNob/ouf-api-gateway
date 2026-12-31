@@ -38,8 +38,13 @@ PLATFORM = {
 # Only config-contract may defer this exact case. The owning job must pass it.
 STACK = 'tests/test_summary_stack_live.py::test_summary_through_real_stack'
 
+# The peer checkouts live in ths-owner-contract, which runs this case and accepts no skip.
+PEER = 'tests/test_gateway_incident_contract.py::test_java_sample_matches_mcp_decoder'
+
 
 def allowed(nodeid, reason, job):
+    if nodeid == PEER:
+        return job == 'config-contract' and reason == 'requires MCP checkout'
     if nodeid == STACK:
         return job == 'config-contract' and reason == 'requires complete summary stack'
     module = nodeid.split('::')[0].removeprefix('tests/').removesuffix('.py')

@@ -66,7 +66,7 @@ def test_ci_runs_owner_and_stack_checks():
                 checkout = step.get('with', {})
                 if checkout.get('repository') == tree['repository']:
                     assert checkout['ref'] == '${{ env.' + key + '_SHA }}'
-    for name in ('test_gateway_1109', 'test_exchange_peers'):
+    for name in ('test_gateway_1109', 'test_exchange_peers', 'test_gateway_incident_contract'):
         assert any('python -m pytest -q tests/' + name + '.py' in step.get('run', '')
                    for step in owner['steps'])
     assert any(step.get('env', {}).get('OUF_SUMMARY_STACK_TEST') == '1'
