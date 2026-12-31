@@ -1601,7 +1601,7 @@ def test_reader_frozen_inputs(typed_routes):
     frozen['authorityInputsLF']['tools/shared_contracts.py'] = (
         '489976638902bf8debb0df2a94eaea677b951bb93ee7d2f8e9385d531785847a')
     frozen['authorityInputsLF']['config/shared-contracts.json'] = (
-        '20c4e34ae9d0b18aa92e799569c33ebfa4c65871e706a63340150c40f2c028d3')
+        '5c00d00c06e1c21a8f5fa6601cc4f24668def744074c74d5a4747ba4024df5db')
     frozen['authorityInputsLF']['schemas/mcp-gateway-semantic-proposals-v1.json'] = (
         'bbb6cde18aa4d74d3e542e509266220fd459ec87b3e713e72a4d55975b0c6ccd')
     frozen['authorityInputsLF']['tools/owner_timeouts.py'] = (
