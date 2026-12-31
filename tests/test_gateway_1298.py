@@ -29,9 +29,10 @@ CURRENT = dict(selector(V['metadata']), state='CURRENT')
 
 def test_published_inventory(tmp_path):
     flags = load()
-    assert '--csv-external-discovery-v2' not in flags
+    assert '--csv-external-discovery-v2' in flags
     settings = vars(arguments().parse_args(['--output', '.', '--workflow-path', '-', '--run-id', '1', *flags]))
     options = {k: v for k, v in settings.items() if k not in RESERVED}
+    options['csv_external_discovery_v2'] = False
     gw.generate(tmp_path, *ARGS, **options)
     files = [tmp_path / f for f in ('bundle.json', 'manifest.json', 'SHA256SUMS')]
     before = [f.read_bytes() for f in files]

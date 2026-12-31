@@ -37,8 +37,9 @@ def page(tmp_path_factory):
 
 
 def test_version_off(tmp_path):
-    # The digest freezes the published profile before D-245 references and verified terms.
-    routes = bundle(tmp_path, **dict(release_flags(), csv_version=False, references=False, verified_meaning_terms=False))
+    # The digest freezes the published profile before D-245 references, verified terms and European catalogues.
+    routes = bundle(tmp_path, **dict(release_flags(), csv_version=False, references=False, verified_meaning_terms=False,
+                                     csv_external_discovery_v2=False))
     resources = json.loads((tmp_path / 'bundle.json').read_bytes())['resources']
     assert hashlib.sha256(canonical(resources)).hexdigest() == '33a23d744ff2ec5cfc0b92363883ee3a6f96b2a20c09e73d6cd4b5dcd860fb34'
     for url in [DEST, DEST + '/choose', *(BASE + name for name in COMMANDS if name != 'choose')]:
