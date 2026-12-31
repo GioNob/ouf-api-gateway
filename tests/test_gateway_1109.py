@@ -170,7 +170,7 @@ WAIT_FILES = {
         RegistryDatatypeResolver RowCsvVersionThsApi
         RowControlGateway RowSemantic StartupAvailability
         TableReviewOwner ThsErrors ThsRetryAfter UdpIdentityActivationVerifier WorkflowThsApi profile-recovery
-        codelist-doubts file-expiry managed-file-picker open-data permissions published-data session table-review
+        codelist-doubts file-expiry managed-file-picker open-data permissions published-data references session table-review
         workflow-review""",
         "ReferenceThsApi RowCsvVersionThsApi StartupAvailability ThsRetryAfter"),
     'udp': ("""CodelistExchange HandoffApi IamKeys LotRetry LotServing MaterializationRecoveryService
@@ -325,6 +325,8 @@ def test_only_guarded_owner_exits():
         'admit_source_api_fetch.lua': ['return status'],
         'admit_source_api_notice.lua': ['return status'],
         'admit_semantic_workload.lua': ['status) end'],
+        # Authority reads transmit HTTP 408, then terminate Lua with 200 after writing the response.
+        'd245_owner.lua': ['status'],
         'delegation.lua': ['status', 'status)'],
         'screen_bulk_lot.lua': ['status', 'status)'],
         'screen_csv_version.lua': ['status', 'status)'],
@@ -339,6 +341,9 @@ def test_only_guarded_owner_exits():
         source = path.read_text(encoding='utf8')
         if re.search(r'''require\s*\(?\s*['"]resty\.http''', source):
             assert '__OWNER_EXIT__' in source and 'owner_exit_status(' in source, path
+        if path.name == 'd245_owner.lua':
+            assert source.index('ngx.status = status') < source.index('ngx.print(data)') < source.index(
+                'if status == 408 then return ngx.exit(200) end') < source.index('return ngx.exit(ngx.status)')
         assert list(unchecked_exits(source)) == local.get(path.name, []), path
     for exit in ('return ngx.exit(response.status)', 'return core.response.exit(code, body)',
                  'return 408', 'return owner.status', 'return 408, body', 'return owner.status, body', 'ngx.status = status'):

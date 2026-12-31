@@ -39,8 +39,17 @@ return function(conf, ctx)
     local command = json.decode(body)
 --]]
 -- END REFERENCES
+-- BEGIN DISCOVERY_V2
+    if ngx.var.request_uri ~= ngx.var.uri or ngx.req.get_method() ~= 'POST'
+        or type(headers['content-type']) ~= 'string'
+        or headers['content-type']:match('^%s*([^;%s]+)') ~= 'application/json'
+        or type(command) ~= 'table' then return ngx.exit(400) end
+    ctx.ouf_adoption_body = body
+--[[ LEGACY
     if type(command) ~= 'table' or not body:match('^%s*{') or command.Arguments ~= nil
         or command.CapabilityID ~= nil or command.Identity ~= nil then return ngx.exit(400) end
+--]]
+-- END DISCOVERY_V2
 -- BEGIN REFERENCES
 --[[ LEGACY
 end

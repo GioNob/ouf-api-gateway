@@ -49,9 +49,10 @@ def test_published_inventory(tmp_path):
 
     old, new = inventory(before[0]), inventory(files[0].read_bytes())
     assert digest(new[NAME]) == '998df74a36e2db16cb06ab22c6af2c94a441f67b59576b9bd9bf0db3e50a152a'
-    assert new.keys() - old.keys() == {NAME}
+    assert new.keys() - old.keys() == {NAME, 'row-model-discovery-proof', 'semantic-human-proposal-adopt'}
     assert {k for k in old if old[k] != new[k]} == {
-        'row-model-read', 'mcp-semantic-discovery-request', 'row-model-discovery-assess'}
+        'row-model-read', 'mcp-semantic-discovery-request', 'row-model-discovery-assess',
+        'row-model-propose', 'row-model-reconcile', 'codelist-propose'}
     options['csv_external_discovery_v2'] = False
     gw.generate(tmp_path, *ARGS, **options)
     assert before == [f.read_bytes() for f in files]

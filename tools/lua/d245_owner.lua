@@ -107,6 +107,9 @@ local function call(node, timeout, request, deadline, limit)
         return pause(h['Retry-After'], status == 429, status)
     end
     if status == 400 then client:close() return reject(400,'SEM_DISCOVERY_ARGUMENTS_INVALID') end
+-- BEGIN DISCOVERY_PROOF
+    if status == 409 then client:close() return reject(409,'ASSESS_RECEIPT_EXPIRED') end
+-- END DISCOVERY_PROOF
     if status ~= 200 then client:close() return reject(403,denied_reason) end
 --[[ LEGACY
 -- BEGIN DISCOVERY_V2

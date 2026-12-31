@@ -191,6 +191,7 @@ def function(kind, installation, key_env, owner_key_env=None, operational_bindin
             binding = '{' + ', '.join(settings + ['fields={' + ', '.join(fields) + '}']) + '}'
         source = source.replace('-- MATERIALIZE THS LINK', 'local ths_link = ' + binding)
     if template == 'execute_semantic_proposals':
+        source = source.replace('__PROPOSAL_RECEIPT__\n', (ROOT / 'semantic_proposal_receipt.lua').read_text())
         adopt = kind == 'execute_discovery_adopt'
         human_only = 'true' if adopt else "CAPABILITY == 'ouf.semantic.proposal.read'"
         source = source.replace('HUMAN_ONLY', human_only)

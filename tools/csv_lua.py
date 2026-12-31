@@ -31,10 +31,13 @@ def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_read
                codelist=False, dual=False, triple=False,
                meaning_review=False, reader_versions=False, lot_state=False, exchange=False,
                turns=False, visibility=False, open_data=False, object_url=False, families=False, csv_version=False,
-               references=False, verified_meaning_terms=False, csv_external_discovery_v2=False, authority=False):
+               references=False, verified_meaning_terms=False, csv_external_discovery_v2=False, authority=False,
+               discovery_proof=False, delivery=False):
     if type(csv_version) is not bool:
         raise ValueError('csv_version must be boolean')
     source = (Path(__file__).with_name('lua') / name).read_text(encoding='utf-8')
+    source = _select(name, source, 'DISCOVERY_PROOF', discovery_proof)
+    source = _select(name, source, 'DELIVERY', delivery)
     source = _select(name, source, 'DISCOVERY_V2', csv_external_discovery_v2)
     source = _select(name, source, 'AUTHORITY', authority)
     source = _select(name, source, 'VERIFIED_MEANING', verified_meaning_terms)
@@ -62,8 +65,10 @@ def lua_source(name, *, csv=False, batch_v3=False, csv_local_key=False, csv_read
         source = source.replace('__OWNER_EXIT__', lua_source('owner_exit.lua').rstrip())
     if '__RETRY_AFTER__' in source:
         source = source.replace('__RETRY_AFTER__', lua_source('retry_after.lua').rstrip())
+    if '__DISCOVERY_RECEIPT__' in source:
+        source = source.replace('__DISCOVERY_RECEIPT__', lua_source('discovery_receipt.lua').rstrip())
     if '__CSV_OWNER_CALL__' in source:
-        source = source.replace('__CSV_OWNER_CALL__', lua_source('csv_owner_call.lua').rstrip())
+        source = source.replace('__CSV_OWNER_CALL__', lua_source('csv_owner_call.lua', delivery=delivery).rstrip())
     if '__CSV_CHAT_ERRORS__' in source:
         source = source.replace('__CSV_CHAT_ERRORS__', lua_source('csv_chat_errors.lua').rstrip())
     if '__MEANING_TARGETS__' in source:

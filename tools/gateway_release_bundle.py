@@ -170,6 +170,9 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
                 or table_review and route['id'] == 'semantic-human-proposal-read'):
             route['labels']['ouf-ths-client-id'] = installation(THS_CLIENT_FIELD)
         resources.append(route_resource(route, service))
+        if csv_external_discovery_v2 and route['id'] == 'semantic-human-proposal-review':
+            from tools.materialize_semantic_human_runtime import adoption_route
+            resources.append(route_resource(adoption_route(route, installation), service))
     for route in reviewed['routes']:
         if route['id'] == RECOVERY_PAGE_ID:
             resources.append(route_resource(route, 'ouf-onboarding'))
@@ -540,7 +543,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         resources.extend(list(exchange_routes(installation, resources, local_key=csv_local_key, dual=codelist_v2,
                                               triple=codelist_v3, meaning_review=csv_meaning_review,
                                               large=csv_max_rows != CSV_ROWS, version=version,
-                                              references=references)))
+                                              references=references, csv_external_discovery_v2=csv_external_discovery_v2)))
         bind_row_model_raw(installation, resources)
         resources.append(bind_row_model_file(installation, resources))
     if column_meaning:

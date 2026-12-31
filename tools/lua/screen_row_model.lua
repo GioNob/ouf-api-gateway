@@ -54,7 +54,12 @@ local identity = tls_identity(ngx.var.ssl_client_raw_cert)
 if not identity or certs[identity] ~= client then return ngx.exit(403) end
 local action = labels['ouf-action']
 -- BEGIN DISCOVERY_V2
+-- BEGIN DISCOVERY_PROOF
+if client ~= labels['ouf-onboarding-workload'] or claims.scope ~= labels['ouf-capability'] then return ngx.exit(403) end
+--[[ LEGACY
 if client ~= labels['ouf-semantic-workload'] or claims.scope ~= labels['ouf-capability'] then return ngx.exit(403) end
+--]]
+-- END DISCOVERY_PROOF
 -- END DISCOVERY_V2
 -- BEGIN CSV
 if not text(claims.sub) or claims.sub:find('^%s*$') then return ngx.exit(403) end
@@ -77,7 +82,12 @@ if labels['ouf-csv-scope'] or scope then
     if route.name == 'row-model-managed-review-prepare' and claims.source_id ~= nil
         and args.sourceId ~= claims.source_id then return ngx.exit(403) end
     if not scope and envelope.CapabilityID == labels['ouf-csv-scope'] then
+-- BEGIN DELIVERY
+        if route.name == 'row-model-propose' and (args.targetStop ~= nil or args.discoveryUpdate ~= nil) then
+--[[ LEGACY
         if route.name == 'row-model-propose' and args.targetStop ~= nil then
+--]]
+-- END DELIVERY
             -- Only the owner can resolve the practice to a source. Never discard a narrower bearer.
             if claims.source_id ~= nil then return ngx.exit(403) end
             if #body > 65536 then return ngx.exit(413) end

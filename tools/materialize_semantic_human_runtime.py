@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Materialize the governed HUMAN Semantic routes."""
 import argparse
+import copy
 import json
 from pathlib import Path
 
@@ -50,6 +51,31 @@ def reference_create_guard():
 
     script = guard('semantic_human_command.lua', references=True, create=CREATE)
     return script.replace('__PROFILES__', lua_source('reference_profiles.lua'))
+
+
+def adoption_route(review, installation):
+    from tools.d245_contract import closed, guard
+    from tools.release_family_row_model import private_arguments
+
+    route = copy.deepcopy(review)
+    path = '/api/semantic/v1/proposal-commands/adopt'
+    route.update(id='semantic-human-proposal-adopt', uri=path)
+    route['labels'].update({'ouf-capability': 'ouf.semantic.discovery.adopt',
+                            'ouf-owner-key-env': installation('gateway.semanticProposalOwnerKeyEnv')})
+    plugins = route['plugins']
+    plugins['proxy-rewrite']['uri'] = path
+    plugins['client-control']['max_body_size'] = 65536
+    oidc = plugins['openid-connect']
+    oidc['required_scopes'] = ['ouf.semantic.discovery']
+    oidc['claim_validator']['issuer'] = {'valid_issuers': [installation('gateway.issuerUrl')]}
+    plugins['serverless-pre-function']['functions'] = [
+        lua_source('semantic_human_command.lua', csv_external_discovery_v2=True)]
+    command = guard('semantic_human_adopt.lua', adopt=closed(**private_arguments('adopt')))
+    receipt = lua_source('semantic_proposal_receipt.lua').replace('RECEIPT_CAPABILITY', 'CAPABILITY')
+    access = CLIENT_GUARD + lua_source('delegation.lua') + command.removeprefix(
+        'return function(conf, ctx)\n').removesuffix('\nend').replace('__PROPOSAL_RECEIPT__', receipt)
+    plugins['serverless-post-function']['functions'] = [human_guard(client_guard=access)]
+    return route
 
 
 def materialize(runtime, secret_ref):

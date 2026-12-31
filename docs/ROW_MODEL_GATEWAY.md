@@ -157,6 +157,8 @@ for the identifier syntax and `--check-site-profile`.
 | POST `/api/internal/v1/semantic/row-model/codelist` | Onboarding | `ouf.semantic.row-model.assess` |
 | POST `/api/internal/v2/onboarding/row-model/csv-evidence` | Semantic | `ouf.onboarding.row-model.evidence.read` |
 | POST `/api/internal/v2/onboarding/row-model/meaning-metadata/current` | Semantic service only, with [external discovery V2](CSV_EXTERNAL_DISCOVERY_V2.md) | `ouf.onboarding.row-model.evidence.read` |
+| POST `/api/internal/v2/semantic/csv-discovery/proof` | Onboarding service only, with external discovery V2 | `ouf.semantic.row-model.read` |
+| POST `/api/semantic/v1/proposal-commands/adopt` | HUMAN via the THS client, with external discovery V2 | `ouf.semantic.discovery` |
 | POST `/api/internal/v2/onboarding/row-model/reconcile` | MCP with HUMAN delegation | API requires `ouf.source.api.read` plus `ouf.source.api.prepare`. CSV requires `ouf.managed-source.onboarding.read` |
 | POST `/internal/capabilities/v1/execute/managed.file/review-prepare` | MCP with HUMAN delegation | `ouf.managed-source.onboarding.review.prepare` |
 | POST `/trusted-human/v1/semantic/row-model/catalog-changed/retry` | HUMAN | `ouf.semantic.row-model.retry` |
@@ -417,6 +419,9 @@ restriction. The batch listener and direct owner calls are outside APISIX.
 The optional `row-model-meaning-current` selector is checked with the discovery
 switch enabled in [the service tests](../tests/test_gateway_1298.py). It has
 no source selector and uses the tenant of the authenticated Semantic service.
+The [1302 tests](../tests/test_gateway_1302.py) cover the reverse proof read,
+THS adoption and the supplementary CSV proposal on both hosts. Reconciliation
+retains the original `PROPOSE` operation and its canonical request hash.
 The base profile below keeps external discovery V2 off.
 
 The [offline matrix](../tests/test_csv_source_binding.py) verifies this

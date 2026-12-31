@@ -7,9 +7,17 @@ local envelope = ctx.ouf_source_api_envelope
 local args = envelope.Arguments
 local limit = math.min(envelope.MaxResultBytes, 2097152)
 __MEANING_TARGETS__
+-- BEGIN DELIVERY
+__DISCOVERY_RECEIPT__
+-- END DELIVERY
 local function valid(raw)
     local doc = document(raw)
     if not doc or not matches(defs[answer],doc) or not valid_targets(doc) then return false end
+-- BEGIN DELIVERY
+    if args.discoveryUpdate or doc.contract == 'ouf.csv.discovery-update.v1' then
+        return discovery_receipt(args,doc,answer == 'reconcile')
+    end
+-- END DELIVERY
     if answer == 'proposed' and (args.targetStop or doc.targetStop) then
         return doc.requestId == args.commandKey and doc.targetStop == args.targetStop
     end
@@ -43,4 +51,7 @@ local request = {method='POST', path=route.plugins['proxy-rewrite'].uri, body=ct
         ['X-OUF-Source-Api-Receipt']=headers['x-ouf-source-api-receipt'],
         ['X-OUF-Managed-File-Receipt']=headers['x-ouf-managed-file-receipt']}}
 if answer == 'proposed' and args.targetStop then request.headers['Idempotency-Key'] = envelope.IdempotencyKey end
+-- BEGIN DELIVERY
+if answer == 'proposed' and args.discoveryUpdate then request.headers['Idempotency-Key'] = envelope.IdempotencyKey end
+-- END DELIVERY
 __CSV_OWNER_CALL__

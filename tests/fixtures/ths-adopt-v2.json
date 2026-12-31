@@ -1,0 +1,37 @@
+{
+  "command": {
+    "Arguments": {
+      "assessRef": "00000000-0000-4000-8000-000000000040",
+      "analysisId": "d6e09ddd7ae2ea01bf4d6e80a8329b4eebe0674e7c9d748da4a872d04aa40959",
+      "commandKey": "00000000-0000-4000-8000-000000000054"
+    },
+    "TableContext": {
+      "profileDigest": "33bcf6c59659a670333996973d9d237bd29cc9031557077fc9e7a6899d4cf012",
+      "catalogHash": "4eaa50854ebfee50d4b4a6ffac8ddb3b9edd6497cebb0df38ef98ba3e59c79d1",
+      "rowClassRef": "https://v.invalid/ns/Oggetto"
+    }
+  },
+  "envelope": {
+    "Arguments": {
+      "assessRef": "00000000-0000-4000-8000-000000000040",
+      "analysisId": "d6e09ddd7ae2ea01bf4d6e80a8329b4eebe0674e7c9d748da4a872d04aa40959",
+      "commandKey": "00000000-0000-4000-8000-000000000054"
+    },
+    "TableContext": {
+      "profileDigest": "33bcf6c59659a670333996973d9d237bd29cc9031557077fc9e7a6899d4cf012",
+      "catalogHash": "4eaa50854ebfee50d4b4a6ffac8ddb3b9edd6497cebb0df38ef98ba3e59c79d1",
+      "rowClassRef": "https://v.invalid/ns/Oggetto"
+    },
+    "Identity": {
+      "ActorType": "HUMAN",
+      "TenantID": "tenant-a",
+      "PrincipalID": "human-a"
+    },
+    "IdempotencyKey": "00000000-0000-4000-8000-000000000054",
+    "CapabilityID": "ouf.semantic.discovery.adopt",
+    "Owner": "semantic",
+    "OperationClass": "COMMAND",
+    "GatewayBindingRef": "capability://ouf.semantic.discovery.adopt"
+  },
+  "bodyHash": "9685605fcc388e4cc15e09827a3865626c1b34da82097f6f77fc1b19b5cadef4"
+}

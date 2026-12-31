@@ -1,7 +1,7 @@
-# Cataloghi esterni CSV · Gateway 1290 e 1298
+# Cataloghi esterni CSV · Gateway 1290, 1298 e 1302
 
 Il profilo è spento nel pacchetto pubblicato. L'installazione seleziona la versione
-su entrambi i canali, come descritto in [RELEASE_OPTIONS](RELEASE_OPTIONS.md).
+su tutti i canali coinvolti, come descritto in [RELEASE_OPTIONS](RELEASE_OPTIONS.md).
 La selezione V2 richiede la compatibilità degli owner verificata in installazione.
 Prima di attivare il profilo occorre provare la revoca fino al trasporto esterno.
 Il Gateway non rileva da solo le versioni remote.
@@ -66,7 +66,103 @@ attendere solo se ha evidenza del rinnovo. Un file del token mancante o
 malformato indica un errore di configurazione. Il Gateway non ripete la
 chiamata. Semantic gestisce incidente e ripresa automatica D-155.
 
+## Decisioni C, D ed E del 31 dicembre
+
+Lo stesso flag `--csv-external-discovery-v2` abilita i tre raccordi insieme
+alla decisione A. Il profilo pubblicato lascia il flag spento. Nessuna rotta
+nuova chiama un catalogo esterno.
+
+### C · Rilettura della prova
+
+Onboarding invia `POST /api/internal/v2/semantic/csv-discovery/proof`
+sull'host privato. La rotta `row-model-discovery-proof` richiede il certificato
+di Onboarding, il suo bearer `SERVICE` senza `source_id`, il tenant della
+richiesta e il solo scope `ouf.semantic.row-model.read`. Usa un contatore
+dedicato con i limiti Row Model. Una sola chiamata mTLS a Semantic trasmette
+il bearer verificato e le intestazioni JSON. I timeout di connessione, invio
+e lettura sono 3, 3 e 15 secondi. Il limite è 64 KiB per ciascun corpo.
+
+Il Gateway valida entrambe le forme chiuse di `CsvDiscoveryProofV1` e
+confronta `requestHash` con SHA-256 della richiesta canonica. Per
+`CANDIDATE_AVAILABLE` verifica il legame con la valutazione `FIT`, la classe
+pubblicata, la proprietà e la prova esterna. Per `NO_MATCH` accetta solo
+`complete: true`. Semantic ricalcola la compatibilità e controlla la
+scadenza, la release e la copertura D-235. Onboarding confronta il risultato
+con l'offerta originale. Un'associazione rifiutata produce 403, una scadenza
+o un cambio di release 409. Un risultato ancora incompleto resta in attesa.
+La gestione di 408, 425, 429, 5xx, timeout e `Retry-After` è quella di A.
+
+### D · Adozione dalla scheda HUMAN
+
+`RowCsvTermGateway` invia `POST /api/semantic/v1/proposal-commands/adopt`
+sulla stessa superficie delle altre proposte HUMAN. La rotta
+`semantic-human-proposal-adopt` usa il client THS installato, OIDC, attore
+`HUMAN`, ruoli IAM in `externalRoleRefs` e scope `ouf.semantic.discovery`.
+Onboarding presidia sessione, CSRF, pratica e diritti del piano. Semantic
+verifica il grant corrente sull'analisi. Il Gateway respinge token di servizio,
+client MCP, sessioni scadute e persone senza ruoli. Il corpo ammette solo
+`Arguments` e `TableContext` dello schema `semantic-table-adopt-v1.json`.
+`Idempotency-Key` deve coincidere con `Arguments.commandKey`.
+
+Il Gateway costruisce l'involucro per `ouf.semantic.discovery.adopt`
+e firma i byte inoltrati con la chiave delle proposte. La ricevuta
+`X-OUF-Semantic-Proposal-Receipt` scade entro 30 secondi e prima o alla
+scadenza del bearer. Il campo `workload` conserva il valore configurato
+per l'unico `SemanticProposalReceiptVerifier`, lo stesso delle proposte MCP.
+La persona rimane il soggetto della ricevuta. Onboarding non presenta
+credenziali MCP. Cookie, bearer e ricevute del chiamante vengono rimossi.
+Il canale MCP con delega HUMAN già installato resta invariato. L'adozione
+crea una bozza e richiede ancora la revisione per pubblicarla.
+
+### E · Consegna e riconciliazione
+
+Su `row-model/propose`, sia privato sia di scambio, MCP usa la delega HUMAN
+di preparazione, la chiave del comando e un involucro entro 64 KiB. Come
+`targetStop`, la variante `discoveryUpdate` richiede un bearer senza vincolo
+di fonte. È esclusiva rispetto a `basis`, `meaningOffers` e `targetStop`.
+
+| Stato consegnato | Campo specifico obbligatorio |
+| --- | --- |
+| `CANDIDATE_AVAILABLE` | `offer` con prova e pubblicazione eventualmente nulla |
+| `NO_MATCH` | `reasonCode=SEARCH_COMPLETE` |
+| `QUEUED`, `SEARCHING`, `RETRY_WAIT`, `PARTIAL`, `BLOCKED`, `CANCELLED` | `reasonCode` uguale allo stato |
+
+Il Gateway confronta `RECORDED` con chiave, operazione, sequenza, versione
+della pratica e revisione. Solo un candidato ha `offerId`. Dopo un esito
+incerto MCP usa `row-model/reconcile` con `operation=PROPOSE` e SHA-256
+dell'array canonico `["PROPOSE", Arguments]`. Onboarding risolve la chiave
+e l'impronta nel registro delle offerte. Il Gateway verifica la chiave
+della ricevuta e, per `UNKNOWN`, anche l'impronta. Una ricevuta `RECORDED`
+non contiene l'impronta. MCP ricontrolla i selettori salvati prima di
+confermare la consegna. L'attesa e la ripresa D-155 restano agli owner.
+
+Il Gateway applica a `sequence` e `discoveryVersion` il limite dei contatori
+JSON già usato da Row Model, da 1 a 9 007 199 254 740 991 inclusi.
+MCP e Onboarding dispongono di interi a 64 bit. Oltre quel limite Lua può
+confondere due valori consecutivi e il validatore canonico di Row Model
+in `contracts/ouf.row-model.v1/valida.py` rifiuta il documento.
+
 ## Prove riproducibili
+
+`tests/test_gateway_1302.py` esercita le funzioni del pacchetto con trasporto
+in memoria. I file in `tests/fixtures` riproducono `owner-proof-proposal.json`
+e `offers-v2.json` di Onboarding 1291 e `d-delivery-v2.json` di MCP 1292.
+`ths-adopt-v2.json` mostra il comando, l'involucro inviato e la sua impronta.
+Il verificatore Java compilato di Semantic 1301 ha accettato una ricevuta
+prodotta dal Lua con identità sintetica e respinto il corpo modificato.
+La prova non esercita IAM, TLS, Nginx o una decisione reale di pubblicazione.
+
+Per `test_postgres_offer_journal` impostare `OUF_TEST_DISCOVERY_DSN` per
+Onboarding V142 o successivo e `OUF_TEST_DISCOVERY_COMMAND` con la chiave
+UUID di una consegna sintetica univoca. La prova legge il registro in sola
+lettura, ricalcola l'impronta e riproduce consegna e riconciliazione.
+
+Il confronto a V2 spenta con la testa unita `7049f37` riguarda i byte di
+`bundle.json`, `manifest.json` e `SHA256SUMS`. La prova storica
+`test_published_inventory` di 1298 usa le impronte del profilo precedente
+`6ba69f2`. Con `--references` attivo, la modifica 1296 aggiunge
+`referenceReviewPending` su `row-model-read` e `codelist-summary`.
+Le impronte storiche restano invariate.
 
 `tests/test_gateway_1298.py` verifica gli hook Lua del pacchetto con trasporto
 simulato, la firma, gli stati, i limiti e il confronto con le impronte del

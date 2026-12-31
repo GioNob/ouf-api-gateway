@@ -148,11 +148,25 @@ local kind = rule.request
 local send = {Accept='application/json'}
 if limit > 0 then send['Content-Type'] = 'application/json' end
 local stopping = kind == 'propose' and a.Arguments.targetStop
+-- BEGIN DELIVERY
+__DISCOVERY_RECEIPT__
+local supplement = kind == 'propose' and a.Arguments.discoveryUpdate
+if supplement and supplement.offer and supplement.offer.published ~= json.null
+    and supplement.offer.published.semanticId ~= supplement.offer.semanticId then return reply(400) end
+if stopping or supplement then
+--[[ LEGACY
 if stopping then
+--]]
+-- END DELIVERY
     if #raw > 65536 then return reply(413) end
     if claims.source_id ~= nil then return reply(403) end
 end
+-- BEGIN DELIVERY
+if headers['idempotency-key'] ~= ((stopping or supplement) and a.IdempotencyKey or policy.keyed and hash(a) or nil) then return reply(400) end
+--[[ LEGACY
 if headers['idempotency-key'] ~= (stopping and a.IdempotencyKey or policy.keyed and hash(a) or nil) then return reply(400) end
+--]]
+-- END DELIVERY
 send['Idempotency-Key'] = headers['idempotency-key']
 local cause, ready = headers['ouf-ready-cause'], headers['ouf-ready-scope']
 if head then
@@ -348,7 +362,12 @@ if rule.version == 2 and a then
         for _,proposal in ipairs(a.Arguments.codelistProposals or {}) do
             if not proposed(proposal) then return reply(400) end
         end
+-- BEGIN DELIVERY
+    elseif kind == 'propose' and not stopping and not supplement then
+--[[ LEGACY
     elseif kind == 'propose' and not stopping then
+--]]
+-- END DELIVERY
         for _,leaf in ipairs(a.Arguments.basis.plan.leaves) do
             if leaf.codelist and not proposed(leaf.codelist) then return reply(400) end
         end
@@ -444,6 +463,11 @@ __CSV_CHAT__
 __MEANING_TARGETS__
 __PROFILE_BINDING__
 local function response_ok(b,status)
+-- BEGIN DELIVERY
+    if supplement or b.contract == 'ouf.csv.discovery-update.v1' then
+        return status == 200 and discovery_receipt(a.Arguments,b,false)
+    end
+-- END DELIVERY
     if kind == 'propose' and (stopping or b.targetStop) then
         return status == 200 and b.requestId == a.Arguments.commandKey and b.targetStop == stopping
     end
@@ -690,6 +714,10 @@ local problem
 if role == 'mcp' and status >= 400 and status < 500
     and includes({'application/json','application/problem+json'}, h['Content-Type']) then
     problem = owner_error(error_body(65536))
+-- BEGIN DELIVERY
+    local refusal = discovery_error(supplement,status,problem)
+    if refusal and #refusal <= math.min(rule.limit,a.MaxResultBytes) then return reply(status,refusal) end
+-- END DELIVERY
     if status == 403 and denied_by_owner(problem) then return reply(403,canonical({code=problem.code})) end
     if status == 422 and problem and problem.state == 'RETURNED' and problem.code ~= 'CODELIST_ABSTAIN' then
         local answer = returned_rows(problem, a and a.Arguments, math.min(rule.limit,a.MaxResultBytes or rule.limit))

@@ -51,6 +51,9 @@ def enable(resources, installation, *, v2=False):
     })
     if v2:
         enable_current(routes['row-model-meaning-current'], route)
+        from tools.csv_discovery import QUERY, COMPLETE, VERIFIED
+        proof = guard('discovery_proof.lua', query=QUERY, complete=COMPLETE, verified=VERIFIED)
+        service_read(routes['row-model-discovery-proof'], proof, 65536, discovery_proof=True)
     plugins = route['plugins']
     plugins['client-control'].setdefault('_meta', {})['pre_function'] = lua_source(
         'd245_refusals.lua', csv_external_discovery_v2=v2)
@@ -76,7 +79,14 @@ def enable_current(route, discovery):
     labels = route['labels']
     for name in ('ouf-verify-port', 'ouf-verify-key-env', 'ouf-delegation-key-env', 'ouf-owner-key-env'):
         labels[name] = discovery['labels'][name]
-    labels['ouf-owner-response-limit'] = '1024'
+    current = guard('meaning_current.lua', csv_external_discovery_v2=True, query=AUTHORITY_QUERY, reply=AUTHORITY_REPLY)
+    request = owner_request('current', 'query', "labels['ouf-semantic-workload']", 'query.operationId')
+    current = current.replace('__MEANING_REQUEST__', request).replace('__CONFIG_FAILURE__', 'reject(403,denied_reason)')
+    service_read(route, current, 1024)
+
+
+def service_read(route, script, limit, *, discovery_proof=False):
+    route['labels']['ouf-owner-response-limit'] = str(limit)
     plugins = route['plugins']
     plugins['client-control']['_meta'] = {'pre_function': lua_source('d245_refusals.lua', csv_external_discovery_v2=True)}
     plugins['limit-count']['_meta']['priority'] = -1999
@@ -84,10 +94,8 @@ def enable_current(route, discovery):
     plugins['request-validation']['_meta'] = {'disable': True}
     hooks = plugins['serverless-post-function']['functions']
     service, = hooks
-    current = guard('meaning_current.lua', csv_external_discovery_v2=True, query=AUTHORITY_QUERY, reply=AUTHORITY_REPLY)
-    request = owner_request('current', 'query', "labels['ouf-semantic-workload']", 'query.operationId')
+    owner = lua_source('d245_owner.lua', csv_external_discovery_v2=True, authority=True,
+                       discovery_proof=discovery_proof)
     # Continue inside the authenticated service guard, using its verified claims and helpers.
-    hooks[0] = (service.removesuffix('\nend') + '\n' + current.removeprefix('return function(conf, ctx)\n')
-                .replace('__CALL__', lua_source('d245_owner.lua', csv_external_discovery_v2=True, authority=True))
-                .replace('__MEANING_REQUEST__', request)
-                .replace('__CONFIG_FAILURE__', 'reject(403,denied_reason)'))
+    hooks[0] = (service.removesuffix('\nend') + '\n' + script.removeprefix('return function(conf, ctx)\n')
+                .replace('__CALL__', owner))
