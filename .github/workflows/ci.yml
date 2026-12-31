@@ -4,11 +4,11 @@ permissions: {contents: read}
 env:
   OUF_CHECK_SKIPS: '1'
   # Every checkout of a given owner uses the same immutable Git object.
-  OUF_ONBOARDING_SHA: c5034c811e14e50999d3eb146ab380adc0d0181a
+  OUF_ONBOARDING_SHA: 5c89d10440f35324c25c80ca7fda50a2595961d0
   OUF_UDP_SHA: a7c2d48f8260612f3db7084b62a33de092b20341
   OUF_INGESTION_SHA: 7afff4b9c59d6af18bc2d49a042646b206972af5
-  OUF_SEMANTIC_SHA: f5fd4d5f1b67ce5efe23c6a0565a58e3f48dcf3f
-  OUF_MCP_SHA: 1d83bdbfd66fe5f340252f90e27c848177b767b0
+  OUF_SEMANTIC_SHA: 10d1b91a28a111fb9b604c333c3596b1b3520334
+  OUF_MCP_SHA: 18b092586a66638b367f340ce203b9b25c9d4220
   OUF_DEPLOY_SHA: 5b5ad1bba687e146d2e0f9a1a71d66c50fcdb225
 jobs:
   ths-owner-contract:
@@ -233,7 +233,53 @@ jobs:
           compression-level: 0
           overwrite: true
 
+  discovery-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5-alpine
+        env: {POSTGRES_DB: ouf_onboarding, POSTGRES_USER: ouf_onboarding, POSTGRES_PASSWORD: ci-only-password}
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ouf_onboarding -d ouf_onboarding" --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: GioNob/ouf-source-onboarding
+          ref: ${{ env.OUF_ONBOARDING_SHA }}
+          path: .pairwise/onboarding
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21', cache: maven}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install -r requirements-dev.txt
+      - name: Export discovery generations and commands from Onboarding
+        working-directory: .pairwise/onboarding
+        env:
+          OUF_ONB_DB_URL: jdbc:postgresql://127.0.0.1:5432/ouf_onboarding
+          OUF_ONB_DB_USER: ouf_onboarding
+          OUF_ONB_DB_PASSWORD: ci-only-password
+        run: |
+          bash scripts/install-authorization-sdk.sh
+          mvn -B -ntp '-Dtest=RowCsvPersistenceTest$GatewayExport' \
+            "-Douf.gateway.exportDir=$RUNNER_TEMP/discovery" test
+          cat "$RUNNER_TEMP/discovery/discovery.env" >> "$GITHUB_ENV"
+      - name: Verify all four persisted discovery records
+        env:
+          OUF_TEST_DISCOVERY_DSN: postgresql://ouf_onboarding:ci-only-password@127.0.0.1:5432/ouf_onboarding
+          OUF_TEST_DISCOVERY_DOCUMENTS: ${{ runner.temp }}/discovery/documents.json
+        run: |
+          python -m pytest -q \
+            tests/test_gateway_1290.py::test_postgres_generation \
+            tests/test_gateway_1298.py::TestMeaningAuthority::test_postgres_generation \
+            tests/test_gateway_1302.py::test_postgres_offer_journal \
+            tests/test_ths_discovery.py::test_postgres_discovery_decision
+
   config-contract:
+    needs: discovery-postgres
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:

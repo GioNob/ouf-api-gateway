@@ -118,6 +118,18 @@ def test_invalid_intent_passes_through(gateway):
     assert g.ngx.header['Retry-After'] is None
 
 
+def test_encoded_iri_with_route_overhead(gateway):
+    g = gateway.globals()
+    g.method = 'GET'
+    g.headers['content-length'] = None
+    g.answer.headers['X-OUF-RDF-Scope'] = 'OUTGOING_ASSERTED_SUBJECT_TRIPLES'
+    iri = 'https://a.example/' + chr(233) * 1015
+    assert len(iri.encode()) == 2048
+    query = 'uri=' + ''.join(f'%{byte:02X}' for byte in iri.encode())
+    g.ngx.var.request_uri = '/catalogs/one/fetch?' + query
+    assert g.admit() == 200 and g.sent.query == query
+
+
 def test_access_gateway(gateway):
     g = gateway.globals()
     assert g.admit() == 200 and g.charged == 1 and g.result == '{}'

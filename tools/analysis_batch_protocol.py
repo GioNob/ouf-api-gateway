@@ -267,12 +267,36 @@ def table_validator(action, version=1):
     return Draft202012Validator(schema, format_checker=FormatChecker())
 
 
+COMPACT_PAGE_BYTES = 16384
+
+
+def check_compact_page(raw):
+    # Keep the original page and cursor. MCP accounts for discarded candidates
+    # when checking completeness against the owner's evidence.
+    code = 'SEM_DISCOVERY_PAGE_INVALID'
+    require(len(raw) <= COMPACT_PAGE_BYTES, 502, code)
+    if len(raw) > 4096:
+        try:
+            page = parse(raw)
+        except Denied as exc:
+            raise Denied(502, code) from exc
+        require(isinstance(page, dict) and isinstance(page.get('candidates'), list)
+                and len(page['candidates']) == 1, 502, code)
+
+
+def check_external_path(args):
+    if 'candidateId' in args['candidate']:
+        require(all(len(iri.encode('utf-8')) <= 2048 for iri in args['target']['path']),
+                400, 'ANALYSIS_ARGUMENTS_INVALID')
+
+
 def typed_assess(envelope, transform, binding):
     args, context = envelope['Arguments'], envelope['TableContext']
     proof = transform.get('args')
     require(isinstance(proof, dict) and token(proof.get('proofHash'), r'sha256:[0-9a-f]{64}'),
             400, 'CSV_READER_PROOF_INVALID')
     require(table_validator('assess', 2).is_valid(envelope), 400, 'ANALYSIS_ARGUMENTS_INVALID')
+    check_external_path(args)
     target, profile = context['targetProfile'], context['profile']
     require(args['analysisId'] == binding['analysisId'] and profile['schemaHash'] == binding['schemaHash']
             and all(profile[k] == binding['unitProfileRef'][k] for k in ('profileId', 'profileVersion', 'unitRef'))
@@ -315,6 +339,7 @@ def table_arguments(name, args, context, binding, *, csv_reader_proofs=False, co
             require(column['ordinal'] == i and ('rowCount' not in summary
                     or column['nonNullCount'] <= summary['rowCount']), 400, code)
     if name == ASSESS:
+        check_external_path(args)
         target = context['targetProfile']
         require(('invalidCount' not in target or target['invalidCount'] <= target['nonNullCount'])
                 and context['targetContextDigest'] == digest(canonical(target))

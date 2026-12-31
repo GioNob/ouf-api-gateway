@@ -33,7 +33,7 @@ end"""
 CANDIDATE = 'CANDIDATE_AVAILABLE'
 CONTRACT = const('ouf.csv.discovery-update.v1')
 PROVIDER = {'type': 'string', 'pattern': '^[a-z][a-z0-9-]{0,31}$', 'maxLength': 32}
-IRI = dict(text(2048), pattern=r'^[A-Za-z][A-Za-z0-9+.-]*:[^\s<>"]+$')
+IRI = dict(text(2048), maxBytes=2048, pattern=r'^[A-Za-z][A-Za-z0-9+.-]*:[^\s<>"]+$')
 EXPIRY = dict(text(40), format='date-time', pattern=(
     r'^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]'
     r'(\.[0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$'))

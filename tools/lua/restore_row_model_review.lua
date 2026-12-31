@@ -43,6 +43,13 @@ if route.name == 'row-model-discovery-assess' or route.name == 'row-model-adopt'
     if route.name == 'row-model-discovery-assess' then
         local t, c = e.Arguments.target, e.TableContext
         local p = c.targetProfile
+-- BEGIN DISCOVERY_V2
+        if e.Arguments.candidate.candidateId then
+            for _, iri in ipairs(t.path) do
+                if #iri > 2048 then return fail(400) end
+            end
+        end
+-- END DISCOVERY_V2
 -- BEGIN READER_PROOFS
         local reader = t.transform
         if reader.id ~= 'IDENTITY' then

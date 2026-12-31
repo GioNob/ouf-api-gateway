@@ -29,7 +29,8 @@ local columns = {}
 -- BEGIN DELIVERY
 local update = e.Arguments.discoveryUpdate
 local offer = type(update) == 'table' and update.offer
-if type(offer) == 'table' and type(offer.published) == 'table' and offer.published.semanticId ~= offer.semanticId then
+if type(offer) == 'table' and (type(offer.semanticId) ~= 'string' or #offer.semanticId > 2048
+    or type(offer.published) == 'table' and offer.published.semanticId ~= offer.semanticId) then
     return reject(400, 'INVALID_TOOL_ARGUMENTS')
 end
 if ctx.ouf_csv and e.Arguments.targetStop == nil and update == nil then

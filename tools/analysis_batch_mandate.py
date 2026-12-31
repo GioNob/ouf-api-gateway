@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 from tools.analysis_batch_clock import UNSYNC
 from tools.analysis_batch_protocol import (
+    COMPACT_PAGE_BYTES, check_compact_page,
     BATCH_DIAGNOSTICS, BATCH_V2, INVALID_BATCH, batch_response, ASSESS, ROW_CLASSES, TABLE_OPERATIONS, canonical, table_arguments, table_plan,
     Denied, MAX_REQUEST, OPERATIONS, api_discovery, arguments, b64, digest, exact, hash_ref, identity_value,
     local_profile, mac, parse, require, sign_binding, token, uuid_ref, verify_binding, verify_start, wire,
@@ -667,6 +668,8 @@ class BatchMandates:
             if not isinstance(code, str) or code not in allowed:
                 code = 'SEMANTIC_REQUEST_FAILED'
             data = wire(dict(code=code))
+        if op.action == 'candidates' and args.get('projection') == 'COMPACT' and status == 200:
+            check_compact_page(data)
         if columns and status < 400:
             require(status == 200, 502, INVALID_BATCH)
             batch_response(args, data, limit)
@@ -683,6 +686,8 @@ class BatchMandates:
 
     def result_limit(self, args):
         limit = self.config.max_result_bytes
+        if args.get('projection') == 'COMPACT':
+            return min(limit, COMPACT_PAGE_BYTES)
         return min(limit, 262144) if args.get('contract') == BATCH_V2 else limit
 
     def owner_call(self, op, args, idem, admission, claims, context, *, table, verified=False):

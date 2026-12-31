@@ -82,6 +82,9 @@ local function matches(s,x)
     if kind == 'integer' then
         if s.minimum and x < s.minimum or s.maximum and x > s.maximum then return false end
     elseif kind == 'string' then
+-- BEGIN DELIVERY
+        if s.maxBytes and #x > s.maxBytes then return false end
+-- END DELIVERY
         local _, n = x:gsub('[^\128-\191]', '')
         if s.minLength and n < s.minLength or s.maxLength and n > s.maxLength
             or s.pattern and not regex(x,s.pattern) then return false end

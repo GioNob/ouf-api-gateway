@@ -36,7 +36,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(result.body)
 
     def dispatch(self):
-        if (len(self.path) > 6144 or not self.path.isascii() or self.raw_requestline.split()[1].startswith(b'//')
+        if (len(self.path) > 3 * 2048 + len('/catalogs//fetch?uri=') + 32 or not self.path.isascii() or self.raw_requestline.split()[1].startswith(b'//')
                 or any(k in self.headers for k in ('Transfer-Encoding', 'Content-Encoding', 'Expect',
                                                     'Authorization', 'Proxy-Authorization', 'Cookie'))):
             return self.send_error(400)

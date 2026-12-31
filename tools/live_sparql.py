@@ -27,11 +27,12 @@ class Profile:
                 local = value[len(prefix):]
                 # Ontology IRIs can end in one slash. Keep the original IRI on the wire.
                 name = local.removesuffix('/') if fetch else local
-                if len(local) <= 160 and re.fullmatch(r'[\w-]+(?:[/#.-][\w-]+){0,7}', name):
+                if len(value.encode('utf-8')) <= 2048 and re.fullmatch(r'[\w-]+(?:[/#.-][\w-]+){0,7}', name):
                     return
         raise ProviderRequestDenied('IDENTIFIER_REJECTED')
 
     def prefix(self, value, metadata):
+        require(len(value.encode('utf-8')) <= 2048)
         if metadata:
             require(value in self.metadata)
         elif value not in self.namespaces:

@@ -1581,6 +1581,7 @@ def test_reader_frozen_inputs(typed_routes):
     # 1290 pins the V2 origin, receipt and send-time checks in the same authority.
     # 1302 adds the human adoption receipt and the discovery proof contract.
     # 1311 treats every owner 5xx as a wait during batch verification.
+    # 1320 bounds compact pages and external assessment paths.
     frozen['authorityInputsLF']['tools/analysis_batch_meaning.py'] = (
         '6202a0529cc0a2be7bbc4820ee63102d991f682f17258d04019c22db451393c8')
     frozen['authorityInputsLF']['tools/analysis_batch_service.py'] = (
@@ -1588,9 +1589,9 @@ def test_reader_frozen_inputs(typed_routes):
     frozen['authorityInputsLF']['tools/delegation_functions.py'] = (
         '6421de7b8046a4e5332f12ebe8bf3dc1424bff099e0a8921564c2858c63b6cd4')
     frozen['authorityInputsLF']['tools/analysis_batch_mandate.py'] = (
-        'beee4db22dbb05dba559047ce061f7a5afeeca5376a214cc6d05d0fc0d770ab0')
+        'a573fe35f15ff59939b16fb7b26420c77fd5e755bd0ec25a7aed293f59872ef1')
     frozen['authorityInputsLF']['tools/analysis_batch_protocol.py'] = (
-        '52e3307ead810b951d05875a47462830a07c29afbee4e07e8892eb708a1806e6')
+        '68119e21f3d1345c28ad27d20a2c7fef95b81151e3b89a1e50a153fb0cfba1a4')
     frozen['authorityInputsLF']['tools/mcp_dispatch_contract.py'] = (
         'c6897bf055aa453dca4f2f20a0a40563438dcff9c26e6b406a207499f8eb6dd6')
     frozen['authorityInputsLF']['deploy/authority/Dockerfile'] = (

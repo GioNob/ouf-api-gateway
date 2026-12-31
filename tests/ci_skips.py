@@ -41,8 +41,21 @@ STACK = 'tests/test_summary_stack_live.py::test_summary_through_real_stack'
 # The peer checkouts live in ths-owner-contract, which runs this case and accepts no skip.
 PEER = 'tests/test_gateway_incident_contract.py::test_java_sample_matches_mcp_decoder'
 
+GENERATIONS = 'requires isolated Onboarding V140 and OUF_TEST_DISCOVERY_DOCUMENTS'
+DISCOVERY = {
+    'tests/test_gateway_1290.py::test_postgres_generation': GENERATIONS,
+    'tests/test_gateway_1298.py::TestMeaningAuthority::test_postgres_generation': GENERATIONS,
+    'tests/test_gateway_1302.py::test_postgres_offer_journal':
+        'requires isolated Onboarding V142 and OUF_TEST_DISCOVERY_COMMAND',
+    'tests/test_ths_discovery.py::test_postgres_discovery_decision':
+        'requires isolated Onboarding V142 and OUF_TEST_DISCOVERY_DECISION',
+}
+REQUIRED = {'summary-stack': {STACK}, 'discovery-postgres': set(DISCOVERY)}
+
 
 def allowed(nodeid, reason, job):
+    if nodeid in DISCOVERY:
+        return job == 'config-contract' and reason == DISCOVERY[nodeid]
     if nodeid == PEER:
         return job == 'config-contract' and reason == 'requires MCP checkout'
     if nodeid == STACK:
@@ -55,7 +68,7 @@ def allowed(nodeid, reason, job):
 class SkipAudit:
     def __init__(self):
         self.skips = []
-        self.stack_passed = False
+        self.passed = set()
 
     def pytest_collectreport(self, report):
         if report.skipped:
@@ -65,8 +78,8 @@ class SkipAudit:
         if report.skipped:
             reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else 'unknown'
             self.skips.append((report.nodeid, reason.removeprefix('Skipped: ')))
-        if report.nodeid == STACK and report.when == 'call' and report.passed and not hasattr(report, 'wasxfail'):
-            self.stack_passed = True
+        if not report.skipped and report.when == 'call' and report.passed and not hasattr(report, 'wasxfail'):
+            self.passed.add(report.nodeid)
 
     def pytest_sessionfinish(self, session, exitstatus):
         terminal = session.config.pluginmanager.get_plugin('terminalreporter')
@@ -79,9 +92,9 @@ class SkipAudit:
             failed |= not ok
             if terminal:
                 terminal.write_line(f"SKIP {nodeid} — {reason if ok else 'unapproved reason'}")
-        if job == 'summary-stack' and not self.stack_passed:
+        for nodeid in sorted(REQUIRED.get(job, set()) - self.passed):
             failed = True
             if terminal:
-                terminal.write_line(f'Missing PASS {STACK}')
+                terminal.write_line(f'Missing PASS {nodeid}')
         if failed and exitstatus == pytest.ExitCode.OK:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED

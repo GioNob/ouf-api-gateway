@@ -191,6 +191,17 @@ class Live(unittest.TestCase):
         self.wire.reply()
         self.assertEqual(self.post().status, 200)
 
+    def test_discovery_iri_bytes(self):
+        prefix = self.entry['namespaces'][0]
+        uri = prefix + 'é' + 'a' * (2046 - len(prefix.encode()))
+        self.wire.reply(body=b'<x> <y> <z> .', media='text/turtle')
+        def fetch(value):
+            return self.app.handle('GET', '/catalogs/one/fetch?' + urlencode(dict(uri=value)), b'')
+        self.assertEqual(fetch(uri + 'a').status, 403)
+        self.assertFalse(self.wire.resolved)
+        self.assertEqual(fetch(uri).status, 200)
+        self.assertIn(uri, parse_qs(self.wire.sent[-1].decode())['query'][0])
+
     def test_fetch_only_construct(self):
         prefix = self.entry['namespaces'][0]
         uri = prefix + 'School/Name'
@@ -212,7 +223,7 @@ class Live(unittest.TestCase):
         prefix = self.entry['namespaces'][0]
         def fetch(name, uri):
             return self.app.handle('GET', f'/catalogs/{name}/fetch?' + urlencode(dict(uri=uri)), b'')
-        for suffix in ('', '/', 'A//', 'A//B/', 'A/../', 'A#/', 'A%2F/', 'a' * 160 + '/'):
+        for suffix in ('', '/', 'A//', 'A//B/', 'A/../', 'A#/', 'A%2F/', 'a' * (2048 - len(prefix.encode())) + '/'):
             self.assertEqual(fetch('one', prefix + suffix).status, 403)
         profile = self.app.catalogs['one'].profile
         with self.assertRaises(ProviderRequestDenied):

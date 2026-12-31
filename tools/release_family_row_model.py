@@ -516,7 +516,7 @@ def csv_read_validation(api, action):
     return dispatch_validation({'oneOf': [api, csv]}, 65536)
 
 
-def assessment_signer(source):
+def assessment_signer(source, *, csv_external_discovery_v2=False):
     # Reuse the authenticated discovery transport and owner key. Only the closed
     # table schema and HUMAN scope are applicable here, never a requestId.
     start = 'local operations = {request='
@@ -525,6 +525,12 @@ def assessment_signer(source):
         raise ValueError('unexpected discovery signer')
     before, _, operations = source.partition(start)
     _, _, after = operations.partition(end)
+    # The assessment screen captured these bytes itself. Only a discovery
+    # request can carry verified meaning terms.
+    if csv_external_discovery_v2:
+        before = before.replace('ctx.ouf_meaning_raw', 'ctx.ouf_source_api_body').replace(
+            'ctx.ouf_meaning_envelope', 'ctx.ouf_source_api_envelope')
+        before += 'local verified = false\n'
     return before + '''local name = 'assess'
 if e.CapabilityID ~= 'ouf.semantic.discovery.assess' or e.Owner ~= 'semantic'
     or e.GatewayBindingRef ~= 'capability://' .. e.CapabilityID or e.OperationClass ~= 'COMMAND'
@@ -931,7 +937,8 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                 path = path.removesuffix('/request') + '/assess'
                 plugins['proxy-rewrite']['uri'] = '/api/internal/v1/semantic/discovery/assess'
                 signer, = plugins['serverless-post-function']['functions']
-                plugins['serverless-post-function']['functions'] = [assessment_signer(signer)]
+                plugins['serverless-post-function']['functions'] = [
+                    assessment_signer(signer, csv_external_discovery_v2=csv_external_discovery_v2)]
             if action in ('adopt', 'discovery-assess'):
                 schema['required'].append('TableContext')
             plugins['request-validation'] = dispatch_validation(schema, 65536)
@@ -940,6 +947,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                 lua_screen(schema['properties']['CapabilityID']['const']))
             plugins['serverless-post-function']['functions'].insert(
                 0, lua_guard('delegation.lua', 'restore_row_model_review.lua',
+                             csv_external_discovery_v2=csv_external_discovery_v2 and action == 'discovery-assess',
                              csv_reader_proofs=(csv_reader_proofs and action == 'discovery-assess')
                              or (csv_reader_create and not version and action == 'create')))
         elif action in arguments:

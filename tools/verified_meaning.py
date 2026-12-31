@@ -52,7 +52,8 @@ def enable(resources, installation, *, v2=False):
     if v2:
         enable_current(routes['row-model-meaning-current'], route)
         from tools.csv_discovery import QUERY, COMPLETE, VERIFIED
-        proof = guard('discovery_proof.lua', query=QUERY, complete=COMPLETE, verified=VERIFIED)
+        proof = guard('discovery_proof.lua', delivery=True,
+                      query=QUERY, complete=COMPLETE, verified=VERIFIED)
         service_read(routes['row-model-discovery-proof'], proof, 65536, discovery_proof=True)
     plugins = route['plugins']
     plugins['client-control'].setdefault('_meta', {})['pre_function'] = lua_source(

@@ -5,7 +5,7 @@ if (claims.client_id ~= nil and claims.client_id ~= WORKLOAD)
 local headers, err = ngx.req.get_headers(0)
 local target, method = ngx.var.request_uri, ngx.req.get_method()
 if err or headers.authorization ~= auth or headers.expect or headers['transfer-encoding']
-    or headers['content-encoding'] or #target > 6144 or target:find('[%c%s#]') then return deny(400) end
+    or headers['content-encoding'] or #target > 3 * 2048 + #'/catalogs//fetch?uri=' + 32 or target:find('[%c%s#]') then return deny(400) end
 local path, query = target:match('^([^?]+)%?(.*)$')
 path = path or target
 local id, op = path:match('^/catalogs/([a-z][a-z0-9%-]*)/([a-z]+)$')
