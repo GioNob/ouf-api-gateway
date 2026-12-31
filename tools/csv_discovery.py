@@ -41,14 +41,14 @@ PUBLICATION = closed(semanticId=IRI, semanticVersion=text(128), revisionId=ID, p
 ASSESS = dict(assessRef=ID, bindingHash=BATCH)
 CANDIDATE_REF = dict(requestId=ID, candidateId=ID, **ASSESS)
 OFFER = closed(**CANDIDATE_REF, providerId=PROVIDER, semanticId=IRI, expiresAt=EXPIRY, published=nullable(PUBLICATION))
-UPDATE = dict(contract=CONTRACT, **OPERATION, revision=REVISION, challengeId=ID, configurationHash=HASH,
+OUTCOME = dict(contract=CONTRACT, **OPERATION, revision=REVISION, challengeId=ID, configurationHash=HASH,
               publicationSetId=ID, ordinal=ORDINAL, sequence=POSITIVE)
 REASONS = {s: s for s in ('QUEUED', 'SEARCHING', 'RETRY_WAIT', 'PARTIAL', 'BLOCKED', 'CANCELLED')}
 REASONS['NO_MATCH'] = 'SEARCH_COMPLETE'
 DELIVERY = closed(practiceRef=ID, analysisId=ID, batchId=BATCH, expectedVersion=REVISION, commandKey=ID,
                   discoveryUpdate={'oneOf': [
-                      closed(**UPDATE, state=const(CANDIDATE), offer=OFFER),
-                      *(closed(**UPDATE, state=const(state), reasonCode=const(reason))
+                      closed(**OUTCOME, state=const(CANDIDATE), offer=OFFER),
+                      *(closed(**OUTCOME, state=const(state), reasonCode=const(reason))
                         for state, reason in REASONS.items())]})
 RECORDED = closed(contract=CONTRACT, state=const('RECORDED'), commandKey=ID, operationId=ID, sequence=POSITIVE,
                   discoveryVersion=POSITIVE, practiceVersion=REVISION, revision=REVISION)
