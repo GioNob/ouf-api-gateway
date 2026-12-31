@@ -1579,12 +1579,13 @@ def test_reader_frozen_inputs(typed_routes):
     # 1176 adds mine, 1183 pins the mandate and fetch vectors, 1195 adds csv-target.
     # 1254 adds the opt-in table mandate verification before signing external terms.
     # 1290 pins the V2 origin, receipt and send-time checks in the same authority.
+    # 1302 adds the human adoption receipt and the discovery proof contract.
     frozen['authorityInputsLF']['tools/analysis_batch_meaning.py'] = (
         'af9c578eb5a85001206b2505e487890f850788ba0a634006ba64656acddb1659')
     frozen['authorityInputsLF']['tools/analysis_batch_service.py'] = (
         'b76070a50f56f8025da1682f6c0fbf966b938efccc94887859106c68b6ed7e1c')
     frozen['authorityInputsLF']['tools/delegation_functions.py'] = (
-        '811680f9cada38258d60bd7dcccc35daee21f737b81bd4248b8ce608635ce995')
+        '6421de7b8046a4e5332f12ebe8bf3dc1424bff099e0a8921564c2858c63b6cd4')
     frozen['authorityInputsLF']['tools/analysis_batch_mandate.py'] = (
         'beee4db22dbb05dba559047ce061f7a5afeeca5376a214cc6d05d0fc0d770ab0')
     frozen['authorityInputsLF']['tools/analysis_batch_protocol.py'] = (
@@ -1600,7 +1601,7 @@ def test_reader_frozen_inputs(typed_routes):
     frozen['authorityInputsLF']['tools/shared_contracts.py'] = (
         '489976638902bf8debb0df2a94eaea677b951bb93ee7d2f8e9385d531785847a')
     frozen['authorityInputsLF']['config/shared-contracts.json'] = (
-        '5c00d00c06e1c21a8f5fa6601cc4f24668def744074c74d5a4747ba4024df5db')
+        '20c4e34ae9d0b18aa92e799569c33ebfa4c65871e706a63340150c40f2c028d3')
     frozen['authorityInputsLF']['schemas/mcp-gateway-semantic-proposals-v1.json'] = (
         'bbb6cde18aa4d74d3e542e509266220fd459ec87b3e713e72a4d55975b0c6ccd')
     frozen['authorityInputsLF']['tools/owner_timeouts.py'] = (
