@@ -24,6 +24,27 @@ Con `OUF_ONBOARDING_CHECKOUT` il test confronta i mapping Spring e i prefissi di
 
 Senza checkout vengono saltati solo i controlli delle sorgenti esterne. Il [test locale](../tests/test_ths_page_route_contract.py) genera i pacchetti base e completo, verifica i selettori `uri`, `uris` e `vars`, i metodi, la destinazione e `ouf-exposure: public`. Nei prefissi condivisi confronta anche le azioni ammesse in [ths_browser.py](../tools/ths_browser.py) e prova le funzioni Lua di rewrite con query valide e non valide. I test delle famiglie verificano separatamente i corpi dei comandi di autorizzazione, accesso e significati CSV. Le [regole del bundle](GATEWAY_RELEASE_BUNDLE.md#esposizione-delle-rotte-apisix) tengono interne le API chiamate dal server THS con il bearer della persona.
 
+## Cataloghi europei nella scheda CSV
+
+Solo con `--csv-external-discovery-v2` la rotta
+`trusted-human-onboarding-review` apre i percorsi seguenti sotto
+`/trusted-human/onboarding/api/{challengeId}/`. L'identificativo è un UUID
+canonico minuscolo diverso da zero. La pagina incorpora `discovery-offers.js`
+e `discovery-offers.css` in `review.js` e `review.css`.
+
+| Metodo e percorso | Vincolo |
+| --- | --- |
+| `GET discovery?after=0` | Solo `after`, da 1 a 16 cifre senza zeri iniziali. Si parte da zero, poi si usa la versione ricevuta. Nessun corpo. |
+| `POST discovery-meaning` | `CONFIRM_MEANING` con versione del lessico e identificativo della voce. |
+| `POST discovery-decision` | `REQUEST_OFFER` e `DISMISS` richiedono `offerId`. `CANCEL_SEARCH` lo omette. |
+
+Il Gateway richiede il cookie di sessione e per i POST anche il token CSRF.
+Rimuove identità e credenziali dichiarate dal browser. I POST ammettono
+solo JSON entro 4096 byte, senza query e con la stessa scheda nel percorso
+e nel corpo. Il Gateway conserva i byte e la chiave `commandKey`, senza
+ripetere il comando. Onboarding verifica sessione, CSRF, diritti e deduplica.
+Il browser riceve anche 204, `X-OUF-Review-Actor` e `Retry-After` invariati.
+
 ## Collegamenti fra elenchi (1268, Gateway 1272 e 1286)
 
 Con `--references` il selettore di Onboarding comprende la pagina

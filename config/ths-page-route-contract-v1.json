@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "onboardingRevision": "dae46bfbc24841ec9735d8b1b4aa696b19aefb42",
+  "onboardingRevision": "57409e3a5b166ac3b5a94ccdd8f3299d55e39579",
   "oidc": {
     "GET": ["/oauth2/authorization/ouf-ths", "/login/oauth2/code/ouf-ths"]
   },
@@ -129,6 +129,8 @@
         "view=destinations&selectionRef={uuid}", "view=csv-version&practice={uuid}&revision={revision}",
         "view=rename&practice={uuid}&revision={revision}"],
       "profiles": {
+        "csv_external_discovery_v2": ["api/{challengeId}/discovery", "api/{challengeId}/discovery-meaning",
+          "api/{challengeId}/discovery-decision"],
         "csv_version": ["api/destinations/{selectionRef}", "api/destinations/{selectionRef}/choose",
           "api/{practiceRef}/csv-version/lookup", "api/{practiceRef}/csv-version/differences",
           "api/{practiceRef}/csv-version/renew", "api/{practiceRef}/csv-version/rename"],
@@ -147,6 +149,7 @@
         "api/destinations/{selectionRef}": ["offset={destinationOffset}&limit={destinationLimit}"],
         "api/{practiceRef}/references": ["", "cursor={reference}"],
         "api/{challengeId}/term-plan": [""],
+        "api/{challengeId}/discovery": ["after={discoveryVersion}"],
         "api/{challengeId}/values": ["from={start}"],
         "api/{challengeId}/rows": ["", "line={line}"],
         "api/{challengeId}/rows/list": [""],
@@ -155,8 +158,10 @@
       },
       "api": {
         "GET": ["api/{challengeId}", "api/{challengeId}/term-plan", "api/{challengeId}/values", "api/{challengeId}/rows", "api/{challengeId}/rows/list", "api/practices/{practiceId}/rows", "api/practices/{practiceId}/rows/list",
-          "api/destinations/{selectionRef}", "api/{practiceRef}/references"],
+          "api/destinations/{selectionRef}", "api/{practiceRef}/references", "api/{challengeId}/discovery"],
         "POST": [
+          "api/{challengeId}/discovery-meaning",
+          "api/{challengeId}/discovery-decision",
           "api/destinations/{selectionRef}/choose",
           "api/{practiceRef}/csv-version/lookup",
           "api/{practiceRef}/csv-version/differences",
@@ -233,6 +238,8 @@
     },
     "reference-questions": {
       "profile": "references",
+      "html": "references-page.html",
+      "stylesheets": ["../review.css"],
       "page": "/trusted-human/onboarding/references/",
       "pageQueries": ["", "practice={uuid}"],
       "scripts": ["review.js"]

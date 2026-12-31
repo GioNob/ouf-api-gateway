@@ -23,13 +23,19 @@ FULL = dict(include_schema_change=True, include_handoff_outcome_read=True, inclu
 
 
 def browser_requests():
+    assets = set()
     for name, spec in CONTRACT["surfaces"].items():
         base = spec.get("page") or spec["base"]
         for page in spec.get("pages", [""]):
             yield name, "GET", urljoin(base, page)
         for group in ("scripts", "stylesheets", "additionalAssets"):
             for asset in spec.get(group, []):
-                yield name, "GET", urljoin(base, asset)
+                path = urljoin(base, asset)
+                if asset.startswith("../"):
+                    assert path in assets
+                    continue
+                yield name, "GET", path
+                assets.add(path)
         for method, paths in spec.get("api", {}).items():
             for path in paths:
                 yield name, method, urljoin(base, path)
@@ -92,7 +98,7 @@ def query_value(template):
     return template.format(value="item-1", number=2, uuid=sample("{id}"), fileId=sample("{id}"), start=0, line=1, page=2,
                            offset=50, destinationOffset=25, destinationLimit=25, revision=1, table="next_1",
                            opaque="a%2Bb", reference="a%2Bb", form="a%2Fb", linked="a"*107,
-                           policy="policy%3A1", grant="grant%3A1")
+                           policy="policy%3A1", grant="grant%3A1", discoveryVersion=0)
 
 
 def guard(route, method, uri, *, cookie="session", csrf="csrf", length=None):
@@ -231,7 +237,8 @@ def test_contract_scope(routes):
     # Check every action inside the shared wildcards, including paths no longer linked.
     from tools.ths_browser import session_paths
     pages, reads, writes = session_paths(source=True, rows=True, csv=True, meanings=True,
-                                        certificates=True, table=True, csv_version=True, references=True)
+                                        certificates=True, table=True, csv_version=True, references=True,
+                                        csv_external_discovery_v2=True)
     actual = {(method, "/trusted-human/" + path.replace(":id", "{}").replace(":uuid", "{}"))
               for method, paths in (("GET", pages + reads), ("POST", writes)) for path in paths}
     assert actual == {(method, canonical(path)) for name, method, path in expected
@@ -291,6 +298,10 @@ def check_browser_request(routes, surface, method, path):
             assert run((query + "&" if query else "") + "__ths_login") is None
         return
     # The body guards on these POSTs run in their dedicated command suites.
+    if method == "POST" and suffix in spec.get("profiles", {}).get("csv_external_discovery_v2", []):
+        from tests.test_ths_discovery import COMMANDS, post_json
+        post_json(route, uri, dict(COMMANDS[suffix.split("-")[-1]], challengeId=sample("{id}")))
+        return
     if method == "POST" and suffix in spec.get("profiles", {}).get("csv_version", []):
         from tests.test_ths_csv_version import COMMANDS, post
         action = suffix.split("/")[-1]
@@ -428,7 +439,7 @@ def check_assets_match_onboarding_html(owner):
         if "html" not in spec:
             continue
         html.add(spec["html"])
-        if spec["stylesheets"]:
+        if any(not url.startswith("../") for url in spec["stylesheets"]):
             css = spec["html"].replace(".html", ".css")
             if css == "reference-doubts.css":
                 assert '"codelist-doubts.css"' in owner["ReferenceDoubtsThsApi.java"]
@@ -443,8 +454,11 @@ def check_assets_match_onboarding_html(owner):
         for actual, expected in ((assets.scripts, spec["scripts"]), (assets.stylesheets, spec["stylesheets"])):
             assert [urljoin(spec["page"], url) for url in actual] == [urljoin(spec["page"], url) for url in expected]
     assert html == {name for name in owner if name.endswith(".html")}
-    assert styles == {name for name in owner if name.endswith(".css")}
     assert 'join(read("session.js"),body)' in owner["ThsAssets.java"]
+    assert 'if(discovery) body=join(read("discovery-offers.js"),body)' in owner["ThsAssets.java"]
+    assert 'byte[] rules=read("discovery-offers.css")' in owner["ThsAssets.java"]
+    styles.add("discovery-offers.css")
+    assert styles == {name for name in owner if name.endswith(".css")}
     assert 'ThsAssets.read("reload.js")' in owner["ThsErrors.java"]
     assert 'ThsAssets.read("open-data.html")' in owner["PublishedDataThsApi.java"]
     # Neither the active controllers nor other resources should point back to the old UDP shell.
@@ -468,6 +482,8 @@ def check_security(owner):
         ("OpenDataThsApi", "ouf.onboarding.open-data.enabled"),
         ("RowCsvVersionThsApi", "ouf.onboarding.row-model.csv-version-enabled"),
         ("ReferenceThsApi", "ouf.onboarding.row-model.references-enabled"),
+        ("CsvDiscoveryThsApi", "ouf.onboarding.row-model.discovery-v2-enabled"),
+        ("CsvDiscoveryMeaningThsApi", "ouf.onboarding.row-model.discovery-v2-enabled"),
         ("ReferenceDoubtsThsApi", "ouf.onboarding.row-model.references-enabled"),
         ("RowCsvRowsThsApi", "ouf.onboarding.row-model.v2-enabled"),
     ):
@@ -496,6 +512,8 @@ def check_paging_script_parameters(scripts):
 
 def test_paging_script_parameters():
     scripts = ths_inventory.load()["scripts"]
+    assert scripts["discovery-offers.js"]["parameters"] == ["after"]
+    assert scripts["references-page.js"]["parameters"] == ["practice"]
     check_paging_script_parameters(scripts)
     scripts["recoveries.js"]["parameters"] = ths_inventory.script_parameters("read('api/page?limit=20&cursor=x')")
     with pytest.raises(AssertionError, match="limit"):
@@ -537,9 +555,13 @@ def check_query_builders_match_onboarding_scripts(owner):
     assert "constroot='api/'+id+'/csv-version/';" in source
     assert set(re.findall(r"csvRequest\(root\+'(\w+)'", source)) == {"lookup", "differences", "renew", "rename"}
     assert workflow["api/destinations/{selectionRef}"] == ["offset={destinationOffset}&limit={destinationLimit}"]
+    source = script("discovery-offers.js")
+    assert "url+'?after='+cursor" in source and workflow["api/{challengeId}/discovery"] == ["after={discoveryVersion}"]
+    assert "get('X-OUF-Review-Actor')" in source
+    assert "get('practice')" in script("references-page.js")
     source = script("references.js")
-    assert "'api/'+card.onboarding_version_id+'/references'" in source
-    assert "url+'/preview'" in source and "url+'/decide'" in source
+    assert "'/trusted-human/onboarding/api/'+card.onboarding_version_id+'/references'" in source
+    assert all("url+'/" + action + "'" in source for action in ("prepare", "preview", "decide"))
     source = script("reference-doubts.js")
     assert "newURLSearchParams({listId:page.listId,page:n})" in source
     assert "history.replaceState(null,'',query(page,page.page))" in source
@@ -596,7 +618,10 @@ def test_script_urls():
     for surface in CONTRACT["surfaces"].values():
         if "html" in surface:
             pages.setdefault(surface["html"].replace(".html", ".js"), []).append(surface["page"])
-    pages["references.js"] = [CONTRACT["surfaces"]["onboarding"]["page"]]
+    pages["references.js"] = pages["references-page.js"] + [CONTRACT["surfaces"]["onboarding"]["page"]]
+    pages["discovery-offers.js"] = [CONTRACT["surfaces"]["onboarding"]["page"]]
+    assert scripts["discovery-offers.js"]["calls"] == [
+        "GET api/{}/discovery", "POST api/{}/discovery-decision", "POST api/{}/discovery-meaning"]
     pages["open-data.js"] = pages["published-data.js"]
     pages["source-api-credential.js"] = [CONTRACT["surfaces"]["source-api"]["base"]]
     helpers = {"session.js", "transport.js", "reload.js"}
@@ -635,8 +660,9 @@ def test_controller_and_security_inventory(owner):
         assert "status===408 || status===425 || status===429 || status>=500 && status<600" in owner["transport.js"]
 
 
-@pytest.mark.parametrize("extra", [(), ("--references", "--verified-meaning-terms")],
-                         ids=["published", "with-references"])
+@pytest.mark.parametrize("extra", [(), ("--references", "--verified-meaning-terms"),
+                                   ("--references", "--verified-meaning-terms", "--csv-external-discovery-v2")],
+                         ids=["published", "with-references", "with-discovery"])
 def test_published_profiles(tmp_path, extra):
     flags = release_flags(*extra)
     routes = bundle(tmp_path, **flags)

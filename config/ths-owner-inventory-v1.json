@@ -207,7 +207,11 @@
       ]
     },
     "discovery-offers.js": {
-      "calls": [],
+      "calls": [
+        "GET api/{}/discovery",
+        "POST api/{}/discovery-decision",
+        "POST api/{}/discovery-meaning"
+      ],
       "parameters": [
         "after"
       ],

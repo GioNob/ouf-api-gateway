@@ -14,7 +14,7 @@ from tests.test_gateway_1290 import ARGS, OPTIONS, Request, canonical, digest, g
 from tests.test_gateway_1109 import receipt, stop
 
 FIXTURES = Path(__file__).parent / 'fixtures'
-P = json.loads((FIXTURES / 'owner-proof-proposal.json').read_bytes())
+P = json.loads((FIXTURES / 'owner-proof-tenant.json').read_bytes())
 M = json.loads((FIXTURES / 'd-delivery-v2.json').read_bytes())
 O = json.loads((FIXTURES / 'offers-v2.json').read_bytes())
 PROOF = 'row-model-discovery-proof'
@@ -34,6 +34,9 @@ def test_vectors():
     assert P['verified']['context'] == COMMAND['TableContext']
     assert P['verified']['analysisId'] == COMMAND['Arguments']['analysisId']
     assert P['verified']['assessment'] == O['assessmentResponse']
+    assert P['query']['bindingHash'] == M['delivery']['discoveryUpdate']['offer']['bindingHash']
+    if checkout := os.getenv('OUF_SEMANTIC_CHECKOUT'):
+        assert P == json.loads((Path(checkout) / 'src/test/resources/discovery/owner-proof-tenant.json').read_bytes())
 
 
 @pytest.mark.parametrize('query,answer', [('query', 'verified'), ('completeQuery', 'complete')])
@@ -79,10 +82,11 @@ def test_proof_boundaries_and_resume(routes):
     req.run(413)
     assert not req.calls
     req = Request(route, P['query'])
-    req.status = 503
-    req.run(503)
+    req.status = 501
+    req.run(501)
+    later = 1000 + 30 * 3600
     for status in (200, 403):
-        req = Request(route, P['query'], now=11800, claims={'exp': 12000})
+        req = Request(route, P['query'], now=later, claims={'exp': later + 120})
         req.status, req.answer = status, P['verified']
         req.run(status)
         assert len(req.calls) == 1
@@ -97,7 +101,8 @@ def test_proof_boundaries_and_resume(routes):
 
 def test_proof_closed_and_bound(routes):
     doc = P['verified']
-    for answer in [dict(doc, requestHash=P['complete']['requestHash']), dict(doc, label=None),
+    legacy = json.loads((FIXTURES / 'owner-proof-proposal.json').read_bytes())
+    for answer in [legacy['verified'], dict(doc, requestHash=P['complete']['requestHash']), dict(doc, label=None),
                    dict(doc, assessment=dict(doc['assessment'], assessRef=gw.uid())),
                    dict(doc, context=dict(doc['context'], extra=True)),
                    dict(doc, assessment=dict(doc['assessment'], verdict='INCOMPATIBLE')),
@@ -111,13 +116,34 @@ def test_proof_closed_and_bound(routes):
     req.run(403)
 
 
+@pytest.mark.parametrize('query,code', [('query', 'ASSESS_RECEIPT_EXPIRED'),
+                                       ('query', 'DISCOVERY_RELEASE_CHANGED'),
+                                       ('completeQuery', 'DISCOVERY_RELEASE_CHANGED')])
+def test_proof_conflict(routes, query, code):
+    req = Request(routes[PROOF], P[query])
+    req.status, req.answer = 409, dict(status='REJECTED', code=code, retryable=False)
+    req.run(409)
+    assert json.loads(req.output[0]) == req.answer
+    assert len(req.calls) == 1 and req.ngx[b'header'][b'Retry-After'] is None
+
+
+def test_proof_invalid_conflict(routes):
+    for bad in (b'', b'private', {'code': 'private'}, b'{"code":"DISCOVERY_RELEASE_CHANGED","code":"private"}',
+                dict(status='WAITING', code='ASSESS_RECEIPT_EXPIRED', retryable=True),
+                canonical({'code': 'DISCOVERY_RELEASE_CHANGED'}).ljust(65537)):
+        req = Request(routes[PROOF], P['query'])
+        req.status, req.answer = 409, bad
+        req.run(403)
+        assert json.loads(req.output[0]) == dict(status='REJECTED', code='DISCOVERY_OFFER_INVALID', retryable=False)
+
+
 def test_proof_waits(routes):
-    for status in (408, 425, 429, 500, 503, 504, 599, 403, 409):
+    for status in (408, 425, 429, 500, 503, 504, 599, 403):
         req = Request(routes[PROOF], P['query'])
         req.status, req.answer = status, b'private'
         req.run(200 if status == 408 else status)
         assert req.ngx[b'status'] == status and len(req.calls) == 1 and b'private' not in req.output[0]
-        waiting = status not in (403, 409)
+        waiting = status != 403
         assert json.loads(req.output[0])['retryable'] == waiting
         assert req.ngx[b'header'][b'Retry-After'] == (b'137' if waiting else None)
     assert refusals(routes[PROOF], 503, b'private')[1]
@@ -230,9 +256,12 @@ def test_exchange_delivery(routes):
 
 
 @pytest.mark.parametrize('status,code', [(403, 'MEANING_ORIGIN_DENIED'), (409, 'DISCOVERY_CARD_STALE'),
+                                        (409, 'DISCOVERY_RELEASE_CHANGED'),
                                         (409, 'ASSESS_RECEIPT_EXPIRED'), (422, 'DISCOVERY_OFFER_INVALID')])
 def test_delivery_owner_refusals(routes, status, code):
     args = M['delivery']
+    if code == 'DISCOVERY_RELEASE_CHANGED':
+        args = dict(args, discoveryUpdate=M['noMatch'])
     problem = dict(status='REJECTED', code=code, retryable=False)
     if status != 403:
         problem['operationId'] = args['discoveryUpdate']['operationId']
@@ -315,6 +344,13 @@ def test_postgres_offer_journal(routes):
         """, (os.environ['OUF_TEST_DISCOVERY_COMMAND'],)).fetchall()
     args, fingerprint, reply = row
     assert fingerprint == 'sha256:'+digest(['PROPOSE', args])
+    update = args['discoveryUpdate']
+    if update['state'] in ('CANDIDATE_AVAILABLE', 'NO_MATCH'):
+        problem = dict(status='REJECTED', code='DISCOVERY_RELEASE_CHANGED', retryable=False,
+                       operationId=update['operationId'])
+        engine = csv.delegated(routes['row-model-propose'], csv.REVIEW, args, source=None)
+        status, body, _ = ask(engine, engine.owner_hook, problem, 409)
+        assert status == 409 and json.loads(body) == problem
     deliver(routes, args, reply)
     lookup = {k:args[k] for k in ('commandKey','practiceRef','batchId','analysisId')}
     reconcile(routes, dict(lookup, operation='PROPOSE', requestHash=fingerprint), reply)

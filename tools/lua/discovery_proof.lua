@@ -9,6 +9,14 @@ local request = {method='POST', path=route.uri, body=canonical(query), headers={
 local result = call(route.upstream.nodes[1], route.upstream.timeout, request, math.min(claims.exp,ngx.time()+30),
     tonumber(labels['ouf-owner-response-limit']))
 local reply = result.doc
+if result.status == 409 then
+    if type(reply) == 'table' and (reply.status == nil or reply.status == 'REJECTED')
+        and (reply.retryable == nil or reply.retryable == false)
+        and (reply.code == 'ASSESS_RECEIPT_EXPIRED' or reply.code == 'DISCOVERY_RELEASE_CHANGED') then
+        return reject(409,reply.code)
+    end
+    return reject(403,denied_reason)
+end
 local function bound()
     if not reply or reply.requestHash ~= hash(query) then return false end
     if query.state == 'NO_MATCH' then return matches(defs.complete,reply) end

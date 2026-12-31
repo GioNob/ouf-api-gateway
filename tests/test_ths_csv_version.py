@@ -83,6 +83,10 @@ def test_navigation(page):
 
 def post(page, action, doc, expected=None, code='ROW_ARGUMENTS'):
     uri = DEST + '/choose' if action == 'choose' else BASE + action
+    post_json(page, uri, doc, expected, code)
+
+
+def post_json(page, uri, doc, expected=None, code='ROW_ARGUMENTS'):
     headers = {'Cookie': 'session', 'X-CSRF-TOKEN': 'csrf', 'Content-Type': 'application/json', 'X-OUF-Actor': 'forged'}
     engine = Engine(human(), headers, uri=uri)
     preserve_nulls(engine)

@@ -21,6 +21,7 @@ HEADER = 'X-OUF-Semantic-Discovery-Receipt'
 DOMAIN = 'ouf-semantic-discovery-owner-v1'
 OPTIONS = dict(include_analysis_batch_start=True, include_row_model=True, include_row_model_v2=True,
                verified_meaning_terms=True)
+TEMPORARY = (408, 425, 429, *range(500, 600))
 
 
 def test_frozen():
@@ -136,6 +137,19 @@ def test_tampering_and_downgrade(routes):
     assert not req.calls
 
 
+@pytest.mark.parametrize('route_id,key', [('row-model-read', 'read'), (DISCOVERY, 'discovery')])
+def test_lexicon_waits(routes, route_id, key):
+    route = routes[route_id]
+    for status in TEMPORARY:
+        req = Request(route, *dispatch(route, V[key]))
+        req.status, req.answer = status, b'private'
+        req.run(429 if status == 429 else 503)
+        assert len(req.calls) == 1 and HEADER.lower().encode() not in req.engine.headers
+        assert req.ngx[b'header'][b'Retry-After'] == b'137'
+        assert json.loads(req.output[0]) == dict(V['waiting'], retryAfterSeconds=137,
+                                                code='RATE_LIMITED' if status == 429 else V['waiting']['code'])
+
+
 def test_recheck_after_pause(routes):
     wait = call(routes, upstream=503, status=503)
     assert json.loads(wait.output[0]) == dict(V['waiting'], retryAfterSeconds=137)
@@ -222,20 +236,22 @@ def test_batch_each_attempt_rechecks(routes, tmp_path, monkeypatch):
     assert not checks
     peers.dispatch(batch.REMOTE, args)
     peers.dispatch(batch.REMOTE, dict(args, intent='altro', meaningTerms=['altro']), 403)
-    status = 503
-    assert peers.dispatch(batch.REMOTE, args, 503) == V['waiting']
-    assert peers.last_headers['retry-after'] == '60'
+    paused = len(checks) + len(TEMPORARY)
+    for status in TEMPORARY:
+        assert peers.dispatch(batch.REMOTE, args, 429 if status == 429 else 503) == V['waiting']
+        assert peers.last_headers['retry-after'] == '60'
+    assert len(checks) == paused and len(sends) == 1
     peers.now += 3 * 3600 * 1000
     peers.restart()
     peers.api.semantic = SimpleNamespace(send=send)
     status = 403
     peers.dispatch(batch.REMOTE, args, 403)
-    assert len(checks) == 4 and len(sends) == 1
+    assert len(checks) == paused + 1 and len(sends) == 1
     status = 409
     assert peers.dispatch(batch.REMOTE, args, 409) == V['stale']
     status = 200
     peers.dispatch(batch.REMOTE, args)
-    assert len(checks) == 6 and len(sends) == 2
+    assert len(checks) == paused + 3 and len(sends) == 2
 
     def late_send(*a, **kw):
         peers.now += 5000
@@ -245,7 +261,7 @@ def test_batch_each_attempt_rechecks(routes, tmp_path, monkeypatch):
     peers.dispatch(batch.REMOTE, args, 403)
     peers.view.update(state='REVOKED', version=2)
     peers.dispatch(batch.REMOTE, args, 403)
-    assert len(checks) == 7 and len(sends) == 2
+    assert len(checks) == paused + 4 and len(sends) == 2
 
 
 def test_expiry_in_verification(routes):
@@ -327,4 +343,6 @@ def test_postgres_generation(routes):
         proof = {k: doc[k] for k in V['verify'] if k != 'contract'}
         args = dict(V['semantic'], meaningEvidence=dict(proof, contract='MeaningEvidenceV2'),
                     intent=' '.join(doc['meaningTerms']), meaningTerms=doc['meaningTerms'], classTerms=doc['classTerms'])
+        wait = call(routes, args, upstream=501, status=503)
+        assert json.loads(wait.output[0]) == dict(V['waiting'], retryAfterSeconds=137)
         call(routes, args, current, None if doc is current else 403)

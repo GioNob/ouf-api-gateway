@@ -88,7 +88,7 @@ TABLE = """
 
 
 def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=False, certificates=False,
-                  recoveries=True, references=False, csv_version=False):
+                  recoveries=True, references=False, csv_version=False, csv_external_discovery_v2=False):
     """Compile only enabled actions. The picker also supplies the templates for sibling pages."""
     pages = ['managed-files/', 'managed-files/expiry/', 'managed-files/recovery/',
              'ingestion-run-recovery/', 'resolution/', 'onboarding/', 'semantic/']
@@ -142,6 +142,10 @@ def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=
                      for action in ('lookup', 'differences', 'renew', 'rename'))
     if meanings:
         write.append('onboarding/api/:id/meanings')
+    if csv_external_discovery_v2:
+        feed = 'onboarding/api/:uuid/discovery'
+        read.append(feed)
+        write.extend([feed + '-meaning', feed + '-decision'])
     if certificates:
         root = 'onboarding/certificate-settings/'
         pages.append(root)
@@ -202,6 +206,19 @@ def session_guard(**profile):
         from tools.ths_csv_version import API, NAVIGATION
         navigation += NAVIGATION
         version_api = API.replace('__SESSION__', SESSION_HEADERS)
+    if profile.get('csv_external_discovery_v2'):
+        version_api += """
+    local challenge = path:match('^onboarding/api/([^/]+)/discovery')
+    if challenge then
+        if challenge == '00000000-0000-0000-0000-000000000000' then return ngx.exit(404) end
+""" + SESSION_HEADERS + """        if method == 'GET' then
+            if ngx.var.http_transfer_encoding or (ngx.var.content_length and ngx.var.content_length ~= '0') then
+                return ngx.exit(400)
+            end
+""" + get_query_guard('onboarding', 'api/{challengeId}/discovery') + """        end
+        return plain()
+    end
+"""
     if profile.get('references'):
         navigation += """
     local practice = path:match('^onboarding/api/([^/]+)/references')

@@ -147,7 +147,7 @@ def verify(peer, binding, claims, args, audience, now, deadline, guard, *, v2=Fa
         if v2 and exc.code == DENIED:
             raise Denied(403, DENIED) from None
         raise
-    if status in (408, 425, 429, 502, 503, 504) or (not v2 and 500 <= status < 600):
+    if status in (408, 425, 429) or 500 <= status < 600:
         if v2 and status != 429:
             status = 503
         raise Denied(status, WAIT, response.get('Retry-After', '5'))

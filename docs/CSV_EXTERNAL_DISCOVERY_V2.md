@@ -1,4 +1,4 @@
-# Cataloghi esterni CSV · Gateway 1290, 1298 e 1302
+# Cataloghi esterni CSV · Gateway 1290, 1298, 1302 e 1311
 
 Il profilo è spento nel pacchetto pubblicato. L'installazione seleziona la versione
 su tutti i canali coinvolti, come descritto in [RELEASE_OPTIONS](RELEASE_OPTIONS.md).
@@ -16,6 +16,14 @@ Il Gateway non rileva da solo le versioni remote.
 | §3.4 e D-235 | Semantic riceve sei argomenti e la ricevuta interna firmata sul corpo inoltrato. Solo la ricevuta porta origine V2, operazione, generazione, `CSV_D235_RESIDUAL_V1` e impronta. Semantic consulta nell'ordine OntoPiA, termini comuni ouf e cataloghi europei prima di proporre un termine nuovo. Le chiavi di trasporto MCP possono essere UUID indipendenti. La chiave applicativa `batch:` con 64 cifre esadecimali rimane invariata anche nel worker. |
 | §3.5 | Il relay esistente accetta la grammatica SPARQL e le letture RDF configurate. Il canale di uscita usa l'identità di servizio Semantic. Non trasmette al catalogo la ricevuta, la delega o i riferimenti della pratica. |
 | §3.11–3.14 e D-155 | Ogni ammissione comporta una verifica nuova, senza cache della decisione. La ricevuta vale al massimo 30 secondi e non supera la scadenza dell'autorità. Un errore temporaneo restituisce attesa e `Retry-After`. L'owner del lavoro persistente gestisce attesa, incidente e ripresa. Il Gateway non aggiunge una coda, un limite di tentativi o un rinnovo del mandato. La V2 rifiuta prove V1 anche durante un guasto. Le richieste locali non ottengono una provenienza esterna. |
+
+### Attese del lessico
+
+Per la lettura e la verifica V2, compreso il worker batch, 408, 425, 429 e
+tutti gli stati da 500 a 599 sono attese. Resta la risposta del canale
+lessicale con 429 per la quota e 503 per le altre attese, `retryable=true`
+e `Retry-After`. Non si inoltra la ricerca finché la verifica non riesce.
+Un'attesa oltre 24 ore non autorizza il riuso della delega scaduta.
 
 ## Decisione A del 31 dicembre · rilettura prima di ogni uscita
 
@@ -88,8 +96,17 @@ confronta `requestHash` con SHA-256 della richiesta canonica. Per
 pubblicata, la proprietà e la prova esterna. Per `NO_MATCH` accetta solo
 `complete: true`. Semantic ricalcola la compatibilità e controlla la
 scadenza, la release e la copertura D-235. Onboarding confronta il risultato
-con l'offerta originale. Un'associazione rifiutata produce 403, una scadenza
-o un cambio di release 409. Un risultato ancora incompleto resta in attesa.
+con l'offerta originale. Un'associazione rifiutata produce 403.
+Su 409 il Gateway legge la risposta JSON entro gli stessi limiti e proietta
+solo il motivo riconosciuto, con `status=REJECTED` e `retryable=false`.
+
+| Motivo del 409 | Azione del chiamante |
+| --- | --- |
+| `ASSESS_RECEIPT_EXPIRED` | Rivalutare lo stesso candidato. |
+| `DISCOVERY_RELEASE_CHANGED` | La release è cambiata o non è dimostrabile. Ripartire dalla classificazione con la release corrente e una nuova autorizzazione, anche per `NO_MATCH`. |
+
+Un corpo assente, non valido o con motivo sconosciuto fallisce come prova
+non valida (`403 DISCOVERY_OFFER_INVALID`). Un risultato ancora incompleto resta in attesa.
 La gestione di 408, 425, 429, 5xx, timeout e `Retry-After` è quella di A.
 
 ### D · Adozione dalla scheda HUMAN
@@ -120,6 +137,8 @@ Su `row-model/propose`, sia privato sia di scambio, MCP usa la delega HUMAN
 di preparazione, la chiave del comando e un involucro entro 64 KiB. Come
 `targetStop`, la variante `discoveryUpdate` richiede un bearer senza vincolo
 di fonte. È esclusiva rispetto a `basis`, `meaningOffers` e `targetStop`.
+Entrambi i canali conservano i due motivi del 409 restituiti da Onboarding
+e verificano che l'eventuale `operationId` coincida con quello della consegna.
 
 | Stato consegnato | Campo specifico obbligatorio |
 | --- | --- |
@@ -145,8 +164,11 @@ in `contracts/ouf.row-model.v1/valida.py` rifiuta il documento.
 ## Prove riproducibili
 
 `tests/test_gateway_1302.py` esercita le funzioni del pacchetto con trasporto
-in memoria. I file in `tests/fixtures` riproducono `owner-proof-proposal.json`
-e `offers-v2.json` di Onboarding 1291 e `d-delivery-v2.json` di MCP 1292.
+in memoria. In `tests/fixtures` la prova corrente è `owner-proof-tenant.json`
+di Semantic. La vecchia `owner-proof-proposal.json` serve solo per provare
+il rifiuto di una risposta legata alla catena precedente. In `offers-v2.json`
+di Onboarding e `d-delivery-v2.json` di MCP sono state aggiornate le impronte
+della valutazione e della riconciliazione `PROPOSE` sulla stessa catena.
 `ths-adopt-v2.json` mostra il comando, l'involucro inviato e la sua impronta.
 Il verificatore Java compilato di Semantic 1301 ha accettato una ricevuta
 prodotta dal Lua con identità sintetica e respinto il corpo modificato.
@@ -154,8 +176,13 @@ La prova non esercita IAM, TLS, Nginx o una decisione reale di pubblicazione.
 
 Per `test_postgres_offer_journal` impostare `OUF_TEST_DISCOVERY_DSN` per
 Onboarding V142 o successivo e `OUF_TEST_DISCOVERY_COMMAND` con la chiave
-UUID di una consegna sintetica univoca. La prova legge il registro in sola
-lettura, ricalcola l'impronta e riproduce consegna e riconciliazione.
+UUID di una consegna sintetica univoca `CANDIDATE_AVAILABLE` o `NO_MATCH`.
+La prova legge il registro in sola lettura, ricalcola l'impronta e riproduce
+il conflitto di release, la consegna e la riconciliazione.
+Per `tests/test_ths_discovery.py::test_postgres_discovery_decision` usare
+lo stesso database e `OUF_TEST_DISCOVERY_DECISION` con la chiave UUID di
+una decisione THS sintetica. La prova usa i byte del comando ricostruito
+dal registro solo negli hook Lua in memoria.
 
 Il confronto a V2 spenta con la testa unita `7049f37` riguarda i byte di
 `bundle.json`, `manifest.json` e `SHA256SUMS`. La prova storica

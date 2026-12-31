@@ -157,7 +157,8 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     for route in ths_pages(reviewed, runtime, bindings, secret_ref, csv=include_row_model_v2, csv_version=csv_version,
                            release_template=True, publishedData=publishedData, csv_meaning_review=csv_meaning_review,
                            open_data=open_data, source=include_source_api_conversation, rows=include_row_model,
-                           table_review=table_review, certificate_settings=certificate_settings, references=references):
+                           table_review=table_review, certificate_settings=certificate_settings, references=references,
+                           csv_external_discovery_v2=csv_external_discovery_v2):
         resources.append(route_resource(route, 'ouf-onboarding'))
     for route in onboarding_rest(bindings, runtime['x-ouf-installation'], secret_ref):
         resources.append(route_resource(route, 'ouf-onboarding'))

@@ -157,6 +157,13 @@ def dynamic_calls(name, source):
             yield "POST api/destinations/{}" + action
         for action in re.findall(r"request\('(/[^']*)',", text):
             yield "POST api/{}/term-plan" + action
+    elif name == "discovery-offers.js":
+        suffix, = re.findall(r"url='api/'\+id\+'(/[^']+)'", text)
+        base = "api/{}" + suffix
+        yield "GET " + base
+        actions, = re.findall(r"ThsSession\.fetch\(url\+\(confirm\?'([^']+)':'([^']+)'\)", text)
+        for action in actions:
+            yield "POST " + base + action
     elif name == "recoveries.js":
         sections = source.split("const sections = {")[1].split("};")[0]
         for kind, body in re.findall(r"(\w+):\s*\{([^}]+)\}", sections):

@@ -15,6 +15,7 @@ FIELDS = {
     'uuid': (UUID, 'true'),
     'fileId': (UUID.replace('a-f', 'a-fA-F'), 'true'),
     'start': ('%d+', "#v<=4 and (v=='0' or v:sub(1,1)~='0')"),
+    'discoveryVersion': ('%d+', "#v<=16 and (v=='0' or v:sub(1,1)~='0')"),
     'line': ('[1-9]%d*', '#v<=9'),
     'page': ('[1-9]%d*', '#v<=7 and tonumber(v)<=1000000'),
     'destinationOffset': ('%d+', "#v<=7 and (v=='0' or v:sub(1,1)~='0') and tonumber(v)<=1000000"),

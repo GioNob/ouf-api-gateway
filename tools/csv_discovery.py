@@ -1,6 +1,6 @@
 """Closed owner contracts for CSV_EXTERNAL_DISCOVERY_V2. No catalogue or grant decisions here."""
 from tools.analysis_batch_meaning import BATCH, COUNTER, HASH, ID, OPERATION, ORDINAL, POSITIVE, REVISION, TENANT, array, closed
-from tools.d245_contract import nullable
+from tools.d245_contract import guard, nullable
 from tools.mcp_dispatch_contract import READER_PROOFS
 
 
@@ -10,6 +10,24 @@ def text(limit):
 
 def const(value):
     return {'const': value}
+
+
+def browser_commands():
+    from tools.analysis_batch_meaning import METADATA_V2
+
+    common = dict(commandKey=ID, challengeId=ID, expectedVersion=REVISION, configurationHash=HASH, ordinal=ORDINAL)
+    meaning = closed(**common, contract=const('ouf.csv.discovery-meaning.v1'), action=const('CONFIRM_MEANING'),
+                     lexiconVersion=METADATA_V2['properties']['lexiconVersion'], lexiconEntryId=ID)
+    decision = dict(**common, contract=const('ouf.csv.discovery-decision.v1'), expectedDiscoveryVersion=POSITIVE)
+    check = guard('screen_csv_version.lua', csv_external_discovery_v2=True, meaning=meaning, decision={'oneOf': [
+        closed(**decision, action=const('CANCEL_SEARCH')),
+        closed(**decision, action={'enum': ['REQUEST_OFFER', 'DISMISS']}, offerId=ID)]})
+    return """return function(conf, ctx)
+    if ngx.var.request_method ~= 'POST' or not ngx.var.uri:match(
+        '^/trusted%-human/onboarding/api/[^/]+/discovery%-') then return end
+    local check = """ + check.removeprefix('return ') + """
+    return check(conf, ctx)
+end"""
 
 
 CANDIDATE = 'CANDIDATE_AVAILABLE'

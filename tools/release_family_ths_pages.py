@@ -77,7 +77,8 @@ end""")
 
 def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_template=False,
                 publishedData=False, csv_meaning_review=False, open_data=False, source=False,
-                rows=False, table_review=False, certificate_settings=False, references=False, csv_version=False):
+                rows=False, table_review=False, certificate_settings=False, references=False, csv_version=False,
+                csv_external_discovery_v2=False):
     if csv:
         # Keep the identifier in JSON data, never splice a site value into Lua.
         if release_template:
@@ -99,12 +100,16 @@ def materialize(reviewed, runtime, bindings, secret_ref, *, csv=False, release_t
                 route['uris'] = [route.pop('uri'), '/trusted-human/table-review/*']
             hooks = route['plugins']['serverless-pre-function']['functions']
             profile = dict(source=source, rows=rows, csv=csv, csv_version=csv_version, meanings=csv_meaning_review,
-                           table=table_review, certificates=certificate_settings, references=references)
+                           table=table_review, certificates=certificate_settings, references=references,
+                           csv_external_discovery_v2=csv_external_discovery_v2)
             route['vars'] = onboarding_selector(**profile)
             hooks[hooks.index(session_guard(recoveries=False))] = session_guard(**profile)
             if csv_version:
                 from tools.ths_csv_version import commands
                 hooks.append(commands())
+            if csv_external_discovery_v2:
+                from tools.csv_discovery import browser_commands
+                hooks.append(browser_commands())
             if references:
                 from tools.release_family_references import rule_commands
                 hooks.append(rule_commands())

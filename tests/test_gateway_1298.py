@@ -52,7 +52,7 @@ def test_published_inventory(tmp_path):
     assert new.keys() - old.keys() == {NAME, 'row-model-discovery-proof', 'semantic-human-proposal-adopt'}
     assert {k for k in old if old[k] != new[k]} == {
         'row-model-read', 'mcp-semantic-discovery-request', 'row-model-discovery-assess',
-        'row-model-propose', 'row-model-reconcile', 'codelist-propose'}
+        'row-model-propose', 'row-model-reconcile', 'codelist-propose', 'trusted-human-onboarding-review'}
     options['csv_external_discovery_v2'] = False
     gw.generate(tmp_path, *ARGS, **options)
     assert before == [f.read_bytes() for f in files]

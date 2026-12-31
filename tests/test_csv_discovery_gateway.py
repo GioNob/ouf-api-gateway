@@ -1580,8 +1580,9 @@ def test_reader_frozen_inputs(typed_routes):
     # 1254 adds the opt-in table mandate verification before signing external terms.
     # 1290 pins the V2 origin, receipt and send-time checks in the same authority.
     # 1302 adds the human adoption receipt and the discovery proof contract.
+    # 1311 treats every owner 5xx as a wait during batch verification.
     frozen['authorityInputsLF']['tools/analysis_batch_meaning.py'] = (
-        'af9c578eb5a85001206b2505e487890f850788ba0a634006ba64656acddb1659')
+        '6202a0529cc0a2be7bbc4820ee63102d991f682f17258d04019c22db451393c8')
     frozen['authorityInputsLF']['tools/analysis_batch_service.py'] = (
         'b76070a50f56f8025da1682f6c0fbf966b938efccc94887859106c68b6ed7e1c')
     frozen['authorityInputsLF']['tools/delegation_functions.py'] = (
