@@ -89,11 +89,39 @@ def source_schema(unit, source_id):
                   unitProfileRef=unit, projection=projection)
 
 
+def proposal_evidence(schema, contracts):
+    """MCP omits the private digests of file, reader marker and reader columns. Onboarding fills them itself.
+
+    Only these IDs may omit detail. Every other proof keeps the full owner definition.
+    """
+    full = {'$ref': '#/$defs/model/$defs/evidence'}
+    text = {'$ref': '#/$defs/model/$defs/text'}
+    declared = {'const': 'DECLARED'}
+    item = {'oneOf': [full,
+                      closed(id={'const': 'file'}, kind={'const': 'OBSERVED'}, ref={'const': 'table:0'}),
+                      closed(id={'const': 'csv-typed-v1'}, kind=declared, ref={'enum': list(contracts)}),
+                      closed(id={'type': 'string', 'pattern': '^reader-[0-9]{1,3}$'}, kind=declared, ref=text)]}
+
+    def replace(array):
+        if array['items'] != full:
+            raise ValueError('unexpected proposal evidence')
+        array['items'] = item
+
+    basis, propose = deepcopy(schema['proposedBasis']), deepcopy(schema['propose'])
+    replace(basis['properties']['evidence'])
+    offers = propose['properties']['Arguments']['properties'].get('meaningOffers')
+    if offers:
+        option = offers['properties']['columns']['items']['properties']['options']['items']
+        replace(option['properties']['evidence'])
+    return dict(schema, proposedBasis=basis, propose=propose)
+
+
 def exchange_chat(schema, readers):
     """Compile the MCP graph for every negotiated version, including v1 fallback."""
     unit = schema['readerProofs']['properties']['unitProfileRef']
     source = source_schema(unit, schema['source']['properties']['sourceId'])
     contracts = READER_PROOFS if readers else [READER_PROOFS_DEFAULT]
+    schema = proposal_evidence(schema, contracts)
     envelope = {'oneOf': [closed(contract={'const': c}, source=source, readerProofs=proofs(c)) for c in contracts]}
     pin = pin_schema(schema['pinChat'])
     pin['properties']['unitProfileRef'] = unit
