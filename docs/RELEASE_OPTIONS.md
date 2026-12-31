@@ -14,9 +14,16 @@ documenti di questa cartella, non hanno più effetto sulla pubblicazione.
 
 ## Ricerca CSV nei cataloghi esterni
 
-La 1290 lascia `release-options.json` invariato. Il profilo di prova
-`--csv-external-discovery-v2` richiede `--include-row-model-v2` e
-`--verified-meaning-terms`. Il listener dei mandati richiede in parallelo
+Il pacchetto pubblicato lascia spenta `--csv-external-discovery-v2`.
+L'opzione richiede `--include-row-model-v2` e `--verified-meaning-terms`.
+Seleziona insieme la verifica iniziale V2 e il POST privato
+`row-model-meaning-current` da Semantic a Onboarding. Non esiste un'opzione
+separata per la rilettura. Il listener dei mandati richiede in parallelo
 `csvExternalDiscoveryV2Enabled: true`, i due flag Row Model e il normale
 `meaningVerification` con endpoint, file del token e chiave indipendente.
-Prima del rilascio verificare [compatibilità e limiti della 1290](CSV_EXTERNAL_DISCOVERY_V2.md).
+
+Per la prova usare su Semantic lo scope già previsto per `csv-evidence`.
+Verificare la [ricevuta di servizio e i limiti di 1298](CSV_EXTERNAL_DISCOVERY_V2.md)
+con Onboarding prima di aggiungere il flag a `release-options.json`.
+Disattivandolo, verificare anche la rimozione della rotta dall'installazione.
+Il generatore la esclude dal pacchetto e non modifica un'istanza già avviata.

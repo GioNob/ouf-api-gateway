@@ -156,6 +156,7 @@ for the identifier syntax and `--check-site-profile`.
 | POST `/internal/capabilities/v1/execute/semantic/get` | MCP with HUMAN delegation | `ouf.semantic.consultation.read` |
 | POST `/api/internal/v1/semantic/row-model/codelist` | Onboarding | `ouf.semantic.row-model.assess` |
 | POST `/api/internal/v2/onboarding/row-model/csv-evidence` | Semantic | `ouf.onboarding.row-model.evidence.read` |
+| POST `/api/internal/v2/onboarding/row-model/meaning-metadata/current` | Semantic service only, with [external discovery V2](CSV_EXTERNAL_DISCOVERY_V2.md) | `ouf.onboarding.row-model.evidence.read` |
 | POST `/api/internal/v2/onboarding/row-model/reconcile` | MCP with HUMAN delegation | API requires `ouf.source.api.read` plus `ouf.source.api.prepare`. CSV requires `ouf.managed-source.onboarding.read` |
 | POST `/internal/capabilities/v1/execute/managed.file/review-prepare` | MCP with HUMAN delegation | `ouf.managed-source.onboarding.review.prepare` |
 | POST `/trusted-human/v1/semantic/row-model/catalog-changed/retry` | HUMAN | `ouf.semantic.row-model.retry` |
@@ -412,6 +413,11 @@ row-control clients, Semantic callbacks, Ingestion execution and publication
 clients, and UDP lot and publication APIs. Keep both inventories independent
 of generated output. `shared` identifies historical routes without a host
 restriction. The batch listener and direct owner calls are outside APISIX.
+
+The optional `row-model-meaning-current` selector is checked with the discovery
+switch enabled in [the service tests](../tests/test_gateway_1298.py). It has
+no source selector and uses the tenant of the authenticated Semantic service.
+The base profile below keeps external discovery V2 off.
 
 The [offline matrix](../tests/test_csv_source_binding.py) verifies this
 inventory against the generated profile and exercises all four claim cases.

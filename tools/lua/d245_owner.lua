@@ -1,12 +1,25 @@
 -- One bounded call. The caller holding the durable work item owns retry and reconciliation.
+-- BEGIN AUTHORITY
+--[[ LEGACY
 __OWNER_EXIT__
 __RETRY_AFTER__
+--]]
+-- END AUTHORITY
 local function finish(status, data)
     ctx.ouf_d245_final = true
+-- BEGIN AUTHORITY
+    ngx.status = status
+--[[ LEGACY
     ngx.status = owner_exit_status(status)
+--]]
+-- END AUTHORITY
     ngx.header['Cache-Control'] = 'no-store'
     ngx.header['Content-Type'] = 'application/json'
     ngx.print(data)
+-- BEGIN AUTHORITY
+    -- The 408 is already on the wire. An exit code of 408 would close the client socket.
+    if status == 408 then return ngx.exit(200) end
+-- END AUTHORITY
     return ngx.exit(ngx.status)
 end
 local function reject(status, reason)
@@ -21,6 +34,21 @@ local function reject(status, reason)
 --]]
 -- END DISCOVERY_V2
 end
+-- BEGIN AUTHORITY
+local function pause(hint, quota, status)
+    -- Preserve the owner's delta or HTTP date. Never reflect a malformed or repeated header.
+    local seconds
+    if type(hint) == 'string' and not hint:find('%c') then
+        if hint:match('^%d+$') then
+            seconds = math.min(tonumber(hint), 9007199254740991)
+        elseif #hint <= 40 and ngx.parse_http_time then
+            local date = ngx.parse_http_time(hint)
+            if date then seconds = math.max(0, date - ngx.time()) end
+        end
+    end
+    ngx.header['Retry-After'] = seconds and hint or '5'
+    return finish(status or 503, canonical({status='WAITING', retryAfterSeconds=seconds or 5,
+--[[ LEGACY
 local function pause(hint, quota)
 -- BEGIN DISCOVERY_V2
     local seconds = tonumber(retry_after(hint, '5'))
@@ -30,6 +58,8 @@ local function pause(hint, quota)
 -- END DISCOVERY_V2
     ngx.header['Retry-After'] = tostring(seconds)
     return finish(quota and 429 or 503, canonical({status='WAITING', retryAfterSeconds=seconds,
+--]]
+-- END AUTHORITY
 -- BEGIN DISCOVERY_V2
         retryable=true,
 -- END DISCOVERY_V2
@@ -71,6 +101,14 @@ local function call(node, timeout, request, deadline, limit)
 --]]
 -- END DISCOVERY_V2
     local status, h = response.status, response.headers
+-- BEGIN AUTHORITY
+    if status == 408 or status == 425 or status == 429 or status >= 500 and status <= 599 then
+        client:close()
+        return pause(h['Retry-After'], status == 429, status)
+    end
+    if status == 400 then client:close() return reject(400,'SEM_DISCOVERY_ARGUMENTS_INVALID') end
+    if status ~= 200 then client:close() return reject(403,denied_reason) end
+--[[ LEGACY
 -- BEGIN DISCOVERY_V2
     if status == 408 or status == 425 or status == 429 or status == 502 or status == 503 or status == 504 then
 --[[ LEGACY
@@ -87,13 +125,22 @@ local function call(node, timeout, request, deadline, limit)
         return reject(403,denied_reason)
     end
 -- END DISCOVERY_V2
+--]]
+-- END AUTHORITY
     local function read()
         local len, media = h['Content-Length'], h['Content-Type']
+-- BEGIN AUTHORITY
+        local transfer = h['Transfer-Encoding']
+        if transfer and (type(transfer) ~= 'string' or transfer:lower() ~= 'chunked') then return end
+-- END AUTHORITY
         if h['Content-Encoding'] or type(media) ~= 'string' or media:match('^([^;%s]+)') ~= 'application/json'
             or not response.body_reader or len and (h['Transfer-Encoding'] or type(len) ~= 'string'
             or not len:match('^%d+$') or tonumber(len) > limit) then return end
         local chunks, size = {}, 0
         while true do
+-- BEGIN AUTHORITY
+            if ngx.time() >= deadline then return end
+-- END AUTHORITY
             local chunk, err = response.body_reader(math.min(16384, limit + 1 - size))
 -- BEGIN DISCOVERY_V2
             if err then return nil,err end

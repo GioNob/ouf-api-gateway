@@ -53,6 +53,9 @@ if ngx.var.ssl_client_verify ~= 'SUCCESS' or not ngx.var.ssl_client_raw_cert
 local identity = tls_identity(ngx.var.ssl_client_raw_cert)
 if not identity or certs[identity] ~= client then return ngx.exit(403) end
 local action = labels['ouf-action']
+-- BEGIN DISCOVERY_V2
+if client ~= labels['ouf-semantic-workload'] or claims.scope ~= labels['ouf-capability'] then return ngx.exit(403) end
+-- END DISCOVERY_V2
 -- BEGIN CSV
 if not text(claims.sub) or claims.sub:find('^%s*$') then return ngx.exit(403) end
 -- BEGIN CSV_VERSION

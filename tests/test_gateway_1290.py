@@ -51,6 +51,7 @@ def test_disabled_and_prerequisites(tmp_path):
         if not enabled or unicodedata.unidata_version == '15.0.0':
             assert tuple(map(digest, before)) == checksums
         assert b'MeaningEvidenceV2' not in before[0]
+        assert b'MeaningAuthorityV1' not in before[0] and b'meaning-metadata/current' not in before[0]
         gw.generate(tmp_path, *ARGS, **options, csv_external_discovery_v2=False)
         assert before == [f.read_bytes() for f in files]
 

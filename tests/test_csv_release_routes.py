@@ -10,7 +10,7 @@ from jsonschema import Draft7Validator
 
 from tests import test_csv_discovery_gateway as draft, test_csv_execution_gateway as lots
 from tests import test_row_model_gateway as gw
-from tests.release_bundle_fixture import historical_ths_bundle
+from tests.release_bundle_fixture import OPEN_DATA_PROFILE, historical_ths_bundle
 from tests.test_execute_delegation import Denied, Engine, human, proof, workload
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,9 +25,14 @@ CLIENTS['source-onboarding'] = 'test-preflight-consumer'
 
 @pytest.fixture(scope='module')
 def routes(tmp_path_factory):
-    # The bench enables signed starts, v2 and exchange, without the API conversation.
-    return gw.release_routes(tmp_path_factory, True, conversation=False, v2=True, exchange=True, published_data=True,
-                             open_data=True)
+    directory = tmp_path_factory.mktemp('csv-routes')
+    args = ('1' * 40, '.github/workflows/ci.yml', '11')
+    gw.generate(directory, *args, include_analysis_batch_start=True, include_row_model=True,
+                include_row_model_v2=True, include_row_model_exchange=True, publishedData=True,
+                open_data=True, verified_meaning_terms=True, csv_external_discovery_v2=True)
+    return gw.resolve_routes(directory, args, v2=True, exchange=True, overrides={
+        **OPEN_DATA_PROFILE, 'gateway.rowModel.meaningVerifyPort': '18080',
+        'gateway.rowModel.meaningTokenFile': '/run/test-token'})
 
 
 def contracts():
@@ -116,7 +121,12 @@ def test_csv_contract(routes, plane, method, caller, uri):
             assert labels['ouf-surface'].startswith('TRUSTED_HUMAN_')
         return
     expected = {role.removesuffix('+HUMAN').lower() for role in caller.split('|')}
-    assert ('ouf-delegation-key-env' in labels) == ('+HUMAN' in caller)
+    if route['id'] == 'row-model-meaning-current':
+        # The key reference only checks key separation. The service never delegates a person.
+        assert caller == 'semantic' and 'ouf-verify-key-env' in labels
+        assert not any(matches(r, HOSTS['public'], method, uri) for r in routes.values())
+    else:
+        assert ('ouf-delegation-key-env' in labels) == ('+HUMAN' in caller)
     if 'ouf-caller' in labels:
         assert set(labels['ouf-caller'].split('-or-')) == expected
     elif plane == 'private':

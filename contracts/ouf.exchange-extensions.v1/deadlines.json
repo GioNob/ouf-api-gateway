@@ -130,6 +130,14 @@
       ]
     },
     {
+      "ownerSeconds": null,
+      "gatewaySeconds": 15,
+      "callerSeconds": null,
+      "routes": [
+        "row-model-meaning-current"
+      ]
+    },
+    {
       "ownerSeconds": 10,
       "gatewaySeconds": 15,
       "callerSeconds": 20,

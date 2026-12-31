@@ -526,6 +526,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         resources.extend(list(conversation_resources(installation, resources, schema_change=include_schema_change)))
     if include_row_model or include_row_model_v2:
         resources.extend(list(row_model_resources(installation, resources, v2=include_row_model_v2,
+                                                  csv_external_discovery_v2=csv_external_discovery_v2,
                                                   exchange=include_row_model_exchange, visibility=publishedData,
                                                   open_data=open_data,
                                                   csv_local_key=csv_local_key,
@@ -648,7 +649,8 @@ def arguments():
                         help='include the THS page of the codelist doubts and the counts for MCP')
     parser.add_argument('--lot-bulk', action='store_true',
                         help='include the bulk delivery of a lot (requires --include-row-model-exchange)')
-    parser.add_argument('--csv-external-discovery-v2', action='store_true')
+    parser.add_argument('--csv-external-discovery-v2', action='store_true',
+                        help='Enable verified CSV discovery V2 and the private Semantic authority check together')
     parser.add_argument('--verified-meaning-terms', action='store_true')
     parser.add_argument('--references', action='store_true')
     parser.add_argument('--csv-version', action='store_true',

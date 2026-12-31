@@ -617,8 +617,10 @@ def managed_arguments(legacy):
 
 
 def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False,
+              csv_external_discovery_v2=False,
               exchange=False, turns=False, visibility=False, open_data=False, families=False, csv_version=False, references=False):
     source = '\n'.join(lua_source(name, csv=v2, csv_local_key=csv_local_key,
+                                   csv_external_discovery_v2=csv_external_discovery_v2,
                                    csv_reader_proofs=csv_reader_proofs, codelist=codelist, lot_state=lot_state,
                                    exchange=exchange, turns=turns, families=families, references=references, csv_version=csv_version, open_data=open_data,
                                    visibility=visibility or (open_data and name == 'source_api_json.lua'))
@@ -627,7 +629,7 @@ def lua_guard(*files, v2=True, csv_local_key=False, csv_reader_proofs=False, cod
 
 
 def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False, codelist=False, lot_state=False,
-                 families=False, csv_version=False, references=False):
+                 families=False, csv_version=False, references=False, csv_external_discovery_v2=False):
     files = ['delegation.lua']
     if v2:
         files.append('source_branch.lua')
@@ -636,6 +638,7 @@ def source_guard(name, *, v2=True, csv_local_key=False, csv_reader_proofs=False,
     if name == 'screen_row_model.lua':
         files.append('tls_identity.lua')
     return lua_guard(*files, name, v2=v2, csv_local_key=csv_local_key, csv_reader_proofs=csv_reader_proofs,
+                     csv_external_discovery_v2=csv_external_discovery_v2,
                      codelist=codelist, lot_state=lot_state, families=families, csv_version=csv_version, references=references)
 
 
@@ -803,6 +806,7 @@ def practice_response_guard(route, action, version):
 
 
 def row_model_resources(installation, resources, *, v2=False, exchange=False, csv_local_key=False,
+                        csv_external_discovery_v2=False,
                         csv_reader_proofs=False, csv_reader_create=False, csv_meaning_review=False,
                         lot_state=False, large=False, visibility=False, open_data=False, version=None):
     if csv_meaning_review and not v2:
@@ -836,6 +840,10 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
         ]}
         extra = V2_ROUTES.copy()
         schemas = {**v2_schemas(csv_local_key=csv_local_key), **semantic_schemas(csv_local_key=csv_local_key)}
+        if csv_external_discovery_v2:
+            from tools.verified_meaning import AUTHORITY_QUERY
+            extra['meaning-current'] = ('POST', ONBOARDING + 'meaning-metadata/current', *extra['csv-evidence'][2:])
+            schemas['meaning-current'] = AUTHORITY_QUERY
         for action in PRIVATE_EXECUTE:
             arguments[action] = private_arguments(action, csv_reader_proofs=csv_reader_proofs,
                                                   csv_reader_create=csv_reader_create)
@@ -972,7 +980,9 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             plugins['openid-connect']['required_scopes'] = [scope]
             limit = 2 * 1024 * 1024
             lot_route = action in lots or action.endswith('-ingestion-decision')
-            if comparison:
+            if action == 'meaning-current':
+                limit = 1024
+            elif comparison:
                 # The start fixes the source. UDP resolves every opaque comparisonRef under current grants.
                 route['labels']['ouf-source-profile'] = 'csv'
                 route['labels']['ouf-owner-response-limit'] = str(MIB if comparison in ('lists', 'differences') else 2 * MIB)
@@ -1012,7 +1022,9 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
             if action in schemas:
                 plugins['request-validation'] = dispatch_validation(schemas[action], limit)
             functions = [lot_scope_guard()] if lot_route else []
-            if versioned:
+            if action == 'meaning-current':
+                functions.append(source_guard('admit_row_model_service.lua', csv_external_discovery_v2=True))
+            elif versioned:
                 functions.append(source_guard('admit_row_model_service.lua', csv_version=True,
                                               csv_local_key=csv_local_key and not comparison, codelist=not comparison))
             elif action == 'families':
@@ -1060,6 +1072,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
                                       time_window=installation('gateway.rateLimits.rowModel.timeWindowSeconds'))
         pre = plugins.setdefault('serverless-pre-function', {'phase': 'rewrite', 'functions': []})
         pre['functions'].insert(0, source_guard('screen_row_model.lua', v2=v2, families=action == 'families',
+                                               csv_external_discovery_v2=action == 'meaning-current',
                                                csv_version=bool(comparison or (version and action == 'create'))))
         if (csv_reader_proofs and action == 'discovery-assess') or (csv_reader_create and action == 'create'):
             # The caller comes first: a foreign workload learns nothing about the content.
