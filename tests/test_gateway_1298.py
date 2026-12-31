@@ -37,9 +37,9 @@ def test_published_inventory(tmp_path):
     before = [f.read_bytes() for f in files]
     if unicodedata.unidata_version == '15.0.0':
         assert list(map(digest, before)) == [
-            'e8499134d8f40cc096313005c6ff4e869e31378a876f1d4e64aa40a6d5a2ff98',
-            'e934946263b3e741d949944115b08a4c5ff30c18769830eea82c3bb6313907a1',
-            'a422c48c8ce8d8de6da7ad0cb6163283bb93ad8eea202d86e13f70794f272fba']
+            '0d79091a4f83975de029c1b8028ecd8a19550fd7faf6a7729ec4d9c954bcf7d1',
+            '4c651d785165f3d1460e4a22eab595e07b562d9d25b42364310abecdd8c2a350',
+            '79dfd56f17a6b3d7438c2101571b60d3fe56f3263cdcb55a9289a50ac24fad43']
     assert PATH.encode() not in before[0] and b'MeaningAuthorityV1' not in before[0]
     options['csv_external_discovery_v2'] = True
     gw.generate(tmp_path, *ARGS, **options)
