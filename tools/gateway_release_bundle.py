@@ -130,6 +130,10 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     runtime = apply_projection(compile_config(ROOT / 'ouf-config'), projection)
     secret_ref = '$ENV://BUNDLE_INPUT_OIDC'
     routes = validate(materialize(runtime, secret_ref))
+    if references:
+        from tools.materialize_semantic_human_runtime import reference_create_guard
+        create, = (r for r in routes if r['id'] == 'semantic-human-proposal-create')
+        create['plugins']['serverless-pre-function']['functions'] = [reference_create_guard()]
     terms, = (r for r in routes if r['id'] == 'semantic-human-terms')
     resources = [route_resource(terms, 'ouf-semantic-registry')]
     bindings = {route['id']: route for route in runtime['routes']}

@@ -22,6 +22,7 @@ FIELDS = {
     'offset': ('%d+', "#v<=10 and (v=='0' or v:sub(1,1)~='0') and tonumber(v)<=2147483647 and tonumber(v)%50==0"),
     'table': ('[%w._~*+%%-]+', 'cursor(v,8192)'),
     'linked': ('[%w._~*+%%-]+', 'cursor(v,256)'),
+    'reference': ("[%w._~!'()*%%%-]+", 'cursor(v,512)'),
     'opaque': ("[%w._~!'()*%%%-]+", 'cursor(v)'),
     'form': ('[%w._*+%%-]+', 'cursor(v)'),
     'policy': ('[%w._%%-]+', "policy(v)"),

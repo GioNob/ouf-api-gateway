@@ -132,7 +132,7 @@
         "csv_version": ["api/destinations/{selectionRef}", "api/destinations/{selectionRef}/choose",
           "api/{practiceRef}/csv-version/lookup", "api/{practiceRef}/csv-version/differences",
           "api/{practiceRef}/csv-version/renew", "api/{practiceRef}/csv-version/rename"],
-        "references": ["api/{practiceRef}/references", "api/{practiceRef}/references/preview", "api/{practiceRef}/references/decide"],
+        "references": ["api/{practiceRef}/references", "api/{practiceRef}/references/prepare", "api/{practiceRef}/references/preview", "api/{practiceRef}/references/decide"],
         "include_row_model_v2": ["api/{challengeId}/term-plan", "api/{challengeId}/term-plan/advance", "api/{challengeId}/term-plan/decision",
           "api/{challengeId}/access", "api/{challengeId}/continue-visible", "api/{challengeId}/values", "api/{challengeId}/rows",
           "api/{challengeId}/rows/list", "api/practices/{practiceId}/rows", "api/practices/{practiceId}/rows/list"],
@@ -145,7 +145,7 @@
       "getQueries": {
         "api/{challengeId}": [""],
         "api/destinations/{selectionRef}": ["offset={destinationOffset}&limit={destinationLimit}"],
-        "api/{practiceRef}/references": [""],
+        "api/{practiceRef}/references": ["", "cursor={reference}"],
         "api/{challengeId}/term-plan": [""],
         "api/{challengeId}/values": ["from={start}"],
         "api/{challengeId}/rows": ["", "line={line}"],
@@ -162,6 +162,7 @@
           "api/{practiceRef}/csv-version/differences",
           "api/{practiceRef}/csv-version/renew",
           "api/{practiceRef}/csv-version/rename",
+          "api/{practiceRef}/references/prepare",
           "api/{practiceRef}/references/preview",
           "api/{practiceRef}/references/decide",
           "api/{challengeId}/access",
@@ -229,6 +230,10 @@
         "GET": ["api/page"],
         "POST": ["api/approve"]
       }
+    },
+    "reference-questions": {
+      "profile": "references",
+      "page": "/trusted-human/onboarding/references/"
     },
     "reference-doubts": {
       "profile": "references",

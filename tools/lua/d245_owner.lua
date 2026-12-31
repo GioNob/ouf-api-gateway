@@ -56,6 +56,10 @@ local function call(node, timeout, request, deadline, limit)
     if status == 401 or status == 403 then
         local denial = raw and document(raw)
         if status == 403 and denied_reason == 'REFERENCE_AUTHORITY' and type(denial) == 'table'
+-- BEGIN REFERENCES
+            and ctx.ouf_row_document.contract ~= 'ReferenceKeysV1'
+            and ctx.ouf_row_document.contract ~= 'ReferenceCandidatesV1'
+-- END REFERENCES
             and denial.code == 'REFERENCE_TARGET_DENIED' then return reject(403,denial.code) end
         return reject(403, denied_reason)
     end

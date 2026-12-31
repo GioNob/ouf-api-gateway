@@ -61,6 +61,8 @@ else
         end
 -- BEGIN REFERENCES
     elseif caller == 'onboarding-or-udp' then
+        if ctx.ouf_row_document.contract == 'ReferenceCandidatesV1'
+            and (client ~= labels['ouf-onboarding-workload'] or branch ~= 'UNBOUND') then return fail(403) end
         if client ~= labels['ouf-onboarding-workload'] and client ~= labels['ouf-udp-workload'] then return fail(403) end
 -- END REFERENCES
     elseif caller == 'mcp-or-semantic' then

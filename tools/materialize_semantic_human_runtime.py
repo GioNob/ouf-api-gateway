@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
+from tools.csv_lua import lua_source
 from tools.materialize_trusted_human_onboarding_runtime import human_guard, materialize_route
 
 COMMANDS = {
@@ -12,7 +13,7 @@ COMMANDS = {
     for action, scope in [('create', 'propose'), ('validate', 'review.prepare'),
                           ('review', 'approval.request'), ('read', 'proposal.read')]
 }
-COMMAND_GUARD = Path(__file__).with_name('lua').joinpath('semantic_human_command.lua').read_text(encoding='utf-8')
+COMMAND_GUARD = lua_source('semantic_human_command.lua')
 CLIENT_GUARD = '''
     local labels = ctx.matched_route.value.labels
     local client = labels['ouf-ths-client-id']
@@ -41,6 +42,14 @@ REGEX = {
     'semantic-human-decision': '^/api/trusted-human/v1/semantic-approval-challenges/' + UUID + '/decision$',
     'semantic-human-publish': '^/api/trusted-human/v1/semantic-approval-challenges/' + UUID + '/publish$',
 }
+
+
+def reference_create_guard():
+    from tools.d245_contract import guard
+    from tools.release_family_references import CREATE
+
+    script = guard('semantic_human_command.lua', references=True, create=CREATE)
+    return script.replace('__PROFILES__', lua_source('reference_profiles.lua'))
 
 
 def materialize(runtime, secret_ref):

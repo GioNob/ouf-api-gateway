@@ -74,11 +74,90 @@ DEFINITION = closed(contract={'const': 'ReferenceDefinitionV1'}, definitionId=ID
                     revisionId=ID, origin={'enum': ['ouf', 'ontopia']}, iri=dict(IRI, maxLength=256),
                     inverseIri=dict(IRI, maxLength=256), domain=IRI, range=IRI, maxOut=DEGREE, maxIn=DEGREE,
                     profiles=array(PROFILE, 32, 1))
+# Discovery projections carry only semantic identifiers and authorized descriptions.
+NULL = {'type': 'null'}
+REF = dict(IRI, maxLength=256)
+CSV_ID = dict(SOURCE, maxLength=40, **{'not': {'const': 'csv-00000000-0000-0000-0000-000000000000'}})
+LABEL = dict(TENANT, maxLength=160)
+CURSOR = nullable(dict(TENANT, maxLength=512, pattern=r'^(?=.*\S)[^\x00-\x1f\x7f-\x9f]+$'))
+PROFILE_ID = SPEC['properties']['profileId']
+PROFILES = array(PROFILE_ID, 32, 1, uniqueItems=True)
+IRIS = array(REF, 16, 1, uniqueItems=True)
+DRAFT = closed(**{k: v for k, v in DEFINITION['properties'].items()
+                  if k not in ('definitionId', 'revisionId', 'version', 'domain', 'range')}, domain=REF, range=REF)
+CREATE = closed(semanticId=REF, artifactType={'const': 'RELATIONSHIP'}, namespace=REF,
+                localName=TENANT, ownerRef=TENANT, authorityRef=TENANT, semanticVersion=TENANT,
+                labels={'type': 'object', 'minProperties': 1, 'propertyNames': {'pattern': '^[a-zA-Z0-9-]{1,35}$'},
+                        'additionalProperties': LABEL}, definition=DRAFT)
+KEYS = closed(contract={'const': 'ReferenceKeysV1'},
+              binding=closed(**dict(SCOPE, sourceId=CSV_ID), tenant=TENANT, configurationHash=HASH),
+              recordType=REF, targetType=nullable(REF), targetSourceId=nullable(CSV_ID),
+              relationIri=nullable(REF), cursor=CURSOR)
+PART = closed(property=REF, kind={'enum': ['TEXT', 'INTEGER', 'DECIMAL', 'DATE', 'DATETIME', 'BOOLEAN']})
+OFFER = closed(sourceId=CSV_ID, type=REF, label=LABEL, keyId=HASH, components=array(PART, 16, 1))
+KEY_PAGE = closed(contract={'const': 'ReferenceKeysPageV1'}, snapshotHash=HASH, items=array(OFFER, 50), nextCursor=CURSOR)
+CANDIDATES = closed(contract={'const': 'ReferenceCandidatesV1'}, recordType=REF,
+                    properties=array(REF, 512, 1, uniqueItems=True),
+                    links=array(closed(property=REF, relation=REF, targetType=REF), 512),
+                    targetType=nullable(REF), key=array(REF, 16, uniqueItems=True), cursor=CURSOR)
+CANDIDATES.update({'if': {'properties': {'targetType': NULL}}, 'then': {'properties': {'key': {'maxItems': 0}}},
+                   'else': {'properties': {'key': {'minItems': 1}}}})
+CANDIDATE = dict(relation=REF, inverse=REF, label=LABEL, direction=DIRECTION, targetType=REF,
+                 **{'from': IRIS}, to=IRIS, profileIds=PROFILES,
+                 evidence={'enum': ['APPROVED_PATH', 'PROPERTY_IDENTITY', 'APPROVED_EQUIVALENCE',
+                                    'QUALIFIED_LABEL', 'HUMAN_MAPPING']})
+CANDIDATE_PAGE = closed(contract={'const': 'ReferenceCandidatesPageV1'}, catalogHash=HASH, nextCursor=CURSOR,
+                        items=array({'oneOf': [
+                            closed(**CANDIDATE, state={'const': 'ACTIVE'}, definitionId=ID, definitionVersion=POSITIVE,
+                                   definitionHash=HASH, draft=NULL),
+                            closed(**CANDIDATE, state={'const': 'PROPOSABLE'}, definitionId=NULL, definitionVersion=NULL,
+                                   definitionHash=NULL, draft=DRAFT)]}, 50))
+
+# THS carries opaque choices. Only the local preview result may contain examples.
+VERSION = dict(expectedVersion=POSITIVE, revision=REVISION)
+CHOICE = dict(ruleId=ID, optionId=ID)
+PREPARE = closed(contract={'const': 'ReferencePrepareV1'}, commandKey=ID, **VERSION, **CHOICE)
+LOCAL = closed(contract={'const': 'ReferenceLocalPreviewV1'}, **VERSION, **CHOICE,
+               **{k: SPEC['properties'][k] for k in ('profileId', 'separator', 'placeholders',
+                                                     'visibility', 'precisionConfirmed')})
+ALTERNATIVE = closed(optionId=ID, label=LABEL, direction=DIRECTION, profiles=PROFILES,
+                     requiresPublication=BOOL, precise=BOOL)
+QUESTION = closed(ruleId=ID, ordinal=ORDINAL, ordinals=array(ORDINAL, 16, 1, uniqueItems=True),
+                  state={'enum': ['PROPOSED', 'PREVIEWED', 'APPROVED', 'DELIVERY_PENDING', 'WAITING', 'DELIVERED',
+                                  'NEEDS_REVIEW', 'NOT_A_REFERENCE', 'REVOKED', 'PREPARING_DEFINITION', 'WAITING_APPROVAL']},
+                  question=dict(LABEL, maxLength=512), options=array(ALTERNATIVE, 25), nextCursor=CURSOR)
+QUESTIONS = closed(contract={'const': 'ReferenceQuestionsV1'}, practiceRef=ID, **VERSION, configurationHash=HASH,
+                   state={'enum': ['READY', 'WAITING', 'NEEDS_REVIEW']}, items=array(QUESTION, 25), nextCursor=CURSOR)
+REVIEW = dict(reviewBatchId=ID, reviewHash={'type': 'string', 'pattern': '^[0-9a-f]{64}$'})
+PREPARATION = dict(contract={'const': 'ReferencePreparationV1'}, **CHOICE)
+READY = closed(**PREPARATION, state={'const': 'READY'}, **REVIEW, expiresAt=TIMESTAMP)
+PENDING = closed(**PREPARATION, state={'enum': ['PREPARING', 'PUBLISHING', 'RECONCILING']},
+                 reviewBatchId=NULL, reviewHash=NULL, expiresAt=NULL)
+PUBLICATION = closed(**REVIEW, label=LABEL, description=dict(LABEL, maxLength=512))
+# The pre-discovery browser contracts remain closed too. A private legacy
+# preview can no longer return effects for any non-empty sample.
+PREVIOUS = closed(practiceRef=ID, **VERSION, configurationHash=HASH,
+                  items=array(closed(**{k: QUESTION['properties'][k] for k in ('ruleId', 'ordinal', 'state', 'question')}), 512))
+LEGACY_RESULT = closed(binding=BINDING, snapshotHash=HASH, examples=array(SAMPLE, 0), expectedVersion=POSITIVE,
+                       previewHash=HASH, expiresAt=TIMESTAMP)
+VALUES = array({'type': ['null', 'boolean', 'integer', 'number', 'string']}, 16, 1)
+CITATION = closed(parts=VALUES, effect={'enum': ['LOOKUP', 'IGNORED', 'INCOMPLETE', 'INVALID']})
+EXAMPLE = closed(row=dict(COUNTER, maximum=9999), values=VALUES, citations=array(CITATION, 1024))
+LOCAL_RESULT = closed(contract={'const': 'ReferenceLocalPreviewResultV1'}, **CHOICE, **VERSION,
+                      examples=array(EXAMPLE, 20), publication=nullable(PUBLICATION), previewHash=HASH, expiresAt=TIMESTAMP)
+CONFIRMED = closed(ruleId=ID, version=POSITIVE, decisionRef=ID, state={'enum': ['APPROVED', 'REVOKED', 'NOT_A_REFERENCE']})
+
+FAILURES = dict(REFERENCE_ARGUMENTS=400, REFERENCE_AUTHORITY=403, REFERENCE_TARGET_DENIED=403,
+                REFERENCE_GROUP_NOT_FOUND=404, REFERENCE_VERSION_CONFLICT=409, REFERENCE_GROUP_CHANGED=409,
+                REFERENCE_CURSOR_STALE=409, REFERENCE_EVENT_CONFLICT=409, REFERENCE_PREVIEW_EXPIRED=410,
+                REFERENCE_LIST_EXPIRED=410, REFERENCE_PREVIEW_CHANGED=412, REFERENCE_DEFINITION_INVALID=422,
+                REFERENCE_PROFILE_INVALID=422, REFERENCE_COMPONENT_INVALID=422, REFERENCE_PRECISION_REQUIRED=422,
+                REFERENCE_CHOICE_INVALID=422, REFERENCE_UNSTABLE_IDENTITY=422)
 OPERATIONS = {
-    'definition': (DEFINITION_READ, closed(definitionId=ID, version=POSITIVE),
-                   closed(definitionHash=HASH, definition=DEFINITION)),
-    'preview': (PREVIEW, closed(binding=BINDING, samples=array(SAMPLE, 20)),
-                closed(snapshotHash=HASH, effects=array(EFFECT, 20))),
+    'definition': (DEFINITION_READ, {'oneOf': [closed(definitionId=ID, version=POSITIVE), CANDIDATES]},
+                   {'oneOf': [closed(definitionHash=HASH, definition=DEFINITION), CANDIDATE_PAGE]}),
+    'preview': (PREVIEW, {'oneOf': [closed(binding=BINDING, samples=array(SAMPLE, 0)), KEYS]},
+                {'oneOf': [closed(snapshotHash=HASH, effects=array(EFFECT, 0)), KEY_PAGE]}),
     'binding': (WRITE, INSTALL, RECEIPT),
     'lookup': (WRITE, LOOKUP, {'oneOf': [ABSENT, RECEIPT]}),
     'read': (READ, READ_REQUEST, DOUBT_PAGE),
@@ -165,15 +244,29 @@ def owner_route(template, op, installation):
                    closed(**SCOPE, decisionRef=ID, expectedVersion=COUNTER, previewHash=HASH))
         access.append(onboarding_authority(path, CSV_PREPARE if op == 'preview' else CONFIG,
                                            binding, ID, COUNTER, references=True))
-    access.append(guard('reference_response.lua', answer=response)
-                  .replace('__CALL__', lua_source('d245_owner.lua')).replace('__DELEGATION__', lua_source('delegation.lua')))
+    discovery = op in ('definition', 'preview')
+    access.append(guard('reference_response.lua', references=discovery, answer=response, failures=FAILURES)
+                  .replace('__PROFILES__', lua_source('reference_profiles.lua'))
+                  .replace('__CALL__', lua_source('d245_owner.lua', references=discovery))
+                  .replace('__DELEGATION__', lua_source('delegation.lua')))
     return {'kind': 'routes', 'id': name, 'body': route}
+
+
+def practice_filter():
+    waits = dict(RATE_LIMITED=429, REFERENCE_INSTALL_WAIT=503, REFERENCE_POLICY_WAIT=503)
+    error = {'oneOf': [closed(status={'const': 'REJECTED'}, code={'enum': list(FAILURES)}),
+                       closed(status={'const': 'WAITING'}, code={'enum': list(waits)},
+                              retryAfterSeconds=dict(POSITIVE, maximum=86400))]}
+    schemas = dict(questions=QUESTIONS, ready=READY, pending=PENDING, confirmed=CONFIRMED, preview=LOCAL_RESULT,
+                   previous=PREVIOUS, legacy=LEGACY_RESULT, failures={**FAILURES, **waits}, error=error)
+    # A body filter cannot yield to the event loop.
+    return guard('reference_practice.lua', references=True, turns=False, **schemas)
 
 
 def rule_commands():
     decision = closed(commandKey=ID, expectedVersion=POSITIVE, revision=REVISION, ruleId=ID, previewHash=HASH,
                       decision={'enum': ['CONFIRM', 'NOT_A_REFERENCE', 'REVOKE']})
-    check = guard('screen_reference.lua', wire={'oneOf': [BINDING, decision]})
+    check = guard('screen_reference.lua', wire={'oneOf': [BINDING, decision, LOCAL, PREPARE]})
     # This hook shares a prefix with all existing practice pages.
     return ("return function(conf, ctx)\n"
             "if ngx.var.request_method ~= 'POST' or not ngx.var.uri:match("
@@ -202,6 +295,8 @@ def browser_routes(template):
 
 def enable(resources, installation):
     routes = {r['id']: r['body'] for r in resources if r['kind'] == 'routes'}
+    control = routes['trusted-human-onboarding-review']['plugins']['client-control']
+    control.setdefault('_meta', {})['pre_function'] = practice_filter()
     resources.extend(browser_routes(routes['trusted-human-semantic-review']))
     owners = {op: owner_route(routes['row-model-catalog'], op, installation) for op in OPERATIONS}
     check_control_routes(owners)

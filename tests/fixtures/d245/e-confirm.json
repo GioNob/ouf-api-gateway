@@ -1,0 +1,8 @@
+{
+  "commandKey": "00000000-0000-4000-8000-000000000037",
+  "expectedVersion": 8,
+  "revision": 1,
+  "ruleId": "00000000-0000-4000-8000-000000000009",
+  "previewHash": "sha256:46426ed35f173f784a60101c0c715b37d8450d49d37d48e2a8d2bede21375acc",
+  "decision": "CONFIRM"
+}
