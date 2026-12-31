@@ -42,6 +42,7 @@
     "GET /trusted-human/onboarding/api/practices/{id}/rows",
     "GET /trusted-human/onboarding/api/practices/{id}/rows/list",
     "GET /trusted-human/onboarding/api/{id}",
+    "GET /trusted-human/onboarding/api/{id}/discovery",
     "GET /trusted-human/onboarding/api/{id}/rows",
     "GET /trusted-human/onboarding/api/{id}/rows/list",
     "GET /trusted-human/onboarding/api/{id}/term-plan",
@@ -60,6 +61,8 @@
     "GET /trusted-human/onboarding/recoveries/api/reminders",
     "GET /trusted-human/onboarding/recoveries/recoveries.css",
     "GET /trusted-human/onboarding/recoveries/recoveries.js",
+    "GET /trusted-human/onboarding/references/",
+    "GET /trusted-human/onboarding/references/review.js",
     "GET /trusted-human/onboarding/review.css",
     "GET /trusted-human/onboarding/review.js",
     "GET /trusted-human/onboarding/row-model/{analysisId}/lots/{lotId}",
@@ -118,6 +121,8 @@
     "POST /trusted-human/onboarding/api/{id}/changes",
     "POST /trusted-human/onboarding/api/{id}/confirm",
     "POST /trusted-human/onboarding/api/{id}/continue-visible",
+    "POST /trusted-human/onboarding/api/{id}/discovery-decision",
+    "POST /trusted-human/onboarding/api/{id}/discovery-meaning",
     "POST /trusted-human/onboarding/api/{id}/meanings",
     "POST /trusted-human/onboarding/api/{id}/reject",
     "POST /trusted-human/onboarding/api/{id}/resume",
@@ -130,6 +135,7 @@
     "POST /trusted-human/onboarding/api/{practiceRef}/csv-version/rename",
     "POST /trusted-human/onboarding/api/{practiceRef}/csv-version/renew",
     "POST /trusted-human/onboarding/api/{practiceRef}/references/decide",
+    "POST /trusted-human/onboarding/api/{practiceRef}/references/prepare",
     "POST /trusted-human/onboarding/api/{practiceRef}/references/preview",
     "POST /trusted-human/onboarding/certificate-settings/api/preview",
     "POST /trusted-human/onboarding/certificate-settings/api/settings",
@@ -198,6 +204,15 @@
       "urls": [
         "api/approve",
         "api/page"
+      ]
+    },
+    "discovery-offers.js": {
+      "calls": [],
+      "parameters": [
+        "after"
+      ],
+      "urls": [
+        "api/"
       ]
     },
     "file-expiry.js": {
@@ -355,14 +370,27 @@
         "api/page"
       ]
     },
+    "references-page.js": {
+      "calls": [],
+      "parameters": [
+        "practice"
+      ],
+      "urls": []
+    },
     "references.js": {
       "calls": [
         "POST api/{}/references/decide",
+        "POST api/{}/references/prepare",
         "POST api/{}/references/preview"
       ],
-      "parameters": [],
+      "parameters": [
+        "challenge",
+        "cursor"
+      ],
       "urls": [
+        "/trusted-human/onboarding/api/",
         "/trusted-human/reference-doubts/",
+        "/trusted-human/semantic/",
         "api/"
       ]
     },
@@ -440,6 +468,7 @@
         "view"
       ],
       "urls": [
+        "/trusted-human/onboarding/references/",
         "api/",
         "api/destinations/",
         "api/practices/",
@@ -450,6 +479,6 @@
       ]
     }
   },
-  "sourceSha256": "d62c1deb843995102461023f8cd6d03364b50b5d9ec96ec2d69a1c031b7c7411",
+  "sourceSha256": "046c27bc005a375b54587c6f8fd4d56e60cd9450a82489517a28d02b10cd801a",
   "version": 1
 }

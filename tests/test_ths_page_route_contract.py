@@ -622,12 +622,7 @@ def test_controller_and_security_inventory(owner):
     data = ths_inventory.load()
     actual = {(verb, canonical(path)) for entry in data["mappings"] for verb, path in [entry.split()]}
     expected = {(verb, canonical(path)) for name, verb, path in browser_requests() if name != "oidc"}
-    # The pinned Onboarding revision predates the 1268 browser endpoints.
-    # Keep its evidence intact and account for the exact release delta separately.
-    pending = {("GET", "/trusted-human/onboarding/references/"),
-               ("GET", "/trusted-human/onboarding/references/review.js"),
-               ("POST", "/trusted-human/onboarding/api/{}/references/prepare")}
-    assert actual | {("POST", data["logout"])} == (expected - pending) | {("GET", path) for path in RETIRED}
+    assert actual | {("POST", data["logout"])} == expected | {("GET", path) for path in RETIRED}
     assert set(data["namespaces"]) == {"/".join(path.split("/")[:3]) + "/" for _, path in expected}
     # CI also checks browser builders, HTML and security against the pinned source.
     if owner is not None:
