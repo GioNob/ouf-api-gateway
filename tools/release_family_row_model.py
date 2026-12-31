@@ -241,12 +241,25 @@ def open_data_event(common):
                        {'properties': {'rowCriteria': {'maxItems': 0}}}]
     signals = ['IBAN', 'EMAIL', 'PHONE', 'PLATE', 'NAME_SHAPE', 'NEW_VALUE', 'LOCATION', 'FORMULA']
     header = {'type': 'string', 'pattern': r'^[a-z][a-z0-9_]{0,62}$(?!\n)', 'not': {'enum': ['id']}}
+    # The meaning Onboarding verified for this column. UDP accepts exactly these two shapes.
+    label = {**text, 'maxLength': 200}
+    number = r'(0|[1-9][0-9]*)'
+    verified = dict(revisionId=UUID, publicationSetId=UUID, label=label,
+                    semanticVersion={'type': 'string', 'maxLength': 128,
+                                     'pattern': rf'^{number}\.{number}\.{number}$(?!\n)'})
+    datatypes = ['http://www.w3.org/2001/XMLSchema#' + kind for kind in ('integer', 'decimal')]
+    term = {'oneOf': [
+        closed(**verified, vocabularyRef=iri),
+        closed(**verified, datatype={'enum': datatypes},
+               unit={'oneOf': [closed(label=text), closed(label=text, iri=iri)]})]}
+    column = closed(**key, header=header)
+    column['properties']['term'] = term
     rule = closed(
         name={'type': 'string', 'maxLength': 80, 'pattern': r'^[a-z0-9]+(-[a-z0-9]+)*$(?!\n)',
               'not': {'enum': ['catalogo', 'ente', 'ufficio']}},
         title={**text, 'maxLength': 200}, description={**text, 'maxLength': 4000},
         theme=iri, frequency=iri, office=text, hvd={'oneOf': [null, iri]}, territorial={'type': 'boolean'},
-        columns={'type': 'array', 'minItems': 1, 'maxItems': 1024, 'items': closed(**key, header=header)},
+        columns={'type': 'array', 'minItems': 1, 'maxItems': 1024, 'items': column},
         person=person, accepted={'type': 'array', 'items': closed(**key, signal={'enum': signals})},
         rows={'type': 'array', 'maxItems': 1000,
               'items': closed(id=UUID, valueHash=HASH, publish={'type': 'boolean'})})
