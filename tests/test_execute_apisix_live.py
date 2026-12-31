@@ -1316,6 +1316,8 @@ def test_real_apisix_oidc_delegation_and_execute():
                 optional_ids.append('public-open-data-object-refusal')
             if options['publishedData']:
                 optional_ids.extend(['trusted-human-open-data', 'trusted-human-open-data-post', 'ths-open-data-preview'])
+        if options.get('csv_external_discovery_v2'):
+            optional_ids.extend(('row-model-meaning-current', 'row-model-discovery-proof', 'semantic-human-proposal-adopt'))
         assert [route['id'] for route in release] == sorted(RELEASE_ROUTE_IDS + row_ids + optional_ids
                                                           + [r['id'] for r in conversation] + [HANDOFF_OUTCOME_ID]
                                                           + [r['id'] for r in doubts])
