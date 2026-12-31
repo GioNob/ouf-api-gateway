@@ -1,0 +1,352 @@
+{
+  "inputs": {
+    "schema": [
+      "TABLE",
+      ",",
+      [
+        "id",
+        "c"
+      ]
+    ],
+    "profile": {
+      "sourceId": "csv-00000000-0000-4000-8000-000000000001",
+      "mode": "CSV",
+      "schemaVersion": "1",
+      "unitProfileRef": {
+        "profileId": "00000000-0000-4000-8000-000000000005",
+        "profileVersion": 1,
+        "unitRef": "table:0",
+        "schemaHash": "sha256:6222c1175a5941de44982392edfe8304b490f07cfe6b5721aa90b21076bb8cb1"
+      },
+      "projection": {
+        "encoding": "UTF-8",
+        "delimiter": ",",
+        "quote": "\"",
+        "header": [
+          "id",
+          "c"
+        ],
+        "columns": {
+          "id": {
+            "type": "string"
+          },
+          "c": {
+            "type": "string"
+          }
+        }
+      },
+      "schemaHash": "sha256:e0f4736d6446caf1ce11598fd9bd2e1769b1f3950da376b78f203720a531991f"
+    },
+    "catalog": {
+      "version": "1",
+      "publicationSetId": "00000000-0000-4000-8000-000000000042",
+      "members": [
+        {
+          "semanticId": "https://v.invalid/ns/Oggetto",
+          "revisionId": "00000000-0000-4000-8000-000000000041"
+        }
+      ]
+    },
+    "keyBasis": [
+      {
+        "operationId": "00000000-0000-4000-8000-000000000010",
+        "classificationGeneration": 3
+      },
+      {
+        "meaningTerms": [
+          "colore"
+        ],
+        "classTerms": [
+          "oggetto"
+        ]
+      },
+      "PROPERTY"
+    ],
+    "analysisBasis": [
+      "00000000-0000-4000-8000-000000000004",
+      {
+        "profileId": "00000000-0000-4000-8000-000000000005",
+        "profileVersion": 1,
+        "unitRef": "table:0",
+        "schemaHash": "sha256:6222c1175a5941de44982392edfe8304b490f07cfe6b5721aa90b21076bb8cb1"
+      }
+    ]
+  },
+  "assessment": {
+    "analysisId": "d6e09ddd7ae2ea01bf4d6e80a8329b4eebe0674e7c9d748da4a872d04aa40959",
+    "expectedRevision": 4,
+    "candidate": {
+      "requestId": "00000000-0000-4000-8000-000000000032",
+      "candidateId": "00000000-0000-4000-8000-000000000036"
+    },
+    "target": {
+      "ordinal": 1,
+      "subjectRef": "https://v.invalid/ns/Oggetto",
+      "path": [
+        "https://v.invalid/ns/colore"
+      ],
+      "transform": {
+        "id": "IDENTITY",
+        "version": 1,
+        "args": {}
+      }
+    }
+  },
+  "tableContext": {
+    "profile": {
+      "profileId": "00000000-0000-4000-8000-000000000005",
+      "profileVersion": 1,
+      "unitRef": "table:0",
+      "schemaHash": "6222c1175a5941de44982392edfe8304b490f07cfe6b5721aa90b21076bb8cb1",
+      "profileDigest": "33bcf6c59659a670333996973d9d237bd29cc9031557077fc9e7a6899d4cf012"
+    },
+    "catalogHash": "4eaa50854ebfee50d4b4a6ffac8ddb3b9edd6497cebb0df38ef98ba3e59c79d1",
+    "rowClassRef": "https://v.invalid/ns/Oggetto",
+    "targetContextDigest": "64f2d565bc962cd2ba3ed42e70628fb66a6f8b12256fa95a5eff2814784f9eef",
+    "targetProfile": {
+      "ordinal": 1,
+      "subjectRef": "https://v.invalid/ns/Oggetto",
+      "dataType": "STRING"
+    }
+  },
+  "assessmentResponse": {
+    "verdict": "FIT",
+    "assessRef": "00000000-0000-4000-8000-000000000040",
+    "bindingHash": "4037853c3580db8178c8e47a93e603e9db1cc5b76f8592d55253643615045a83",
+    "expiresAt": "2026-12-30T10:20:00Z",
+    "evidence": [
+      {
+        "code": "IDENTITY_TRANSFORM",
+        "ordinal": 1,
+        "details": {
+          "version": 1
+        }
+      },
+      {
+        "code": "TYPED_TARGET_PROFILE",
+        "ordinal": 1,
+        "details": {
+          "dataType": "STRING",
+          "targetContextDigest": "64f2d565bc962cd2ba3ed42e70628fb66a6f8b12256fa95a5eff2814784f9eef"
+        }
+      },
+      {
+        "code": "ASSERTED_DOMAIN",
+        "details": {
+          "triple": {
+            "subject": "https://v.invalid/ns/colore",
+            "predicate": "http://www.w3.org/2000/01/rdf-schema#domain",
+            "object": "https://v.invalid/ns/Oggetto",
+            "release": "external:catalog-a:9d19b253f201168128ccadc91b60d0c77f0531b6b47997885a75cd185ffa610f"
+          }
+        }
+      },
+      {
+        "code": "ASSERTED_RANGE",
+        "details": {
+          "triple": {
+            "subject": "https://v.invalid/ns/colore",
+            "predicate": "http://www.w3.org/2000/01/rdf-schema#range",
+            "object": "http://www.w3.org/2001/XMLSchema#string",
+            "release": "external:catalog-a:9d19b253f201168128ccadc91b60d0c77f0531b6b47997885a75cd185ffa610f"
+          }
+        }
+      },
+      {
+        "code": "ASSERTED_PROPERTY_TYPE",
+        "details": {
+          "triple": {
+            "subject": "https://v.invalid/ns/colore",
+            "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+            "object": "http://www.w3.org/2002/07/owl#DatatypeProperty",
+            "release": "external:catalog-a:9d19b253f201168128ccadc91b60d0c77f0531b6b47997885a75cd185ffa610f"
+          }
+        }
+      },
+      {
+        "code": "EXTERNAL_RELEASE_VERIFIED",
+        "ordinal": 1,
+        "details": {
+          "providerId": "catalog-a"
+        }
+      }
+    ],
+    "gaps": [],
+    "reasonCodes": [],
+    "terms": [
+      {
+        "semanticId": "https://v.invalid/ns/Oggetto",
+        "artifactType": "CLASS",
+        "role": "ROW_CLASS",
+        "published": {
+          "semanticId": "https://v.invalid/ns/Oggetto",
+          "semanticVersion": "1.0.0",
+          "revisionId": "00000000-0000-4000-8000-000000000041",
+          "publicationSetId": "00000000-0000-4000-8000-000000000042"
+        },
+        "assessRef": "00000000-0000-4000-8000-000000000043",
+        "bindingHash": "96dd5e0a350625bd92b0295326c0c3e43fae08b5b114fe84f13a9188f7c9742d"
+      },
+      {
+        "semanticId": "https://v.invalid/ns/colore",
+        "artifactType": "PROPERTY",
+        "role": "COLUMN",
+        "published": null,
+        "assessRef": "00000000-0000-4000-8000-000000000040",
+        "bindingHash": "4037853c3580db8178c8e47a93e603e9db1cc5b76f8592d55253643615045a83"
+      }
+    ],
+    "published": null
+  },
+  "delivery": {
+    "practiceRef": "00000000-0000-4000-8000-000000000002",
+    "analysisId": "00000000-0000-4000-8000-000000000003",
+    "batchId": "b116198c72b68f9341ae7521951ea1e7c9cc05c62c3675142ba057bb9c65fdae",
+    "expectedVersion": 7,
+    "commandKey": "00000000-0000-4000-8000-000000000050",
+    "discoveryUpdate": {
+      "contract": "ouf.csv.discovery-update.v1",
+      "operationId": "00000000-0000-4000-8000-000000000010",
+      "revision": 2,
+      "challengeId": "00000000-0000-4000-8000-000000000006",
+      "configurationHash": "sha256:18b4b2d354f169bf6eff80efee2fd984bca404a3d7d059f6e597c1231029059b",
+      "publicationSetId": "00000000-0000-4000-8000-000000000042",
+      "ordinal": 1,
+      "classificationGeneration": 3,
+      "evidenceHash": "sha256:5c1cbacff19fb665bba09b5d5481d9150eba6f97c107b99d23403b6fd34ba202",
+      "sequence": 4,
+      "state": "CANDIDATE_AVAILABLE",
+      "offer": {
+        "requestId": "00000000-0000-4000-8000-000000000032",
+        "candidateId": "00000000-0000-4000-8000-000000000036",
+        "providerId": "catalog-a",
+        "semanticId": "https://v.invalid/ns/colore",
+        "assessRef": "00000000-0000-4000-8000-000000000040",
+        "bindingHash": "4037853c3580db8178c8e47a93e603e9db1cc5b76f8592d55253643615045a83",
+        "expiresAt": "2026-12-30T10:20:00Z",
+        "published": null
+      }
+    }
+  },
+  "noMatch": {
+    "contract": "ouf.csv.discovery-update.v1",
+    "operationId": "00000000-0000-4000-8000-000000000010",
+    "revision": 2,
+    "challengeId": "00000000-0000-4000-8000-000000000006",
+    "configurationHash": "sha256:18b4b2d354f169bf6eff80efee2fd984bca404a3d7d059f6e597c1231029059b",
+    "publicationSetId": "00000000-0000-4000-8000-000000000042",
+    "ordinal": 1,
+    "classificationGeneration": 3,
+    "evidenceHash": "sha256:5c1cbacff19fb665bba09b5d5481d9150eba6f97c107b99d23403b6fd34ba202",
+    "sequence": 5,
+    "state": "NO_MATCH",
+    "reasonCode": "SEARCH_COMPLETE"
+  },
+  "reconcile": {
+    "practiceRef": "00000000-0000-4000-8000-000000000002",
+    "analysisId": "00000000-0000-4000-8000-000000000003",
+    "batchId": "b116198c72b68f9341ae7521951ea1e7c9cc05c62c3675142ba057bb9c65fdae",
+    "operation": "PROPOSE",
+    "commandKey": "00000000-0000-4000-8000-000000000050",
+    "requestHash": "sha256:d8160b2b7fd8c87eda3ebebd9e6981bd1f6697f079912c88ece045eed3439880"
+  },
+  "unknown": {
+    "contract": "ouf.csv.discovery-update.v1",
+    "state": "UNKNOWN",
+    "commandKey": "00000000-0000-4000-8000-000000000050",
+    "requestHash": "sha256:d8160b2b7fd8c87eda3ebebd9e6981bd1f6697f079912c88ece045eed3439880"
+  },
+  "recorded": {
+    "contract": "ouf.csv.discovery-update.v1",
+    "state": "RECORDED",
+    "commandKey": "00000000-0000-4000-8000-000000000050",
+    "operationId": "00000000-0000-4000-8000-000000000010",
+    "offerId": "00000000-0000-4000-8000-000000000051",
+    "sequence": 4,
+    "discoveryVersion": 12,
+    "practiceVersion": 7,
+    "revision": 2
+  },
+  "view": {
+    "contract": "ouf.csv.discovery-view.v1",
+    "challengeId": "00000000-0000-4000-8000-000000000006",
+    "revision": 2,
+    "practiceVersion": 7,
+    "discoveryVersion": 12,
+    "hasMore": false,
+    "pollAfterSeconds": 15,
+    "columns": [
+      {
+        "ordinal": 1,
+        "state": "CANDIDATE_AVAILABLE",
+        "offerId": "00000000-0000-4000-8000-000000000051",
+        "label": "Colore",
+        "definition": "Colore dell'oggetto.",
+        "providerName": "Catalogo sintetico A",
+        "requiresPublication": true,
+        "actions": [
+          "REQUEST_OFFER",
+          "DISMISS"
+        ]
+      }
+    ]
+  },
+  "decision": {
+    "contract": "ouf.csv.discovery-decision.v1",
+    "commandKey": "00000000-0000-4000-8000-000000000052",
+    "challengeId": "00000000-0000-4000-8000-000000000006",
+    "expectedVersion": 7,
+    "configurationHash": "sha256:18b4b2d354f169bf6eff80efee2fd984bca404a3d7d059f6e597c1231029059b",
+    "expectedDiscoveryVersion": 12,
+    "ordinal": 1,
+    "offerId": "00000000-0000-4000-8000-000000000051",
+    "action": "REQUEST_OFFER"
+  },
+  "requested": {
+    "contract": "ouf.csv.discovery-decision.v1",
+    "state": "TERM_REVIEW_REQUIRED",
+    "requestId": "00000000-0000-4000-8000-000000000053",
+    "ordinal": 1,
+    "practiceVersion": 7,
+    "selectionChanged": false
+  },
+  "adoption": {
+    "assessRef": "00000000-0000-4000-8000-000000000040",
+    "analysisId": "d6e09ddd7ae2ea01bf4d6e80a8329b4eebe0674e7c9d748da4a872d04aa40959",
+    "commandKey": "00000000-0000-4000-8000-000000000054"
+  },
+  "adoptionContext": {
+    "profileDigest": "33bcf6c59659a670333996973d9d237bd29cc9031557077fc9e7a6899d4cf012",
+    "catalogHash": "4eaa50854ebfee50d4b4a6ffac8ddb3b9edd6497cebb0df38ef98ba3e59c79d1",
+    "rowClassRef": "https://v.invalid/ns/Oggetto"
+  },
+  "originBasis": {
+    "revision": 2,
+    "practiceRef": "00000000-0000-4000-8000-000000000002",
+    "catalog": {
+      "version": "1",
+      "publicationSetId": "00000000-0000-4000-8000-000000000042",
+      "members": [
+        {
+          "semanticId": "https://v.invalid/ns/Oggetto",
+          "revisionId": "00000000-0000-4000-8000-000000000041"
+        }
+      ]
+    }
+  },
+  "targets": {
+    "contract": "ouf.csv.meaning-targets.v1",
+    "requestId": "00000000-0000-4000-8000-000000000053",
+    "originRevision": 2,
+    "originBasisHash": "61383e3535e22f6135fc75c0b4b2e55968c3b29f48eec47bcc3fe416a32dcc12",
+    "publicationSetId": "00000000-0000-4000-8000-000000000055",
+    "columns": [
+      {
+        "ordinal": 1,
+        "semanticId": "https://v.invalid/ns/colore",
+        "semanticVersion": "1.0.0",
+        "revisionId": "00000000-0000-4000-8000-000000000056"
+      }
+    ]
+  }
+}

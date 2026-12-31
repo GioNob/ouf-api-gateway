@@ -134,6 +134,7 @@
       "gatewaySeconds": 15,
       "callerSeconds": null,
       "routes": [
+        "row-model-discovery-proof",
         "row-model-meaning-current"
       ]
     },
@@ -165,6 +166,7 @@
         "semantic-approval-request",
         "semantic-artifact-propose",
         "semantic-artifact-search",
+        "semantic-human-proposal-adopt",
         "semantic-human-proposal-create",
         "semantic-human-proposal-read",
         "semantic-human-proposal-review",

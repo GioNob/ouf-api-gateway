@@ -66,7 +66,7 @@ def test_declared_owner_reads(package):
 def test_operation_budgets(package):
     reads = {r['id']: r['body'].get('upstream', {}).get('timeout', {}).get('read') for r in package}
     for seconds, names in [
-        (15, 'row-model-meaning-current row-model-discovery-assess mcp-semantic-discovery-request mcp-semantic-discovery-status '
+        (15, 'row-model-meaning-current row-model-discovery-proof semantic-human-proposal-adopt row-model-discovery-assess mcp-semantic-discovery-request mcp-semantic-discovery-status '
              'mcp-semantic-discovery-candidates mcp-semantic-search mcp-semantic-search-batch '
              'mcp-source-revision-prepare mcp-source-revision-read mcp-semantic-discovery-adopt row-model-adopt '
              'semantic-proposal-create semantic-proposal-validate semantic-proposal-read semantic-proposal-review '

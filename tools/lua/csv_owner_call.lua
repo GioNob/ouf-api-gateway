@@ -38,6 +38,10 @@ if status >= 400 and status <= 599 then
         __CSV_CHAT_ERRORS__
         local function reason()
             local doc = owner_error(error_body(65536))
+-- BEGIN DELIVERY
+            local refusal = discovery_error(args.discoveryUpdate,status,doc)
+            if refusal then return refusal end
+-- END DELIVERY
             if status == 403 and not denied_by_owner(doc) then return end
             if status == 422 and doc and doc.state == 'RETURNED' then
                 local envelope = ctx.ouf_source_api_envelope

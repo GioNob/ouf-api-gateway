@@ -118,11 +118,12 @@ def literal(value):
 
 
 def document_guard(schema, names, local_key, script, additional=(), *, turns=False, references=False,
-                   csv_external_discovery_v2=False):
+                   csv_external_discovery_v2=False, delivery=False):
     triple = len(additional) == 2
     scripts = ('source_api_json.lua', 'codelist_schema.lua', script)
     source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=bool(additional), triple=triple,
-                                  turns=turns, references=references, csv_external_discovery_v2=csv_external_discovery_v2) for name in scripts)
+                                  turns=turns, references=references, delivery=delivery,
+                                  csv_external_discovery_v2=csv_external_discovery_v2) for name in scripts)
     graph = definitions(schema, names, local_key)
     if additional:
         graph = [graph] + [definitions(other, names, local_key) for other in additional]
@@ -346,7 +347,7 @@ def probe_responses(defs, rows):
 
 
 def exchange_routes(installation, resources, *, local_key, dual=False, triple=False, meaning_review=False,
-                    large=False, version=None, references=False):
+                    large=False, version=None, references=False, csv_external_discovery_v2=False):
     from tools.release_family_row_model import workload_bindings
     contract, schema = load_exchange()
     dual = dual or triple
@@ -383,7 +384,7 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
     def exchange_guard(turns, versioned):
         source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=dual, triple=triple, turns=turns,
                                       meaning_review=meaning_review, reader_versions=readers,
-                                      csv_version=versioned) for name in (
+                                      csv_version=versioned, delivery=delivery) for name in (
             'delegation.lua', 'source_api_json.lua', 'codelist_schema.lua', 'tls_identity.lua', 'codelist_exchange.lua'))
         if meaning_review:
             source = source.replace('__MEANING_OFFERS__', lua_source('meaning_offers.lua'))
@@ -404,6 +405,7 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
 
     for (method, path), variants in grouped.items():
         name, first = next(iter(variants.items()))
+        delivery = csv_external_discovery_v2 and first['request'] == 'propose'
         route_id = 'codelist-' + name.lower().replace('_', '-')
         route = copy.deepcopy(fetch['body'])
         route.update(name=route_id, host=installation('gateway.rowModel.exchangeHost'), uri=path,
@@ -467,6 +469,10 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
                 fields['Arguments'] = {'oneOf': [fields['Arguments'], STOP_ARGUMENTS]}
                 defs['propose'] = proposal
                 defs['proposed']['oneOf'].append(STOP_RESPONSE)
+                if delivery:
+                    from tools.csv_discovery import DELIVERY, RECORDED
+                    fields['Arguments']['oneOf'].append(DELIVERY)
+                    defs['proposed']['oneOf'].append(RECORDED)
             names = [r[k] for r in rows for k in ('request', 'response')]
             if 'propose' in names:
                 names.append('returnedRows')

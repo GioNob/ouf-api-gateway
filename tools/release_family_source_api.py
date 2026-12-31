@@ -127,8 +127,8 @@ def lua_dispatch(installation_labels, capability, owner, operation, owner_path, 
             + '\n' + source + '\nend')
 
 
-def lua_screen(capability, *, csv_proposal=False):
-    source = '\n'.join(lua_source(name, csv=csv_proposal) for name in
+def lua_screen(capability, *, csv_proposal=False, delivery=False):
+    source = '\n'.join(lua_source(name, csv=csv_proposal, delivery=delivery) for name in
                        ('source_api_json.lua', 'source_api_errors.lua', 'screen_source_api.lua'))
     return ('return function(conf, ctx)\nlocal route = ctx.matched_route.value\n'
             f'local CAPABILITY = {json.dumps(capability)}\n'

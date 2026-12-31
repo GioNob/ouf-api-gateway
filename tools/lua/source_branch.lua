@@ -12,7 +12,12 @@ local function source_branch(labels, claims, csv_draft)
     local profile = labels['ouf-source-profile']
 -- BEGIN DISCOVERY_V2
     -- Onboarding alone resolves the source. Never discard a narrower bearer.
+-- BEGIN DISCOVERY_PROOF
+    if labels['ouf-action'] == 'discovery-proof' then
+--[[ LEGACY
     if labels['ouf-action'] == 'meaning-current' then
+--]]
+-- END DISCOVERY_PROOF
         if claims.source_id ~= nil then return nil end
         return 'UNBOUND'
     end

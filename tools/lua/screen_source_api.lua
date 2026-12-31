@@ -26,7 +26,17 @@ end
 -- BEGIN CSV
 -- Only the keys of the two frozen column maps are data. Still inspect all values.
 local columns = {}
+-- BEGIN DELIVERY
+local update = e.Arguments.discoveryUpdate
+local offer = type(update) == 'table' and update.offer
+if type(offer) == 'table' and type(offer.published) == 'table' and offer.published.semanticId ~= offer.semanticId then
+    return reject(400, 'INVALID_TOOL_ARGUMENTS')
+end
+if ctx.ouf_csv and e.Arguments.targetStop == nil and update == nil then
+--[[ LEGACY
 if ctx.ouf_csv and e.Arguments.targetStop == nil then
+--]]
+-- END DELIVERY
     local src = e.Arguments.basis.source
     for _, part in ipairs({'observed', 'projection'}) do
         local map = type(src[part]) == 'table' and src[part].columns
