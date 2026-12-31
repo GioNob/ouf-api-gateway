@@ -21,6 +21,16 @@ DECIDE = 'reference.doubt.decide'
 CONFIG = 'ouf.onboarding.configuration.write'
 
 BOOL = {'type': 'boolean'}
+
+
+def review_pending(definitions):
+    """Only says that a person still has a doubt about links to settle: nothing else reaches the chat."""
+    for response in definitions['chat']['oneOf']:
+        if 'revision' in response['properties']:
+            response['properties']['referenceReviewPending'] = BOOL
+    return definitions
+
+
 IRI = {'type': 'string', 'pattern': r'^[A-Za-z][A-Za-z0-9+.-]*:[^\s<>"{}|\\^\x00-\x1f\x7f]+$'}
 DIRECTION = {'enum': ['OUTBOUND', 'INBOUND']}
 SCOPE = dict(sourceId=SOURCE, practiceRef=ID, revision=REVISION, ruleId=ID)

@@ -345,7 +345,7 @@ def probe_responses(defs, rows):
 
 
 def exchange_routes(installation, resources, *, local_key, dual=False, triple=False, meaning_review=False,
-                    large=False, version=None):
+                    large=False, version=None, references=False):
     from tools.release_family_row_model import workload_bindings
     contract, schema = load_exchange()
     dual = dual or triple
@@ -456,6 +456,9 @@ def exchange_routes(installation, resources, *, local_key, dual=False, triple=Fa
             defs = probe_responses(defs, rows)
             if any(row['caller'] == 'mcp' for row in rows):
                 defs = exchange_chat(defs, readers)
+                if references:
+                    from tools.release_family_references import review_pending
+                    review_pending(defs)
             if any(row['request'] == 'propose' for row in rows):
                 from tools.release_family_row_model import STOP_ARGUMENTS, STOP_RESPONSE
                 proposal = copy.deepcopy(defs['propose'])

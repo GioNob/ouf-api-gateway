@@ -528,12 +528,14 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                                                   csv_meaning_review=csv_meaning_review,
                                                   csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
                                                   csv_reader_create=csv_reader_proofs, lot_state=lot_bulk,
-                                                  large=csv_max_rows != CSV_ROWS, version=version)))
+                                                  large=csv_max_rows != CSV_ROWS, version=version,
+                                                  references=references)))
     if include_row_model_exchange:
         from tools.release_family_codelist import exchange_routes
         resources.extend(list(exchange_routes(installation, resources, local_key=csv_local_key, dual=codelist_v2,
                                               triple=codelist_v3, meaning_review=csv_meaning_review,
-                                              large=csv_max_rows != CSV_ROWS, version=version)))
+                                              large=csv_max_rows != CSV_ROWS, version=version,
+                                              references=references)))
         bind_row_model_raw(installation, resources)
         resources.append(bind_row_model_file(installation, resources))
     if column_meaning:

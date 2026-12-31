@@ -1657,10 +1657,4 @@ def test_reader_frozen_inputs(typed_routes):
                      b"'maximum': 9007199254740991}\n")
             assert source.count(added) == 1
             source = source.replace(added, b'')
-            # The 1296 addition: a doubt about links is still open for a person.
-            added = (b"            # Only says that a person still has a doubt about links to settle. "
-                     b"Absent when the function is off.\n"
-                     b"            response['properties']['referenceReviewPending'] = {'type': 'boolean'}\n")
-            assert source.count(added) == 1
-            source = source.replace(added, b'')
         assert digest(source) == expected, path

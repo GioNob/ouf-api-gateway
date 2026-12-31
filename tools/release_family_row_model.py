@@ -761,7 +761,7 @@ def reader_response_guard(route, readers):
         guard.replace('__READER_SCHEMA__', json.dumps(schema, separators=(',', ':'))))
 
 
-def practice_response_guard(route, action, version):
+def practice_response_guard(route, action, version, references=False):
     from tools.csv_chat import exchange_chat
     from tools.release_family_codelist import document_guard, load_exchange
     _, owner = load_exchange()
@@ -769,6 +769,9 @@ def practice_response_guard(route, action, version):
         version.exchange(owner, 1)
     from tools.release_family_codelist import MANIFEST_V2, MANIFEST_V3, PACKAGE_V2, PACKAGE_V3
     definitions = exchange_chat(owner, False)
+    if references:
+        from tools.release_family_references import review_pending
+        review_pending(definitions)
     if action == 'propose':
         definitions['proposed']['oneOf'].append(STOP_RESPONSE)
     if action == 'read':
@@ -804,7 +807,8 @@ def practice_response_guard(route, action, version):
 
 def row_model_resources(installation, resources, *, v2=False, exchange=False, csv_local_key=False,
                         csv_reader_proofs=False, csv_reader_create=False, csv_meaning_review=False,
-                        lot_state=False, large=False, visibility=False, open_data=False, version=None):
+                        lot_state=False, large=False, visibility=False, open_data=False, version=None,
+                        references=False):
     if csv_meaning_review and not v2:
         raise ValueError('--csv-meaning-review requires --include-row-model-v2')
     if (csv_reader_create and not csv_reader_proofs) or (csv_reader_proofs and not v2):
@@ -1098,7 +1102,7 @@ def row_model_resources(installation, resources, *, v2=False, exchange=False, cs
         if v2 and action in ('pin', 'source'):
             reader_response_guard(route, csv_reader_proofs)
         if v2 and action in ('create', 'propose', 'read', 'reconcile'):
-            practice_response_guard(route, action, version)
+            practice_response_guard(route, action, version, references)
         yield {'kind': 'routes', 'id': route_id, 'body': route}
 
 

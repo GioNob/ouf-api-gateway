@@ -10,7 +10,7 @@ from jsonschema import Draft7Validator, Draft202012Validator
 
 from tests import test_codelist_exchange as exchange, test_codelist_dual as dual_cases
 from tests import test_codelist_triple as v3, test_csv_execution_gateway as csv
-from tests import test_gateway_1158 as related, test_managed_upload as upload
+from tests import test_gateway_1158 as related, test_managed_upload as upload, test_row_model_gateway as gw
 from tests.test_codelist_exchange import routes
 from tests.test_codelist_dual import dual
 from tests.test_csv_chat_projection import continuation
@@ -288,10 +288,23 @@ def test_correction(readers, review):
         answer = dict(response, body=dict(body, meaningTargets=change))
         status, *_ = exchange.invoke(readers, 'SUMMARY', cases=v3.CASES, response=answer)
         assert (status == 200) == valid
-    for pending, valid in ((True, True), (False, True), ('true', False), (1, False), ({'ruleId': 'x'}, False)):
-        answer = dict(response, body=dict(body, referenceReviewPending=pending))
-        status, *_ = exchange.invoke(readers, 'SUMMARY', cases=v3.CASES, response=answer)
-        assert (status == 200) == valid
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_reference_review_pending(tmp_path, enabled):
+    gw.generate(tmp_path, *v3.v2.ARGS, include_analysis_batch_start=True, include_row_model=True,
+                include_row_model_v2=True, include_row_model_exchange=True, codelist_v3=True,
+                csv_reader_proofs=True, references=enabled)
+    settings = {'iam.workloadClients.onboarding': 'client-o'}
+    if enabled:
+        settings['gateway.rowModel.referenceReceiptKeyEnv'] = 'OWNER'
+    doors = gw.resolve_routes(tmp_path, v3.v2.ARGS, v2=True, exchange=True, overrides=settings)
+    response = v3.CASES['SUMMARY']['response']
+    for pending, valid in ((None, True), (True, enabled), (False, enabled), ('true', False), (1, False),
+                           ({'ruleId': 'x'}, False)):
+        body = dict(response['body']) if pending is None else dict(response['body'], referenceReviewPending=pending)
+        status, *_ = exchange.invoke(doors, 'SUMMARY', cases=v3.CASES, response=dict(response, body=body))
+        assert (status == 200) == valid, pending
 
 
 def test_transport_extensions(routes):
