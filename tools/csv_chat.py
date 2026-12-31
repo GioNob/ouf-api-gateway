@@ -182,6 +182,8 @@ def continuations(schema):
     for response in schema['chat']['oneOf']:
         if 'revision' in response['properties']:
             response['properties']['meaningTargets'] = meaning_targets()
+            # Only says that a person still has a doubt about links to settle. Absent when the function is off.
+            response['properties']['referenceReviewPending'] = {'type': 'boolean'}
     abstain = schema['abstention']
     returned = closed(**common, state={'const': 'RETURNED'}, code={'const': 'CODELIST_ABSTAIN'},
                       codelistSummaries=abstain['properties']['codelistSummaries'])

@@ -288,6 +288,10 @@ def test_correction(readers, review):
         answer = dict(response, body=dict(body, meaningTargets=change))
         status, *_ = exchange.invoke(readers, 'SUMMARY', cases=v3.CASES, response=answer)
         assert (status == 200) == valid
+    for pending, valid in ((True, True), (False, True), ('true', False), (1, False), ({'ruleId': 'x'}, False)):
+        answer = dict(response, body=dict(body, referenceReviewPending=pending))
+        status, *_ = exchange.invoke(readers, 'SUMMARY', cases=v3.CASES, response=answer)
+        assert (status == 200) == valid
 
 
 def test_transport_extensions(routes):
