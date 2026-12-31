@@ -4,6 +4,7 @@ public,POST,mcp,/internal/capabilities/v1/recovery
 private,GET,ingestion,/internal/object-storage/v1/content
 private,GET,mcp+HUMAN|semantic,/api/internal/v2/onboarding/row-model/pin
 private,GET,mcp+HUMAN,/api/internal/v2/onboarding/row-model/source
+private,POST,semantic,/api/internal/v2/onboarding/row-model/meaning-metadata/current
 private,POST,onboarding,/api/internal/v1/semantic/row-model/terms
 private,POST,mcp+HUMAN,/internal/capabilities/v1/execute/semantic/discovery/assess
 private,POST,mcp+HUMAN,/internal/capabilities/v1/execute/semantic/discovery/adopt

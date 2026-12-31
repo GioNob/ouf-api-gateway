@@ -110,7 +110,14 @@ local receipt = {v=1,purpose='semantic-discovery-owner',method='POST',
     capability=e.CapabilityID,iat=now,exp=math.min(p.exp,now+30),issuer=p.iss,audience=p.aud,
     workload=MCP_WORKLOAD,subject=p.principal,tenant=p.tenant,acr=p.acr,roles=roles,scope=p.scope}
 -- BEGIN VERIFIED_MEANING
+-- BEGIN DISCOVERY_V2
+if verified then
+    for k,v in pairs(verified) do receipt[k] = v end
+end
+--[[ LEGACY
 if verified then receipt.termsOrigin = 'MCP_ONBOARDING_METADATA_V1' end
+--]]
+-- END DISCOVERY_V2
 -- END VERIFIED_MEANING
 local encoded = encode64(cjson.encode(receipt))
 -- BEGIN VERIFIED_MEANING

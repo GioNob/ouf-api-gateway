@@ -10,7 +10,7 @@ from tools.mcp_dispatch_contract import (
 
 
 def verify_dispatch_arguments(resources, *, column_meaning=False, csv_reader_proofs=False, csv_reader_create=False, version=None,
-                              verified_meaning_terms=False, references=False):
+                              verified_meaning_terms=False, references=False, csv_external_discovery_v2=False):
     """Check every released execute route against its declaration, including nested constraints."""
     from tools.release_family_read_operations_mcp import RELATED, ROUTES, arguments as read_arguments
     from tools.release_family_row_model import MANAGED_REVIEW, PRIVATE_EXECUTE, managed_arguments, private_arguments
@@ -96,7 +96,8 @@ def verify_dispatch_arguments(resources, *, column_meaning=False, csv_reader_pro
                 arguments = apisix_dialect(arguments, csv_local_key=True)
         else:
             arguments = dispatch_input_schema(capability, capability_contracts()[capability]['inputSchema'],
-                                              verified_meaning_terms=verified_meaning_terms)
+                                              verified_meaning_terms=verified_meaning_terms,
+                                              csv_external_discovery_v2=csv_external_discovery_v2)
         expected = inline_dispatch_schema({'properties': {'Arguments': envelope_refs(arguments)}})
         actual = schema['properties']['Arguments']
         expected_args = expected['properties']['Arguments']

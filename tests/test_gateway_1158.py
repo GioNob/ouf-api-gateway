@@ -20,7 +20,8 @@ EXCHANGE = dict(CSV, include_row_model_exchange=True)
 FULL = dict(EXCHANGE, include_schema_change=True, include_handoff_outcome_read=True,
             publishedData=True, open_data=True, codelist_v2=True, codelist_v3=True, lot_bulk=True,
             csv_version=True, table_review=True, certificate_settings=True, csv_reader_proofs=True, references=True,
-            column_meaning=True, csv_meaning_review=True, codelist_doubts=True, include_analysis_batch_start=True)
+            column_meaning=True, csv_meaning_review=True, codelist_doubts=True, include_analysis_batch_start=True,
+            verified_meaning_terms=True, csv_external_discovery_v2=True)
 
 
 @pytest.fixture(scope='module', params=[
@@ -65,7 +66,7 @@ def test_declared_owner_reads(package):
 def test_operation_budgets(package):
     reads = {r['id']: r['body'].get('upstream', {}).get('timeout', {}).get('read') for r in package}
     for seconds, names in [
-        (15, 'row-model-discovery-assess mcp-semantic-discovery-request mcp-semantic-discovery-status '
+        (15, 'row-model-meaning-current row-model-discovery-assess mcp-semantic-discovery-request mcp-semantic-discovery-status '
              'mcp-semantic-discovery-candidates mcp-semantic-search mcp-semantic-search-batch '
              'mcp-source-revision-prepare mcp-source-revision-read mcp-semantic-discovery-adopt row-model-adopt '
              'semantic-proposal-create semantic-proposal-validate semantic-proposal-read semantic-proposal-review '

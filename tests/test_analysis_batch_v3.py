@@ -532,6 +532,17 @@ def local_config(monkeypatch):
     return cfg
 
 
+def test_external_discovery_requires_owner(local_config, tmp_path):
+    cfg = dict(local_config, rowModelEnabled=True, rowModelV2Enabled=True, csvExternalDiscoveryV2Enabled=True)
+    with pytest.raises(ValueError, match='meaningVerification'):
+        service.application(cfg)
+    cfg['meaningVerification'] = dict(endpoint={}, tokenFile=str(tmp_path/'token'), receiptKeyFile=str(tmp_path/'key'))
+    with pytest.raises(ValueError, match='csvExternalDiscoveryV2Enabled'):
+        service.application(dict(cfg, csvExternalDiscoveryV2Enabled=1))
+    server, _ = service.application(cfg)
+    assert server.api.config.csv_external_discovery_v2 is True
+
+
 def test_semantic_timeout_is_independent_of_control_timeout(local_config):
     service.application(local_config)
     assert service.HTTPS.call_args.args == (local_config['semantic'], 15)

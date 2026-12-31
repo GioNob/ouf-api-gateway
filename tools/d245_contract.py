@@ -9,9 +9,10 @@ def nullable(item):
     return {'oneOf': [item, {'type': 'null'}]}
 
 
-def guard(file, *, references=False, turns=True, **schemas):
+def guard(file, *, references=False, turns=True, csv_external_discovery_v2=False, **schemas):
     from tools.release_family_codelist import document_guard
-    script = document_guard(schemas, list(schemas), True, file, turns=turns, references=references)
+    script = document_guard(schemas, list(schemas), True, file, turns=turns, references=references,
+                            csv_external_discovery_v2=csv_external_discovery_v2)
     return unicode_guard(script)
 
 

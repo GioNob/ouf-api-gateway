@@ -125,6 +125,7 @@ def source_bundle_options(bundle, *, conversation, schema_change):
                 analysis_batch_contract=contract, include_row_model=signed_rows, include_row_model_v2=v2,
                 include_row_model_exchange='row-model-udp-onboarding-withdrawals' in routes,
                 references='row-model-udp-onboarding-references' in routes,
+                csv_external_discovery_v2='ouf-discovery-v2' in routes['mcp-semantic-discovery-request']['labels'],
                 verified_meaning_terms='ouf-verify-port' in routes['mcp-semantic-discovery-request']['labels'],
                 csv_meaning_review=v2 and 'meaningOffers' in json.dumps(routes['row-model-propose']),
                 column_meaning='ouf-schema-semantic-search-batch-v2' in routes['mcp-semantic-search-batch']['labels'],

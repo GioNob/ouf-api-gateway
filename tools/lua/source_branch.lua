@@ -10,6 +10,13 @@ end
 local function source_branch(labels, claims, csv_draft)
     if type(claims) ~= 'table' then return nil end
     local profile = labels['ouf-source-profile']
+-- BEGIN DISCOVERY_V2
+    -- Onboarding alone resolves the source. Never discard a narrower bearer.
+    if labels['ouf-action'] == 'meaning-current' then
+        if claims.source_id ~= nil then return nil end
+        return 'UNBOUND'
+    end
+-- END DISCOVERY_V2
     if claims.source_id ~= nil then
         if profile == 'csv' or not valid_source_id(claims.source_id) then return nil end
         return 'API'

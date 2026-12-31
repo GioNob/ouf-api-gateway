@@ -1,0 +1,9 @@
+{
+  "graph": "https://v.invalid/graph",
+  "namespaces": [
+    "https://v.invalid/ns/"
+  ],
+  "forms": [
+    "query=PREFIX+rdfs%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2000%2F01%2Frdf-schema%23%3E%0APREFIX+owl%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2002%2F07%2Fowl%23%3E%0APREFIX+skos%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2004%2F02%2Fskos%2Fcore%23%3E%0ASELECT+%3Fresource+%3Ft+%3Fp+%3Flabel+%3Frng+%3Fscore+WHERE+%7B%0A++GRAPH+%3Chttps%3A%2F%2Fv.invalid%2Fgraph%3E+%7B%0A++++VALUES+%3Ft+%7B+owl%3AObjectProperty+owl%3ADatatypeProperty+owl%3AClass+%7D%0A++++%3Fresource+a+%3Ft+%3B+%3Fp+%3Flabel+.%0A++++FILTER%28isLiteral%28%3Flabel%29%29%0A++++FILTER%28%3Fp+IN+%28rdfs%3Alabel%2C+rdfs%3Acomment%2C+skos%3AprefLabel%2C+skos%3Adefinition%29%29%0A++++FILTER%28isIRI%28%3Fresource%29%29+FILTER%28%28STRSTARTS%28STR%28%3Fresource%29%2C+%22https%3A%2F%2Fv.invalid%2Fns%2F%22%29+%26%26+STRLEN%28STR%28%3Fresource%29%29+%3E+STRLEN%28%22https%3A%2F%2Fv.invalid%2Fns%2F%22%29%29%29%0A++++%3Flabel+bif%3Acontains+%22%27color*%27%22+OPTION+%28score+%3FtextScore%29+.+BIND%28%3FtextScore+*+IF%28%3Fp+IN+%28rdfs%3Alabel%2C+skos%3AprefLabel%29%2C+3%2C+1%29+AS+%3Fscore%29%0A++++OPTIONAL+%7B+%3Fresource+rdfs%3Arange+%3Frng+.+FILTER%28isIRI%28%3Frng%29%29+%7D%0A++%7D%0A%7D+ORDER+BY+DESC%28%3Fscore%29+%3Fresource+%3Fp+%3Flabel+%3Frng+LIMIT+400%0A&format=application%2Fsparql-results%2Bjson"
+  ]
+}

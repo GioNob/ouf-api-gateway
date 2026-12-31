@@ -99,12 +99,14 @@ class Clock:
             self._transition('UNVERIFIED')
         return now
 
-    def send_guard(self, proof=None, **limits):
-        if self.synchronized is None:
+    def send_guard(self, proof=None, *, enforce_expiry=False, **limits):
+        if self.synchronized is None and not enforce_expiry:
             return {}  # Preserve the v2 transport contract.
 
         def verify():
             now = self.checked()
+            if enforce_expiry:
+                require(now < limits['valid_until'], 403, 'ANALYSIS_EVIDENCE_EXPIRED')
             if proof is not None:
                 proof.check(self, now, **limits)
 
@@ -564,10 +566,12 @@ class BatchMandates:
         args, context = request['arguments'], request.get('tableContext')
         external = (table and name == DISCOVERY_REQUEST and isinstance(args, dict)
                     and 'meaningEvidence' in args and getattr(self.config, 'meaning', None) is not None)
+        residual = external and getattr(self.config, 'csv_external_discovery_v2', False) is True
+        origin = None
         if external:
             from tools import analysis_batch_meaning as meaning
             require(op.scope in binding['scope'], 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
-            fingerprint = meaning.fingerprint(args)
+            fingerprint = meaning.fingerprint(args, v2=residual)
         elif table:
             require(op.scope in binding['scope'], 403, 'ANALYSIS_OPERATION_NOT_ALLOWED')
             fingerprint = table_arguments(name, args, context, binding,
@@ -592,7 +596,12 @@ class BatchMandates:
             work = self.discovery_work(binding, state.value, name, bound)
         idem = request['attemptId']
         owner_arguments_hash = bound['argumentsHash']
-        if name == DISCOVERY_REQUEST:
+        if residual:
+            # Semantic V2 requires the original batch key. MCP state and IAM bind the
+            # complete request (including the key and evidence) before projection.
+            idem = args['idempotencyKey']
+            args = dict(args)
+        elif name == DISCOVERY_REQUEST:
             # Namespace Semantic deduplication by admitted analysis/work.
             namespace = [work[k] for k in ('installation', 'analysisId', 'mandateRef', 'workRef')]
             if external:
@@ -606,8 +615,9 @@ class BatchMandates:
             now = self.clock.checked()
             deadline = min(now//1000 + 30, admitted['expiresAtMs']//1000, claims['validUntilMs']//1000,
                            state.check(self.clock, now, **limits)//1000)
-            guard = self.clock.send_guard(state, **limits, valid_until=deadline*1000)
-            meaning.verify(self.config.meaning, binding, claims, args, self.config.audience, now//1000, deadline, guard)
+            guard = self.clock.send_guard(state, **limits, valid_until=deadline*1000, enforce_expiry=residual)
+            origin = meaning.verify(self.config.meaning, binding, claims, args, self.config.audience,
+                                    now//1000, deadline, guard, v2=residual)
             del args['meaningEvidence']
             admission = dict(admission, argumentsHash=digest(canonical(args)))
         body, headers = self.owner_call(op, args, idem, admission, claims, context, table=table,
@@ -621,11 +631,12 @@ class BatchMandates:
                 raise Denied(503, 'CSV_PROFILE_REQUIRED', '5')
             expires = min(expires, profile_expiry)
         header, value = op.receipt(self.config.owner_keys[op.family], self.config.audience, claims, body, now, expires,
-                                   verified_terms=external)
+                                   origin=origin)
         headers[header] = value
         # The receipt is signed in whole seconds, possibly earlier than the
         # mandate, admission context and MCP proof that bound its lifetime.
-        guard = self.clock.send_guard(state, **limits, valid_until=expires // 1000 * 1000)
+        guard = self.clock.send_guard(state, **limits, valid_until=expires // 1000 * 1000,
+                                      enforce_expiry=residual)
         columns = op.family == 'read' and args.get('contract') == BATCH_V2
         limit = self.result_limit(args)
         if columns:
