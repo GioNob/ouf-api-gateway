@@ -1,0 +1,8 @@
+{
+  "contract": "ReferencePrepareV1",
+  "commandKey": "00000000-0000-4000-8000-000000000035",
+  "expectedVersion": 8,
+  "revision": 1,
+  "ruleId": "00000000-0000-4000-8000-000000000009",
+  "optionId": "00000000-0000-4000-8000-000000000041"
+}

@@ -80,7 +80,7 @@ def test_routes(routes):
 
 
 def test_schemas(routes):
-    for name, valid in ((INSTALL,'e-install'), (INSTALL+'-preview','e-preview'), (DECIDE,'e-decision'),
+    for name, valid in ((INSTALL,'e-install'), (INSTALL+'-preview','e-empty-preview'), (DECIDE,'e-decision'),
                         (RELATED,'e-related-search'), (DISCOVERY,'d-discovery-request')):
         schema = routes[name]['plugins']['request-validation']['body_schema']
         if name in (RELATED, DISCOVERY):
@@ -103,7 +103,7 @@ def signed_document(token, domain, key):
 
 def service_proof(route, body, now=1000):
     doc = json.loads(body)
-    preview = 'samples' in doc
+    preview = 'samples' in doc or doc.get('contract') == 'ReferenceKeysV1'
     fields = ['sourceId', 'practiceRef', 'revision', 'ruleId', 'configurationHash' if preview else 'expectedVersion']
     binding = {key: doc['binding'][key] for key in fields}
     if not preview:
@@ -237,7 +237,7 @@ def test_metadata_view(routes):
 
 
 def test_delivery(routes):
-    for suffix, sample, answer in [('', 'e-install','e-receipt'),('-preview','e-preview','e-preview-response')]:
+    for suffix, sample, answer in [('', 'e-install','e-receipt'),('-preview','e-empty-preview','e-empty-preview-response')]:
         route, doc = routes[INSTALL+suffix], fixture(sample)
         raw = json.dumps(doc,indent=2).encode()
         p = service_proof(route,raw)
@@ -370,7 +370,7 @@ def test_reference_authority(routes):
     for change in (dict(expectedVersion=1.0),dict(expectedVersion=2**53),dict(expectedVersion=-1),
                    dict(configurationHash='bad'),dict(ruleId=None),dict(revision=False)):
         Request(route,dict(event,binding=dict(event['binding'],**change)),headers).run(400)
-    for name,sample in [(INSTALL,'e-install'),(INSTALL+'-preview','e-preview'),(DECIDE,'e-decision')]:
+    for name,sample in [(INSTALL,'e-install'),(INSTALL+'-preview','e-empty-preview'),(DECIDE,'e-decision')]:
         doc = fixture(sample)
         key = next(iter(doc))
         for raw in (canonical(doc)+b'{}',canonical(doc)[:-1]+b',"'+key.encode()+b'":null}'):
@@ -658,7 +658,7 @@ def test_closed_owner_messages(routes):
             ('row-model-reference-definitions-read',selector,dict(definition=definition,definitionHash='sha256:'+digest(definition))),
             (INSTALL+'-lookup',lookup,dict(receipt,duplicate=True)),
             (INSTALL+'-lookup',lookup,dict(eventId=lookup['eventId'],bodyHash=lookup['bodyHash'],status='ABSENT',state=None)),
-            (INSTALL,event,receipt), (INSTALL+'-preview',fixture('e-preview'),fixture('e-preview-response')),
+            (INSTALL,event,receipt), (INSTALL+'-preview',fixture('e-empty-preview'),fixture('e-empty-preview-response')),
             (READ,dict(contract='ReferenceDoubtsV1'),fixture('e-doubt-page')), (DECIDE,command,decided)]:
         route = routes[name]
         key = next(iter(doc))

@@ -1,5 +1,9 @@
 -- OIDC authenticates the unchanged bearer. Never accept a delegated dispatch.
+-- BEGIN REFERENCES
+--[[ LEGACY
 return function(conf, ctx)
+--]]
+-- END REFERENCES
     local headers, err = ngx.req.get_headers(0)
     if err or type(headers.authorization) ~= 'string' then return ngx.exit(401) end
     for name in pairs(headers) do
@@ -16,8 +20,29 @@ return function(conf, ctx)
     end
     local body = require('apisix.core').request.get_body(65536)
     if not body then return ngx.exit(413) end
+-- BEGIN REFERENCES
+    if ngx.var.request_uri ~= ngx.var.uri or not unique_members(json, body) then return ngx.exit(400) end
+    local command = json.decode(body)
+    local def = type(command) == 'table' and command.definition
+    if type(def) == 'table' and (def.contract == 'ReferenceDefinitionV1'
+        or command.artifactType == 'RELATIONSHIP' and (def.profiles or def.inverseIri or def.definitionId
+            or def.maxOut or def.maxIn)) then
+        __PROFILES__
+        __UNICODE__
+        if not document(body) or not matches(defs.create, command) or not valid_profiles(def) then
+            return ngx.exit(400)
+        end
+        for _, label in pairs(command.labels) do if not normal_key(label) then return ngx.exit(400) end end
+    end
+--[[ LEGACY
     local json = require('cjson.safe')
     local command = json.decode(body)
+--]]
+-- END REFERENCES
     if type(command) ~= 'table' or not body:match('^%s*{') or command.Arguments ~= nil
         or command.CapabilityID ~= nil or command.Identity ~= nil then return ngx.exit(400) end
+-- BEGIN REFERENCES
+--[[ LEGACY
 end
+--]]
+-- END REFERENCES

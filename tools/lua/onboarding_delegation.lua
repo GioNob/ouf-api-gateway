@@ -49,7 +49,7 @@ local selector = ctx.ouf_row_document
 local binding = selector.binding
 local expected_binding = {sourceId=binding.sourceId, practiceRef=binding.practiceRef,
     revision=binding.revision, ruleId=binding.ruleId}
-local preview = selector.samples ~= nil
+local preview = route.labels['ouf-reference'] == 'preview'
 if preview then
     expected_binding.configurationHash = binding.configurationHash
 else

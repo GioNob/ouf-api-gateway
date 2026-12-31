@@ -20,7 +20,7 @@ local function source_branch(labels, claims, csv_draft)
     if labels['ouf-table-scope'] or csv_draft or action == 'pin' or action == 'source'
         or action == 'csv-evidence' or action == 'codelist' or action == 'assess' or action == 'attest'
 -- BEGIN REFERENCES
-        or action == 'catalog-read-definition'
+        or (action == 'catalog-read-definition' and labels['ouf-reference'] == 'definition')
 -- END REFERENCES
         or action == 'catalog' or action == 'terms' or action == 'catalog-changed'
 -- BEGIN FAMILIES

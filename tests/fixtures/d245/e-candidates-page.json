@@ -1,0 +1,29 @@
+{
+  "contract": "ReferenceCandidatesPageV1",
+  "catalogHash": "sha256:074bd2ff152be9b26d4d3b9ba9b7d0e8b1d95fdd444862d0b32ec354ac5a103a",
+  "items": [
+    {
+      "state": "ACTIVE",
+      "relation": "https://v.invalid/suppliedBy",
+      "inverse": "https://v.invalid/supplies",
+      "label": "è alimentata da",
+      "direction": "OUTBOUND",
+      "targetType": "https://v.invalid/cabinet",
+      "from": [
+        "https://v.invalid/powerCabinetCode"
+      ],
+      "to": [
+        "https://v.invalid/cabinetCode"
+      ],
+      "evidence": "QUALIFIED_LABEL",
+      "definitionId": "00000000-0000-4000-8000-000000000006",
+      "definitionVersion": 1,
+      "definitionHash": "sha256:834f84e1e98a2c230ea5416d7ec805281ef572dd428fd24c527f022da94fa484",
+      "profileIds": [
+        "p1"
+      ],
+      "draft": null
+    }
+  ],
+  "nextCursor": null
+}

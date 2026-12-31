@@ -154,9 +154,10 @@ def session_paths(*, source=False, rows=False, csv=False, meanings=False, table=
         read.extend(['table-review/api/:id', 'table-review/api/:id/semantic'])
         write.extend('table-review/api/:id/' + name for name in ('patch', 'submit', 'confirm', 'semantic/decision'))
     if references:
-        root = 'onboarding/api/:id/references'
+        pages.append('onboarding/references/')
+        root = 'onboarding/api/:uuid/references'
         read.append(root)
-        write.extend([root + '/preview', root + '/decide'])
+        write.extend([root + '/prepare', root + '/preview', root + '/decide'])
     for root in reviews:
         assets.extend([root + 'review.js', root + 'review.css'])
 
@@ -171,7 +172,7 @@ def onboarding_selector(**profile):
         if ':uuid' in path:
             from tools.ths_csv_version import PATH_ID
             return path.replace(':uuid', PATH_ID)
-        strict = path.startswith('onboarding/recoveries/') or '/references' in path
+        strict = path.startswith('onboarding/recoveries/')
         return path.replace('.', r'\.').replace(':id', uuid if strict else '[^/]+')
 
     paths = {selector(path)
@@ -202,11 +203,15 @@ def session_guard(**profile):
         version_api = API.replace('__SESSION__', SESSION_HEADERS)
     if profile.get('references'):
         navigation += """
-    if path:match('^onboarding/api/[^/]+/references') then
-        local h = ngx.req.get_headers(0)
-        local cookie, csrf = h.cookie or h.Cookie, h['x-csrf-token'] or h['X-CSRF-TOKEN']
-        if type(cookie) ~= 'string' or cookie == '' then return ngx.exit(401) end
-        if method == 'POST' and (type(csrf) ~= 'string' or csrf == '') then return ngx.exit(403) end
+    if path == 'onboarding/references/' and query and query ~= '__ths_login' then return ngx.exit(400) end
+    local practice = path:match('^onboarding/api/([^/]+)/references')
+    if practice or path == 'onboarding/references/' then
+        if practice == '00000000-0000-0000-0000-000000000000' then return ngx.exit(400) end
+""" + SESSION_HEADERS + """        if method == 'GET' and path:match('/references$') then
+            if ngx.var.http_transfer_encoding or (ngx.var.content_length and ngx.var.content_length ~= '0') then
+                return ngx.exit(400)
+            end
+""" + get_query_guard('onboarding', 'api/{practiceRef}/references') + """        end
     end
 """
     return (SESSION + navigation + rules + QUERIES + version_api

@@ -24,6 +24,64 @@ Con `OUF_ONBOARDING_CHECKOUT` il test confronta i mapping Spring e i prefissi di
 
 Senza checkout vengono saltati solo i controlli delle sorgenti esterne. Il [test locale](../tests/test_ths_page_route_contract.py) genera i pacchetti base e completo, verifica i selettori `uri`, `uris` e `vars`, i metodi, la destinazione e `ouf-exposure: public`. Nei prefissi condivisi confronta anche le azioni ammesse in [ths_browser.py](../tools/ths_browser.py) e prova le funzioni Lua di rewrite con query valide e non valide. I test delle famiglie verificano separatamente i corpi dei comandi di autorizzazione, accesso e significati CSV. Le [regole del bundle](GATEWAY_RELEASE_BUNDLE.md#esposizione-delle-rotte-apisix) tengono interne le API chiamate dal server THS con il bearer della persona.
 
+## Collegamenti fra elenchi (1268, Gateway 1272)
+
+Con `--references` il selettore di Onboarding comprende la pagina
+`GET /trusted-human/onboarding/references/`. Per la pratica si usa
+`/trusted-human/onboarding/api/{practiceRef}/references`. La GET ammette
+solo il cursore opzionale, anche per proseguire le alternative. I POST
+`/prepare`, `/preview` e `/decide` richiedono sessione e CSRF.
+La consultazione non genera comandi Semantic. La preparazione esplicita usa
+il percorso HUMAN di proposta esistente. Onboarding verifica la sessione,
+la pratica, le colonne, l'opzione e i permessi correnti.
+
+Il filtro attende l'intero JSON di Onboarding prima di mostrare le domande
+o l'anteprima. Solo il risultato locale può trasportare gli esempi. Un
+corpo inatteso viene soppresso, anche se arriva a blocchi. In questa fase
+le intestazioni sono già partite, quindi il browser deve trattare un corpo
+vuoto come risposta inutilizzabile. Le risposte 202 consentono di rileggere
+la pratica senza ripetere una scrittura dall'esito incerto.
+
+La revisione Onboarding registrata in questo repository precede la pagina
+e il POST di preparazione. Il test di inventario distingue espressamente
+questi due percorsi. Al primo aggiornamento con i controller 1268, rimuovere
+la differenza attesa e verificare anche gli asset richiesti dall'HTML reale.
+Il contratto congelato non indica nuovi URL per script o fogli di stile.
+
+### Qualificazione offline
+
+Le [prove sulle rotte generate](../tests/test_reference_release.py) eseguono
+il Lua del bundle con proprietari simulati e deleghe firmate. La ricerca
+Semantic è riservata a Onboarding. UDP mantiene la lettura puntuale.
+Per le chiavi si riusa la ricevuta di anteprima legata ai byte originali,
+alla pratica e alla configurazione, con durata massima di 30 secondi.
+La variante precedente ammette solo `samples: []`. Coordinare il passaggio
+con Onboarding prima di abilitare il profilo su un produttore precedente.
+
+Le [fixture](../tests/fixtures/d245/) usano proiezioni sintetiche. La prova
+`test_discovery_hashes` esplicita gli ingressi canonici. La risposta di
+scoperta non contiene il catalogo completo, le policy, la scheda di revisione
+o il nonce degli esempi. Il Gateway ne controlla le impronte sul filo e
+ricalcola quelle di cui dispone dell'intero documento. Ogni proprietario
+resta responsabile delle altre verifiche e della validità dei cursori opachi.
+Per una verifica identica tra repository occorre condividere anche gli
+ingressi sintetici delle impronte, separatamente dai messaggi trasportati.
+
+Il Gateway esegue un solo inoltro, conserva il segnale di attesa e il
+`Retry-After` secondo il profilo D-245. Ripresa persistente, riconciliazione,
+revoca e budget restano al proprietario dell'operazione. La qualifica
+integrata deve ancora coprire un avvio senza definizioni o modelli precaricati,
+l'equivalenza fra elenco invisibile e assente, guasti prolungati, risposte
+perse, ripartenze e rinnovo autorizzato del budget.
+
+La prima installazione dipende da chiavi governate semplici o composte,
+con componenti tipizzate e separatori confermati. Indirizzi liberi e percorsi
+fra più oggetti richiedono lettori e proiezioni adeguati. Un nome da solo
+non determina una destinazione. Senza evidenza occorre la scelta esplicita
+della persona. Gli esempi richiedono materiale ancora disponibile e autorizzato.
+Il riscontro dei collegamenti avviene dopo la pubblicazione. Rimane da provare
+anche la concessione di `authority.override` circoscritta al gruppo di dubbi.
+
 ## Revisione delle tabelle
 
 Con `--table-review` il browser apre `/trusted-human/table-review/?tableReviewId=…`.

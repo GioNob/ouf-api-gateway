@@ -1,0 +1,16 @@
+{
+  "contract": "ReferenceKeysV1",
+  "binding": {
+    "tenant": "t1",
+    "sourceId": "csv-00000000-0000-4000-8000-000000000001",
+    "practiceRef": "00000000-0000-4000-8000-000000000002",
+    "revision": 1,
+    "configurationHash": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "ruleId": "00000000-0000-4000-8000-000000000009"
+  },
+  "recordType": "https://v.invalid/camera",
+  "targetType": "https://v.invalid/cabinet",
+  "targetSourceId": null,
+  "relationIri": null,
+  "cursor": null
+}

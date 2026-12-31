@@ -66,6 +66,10 @@ local function unique_members(cjson, raw, integers)
                     capture.first = raw:find('%S', after+1)
                 end
 -- END CSV
+-- BEGIN REFERENCES
+                if capture and capture.exampleNumbers and (key == 'values' or key == 'parts')
+                    and raw:find('^%s*%[', after+1) then capture.exampleDepth = #stack + 1 end
+-- END REFERENCES
                 object[key] = true
             end
 -- BEGIN CSV
@@ -73,8 +77,20 @@ local function unique_members(cjson, raw, integers)
             -- Inspect the original token before cjson rounds it to a double.
             local last = raw:find('[,%s}%]]', pos)
             local number = raw:sub(pos, last and last - 1 or #raw)
+-- BEGIN REFERENCES
+            -- Only THS preview components are arbitrary JSON scalars. Keep the
+            -- wire bytes intact and never treat a decimal counter as an integer.
+            if capture and capture.exampleDepth == #stack then
+                if not ngx.re.find(number, [[\A-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?\z]], 'jo') then
+                    return false
+                end
+            else
+-- END REFERENCES
             if not number:match('^%-?%d+$') or number:match('^%-?0%d')
                 or math.abs(tonumber(number)) > 9007199254740991 then return false end
+-- BEGIN REFERENCES
+            end
+-- END REFERENCES
             pos = (last or (#raw + 1)) - 1
 -- END CSV
         elseif char == '{' or char == '[' then
@@ -83,6 +99,9 @@ local function unique_members(cjson, raw, integers)
 -- BEGIN CSV
             if capture and #stack == 2 and capture.first and not capture.last then capture.last = pos end
 -- END CSV
+-- BEGIN REFERENCES
+            if capture and capture.exampleDepth == #stack then capture.exampleDepth = nil end
+-- END REFERENCES
             stack[#stack] = nil
         end
         pos = pos + 1
