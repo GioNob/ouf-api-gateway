@@ -117,11 +117,12 @@ def literal(value):
     return '[==[' + data + ']==]'
 
 
-def document_guard(schema, names, local_key, script, additional=(), *, turns=False, references=False):
+def document_guard(schema, names, local_key, script, additional=(), *, turns=False, references=False,
+                   csv_external_discovery_v2=False):
     triple = len(additional) == 2
     scripts = ('source_api_json.lua', 'codelist_schema.lua', script)
     source = '\n'.join(lua_source(name, csv=True, csv_reader_proofs=True, dual=bool(additional), triple=triple,
-                                  turns=turns, references=references) for name in scripts)
+                                  turns=turns, references=references, csv_external_discovery_v2=csv_external_discovery_v2) for name in scripts)
     graph = definitions(schema, names, local_key)
     if additional:
         graph = [graph] + [definitions(other, names, local_key) for other in additional]

@@ -31,8 +31,9 @@ def local_profile(config):
 
 
 class Denied(Exception):
-    def __init__(self, status, code, retry_after=None):
+    def __init__(self, status, code, retry_after=None, *, operation_id=None):
         super().__init__(code)
+        self.operation_id = operation_id
         self.status, self.code, self.retry_after = status, code, retry_after
 
 
@@ -209,11 +210,9 @@ class Operation:
         channel = 'consultation' if self.family == 'read' else self.family
         return f'/api/internal/v1/semantic/{channel}/{self.action}'
 
-    def receipt(self, key, audience, claims, body, now_ms, expires_ms, *, verified_terms=False):
-        origin = {}
-        if verified_terms:
+    def receipt(self, key, audience, claims, body, now_ms, expires_ms, *, origin=None):
+        if origin is not None:
             require(self.capability == 'ouf.semantic.discovery', 403, 'MEANING_ORIGIN_DENIED')
-            origin['termsOrigin'] = 'MCP_ONBOARDING_METADATA_V1'
         issued_at = now_ms // 1000
         exp = min(expires_ms // 1000, issued_at + 30)
         require(exp > issued_at, 403, 'ANALYSIS_EVIDENCE_EXPIRED')
@@ -222,8 +221,8 @@ class Operation:
                                 bodyHash=digest(body), capability=self.capability, iat=issued_at, exp=exp,
                                 issuer=claims['issuer'], audience=audience, workload=claims['workload'],
                                 subject=claims['subject'], tenant=claims['tenant'], acr=claims['acr'],
-                                scope=' '.join(claims['scope']), roles=' '.join(claims['roles']), **origin)))
-        if verified_terms:
+                                scope=' '.join(claims['scope']), roles=' '.join(claims['roles']), **(origin or {}))))
+        if origin is not None:
             require(len(payload) + 44 <= 16384, 403, 'MEANING_ORIGIN_DENIED')
         return (f'X-OUF-Semantic-{self.family.title()}-Receipt',
                 payload + '.' + mac(key, f'ouf-{purpose}-v1', payload))

@@ -1578,18 +1578,19 @@ def test_reader_frozen_inputs(typed_routes):
     # 1109/1116 preserve service waits and validate the final owner projection.
     # 1176 adds mine, 1183 pins the mandate and fetch vectors, 1195 adds csv-target.
     # 1254 adds the opt-in table mandate verification before signing external terms.
+    # 1290 pins the V2 origin, receipt and send-time checks in the same authority.
     frozen['authorityInputsLF']['tools/analysis_batch_meaning.py'] = (
-        '5e4e5f926efe0f5e194c7198db10d1e284b8b2263a53ed544378b093549cb67e')
+        'af9c578eb5a85001206b2505e487890f850788ba0a634006ba64656acddb1659')
     frozen['authorityInputsLF']['tools/analysis_batch_service.py'] = (
-        '4158bf909a4e404cd6ab96ba764dfda5b3c1c62668f246683f18d5dff3a838a4')
+        'b76070a50f56f8025da1682f6c0fbf966b938efccc94887859106c68b6ed7e1c')
     frozen['authorityInputsLF']['tools/delegation_functions.py'] = (
-        '096bd6394703b269cdf512c1afda509f0b75a4738357067dc2a730cc3f1f6e59')
+        '811680f9cada38258d60bd7dcccc35daee21f737b81bd4248b8ce608635ce995')
     frozen['authorityInputsLF']['tools/analysis_batch_mandate.py'] = (
-        'c4bfd05734b8c8e9f6343dc3ef8b18051341d92eeaad1eb6343fb168c0248234')
+        'beee4db22dbb05dba559047ce061f7a5afeeca5376a214cc6d05d0fc0d770ab0')
     frozen['authorityInputsLF']['tools/analysis_batch_protocol.py'] = (
-        '7ded62a0427e36ae889bf15624055c01bccea25d281474eabb33f37cdcd228da')
+        '52e3307ead810b951d05875a47462830a07c29afbee4e07e8892eb708a1806e6')
     frozen['authorityInputsLF']['tools/mcp_dispatch_contract.py'] = (
-        '5d5204cfe6a420640a8c3f36814267f00d41fe1c9ba2704b89cbb4acbdcff991')
+        'c6897bf055aa453dca4f2f20a0a40563438dcff9c26e6b406a207499f8eb6dd6')
     frozen['authorityInputsLF']['deploy/authority/Dockerfile'] = (
         '66fc82024f8dcc1a8c0ad8838066d76319d66887c726ead342de3fee1a98ea55')
     frozen['authorityInputsLF']['deploy/authority/Dockerfile.dockerignore'] = (

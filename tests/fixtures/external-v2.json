@@ -1,0 +1,164 @@
+{
+  "schema": [
+    "TABLE",
+    ",",
+    [
+      "id",
+      "c"
+    ]
+  ],
+  "batchBasis": [
+    "CSV_EXTERNAL_DISCOVERY_V2",
+    "00000000-0000-4000-8000-000000000003"
+  ],
+  "read": {
+    "contract": "ouf.row-model.v2",
+    "view": "MEANING_METADATA_V2",
+    "analysisId": "00000000-0000-4000-8000-000000000003",
+    "batchId": "b116198c72b68f9341ae7521951ea1e7c9cc05c62c3675142ba057bb9c65fdae",
+    "practiceRef": "00000000-0000-4000-8000-000000000002",
+    "unitProfileRef": {
+      "profileId": "00000000-0000-4000-8000-000000000005",
+      "profileVersion": 1,
+      "unitRef": "table:0",
+      "schemaHash": "sha256:6222c1175a5941de44982392edfe8304b490f07cfe6b5721aa90b21076bb8cb1"
+    },
+    "revision": 2,
+    "ordinal": 1
+  },
+  "metadata": {
+    "contract": "MeaningMetadataV2",
+    "state": "ALLOWED",
+    "tenant": "t1",
+    "sourceId": "csv-00000000-0000-4000-8000-000000000001",
+    "practiceRef": "00000000-0000-4000-8000-000000000002",
+    "assetId": "00000000-0000-4000-8000-000000000004",
+    "unitProfileRef": {
+      "profileId": "00000000-0000-4000-8000-000000000005",
+      "profileVersion": 1,
+      "unitRef": "table:0",
+      "schemaHash": "sha256:6222c1175a5941de44982392edfe8304b490f07cfe6b5721aa90b21076bb8cb1"
+    },
+    "revision": 2,
+    "ordinal": 1,
+    "operationId": "00000000-0000-4000-8000-000000000010",
+    "classificationGeneration": 3,
+    "policyVersion": "CSV_DISCOVERY_POLICY_V2",
+    "lexiconVersion": "2026-12-01",
+    "field": "APPROVED_LEXICON_TERM",
+    "meaningTerms": [
+      "colore"
+    ],
+    "classTerms": [
+      "oggetto"
+    ],
+    "evidenceHash": "sha256:5c1cbacff19fb665bba09b5d5481d9150eba6f97c107b99d23403b6fd34ba202"
+  },
+  "pending": {
+    "contract": "MeaningMetadataV2",
+    "state": "WAIT_CLASSIFICATION",
+    "reasonCode": "PROFILE_CLASSIFICATION_PENDING",
+    "retryAfterSeconds": 15
+  },
+  "human": {
+    "contract": "MeaningMetadataV2",
+    "state": "WAIT_HUMAN",
+    "reasonCode": "NO_APPROVED_MEANING"
+  },
+  "local": {
+    "contract": "MeaningMetadataV2",
+    "state": "LOCAL_ONLY",
+    "reasonCode": "COLUMN_RESTRICTED"
+  },
+  "verify": {
+    "contract": "MeaningEvidenceV2",
+    "practiceRef": "00000000-0000-4000-8000-000000000002",
+    "revision": 2,
+    "ordinal": 1,
+    "operationId": "00000000-0000-4000-8000-000000000010",
+    "classificationGeneration": 3,
+    "evidenceHash": "sha256:5c1cbacff19fb665bba09b5d5481d9150eba6f97c107b99d23403b6fd34ba202"
+  },
+  "waiting": {
+    "status": "WAITING",
+    "code": "MEANING_VERIFICATION_UNAVAILABLE",
+    "retryable": true,
+    "retryAfterSeconds": 60
+  },
+  "stale": {
+    "status": "REJECTED",
+    "code": "MEANING_METADATA_STALE",
+    "operationId": "00000000-0000-4000-8000-000000000010",
+    "retryable": false
+  },
+  "keyBasis": [
+    {
+      "operationId": "00000000-0000-4000-8000-000000000010",
+      "classificationGeneration": 3
+    },
+    {
+      "meaningTerms": [
+        "colore"
+      ],
+      "classTerms": [
+        "oggetto"
+      ]
+    },
+    "PROPERTY"
+  ],
+  "discovery": {
+    "requestedArtifactType": "PROPERTY",
+    "intent": "colore",
+    "preferredLanguages": [
+      "it"
+    ],
+    "idempotencyKey": "batch:72ea0851f5368a189acfa2830298b7d080cc560abb3dbdef12951013e86c2f8d",
+    "meaningTerms": [
+      "colore"
+    ],
+    "classTerms": [
+      "oggetto"
+    ],
+    "meaningEvidence": {
+      "contract": "MeaningEvidenceV2",
+      "practiceRef": "00000000-0000-4000-8000-000000000002",
+      "revision": 2,
+      "ordinal": 1,
+      "operationId": "00000000-0000-4000-8000-000000000010",
+      "classificationGeneration": 3,
+      "evidenceHash": "sha256:5c1cbacff19fb665bba09b5d5481d9150eba6f97c107b99d23403b6fd34ba202"
+    }
+  },
+  "semantic": {
+    "requestedArtifactType": "PROPERTY",
+    "intent": "colore",
+    "preferredLanguages": [
+      "it"
+    ],
+    "idempotencyKey": "batch:72ea0851f5368a189acfa2830298b7d080cc560abb3dbdef12951013e86c2f8d",
+    "meaningTerms": [
+      "colore"
+    ],
+    "classTerms": [
+      "oggetto"
+    ]
+  },
+  "receipt": {
+    "termsOrigin": "MCP_ONBOARDING_METADATA_V2",
+    "operationId": "00000000-0000-4000-8000-000000000010",
+    "classificationGeneration": 3,
+    "searchPolicy": "CSV_D235_RESIDUAL_V1",
+    "evidenceHash": "sha256:5c1cbacff19fb665bba09b5d5481d9150eba6f97c107b99d23403b6fd34ba202"
+  },
+  "projection": {
+    "meaningTerms": [
+      "colore"
+    ],
+    "classTerms": [
+      "oggetto"
+    ],
+    "preferredLanguages": [
+      "it"
+    ]
+  }
+}

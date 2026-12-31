@@ -15,7 +15,12 @@ local e = document(raw,capture)
 if not e or not matches(defs.wire,e) then
     ngx.status = 400
     ngx.header['Content-Type'] = 'application/json'
+-- BEGIN DISCOVERY_V2
+    ngx.say('{"status":"REJECTED","code":"SEM_DISCOVERY_ARGUMENTS_INVALID","retryable":false}')
+--[[ LEGACY
     ngx.say('{"status":"REJECTED","code":"SEM_DISCOVERY_ARGUMENTS_INVALID"}')
+--]]
+-- END DISCOVERY_V2
     return ngx.exit(400)
 end
 if not capture.last then return ngx.exit(400) end

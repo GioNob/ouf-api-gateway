@@ -18,16 +18,16 @@ local labels = ctx.matched_route.value.labels
 local key = os.getenv(labels['ouf-verify-key-env'])
 local port = tonumber(labels['ouf-verify-port'])
 if not key or #key ~= 64 or key:find('[^0-9a-fA-F]') or same(key,owner_key)
-    or same(key,os.getenv(DELEGATION_KEY_ENV)) or not port or port < 1 or port > 65535 then return pause() end
+    or same(key,os.getenv(DELEGATION_KEY_ENV)) or not port or port < 1 or port > 65535 then return __CONFIG_FAILURE__ end
 -- Reopen on every admission so a rotated service credential is observed immediately.
 local path_to_token = ctx.matched_route.value.desc
-if type(path_to_token) ~= 'string' or not path_to_token:match('^/[^%c]+$') then return pause() end
+if type(path_to_token) ~= 'string' or not path_to_token:match('^/[^%c]+$') then return __CONFIG_FAILURE__ end
 local file = io.open(path_to_token,'rb')
-if not file then return pause() end
+if not file then return __CONFIG_FAILURE__ end
 local token = file:read(16385)
 file:close()
 token = token and token:match('^([%w_.%-]+)\n?$')
-if not token or #token > 16384 then return pause() end
+if not token or #token > 16384 then return __CONFIG_FAILURE__ end
 local path = '__VERIFY_PATH__'
 local selector = canonical(a.meaningEvidence)
 local deadline = math.min(p.exp,claims.exp,now+30)
@@ -38,7 +38,7 @@ local delegation = {v=1,purpose='source-api-owner',method='POST',path=path,bodyH
 local part = encode64(canonical(delegation))
 local mac = require('resty.openssl.hmac').new(key,'sha256')
 local signed = mac and mac:final('ouf-source-api-owner-v1.'..part)
-if not signed or #part + 44 > 16384 then return pause() end
+if not signed or #part + 44 > 16384 then return __CONFIG_FAILURE__ end
 local request = {method='POST', path=path, body=selector, headers={
     Accept='application/json', ['Content-Type']='application/json', Authorization='Bearer '..token,
     ['X-OUF-Source-Api-Receipt']=part..'.'..encode64(signed)}}
@@ -52,7 +52,17 @@ if result.status ~= 200 or not verified_metadata(doc,a.meaningEvidence,p.tenant)
     or not equal(doc.meaningTerms,a.meaningTerms) or not equal(doc.classTerms,a.classTerms)
     then return reject(403,denied_reason) end
 ctx.ouf_meaning_admission = {correlationId=e.CorrelationID,requestHash=e.RequestHash,bodyHash=digest(body)}
+-- BEGIN DISCOVERY_V2
+verified = {termsOrigin='MCP_ONBOARDING_METADATA_V2', searchPolicy='CSV_D235_RESIDUAL_V1',
+    operationId=doc.operationId, classificationGeneration=doc.classificationGeneration, evidenceHash=doc.evidenceHash}
+-- Rebuild the closed projection from the checked owner lists.
+a = {meaningTerms=doc.meaningTerms, classTerms=doc.classTerms, intent=table.concat(doc.meaningTerms,' '),
+     requestedArtifactType='PROPERTY', preferredLanguages=a.preferredLanguages, idempotencyKey=a.idempotencyKey}
+e.Arguments = a
+--[[ LEGACY
 a.meaningEvidence = nil
+--]]
+-- END DISCOVERY_V2
 e.RequestHash = digest(canonical(a))
 body = canonical(e)
 now, p.exp = ngx.time(), deadline

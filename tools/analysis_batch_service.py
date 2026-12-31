@@ -317,8 +317,18 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def problem(self, error):
-        self.reply(error.status, wire({'code': error.code}),
-                   {'Retry-After': error.retry_after} if error.retry_after else None)
+        body = {'code': error.code}
+        if getattr(self.server.api.config, 'csv_external_discovery_v2', False) is True:
+            if error.code == 'MEANING_VERIFICATION_UNAVAILABLE':
+                seconds = retry_seconds(error.retry_after, time.time()) or 5
+                error.retry_after = str(seconds)
+                body.update(status='WAITING', retryable=True, retryAfterSeconds=seconds)
+            elif error.code in ('SEM_DISCOVERY_ARGUMENTS_INVALID', 'MEANING_ORIGIN_DENIED',
+                                 'UNSAFE_MEANING_TERMS', 'MEANING_METADATA_STALE'):
+                body.update(status='REJECTED', retryable=False)
+                if error.operation_id:
+                    body['operationId'] = error.operation_id
+        self.reply(error.status, wire(body), {'Retry-After': error.retry_after} if error.retry_after else None)
 
     def do_GET(self):
         if self.path == '/health/live':
@@ -411,7 +421,8 @@ def application(config):
         raise ValueError('closed installation profile required')
     local = config['contract'] == INSTALLATION_V3
     fields += ' localClock' if local else ' rights'
-    for flag in ('rowModelEnabled', 'rowModelV2Enabled', 'csvReaderProofsEnabled', 'columnMeaningEnabled'):
+    for flag in ('rowModelEnabled', 'rowModelV2Enabled', 'csvReaderProofsEnabled', 'columnMeaningEnabled',
+                 'csvExternalDiscoveryV2Enabled'):
         if flag in config:
             if type(config[flag]) is not bool:
                 raise ValueError(f'invalid {flag}')
@@ -420,6 +431,8 @@ def application(config):
         raise ValueError('columnMeaningEnabled requires both row model flags')
     if config.get('csvReaderProofsEnabled') and not (config.get('rowModelEnabled') and config.get('rowModelV2Enabled')):
         raise ValueError('csvReaderProofsEnabled requires both row model flags')
+    if config.get('csvExternalDiscoveryV2Enabled') and 'meaningVerification' not in config:
+        raise ValueError('csvExternalDiscoveryV2Enabled requires meaningVerification')
     if 'meaningVerification' in config:
         fields += ' meaningVerification'
         peer = config['meaningVerification']
@@ -467,6 +480,7 @@ def application(config):
                                row_model_enabled=config.get('rowModelEnabled', False),
                                row_model_v2_enabled=config.get('rowModelV2Enabled', False),
                                column_meaning=config.get('columnMeaningEnabled', False),
+                               csv_external_discovery_v2=config.get('csvExternalDiscoveryV2Enabled', False),
                                csv_reader_proofs=config.get('csvReaderProofsEnabled', False),
                                issuer=config['issuer'], audience=config['audience'], workload=config['workload'],
                                start_key=keys[0], binding_key=keys[1],

@@ -101,7 +101,7 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
                       include_row_model_exchange=False, analysis_batch_contract=INSTALLATION_V2, publishedData=False,
                       column_meaning=False, csv_meaning_review=False, open_data=False, csv_version=False,
                       include_source_api_conversation=False, table_review=False, certificate_settings=False,
-                      codelist_doubts=False, references=False, verified_meaning_terms=False):
+                      codelist_doubts=False, references=False, verified_meaning_terms=False, csv_external_discovery_v2=False):
     if any(type(value) is not bool for value in (table_review, certificate_settings, include_source_api_conversation)):
         raise ValueError('THS profile switches must be boolean')
     if type(csv_meaning_review) is not bool:
@@ -178,7 +178,8 @@ def release_resources(*, include_analysis_batch_start=False, include_row_model=F
     revisions = revision_prepare(reviewed, runtime, delegation, onboarding, use_route_labels=True)
     mediated = semantic_proposals(revisions, runtime, delegation, 'BUNDLE_INPUT_SEMANTIC', use_route_labels=True)
     discovery = discovery_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_DISCOVERY', 'BUNDLE_INPUT_SEMANTIC',
-                                 verified_meaning_terms=verified_meaning_terms)
+                                 verified_meaning_terms=verified_meaning_terms,
+                                 csv_external_discovery_v2=csv_external_discovery_v2)
     mediated['routes'].extend(discovery)
     mediated['routes'].extend(search_routes(mediated, runtime, delegation, 'BUNDLE_INPUT_READ',
                                              csv=include_row_model_v2, column_meaning=column_meaning))
@@ -451,7 +452,10 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
              codelist_v3=False, column_meaning=False, csv_meaning_review=False, codelist_doubts=False,
              lot_bulk=False, csv_version=False, csv_max_rows=CSV_ROWS, csv_concurrency=DEFAULT_CONCURRENCY,
              open_data=False, open_data_object_url=False, open_data_prefix=DEFAULT_PREFIX, open_data_file_stem=DEFAULT_STEM,
-             table_review=False, certificate_settings=False, verified_meaning_terms=False, references=False):
+             table_review=False, certificate_settings=False, verified_meaning_terms=False, references=False,
+             csv_external_discovery_v2=False):
+    if type(csv_external_discovery_v2) is not bool or csv_external_discovery_v2 and not verified_meaning_terms:
+        raise ValueError("--csv-external-discovery-v2 requires --verified-meaning-terms and a boolean switch")
     for option, enabled in (('--references', references), ('--verified-meaning-terms', verified_meaning_terms)):
         if type(enabled) is not bool or enabled and not include_row_model_v2:
             raise ValueError(option + ' requires --include-row-model-v2 and a boolean switch')
@@ -510,7 +514,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
                                   column_meaning=column_meaning, csv_meaning_review=csv_meaning_review,
                                   open_data=open_data, csv_version=csv_version,
                                   codelist_doubts=codelist_doubts, references=references,
-                                  verified_meaning_terms=verified_meaning_terms,
+                                  verified_meaning_terms=verified_meaning_terms, csv_external_discovery_v2=csv_external_discovery_v2,
                                   include_source_api_conversation=include_source_api_conversation or include_schema_change,
                                   table_review=table_review, certificate_settings=certificate_settings)
     if include_source_api or include_source_api_conversation or include_schema_change:
@@ -551,7 +555,7 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
         resources.extend(list(codelist_doubt_resources(resources)))
     if verified_meaning_terms:
         from tools.verified_meaning import enable
-        enable(resources, installation)
+        enable(resources, installation, v2=csv_external_discovery_v2)
     if references:
         from tools.release_family_references import enable
         enable(resources, installation)
@@ -568,7 +572,8 @@ def generate(output, source_commit, workflow_path, run_id, *, include_source_api
     verify_dispatch_arguments(resources, column_meaning=column_meaning,
                               csv_reader_proofs=csv_reader_proofs or csv_reader_drain,
                               csv_reader_create=csv_reader_proofs, version=version,
-                              verified_meaning_terms=verified_meaning_terms, references=references)
+                              verified_meaning_terms=verified_meaning_terms, references=references,
+                              csv_external_discovery_v2=csv_external_discovery_v2)
     if csv_max_rows != CSV_ROWS:
         admit_large_files(resources, csv_max_rows, csv_concurrency)
     if version:
@@ -643,6 +648,7 @@ def arguments():
                         help='include the THS page of the codelist doubts and the counts for MCP')
     parser.add_argument('--lot-bulk', action='store_true',
                         help='include the bulk delivery of a lot (requires --include-row-model-exchange)')
+    parser.add_argument('--csv-external-discovery-v2', action='store_true')
     parser.add_argument('--verified-meaning-terms', action='store_true')
     parser.add_argument('--references', action='store_true')
     parser.add_argument('--csv-version', action='store_true',
@@ -717,6 +723,7 @@ def main():
              open_data=args.open_data, open_data_object_url=args.open_data_object_url,
              open_data_prefix=args.open_data_prefix,
              open_data_file_stem=args.open_data_file_stem,
+             csv_external_discovery_v2=args.csv_external_discovery_v2,
              verified_meaning_terms=args.verified_meaning_terms, references=args.references,
              csv_version=args.csv_version, csv_max_rows=args.csv_max_rows, csv_concurrency=args.csv_concurrency)
 

@@ -1,5 +1,10 @@
 local e = ctx.ouf_source_api_envelope
+-- BEGIN DISCOVERY_V2
+if not ctx.ouf_csv or e.Arguments.view ~= 'MEANING_METADATA_V2' then return end
+--[[ LEGACY
 if not ctx.ouf_csv or e.Arguments.view ~= 'MEANING_METADATA_V1' then return end
+--]]
+-- END DISCOVERY_V2
 local route = ctx.matched_route.value
 local wait_reason, denied_reason = 'MEANING_VERIFICATION_UNAVAILABLE', 'MEANING_ORIGIN_DENIED'
 __CALL__

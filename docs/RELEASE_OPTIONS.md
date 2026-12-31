@@ -11,3 +11,12 @@ documenti di questa cartella, non hanno più effetto sulla pubblicazione.
   insieme al codice che seleziona.
 - `gateway-release-options.json`, pubblicato con il pacchetto, riporta le opzioni usate. L'installatore le confronta con
   quelle che si aspetta.
+
+## Ricerca CSV nei cataloghi esterni
+
+La 1290 lascia `release-options.json` invariato. Il profilo di prova
+`--csv-external-discovery-v2` richiede `--include-row-model-v2` e
+`--verified-meaning-terms`. Il listener dei mandati richiede in parallelo
+`csvExternalDiscoveryV2Enabled: true`, i due flag Row Model e il normale
+`meaningVerification` con endpoint, file del token e chiave indipendente.
+Prima del rilascio verificare [compatibilità e limiti della 1290](CSV_EXTERNAL_DISCOVERY_V2.md).

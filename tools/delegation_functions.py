@@ -32,7 +32,7 @@ def operational_source(with_receipt):
 
 def function(kind, installation, key_env, owner_key_env=None, operational_binding=None, *,
              use_route_labels=False, ths_link=None, issue_handoff=False, discovery_mode=None, read_mode=None,
-             spatial_review=False, column_meaning=False, verified_meaning_terms=False):
+             spatial_review=False, column_meaning=False, verified_meaning_terms=False, csv_external_discovery_v2=False):
     if use_route_labels and kind not in ('issue_delegation', 'execute_semantic_proposals', 'execute_source_revision', 'execute_managed_file',
                                          'execute_managed_file_retained', 'execute_semantic_discovery', 'execute_discovery_adopt',
                                          'execute_semantic_read', 'execute_managed_upload', 'execute_permissions',
@@ -117,12 +117,13 @@ def function(kind, installation, key_env, owner_key_env=None, operational_bindin
     source = (ROOT / (template + '.lua')).read_text()
     if kind in ('execute_object_search', 'execute_semantic_discovery'):
         from tools.csv_lua import lua_source
-        source = lua_source(template + '.lua', verified_meaning_terms=verified_meaning_terms)
+        source = lua_source(template + '.lua', verified_meaning_terms=verified_meaning_terms,
+                            csv_external_discovery_v2=csv_external_discovery_v2)
         if verified_meaning_terms:
             if kind != 'execute_semantic_discovery' or discovery_mode != 'request' or not use_route_labels:
                 raise ValueError('verified terms require the private discovery request route')
             from tools.verified_meaning import verify_source
-            source = source.replace('-- MATERIALIZE VERIFIED TERMS', verify_source())
+            source = source.replace('-- MATERIALIZE VERIFIED TERMS', verify_source(v2=csv_external_discovery_v2))
     if kind == 'execute_semantic_read':
         from tools.mcp_dispatch_contract import SEARCH_SCOPE, capability_contracts
         if column_meaning and read_mode == 'search-batch':

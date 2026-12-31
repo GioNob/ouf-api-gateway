@@ -12,7 +12,7 @@ from tools.release_options import RESERVED, load
 
 def selections():
     flags = load()
-    for flag in ('--references', '--verified-meaning-terms'):
+    for flag in ('--references', '--verified-meaning-terms', '--csv-external-discovery-v2'):
         if flag not in flags:
             flags.append(flag)
     parser = arguments()
@@ -26,6 +26,8 @@ def selections():
             options.update(include_row_model_v2=True)
         if key in {'codelist_v2', 'codelist_v3', 'csv_version', 'lot_bulk'}:
             options.update(include_row_model_v2=True, include_row_model_exchange=True)
+        if key == 'csv_external_discovery_v2':
+            options.update(include_row_model_v2=True, verified_meaning_terms=True)
         if key == 'analysis_batch_contract':
             options.update(include_analysis_batch_start=True)
         if key == 'open_data_object_url':
