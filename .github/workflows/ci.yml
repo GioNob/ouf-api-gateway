@@ -4,7 +4,7 @@ permissions: {contents: read}
 env:
   OUF_CHECK_SKIPS: '1'
   # Every checkout of a given owner uses the same immutable Git object.
-  OUF_ONBOARDING_SHA: dc930dd1bae6f908522d0d280163c85716324234
+  OUF_ONBOARDING_SHA: 05115f46c56e61e02b651b43f066f3bd7188a097
   OUF_UDP_SHA: ca3cccfe05feda0890a71c042826a57e6a1e0b49
   OUF_INGESTION_SHA: 7afff4b9c59d6af18bc2d49a042646b206972af5
   OUF_SEMANTIC_SHA: aae85f53d64114195c660b92f763cc69ec566181
