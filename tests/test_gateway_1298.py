@@ -38,9 +38,9 @@ def test_published_inventory(tmp_path):
     before = [f.read_bytes() for f in files]
     if unicodedata.unidata_version == '15.0.0':
         assert list(map(digest, before)) == [
-            '0d79091a4f83975de029c1b8028ecd8a19550fd7faf6a7729ec4d9c954bcf7d1',
-            '4c651d785165f3d1460e4a22eab595e07b562d9d25b42364310abecdd8c2a350',
-            '79dfd56f17a6b3d7438c2101571b60d3fe56f3263cdcb55a9289a50ac24fad43']
+            'a5e72569cae5e590a65d9200c3984f5c93c7cb6c010bea4786af3d22a0268f70',
+            'c12db5fb34e224af5892cc9997ed4a851c3258e404c5ff7a4fad247596187ab7',
+            '86acfe1124a592fbb72b57a1a417d1b52edfc7712da479b71962b43b51204b23']
     assert PATH.encode() not in before[0] and b'MeaningAuthorityV1' not in before[0]
     options['csv_external_discovery_v2'] = True
     gw.generate(tmp_path, *ARGS, **options)
@@ -49,7 +49,7 @@ def test_published_inventory(tmp_path):
         return {r['id']: r['body'] for r in json.loads(data)['resources']}
 
     old, new = inventory(before[0]), inventory(files[0].read_bytes())
-    assert digest(new[NAME]) == '998df74a36e2db16cb06ab22c6af2c94a441f67b59576b9bd9bf0db3e50a152a'
+    assert digest(new[NAME]) == '35654d0e32aac17eea8cf885465f0dc4c153015675ea383a4f0121770c04ed4c'
     assert new.keys() - old.keys() == {NAME, 'row-model-discovery-proof', 'semantic-human-proposal-adopt'}
     assert {k for k in old if old[k] != new[k]} == {
         'row-model-read', 'mcp-semantic-discovery-request', 'row-model-discovery-assess',

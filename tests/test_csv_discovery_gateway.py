@@ -1652,6 +1652,20 @@ def test_reader_frozen_inputs(typed_routes):
                     b'COPY ' + entry + b' contracts/ouf.exchange-extensions.v1/') + b'\n'
             assert source.count(line) == 1
             source = source.replace(line, b'')
+        if path == 'tools/analysis_batch_mandate.py':
+            # The 1413 addition keeps the reason of a call limit.
+            added = (b'            elif columns and status == 429 and not data:\n'
+                     b"                code = 'SEM_BATCH_RATE_LIMITED'\n")
+            assert source.count(added) == 1
+            source = source.replace(added, b'')
+        if path == 'tools/analysis_batch_service.py':
+            # Task 1413: an interrupted reply is temporary. Verify the exact lines, then rebuild the frozen input.
+            for now, then in (
+                    (b'                    # A connection cut before the end is an outage, not an invalid document.\n                    require(len(data) > limit or response.length in (0, None), 503, failure)\n                    require(len(data) <= limit and not 300 <= status < 400, 502 if invalid else 503, invalid or failure)\n',
+                     b'                    require(len(data) <= limit and response.length in (0, None)\n                            and not 300 <= status < 400, 502 if invalid else 503, invalid or failure)\n'),
+            ):
+                assert source.count(now) == 1
+                source = source.replace(now, then)
         if path == 'tools/mcp_dispatch_contract.py':
             source = before_csv_policy(source)
         if path == 'tools/csv_chat.py':
