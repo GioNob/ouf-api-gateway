@@ -389,6 +389,14 @@ def test_closed_discovery_replies(routes, name, sample):
     req.run(200)
 
 
+def test_long_reference_wait(routes):
+    req = discovery(routes, KEYS, dict(fixture('e-keys'), cursor='next'))
+    req.status, req.answer = 503, dict(code='REFERENCE_INSTALL_WAIT')
+    req.retry_after = b'172800'
+    req.run(503)
+    assert req.ngx[b'header'][b'Retry-After'] == b'172800'
+
+
 def browser_command(route, path, body=None, raw=None):
     engine = Engine(human(), {'Cookie':'session', 'X-CSRF-TOKEN':'csrf', 'Content-Type':'application/json',
                               'Idempotency-Key':'key'}, body, uri=path)

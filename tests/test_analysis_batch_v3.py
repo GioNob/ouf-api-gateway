@@ -274,6 +274,16 @@ def test_owner_wait_without_reading_body(status):
     connection.close.assert_called_once()
 
 
+def test_short_columns():
+    endpoint, connection = transport(data=b'{')
+    response = connection.getresponse.return_value
+    response.getheader.return_value = None
+    response.length = 1
+    with pytest.raises(Denied) as error:
+        endpoint.send('/semantic', b'{}', {}, 4096, columns=True)
+    assert error.value.status == 503
+
+
 def test_dispatch_shares_remaining_time_between_control_and_owner(monkeypatch):
     now = [1000.]
     monkeypatch.setattr(service.time, 'monotonic', lambda: now[0])

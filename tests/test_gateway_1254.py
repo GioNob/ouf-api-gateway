@@ -188,7 +188,8 @@ class Request:
         def request(_, outbound):
             self.calls.append(outbound)
             data = self.answer if isinstance(self.answer,bytes) else canonical(self.answer)
-            fields = {b'Content-Type':b'application/json', b'Content-Length':str(len(data)).encode(), b'Retry-After':b'137'}
+            fields = {b'Content-Type':b'application/json', b'Content-Length':str(len(data)).encode(),
+                      b'Retry-After':getattr(self, 'retry_after', b'137')}
             return lua.table_from({b'status':self.status, b'body_reader':io.BytesIO(data).read, b'headers':lua.table_from(fields)})
 
         client = lua.table_from({b'connect':connect,b'request':request,b'set_timeouts':lambda *_:None,b'close':lambda *_:None})

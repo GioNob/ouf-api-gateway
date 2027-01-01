@@ -56,7 +56,7 @@ local function pause(hint, quota)
     local seconds = math.min(86400, tonumber(retry_after(hint, '5')))
 --]]
 -- END DISCOVERY_V2
-    ngx.header['Retry-After'] = tostring(seconds)
+    ngx.header['Retry-After'] = retry_after(hint, '5')
     return finish(quota and 429 or 503, canonical({status='WAITING', retryAfterSeconds=seconds,
 --]]
 -- END AUTHORITY

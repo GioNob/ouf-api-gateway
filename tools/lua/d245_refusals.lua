@@ -20,7 +20,7 @@ plugins[#plugins+1] = {name='ouf-d245-refusals', header_filter=function(_, reque
         local seconds = tostring(math.min(86400,tonumber(hint)))
 --]]
 -- END DISCOVERY_V2
-        ngx.header['Retry-After'] = seconds
+        ngx.header['Retry-After'] = hint
         reason = op and ((op == 'read' or op == 'decide') and 'REFERENCE_POLICY_WAIT' or 'REFERENCE_INSTALL_WAIT')
             or 'MEANING_VERIFICATION_UNAVAILABLE'
         if status == 429 then reason = 'RATE_LIMITED' end

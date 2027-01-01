@@ -393,6 +393,19 @@ class Live(unittest.TestCase):
         self.open()
         self.assertEqual(self.post().status, 200)
 
+    def test_short_catalog(self):
+        for raw in (self.wire.raw[:-1],
+                    b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n{'):
+            self.wire.raw = raw
+            result = self.post()
+            self.assertEqual(result.status, 503)
+            self.wire.reply()
+            self.open()
+            self.assertEqual(self.post().status, 503)
+            self.now += int(result.headers['Retry-After'])
+            self.assertEqual(self.post().status, 200)
+            self.now += Reads.TTL
+
     def test_rate_limit_and_quota(self):
         self.entry['quotaPerMinute'] = 1
         self.open()

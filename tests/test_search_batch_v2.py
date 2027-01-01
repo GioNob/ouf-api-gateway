@@ -34,7 +34,7 @@ def test_examples():
     'fc67cfbe5035c767b5148688beee8fe7d73c7e3e7dd3d4ba58cf8ae2cdc8eead',
     '85570789d8d326040da89bd7662ba2198695bc8bea1cd644c8a2fd284cc436a6',
     'a82484b76d3b7a2ea38c62d5e075d0b9aa5fa0f12329f25b702b10a988fe59b9',
-    'c781c673cb0d5ccec218151d5566ed3b7e4ce2d55d737b44d36bd5fa8828f22f',
+    '9e5186d78829dfe22c71c02721cdc0d7356e5891765675d4b094221e66020a5f',
 ]))
 def test_disabled_bytes(tmp_path, profile, expected):
     options = dict(CSV, include_row_model_exchange=True, codelist_v2=profile == 2,
@@ -71,7 +71,7 @@ def schema(route):
 
 
 def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=True, profile=None, delay=None,
-           code='SEM_BATCH_REQUEST_FAILED', expected_delay=None, missing_reader=False):
+           code='SEM_BATCH_REQUEST_FAILED', expected_delay=None, missing_reader=False, length=None):
     body = dict(dispatch_body(schema(route), args), MaxResultBytes=limit)
     Draft202012Validator(schema(route)).validate(body)
     calls, connections, responses = [], [], []
@@ -105,7 +105,7 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
             assert json.loads(base64.urlsafe_b64decode(payload + b'==='))['bodyHash'] == hashlib.sha256(engine.body).hexdigest()
             chunks = iter([raw[:100], raw[100:], None])
             responses.append(ngx[b'header'])
-            return table(status=status, headers=lua.table_from({b'Retry-After': delay}),
+            return table(status=status, headers=lua.table_from({b'Retry-After': delay, b'Content-Length': length}),
                          body_reader=None if missing_reader else lambda n: next(chunks))
 
         engine.modules[b'apisix.core'][b'schema'] = table(check=check)
@@ -136,7 +136,7 @@ def invoke(route, args, raw, expected, limit=262144, status=200, *, connected=Tr
         assert error.value.response_body == raw
     if expected == 502 and status != 502:
         assert json.loads(error.value.response_body)['code'] == protocol.INVALID_BATCH
-    if delay:
+    if delay or expected_delay:
         assert responses[0][b'Retry-After'] == (expected_delay or delay)
     if status >= 400 and expected == status:
         assert json.loads(error.value.response_body) == {'code': code}
@@ -262,6 +262,11 @@ def generated_results():
             yield doc
 
 
+def test_short_columns(route):
+    invoke(route, REQUEST, b'{', 503, length=b'2', expected_delay=b'5')
+    invoke(route, REQUEST, b'{', 502, length=b'1')
+
+
 def test_results(route):
     raw = json.dumps(RESPONSE).encode()
     invoke(route, REQUEST, raw, 200)
@@ -316,6 +321,17 @@ def test_discovery_diagnostic(enabled, operation, args, context, status, code):
     peers.send = lambda *a, **kw: (status, json.dumps(dict(code=code, detail='private')).encode(), {})
     expected = code if status == 403 and code.startswith('SEM_DISCOVERY_') else 'SEMANTIC_REQUEST_FAILED'
     assert peers.dispatch(operation, args, status, **context) == {'code': expected}
+
+
+def test_rate_limit_transport(enabled):
+    from tests.test_analysis_batch_v3 import transport
+    peers = csv.Peers()
+    peers.start((None, enabled))
+    peers.settings.column_meaning = True
+    endpoint, connection = transport(status=429, data=b'{"code":"SEM_BATCH_RATE_LIMITED"}')
+    peers.send = endpoint.send
+    assert peers.dispatch(SEARCH, REQUEST, 429) == {'code': 'SEM_BATCH_RATE_LIMITED'}
+    connection.getresponse.return_value.read.assert_not_called()
 
 
 def test_mandate(enabled):

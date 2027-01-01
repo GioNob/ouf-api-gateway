@@ -27,6 +27,13 @@ class GatewayIncidentsTest {
   if(dedupKey!=null)row.put("dedup_key",dedupKey);
   try(var c=DriverManager.getConnection("jdbc:sqlite:"+db);var s=c.prepareStatement("insert into gateway_incident_transition(incident_id,projection) values(?,?)")){s.setString(1,id);s.setString(2,json.writeValueAsString(row));s.executeUpdate();}
  }
+ @Test void snapshotBeyondTwoHundredPagesReportsTruncation()throws Exception{
+  for(int i=0;i<201;i++)emit("incident-"+i,"OPEN","TENANT_OPERATIONAL");
+  var page=owner.page(json.createObjectNode().put("limit",1).put("snapshot",true),"tenant:reader");
+  assertThat(page.get("truncated")).isEqualTo(true);
+  assertThat(json.valueToTree(page.get("items")).size()).isEqualTo(1);
+  assertThat(page).containsKey("nextCursor").doesNotContainKey("publicationBookmark");
+ }
  @Test void snapshotSurvivesNewOwnerAndRecoveryAndBindsPrincipal()throws Exception{
   emit("a","OPEN","TENANT_OPERATIONAL");emit("b","OPEN","TENANT_OPERATIONAL");
   var first=owner.page(json.createObjectNode().put("limit",1).put("snapshot",true),"tenant:reader");

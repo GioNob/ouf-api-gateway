@@ -652,6 +652,8 @@ class BatchMandates:
             code = error.get('code') if isinstance(error, dict) else None
             if columns and status == 409 and not data:
                 code = 'SEM_BATCH_CATALOG_CHANGED'
+            elif columns and status == 429 and not data:
+                code = 'SEM_BATCH_RATE_LIMITED'
             allowed = {'CSV_TYPED_NOT_NEGOTIATED', 'CSV_READER_PROOF_MISMATCH',
                        'CSV_READER_PROOF_INVALID', 'CSV_READER_BINDING_MISMATCH',
                        'SEM_BATCH_ARGUMENTS_INVALID', 'SEM_TERM_NOT_IN_RELEASE', 'SEM_BATCH_UNAVAILABLE'}

@@ -118,8 +118,9 @@ class HTTPS:
                 try:
                     data = response.read(limit + 1)
                     require(time.monotonic() - started < timeout, 503, failure)
-                    require(len(data) <= limit and response.length in (0, None)
-                            and not 300 <= status < 400, 502 if invalid else 503, invalid or failure)
+                    # A connection cut before the end is an outage, not an invalid document.
+                    require(len(data) > limit or response.length in (0, None), 503, failure)
+                    require(len(data) <= limit and not 300 <= status < 400, 502 if invalid else 503, invalid or failure)
                 except (Denied, OSError, http.client.HTTPException):
                     if not transient(status):
                         raise

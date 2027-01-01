@@ -104,6 +104,7 @@ public class GatewayIncidents {
   }
 
   record Incident(JsonNode data,Instant time,boolean visible){}
+  private static final int SNAPSHOT_CAPACITY=20000;
   private static final Comparator<Incident> PRIORITY=Comparator
       .comparing((Incident i)->"RESOLVED".equals(i.data.path("lifecycle_state").asText()))
       .thenComparingInt(i->SEVERITY.indexOf(i.data.path("severity").asText()))
@@ -127,7 +128,7 @@ public class GatewayIncidents {
          order by c.sequence_id desc limit 1)
       from gateway_incident_transition t join latest on latest.seq=t.sequence_id
       """;
-    int capacity=snapshot?Math.min(frame.limit()*200,20000):frame.limit()+1;
+    int capacity=(snapshot?SNAPSHOT_CAPACITY:frame.limit())+1;
     var top=new PriorityQueue<Incident>(PRIORITY.reversed());
     try(var s=db.prepareStatement(sql)){
       s.setLong(1,frame.high());s.setLong(2,frame.low());
@@ -142,10 +143,7 @@ public class GatewayIncidents {
           boolean visible=VISIBLE.contains(row.path("visibility_class").asText())
               &&VISIBLE.contains(Objects.toString(rows.getString(2),""));
           top.add(new Incident(row,time,visible));
-          if(top.size()>capacity){
-            if(snapshot)throw unavailable();
-            top.remove();
-          }
+          if(top.size()>capacity)top.remove();
         }
       }
     }
@@ -156,7 +154,7 @@ public class GatewayIncidents {
 
   private Map<String,Object> render(List<Incident> rows,Position p,IncidentPositions store)throws Exception{
     if(p.offset()>rows.size())throw conflict();
-    int end=Math.min(rows.size(),p.offset()+p.limit());
+    int end=Math.min(Math.min(rows.size(),SNAPSHOT_CAPACITY),p.offset()+p.limit());
     boolean more=end<rows.size();
     var items=new ArrayList<Map<String,Object>>();
     boolean partial=false;
@@ -193,7 +191,7 @@ public class GatewayIncidents {
       out.put("cursorProfile","ouf.incident-owner-cursor.v1");
       out.put("consultationRecorded",false);
       out.put("itemsDigest",hash(json.writeValueAsString(items)));
-      if(more){
+      if(more&&end<SNAPSHOT_CAPACITY){
         Position next=new Position(p.identity(),p.policy(),p.snapshot(),p.high(),p.boundary(),p.low(),p.parent(),p.filters(),p.limit(),end,p.coverage(),p.expires());
         out.put("nextCursor",store.save(next,"page",p.snapshot()+":"+end));
       }

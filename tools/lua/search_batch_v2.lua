@@ -136,7 +136,7 @@ while true do
     if size > limit then return incomplete() end
     chunks[#chunks+1] = chunk
 end
-if h['Content-Length'] and size ~= tonumber(h['Content-Length']) then return incomplete() end
+if h['Content-Length'] and size ~= tonumber(h['Content-Length']) then return incomplete(size < tonumber(h['Content-Length'])) end
 local data = table.concat(chunks)
 if status == 200 then
     local ok, accepted = pcall(valid, data)

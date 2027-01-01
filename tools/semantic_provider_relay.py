@@ -188,8 +188,10 @@ def exchange(binding, form, *, accepted, resolver=None, connection_factory=Pinne
                                   errno.EHOSTDOWN, errno.EHOSTUNREACH):
             raise ProviderTransient('PROVIDER_UNAVAILABLE') from None
         raise RelayDenied('PROVIDER_UNAVAILABLE') from None
-    except Exception:
+    except Exception as exc:
         # No URL, provider response, caller intent or connection exception is exposed.
+        if live and isinstance(exc, http.client.IncompleteRead):
+            raise ProviderTransient('PROVIDER_UNAVAILABLE') from None
         raise RelayDenied('PROVIDER_UNAVAILABLE') from None
 
 

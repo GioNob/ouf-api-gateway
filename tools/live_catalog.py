@@ -154,7 +154,7 @@ class Service:
             else:
                 error = 'PROVIDER_DESTINATION_REJECTED'
         except relay.RelayDenied as exc:
-            if str(exc) == 'PROVIDER_TIMEOUT':
+            if str(exc) in ('PROVIDER_TIMEOUT', 'PROVIDER_RESPONSE_INCOMPLETE'):
                 status = 503
             elif str(exc) == 'PROVIDER_TLS_REJECTED':
                 error = 'PROVIDER_TLS_REJECTED'
@@ -162,7 +162,7 @@ class Service:
                 error = 'PROVIDER_DESTINATION_REJECTED'
             elif str(exc) in ('PROVIDER_MEDIA_TYPE_REJECTED', 'PROVIDER_FRAMING_REJECTED',
                               'PROVIDER_ENCODING_REJECTED', 'PROVIDER_RESPONSE_TOO_LARGE',
-                              'PROVIDER_RESPONSE_INCOMPLETE', 'PROVIDER_SEARCH_RESULT_INVALID'):
+                              'PROVIDER_SEARCH_RESULT_INVALID'):
                 error = 'PROVIDER_CONTENT_REJECTED'
         finally:
             wait = self.gate.finish(catalog, token, status, hint)
