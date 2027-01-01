@@ -132,8 +132,8 @@ def guard(route, method, uri, *, cookie="session", csrf="csrf", length=None):
 @pytest.mark.parametrize("flags,previous,current", [
     ({}, "ede4239b7f9f67a2e91016ba96ddffc5ae0cd8d3f2401970aeadb055784758a5",
      "b416efb48a0927023b76143dcac530a39470a4ef795728c6f12155157e43671d"),
-    (FULL, "cd4fdf8ef06dc41898c893c5507e2ba193531b2d999665262df33d9e48b97807",
-     "d1df0a615dbde2b8e8ad9f8e5ff084fa735fd45a9e91ca56a68ce245da826ed5"),
+    (FULL, "2e424400e12789728705cc2041d0611bfe3faecc9dd7d0371b47b84f1598dce5",
+     "971cecac171922ab97df41ecc49f75b73c2fe1677a8cda7c7c519af160b9ed3f"),
 ], ids=["base", "full"])
 def test_reminders_only_extend_the_selector_and_get_guard(tmp_path, flags, previous, current):
     from tools.gateway_release_bundle import canonical
@@ -148,7 +148,7 @@ def test_reminders_only_extend_the_selector_and_get_guard(tmp_path, flags, previ
     hooks = page["plugins"]["serverless-pre-function"]["functions"]
     index, = (i for i, hook in enumerate(hooks) if "api/reminders" in hook)
     hooks[index] = hooks[index].replace("path:match('^onboarding/recoveries/api/reminders$') or\n        ", "", 1)
-    # Base still matches Gateway 7eb0c55. Full also carries the CSV destination, protected choice, differences and verified open-data meanings (D-245).
+    # Base still matches Gateway 7eb0c55. Full also carries the CSV destination, protected choice, differences, verified open-data meanings (D-245), the open-data summary (D-252) and the link owner (D-250).
     assert hashlib.sha256(canonical(resources)).hexdigest() == previous
 
 

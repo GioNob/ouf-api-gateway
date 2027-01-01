@@ -38,11 +38,11 @@ def page(tmp_path_factory):
 
 def test_version_off(tmp_path):
     # The digest freezes the published profile before D-245 references, verified terms and European catalogues.
-    # Only the open-data route changed since: it accepts the verified meaning of a column.
+    # Changed since: verified column meanings on the open-data route and the open-data summary in the practice (D-252).
     routes = bundle(tmp_path, **dict(release_flags(), csv_version=False, references=False, verified_meaning_terms=False,
                                      csv_external_discovery_v2=False))
     resources = json.loads((tmp_path / 'bundle.json').read_bytes())['resources']
-    assert hashlib.sha256(canonical(resources)).hexdigest() == '8f9f5cae6c48ba25c4edf55411a47fb0a2184f6270074a7ae65922d06beda52b'
+    assert hashlib.sha256(canonical(resources)).hexdigest() == '4be123827ac95009a02c4841bc0239a70875533fc3001665bff1ca65ead108db'
     for url in [DEST, DEST + '/choose', *(BASE + name for name in COMMANDS if name != 'choose')]:
         assert not any(covers(r, m, url) for r in routes for m in ('GET', 'POST'))
 
