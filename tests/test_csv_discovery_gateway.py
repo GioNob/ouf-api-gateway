@@ -1661,4 +1661,10 @@ def test_reader_frozen_inputs(typed_routes):
                      b"'maximum': 9007199254740991}\n")
             assert source.count(added) == 1
             source = source.replace(added, b'')
+            # The same for the 1347 addition: private digests left out of the chatbot's proposal.
+            start, end = source.index(b'def proposal_evidence'), source.index(b'def exchange_chat')
+            assert digest(source[start:end]) == 'ffe68f572998f52287db0892e687bd4c72a3708f190c3f2a0a13230b8e4ba184'
+            call = b'    schema = proposal_evidence(schema, contracts)\n'
+            assert source.count(call) == 1
+            source = (source[:start] + source[end:]).replace(call, b'')
         assert digest(source) == expected, path
