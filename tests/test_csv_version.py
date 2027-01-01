@@ -266,6 +266,7 @@ def test_every_row_model_address_of_the_owner_and_of_the_caller_is_served(routes
             assert 'destination-selection' in found
             assert {base + address for address in found} <= served
             known += 1
+    assert known == 2 or os.environ.get('OUF_REQUIRE_PEERS') != '1'
     if not known:
         pytest.skip('OUF_ONBOARDING_CHECKOUT and OUF_MCP_CHECKOUT are not available')
 
