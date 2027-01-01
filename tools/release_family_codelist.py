@@ -105,6 +105,21 @@ def published_practice(v3):
     summary = v3['chat']['oneOf'][1]['properties']
     fields = closed(**{name: summary[name] for name in
                        ('publishedDataUrl', 'visibilityUrl', 'publicColumns', 'publicColumnOrdinals', 'closedByOther')})
+    count = {'type': 'integer', 'minimum': 0}
+    label = r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
+    link = rf'^https://{label}(?:\.{label})*(?::[1-9][0-9]{{0,4}})?/[^\s\\\x00-\x1f\x7f]+$'
+    data = closed(status={'enum': ['ACTIVE', 'HELD', 'STOPPED', 'OFF']},
+                  reviewUrl=summary['publishedDataUrl'], url={'type': ['string', 'null'], 'pattern': link},
+                  rows=count, toDecide=count, excludedByPerson=count, excludedByRule=count)
+    data['required'] = ['status', 'reviewUrl', 'url', 'rows']
+    data['dependentRequired'] = {'excludedByRule': ['excludedByPerson', 'toDecide']}
+    data['allOf'] = [
+        {'if': {'properties': {'status': {'const': 'ACTIVE'}}},
+         'else': {'properties': {'excludedByPerson': False, 'excludedByRule': False}}},
+        {'if': {'properties': {'status': {'enum': ['OFF', 'STOPPED']}}},
+         'then': {'properties': {'url': {'type': 'null'}}}},
+    ]
+    fields['properties']['openData'] = data
     fields['required'] = ['publishedDataUrl']
     fields['dependentRequired'] = {**v3['chat']['oneOf'][1]['dependentRequired'], 'closedByOther': ['visibilityUrl']}
     return fields

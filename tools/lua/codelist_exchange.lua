@@ -763,8 +763,13 @@ local function own_page(link,path)
     return practice_page(link,path,a and a.Arguments and a.Arguments.practiceRef)
 end
 -- What Onboarding adds to a published practice. It informs the person and proves nothing about the table, so it is
--- checked apart: out of form it stays behind whole, and the reading goes on.
+-- checked apart. An invalid open data summary can be omitted on its own.
 local published = json.decode(__PUBLISHED_PRACTICE__)
+local function valid_open_data(data)
+    if not own_page(data.reviewUrl,'/trusted-human/published-data/') then return false end
+    local port = data.url ~= json.null and data.url:match('^https://[^/]+:(%d+)/')
+    return not port or tonumber(port) <= 65535
+end
 local function publishable(fields)
     local path = '/trusted-human/published-data/'
     return matches(published,fields) and own_page(fields.publishedDataUrl,path)
@@ -774,7 +779,11 @@ local function set_published_apart(b)
     local fields = {}
     for name in pairs(published.properties) do fields[name], b[name] = b[name], nil end
     if next(fields) == nil then return true end
-    if publishable(fields) then return true end
+    if publishable(fields) and (fields.openData == nil or valid_open_data(fields.openData)) then return true end
+    if fields.openData ~= nil then
+        fields.openData = nil
+        if publishable(fields) then return false, fields end
+    end
     return false, {}
 end
 -- END CODELIST_V3
@@ -911,7 +920,6 @@ local ok, valid = pcall(function()
 -- END CODELIST_V2
 -- BEGIN CODELIST_V3
     if kind == 'readSummary' then
-        if b.openData ~= nil then return false end
         local whole, kept = set_published_apart(b)
         if not whole then
             for name, value in pairs(kept) do b[name] = value end

@@ -323,9 +323,7 @@ def published(case):
     """The members of one real answer, moved to the practice and to the installation of the tests."""
     practice = CASES['SUMMARY']['request']['body']['Arguments']['practiceRef']
     text = json.dumps(PUBLISHED['answers'][case])
-    projected = json.loads(text.replace(PUBLISHED['origin'], 'https://' + THS_HOST).replace(PUBLISHED['practiceRef'], practice))
-    projected.pop('openData', None)  # CodelistChatProjection.workflow
-    return projected
+    return json.loads(text.replace(PUBLISHED['origin'], 'https://' + THS_HOST).replace(PUBLISHED['practiceRef'], practice))
 
 
 def reading(routes, more, answer=None):
@@ -361,7 +359,7 @@ def test_v3_publication_time_with_offset(triple):
 
 
 def opened(**changes):
-    return altered(openData={**PUBLISHED['answers']['held']['openData'], **changes})
+    return altered(openData={**published('held')['openData'], **changes})
 
 
 @pytest.mark.parametrize('more', [
@@ -387,20 +385,38 @@ def test_a_published_member_out_of_form_never_stops_the_reading(triple, more):
 
 @pytest.mark.parametrize('more', [
     opened(reviewUrl='https://other.invalid' + published('held')['publishedDataUrl'].split(THS_HOST)[1]),
+    opened(reviewUrl='https://' + THS_HOST + PAGE + '10000000-0000-4000-8000-0000000000ff'),
     opened(url='http://dati.example.org/a'), opened(url='https://u:p@dati.example.org/a'), opened(status='X'),
-    opened(rows=-1), opened(rule={}), opened(excludedByPerson=-1), opened(excludedByRule='1'), altered(openData=None)])
-def test_open_data_is_not_a_chat_field(triple, more):
-    status, body, _ = reading(triple, more)
-    assert status == 502 and body['code'] == 'CODELIST_RESPONSE_INVALID'
+    opened(url='https://dati.example.org:65536/a'), opened(url='https:///a'),
+    opened(status='OFF'), opened(status='STOPPED'), opened(excludedByPerson=0),
+    opened(status='ACTIVE', excludedByRule=0), opened(status='ACTIVE', excludedByPerson=-1),
+    opened(status='ACTIVE', excludedByPerson=0, excludedByRule=-1),
+    altered(openData=dict(status='ACTIVE', reviewUrl=published('held')['publishedDataUrl'], url=None,
+                          rows=1, excludedByPerson=0, excludedByRule=0)),
+    opened(rows=-1), opened(toDecide=-1), opened(rule={}), opened(rows='1'), altered(openData=None),
+    *(altered(openData={k: v for k, v in published('held')['openData'].items() if k != missing})
+      for missing in ('status', 'reviewUrl', 'url', 'rows')),
+])
+def test_invalid_open_data_leaves_the_rest_of_the_practice(triple, more):
+    status, body, sent = reading(triple, more)
+    del sent['openData']
+    assert (status, body) == (200, sent)
 
 
 @pytest.mark.parametrize('counts', [{}, {'toDecide': 0}, {'excludedByPerson': 1}, {
     'toDecide': 0, 'excludedByPerson': 1, 'excludedByRule': 3}])
-def test_publication_counts_stay_behind(triple, counts):
-    more = altered(openData={**{name: value for name, value in PUBLISHED['answers']['held']['openData'].items()
-                               if name != 'toDecide'}, 'status': 'ACTIVE', **counts})
+def test_active_publication_counts(triple, counts):
+    more = opened(status='ACTIVE')
+    del more['openData']['toDecide']
+    more['openData'].update(counts)
     status, body, sent = reading(triple, more)
-    assert status == 502 and body['code'] == 'CODELIST_RESPONSE_INVALID'
+    assert (status, body) == (200, sent)
+
+
+@pytest.mark.parametrize('state', ['ACTIVE', 'HELD', 'STOPPED', 'OFF'])
+def test_open_data_without_public_url(triple, state):
+    status, body, sent = reading(triple, opened(status=state, url=None))
+    assert (status, body) == (200, sent)
 
 
 def test_other_members_still_close_the_reading(triple):

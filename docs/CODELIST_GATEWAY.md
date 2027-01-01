@@ -104,13 +104,21 @@ gli altri dipendono dalle funzioni accese.
 | `publishedDataUrl`, `visibilityUrl` | La pagina THS della stessa pratica della richiesta: `https://<gateway.publicApiHost>[:porta]/trusted-human/published-data/?practice=<practiceRef>` |
 | `publicColumns` | Intero da 0 |
 | `closedByOther` | Istante UTC, solo insieme a `visibilityUrl` |
-| `openData` | Esattamente `status` (`OFF`, `ACTIVE`, `HELD`, `STOPPED`), `reviewUrl` (la stessa pagina THS), `url` (indirizzo pubblico HTTPS del file o `null`), `rows` e `toDecide` interi da 0 |
+| `openData` | Riepilogo facoltativo con i soli campi descritti sotto |
 
-Se tutti rispettano la forma, il corpo passa con i byte originali. Se uno solo non la
-rispetta, restano fuori tutti insieme e la lettura prosegue: informano la persona e non
-provano nulla sulla tabella. Ogni altro membro sconosciuto dà 502 come prima.
-Il Gateway non confronta l'host di `openData.url`. Lo fa MCP con l'indirizzo pubblico
-dell'installazione.
+Il riepilogo richiede `status`, `reviewUrl` (pagina THS dei dati pubblicati della
+stessa pratica), `rows` e `url`. Per `ACTIVE` e `HELD`, `url` può essere un indirizzo
+HTTPS del file o `null`. Per `STOPPED` e `OFF` deve essere `null`. MCP verifica
+l'indirizzo rispetto alla base pubblica configurata nell'installazione.
+
+`toDecide` è facoltativo in tutti gli stati. Solo `ACTIVE` ammette
+`excludedByPerson` ed `excludedByRule`. Se compare `excludedByRule`, servono anche
+`excludedByPerson` e `toDecide`. Tutti i conteggi sono interi non negativi.
+
+Se i campi sono validi, il corpo passa con i byte originali. Se è malformato solo
+`openData`, il Gateway omette quel riepilogo e conserva gli altri campi. Un errore
+negli altri campi di pubblicazione esclude l'intero gruppo e la lettura prosegue.
+Un membro sconosciuto alla radice della risposta continua a dare 502.
 
 ### Verifica e ritorno al rilascio precedente
 
