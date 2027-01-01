@@ -1,6 +1,8 @@
 """Meaning cards on the private exchange host, with every vocabulary profile enabled."""
 import json
+import os
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -10,6 +12,7 @@ from tests import test_row_model_gateway as gw
 from tests.test_codelist_triple import CASES, PUBLISHED, published, triple
 from tests.test_csv_meaning_review import VECTORS
 
+EXAMPLE = Path(__file__).with_name('fixtures') / 'csv-proposal-typed.json'
 PROFILES = {'v1': old.CASES, 'v2': v2.CASES, 'v3': CASES}
 OPTIONS = dict(include_analysis_batch_start=True, include_row_model=True, include_row_model_v2=True,
                include_row_model_exchange=True)
@@ -159,3 +162,60 @@ def test_owner_offer_vectors(review):
     columns = [dict(c, ordinal=i) for i, c in enumerate(columns)]
     request['body']['Arguments']['meaningOffers'] = dict(VECTORS['meaningOffers'], columns=columns)
     assert old.invoke(review, 'PROPOSE', request=seal(request), cases=CASES)[0] == 200
+
+
+@pytest.fixture(scope='module')
+def readers(tmp_path_factory):
+    path = tmp_path_factory.mktemp('meaning-readers')
+    gw.generate(path, *v2.ARGS, **OPTIONS, codelist_v3=True, csv_meaning_review=True, csv_reader_proofs=True)
+    return gw.resolve_routes(path, v2.ARGS, v2=True, exchange=True,
+                             overrides={'iam.workloadClients.onboarding': 'client-o'})
+
+
+def chat_proposal(change=None):
+    """The proposal as MCP really sends it. The private digests are absent and Onboarding fills them."""
+    request = deepcopy(CASES['PROPOSE']['request'])
+    args = json.loads(EXAMPLE.read_bytes())
+    args['basis']['tenant'] = request['body']['Identity']['TenantID']
+    if change:
+        change(args)
+    request['body']['Arguments'] = args
+    request['body']['IdempotencyKey'] = args['commandKey']
+    return seal(request)
+
+
+def send(routes, request):
+    # The token of MCP covers every source of the tenant.
+    return old.invoke(routes, 'PROPOSE', request=request, cases=CASES, token={'source_id': old.ABSENT})
+
+
+def test_chat_proposal(readers):
+    request = chat_proposal()
+    basis = request['body']['Arguments']['basis']
+    assert {e['id'] for e in basis['evidence'] if 'detail' not in e} == {'file', 'csv-typed-v1', 'reader-2'}
+    calls = send(readers, request)[3]
+    assert [call[b'body'] for call in calls] == [old.wire(request['body'])]
+
+
+def test_chat_proposal_same_example():
+    root = os.getenv('OUF_MCP_CHECKOUT')
+    if not root:
+        pytest.skip('OUF_MCP_CHECKOUT is not available')
+    owner = Path(root) / 'internal/testdata/chatbot/csv-proposal-typed.json'
+    assert json.loads(owner.read_bytes()) == json.loads(EXAMPLE.read_bytes())
+
+
+@pytest.mark.parametrize('position,change', [
+    (0, dict(kind='DECLARED')), (0, dict(ref='table:1')), (0, dict(id='altro')), (0, dict(value='PRIVATE')),
+    (1, dict(kind='OBSERVED')), (1, dict(ref='ouf.csv-reader-proofs.v9')),
+    (3, dict(id='reader-1000')), (3, dict(id='reader-x')), (3, dict(kind='ATTESTED')),
+    (2, dict(detail=None)),
+])
+def test_chat_proposal_closed(readers, position, change):
+    def edit(args):
+        entry = args['basis']['evidence'][position]
+        entry.update(change)
+        if entry.get('detail', '') is None:
+            del entry['detail']
+    status, _, _, calls, _ = send(readers, chat_proposal(edit))
+    assert (status, calls) == (400, [])

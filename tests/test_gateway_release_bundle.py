@@ -37,7 +37,7 @@ def test_complete_release_exposure(tmp_path):
     assert manifest['bundleSha256'] == sha256(payload)
     assert manifest['resourcesSha256'] == bundle['resourcesSha256'] == sha256(canonical_json(bundle['resources']))
     routes = {r['id']: r['body'] for r in bundle['resources'] if r['kind'] == 'routes'}
-    assert len(routes) == 248
+    assert len(routes) == 249
     recoveries = [r for r in bundle['resources'] if r['id'] in THS_RECOVERY_IDS]
     assert sha256(canonical_json(recoveries)) == '1026e0c20a8c37bf6310aae96deb2e008929dca57960747194d4301ae187c81b'
     assert len(EXPOSURE_ADDITIONS) == 96

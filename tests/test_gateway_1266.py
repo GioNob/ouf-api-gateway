@@ -72,3 +72,14 @@ def test_ci_runs_owner_and_stack_checks():
     assert any(step.get('env', {}).get('OUF_SUMMARY_STACK_TEST') == '1'
                and 'python -m pytest -q ' + STACK in step.get('run', '')
                for step in jobs['summary-stack']['steps'])
+
+
+def test_every_peer_check_runs_where_the_peers_are():
+    from tests.ci_skips import PEER, allowed
+    steps = yaml.safe_load(Path('.github/workflows/ci.yml').read_bytes())['jobs']['ths-owner-contract']['steps']
+    lines = [line.strip() for step in steps for line in step.get('run', '').splitlines()]
+    for node, reason in PEER.items():
+        assert {'python -m pytest -q ' + name for name in (node, node.split('::')[0])} & set(lines)
+        assert allowed(node, reason, 'config-contract')
+        assert not allowed(node, reason, 'ths-owner-contract')
+        assert not allowed(node, reason + ' changed', 'config-contract')

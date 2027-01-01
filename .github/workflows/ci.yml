@@ -4,11 +4,11 @@ permissions: {contents: read}
 env:
   OUF_CHECK_SKIPS: '1'
   # Every checkout of a given owner uses the same immutable Git object.
-  OUF_ONBOARDING_SHA: b50c1a2e438cce787d5aae47b97314a8374277fb
-  OUF_UDP_SHA: a7c2d48f8260612f3db7084b62a33de092b20341
+  OUF_ONBOARDING_SHA: d4629e4d07fba5a49cfd5611df0c44ffd6db6829
+  OUF_UDP_SHA: ca3cccfe05feda0890a71c042826a57e6a1e0b49
   OUF_INGESTION_SHA: 7afff4b9c59d6af18bc2d49a042646b206972af5
-  OUF_SEMANTIC_SHA: 0926a0a63e773be3bae69d411d4b001218879125
-  OUF_MCP_SHA: b718b311c3f65c932606cf686b8eabad679c1494
+  OUF_SEMANTIC_SHA: aae85f53d64114195c660b92f763cc69ec566181
+  OUF_MCP_SHA: eee08ce684899c6a751ae1c457673f46d98b327d
   OUF_DEPLOY_SHA: 5b5ad1bba687e146d2e0f9a1a71d66c50fcdb225
 jobs:
   ths-owner-contract:
@@ -77,6 +77,8 @@ jobs:
           )
           python -m pytest -q tests/test_exchange_peers.py
           python -m pytest -q tests/test_gateway_incident_contract.py
+          python -m pytest -q tests/test_codelist_meaning_review.py::test_chat_proposal_same_example
+          python -m pytest -q tests/test_csv_version.py::test_every_row_model_address_of_the_owner_and_of_the_caller_is_served
           python -m pytest -q tests/test_gateway_1109.py
       - name: Check pinned Onboarding inventory and generated THS profiles
         run: |

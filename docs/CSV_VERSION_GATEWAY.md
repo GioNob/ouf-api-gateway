@@ -18,6 +18,7 @@ una sola autorizzazione di servizio. Il prefisso UDP è
 | `start`, `group`, `resume`, `finish`, `lookup`, `differences` | Onboarding | UDP | `ouf.udp.mapping.check` |
 | `lists` | Ingestion | UDP | `udp.candidate.write` |
 | `/api/internal/v2/onboarding/row-model/destinations` | MCP | Onboarding | `ouf.managed-source.onboarding.read` |
+| `/api/internal/v2/onboarding/row-model/destination-selection` | MCP | Onboarding | `ouf.managed-source.onboarding.read` |
 
 `CsvVersionApi` dichiara i sette percorsi e i titolari. Le sei operazioni di
 `CsvComparisonProtocol` coincidono per nome e corpo. Il chiamante usa
@@ -37,6 +38,14 @@ REPLACE e `visibleSince` UTC al secondo, oppure il solo
 `reasonCode` uguale a `CSV_BEFORE_VERSIONS`. Le date possono coincidere.
 Ogni sorgente aggiornabile compare una volta. Vale il budget della busta fino
 a 65.536 byte. Oltre il limite, `413 ROW_SIZE` rimanda alla scelta paginata THS.
+
+`destination-selection` apre la scelta dell'elenco nella pagina riservata e
+rilegge la risposta della persona. `Arguments` contiene `analysisId`,
+`selectionRevision` e `commandKey` all'apertura, il solo `selectionRef` nelle
+riletture. La risposta contiene `selectionRef`, `state`, `expiresAt` e
+`destination`, valorizzata soltanto con lo stato `SELECTED`. Nomi e opzioni
+restano nella pagina riservata. Se la persona ha chiesto un riferimento, un altro
+riferimento nella risposta viene rifiutato.
 
 Su ogni POST `differences`, dopo mTLS e OIDC, il Gateway verifica
 `X-OUF-Onboarding-Delegation` e genera `X-OUF-UDP-Csv-Differences-Receipt`.

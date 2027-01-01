@@ -42,7 +42,7 @@ generate(Path('baseline'), '1' * 40, '.github/workflows/ci.yml', '246', **%r)
     assert hashlib.sha256(previous['bundle.json']).hexdigest() == (
         'cc4370f6cd8f974bf596031aab61096109d5a2f7e5c485818d824bc410ec0c80')
     assert hashlib.sha256(current['bundle.json']).hexdigest() == (
-        '9f3a9fbf0d00aecda4d8cf57f2c22a65507c2459ba390de055f9cf992a42824e')
+        'ee454e6891c70235e4f8bd21ad7be854989d17f04f65caece3323635d854c147')
     old, new = (json.loads(files['bundle.json']) for files in (previous, current))
     reminders = {'row-model-ingestion-quarantines', 'row-model-udp-lot-quarantine-onboarding'}
     assert {r['id'] for r in new['resources']} - {r['id'] for r in old['resources']} == reminders
@@ -98,6 +98,30 @@ def test_formula():
     validator.validate(rule)
     signal['signal'] = 'UNKNOWN'
     assert not validator.is_valid(rule)
+
+
+def test_verified_meaning():
+    # Onboarding sends it for lists and for numbers with a unit. UDP requires these same fields.
+    from tools.release_family_row_model import open_data_event
+    rule = json.loads(Path('tests/fixtures/open-data.json').read_bytes())['cases'][0]['body']['rule']
+    validator = Draft7Validator(open_data_event({})['properties']['rule'])
+    common = dict(revisionId='00000000-0000-4000-8000-000000000001', semanticVersion='1.0.0',
+                  publicationSetId='00000000-0000-4000-8000-000000000002', label='ha città')
+    vocabulary = dict(common, vocabularyRef='https://voc.example/comuni')
+    number = dict(common, datatype='http://www.w3.org/2001/XMLSchema#integer', unit={'label': 'posti'})
+    linked = dict(number, unit={'label': 'posti', 'iri': 'https://voc.example/posti'})
+    column = rule['columns'][0]
+    for term in (vocabulary, number, linked):
+        column['term'] = term
+        validator.validate(rule)
+        for field in term:
+            column['term'] = {k: v for k, v in term.items() if k != field}
+            assert not validator.is_valid(rule), field
+    for wrong in (None, {}, dict(vocabulary, private='x'), {**vocabulary, **number}, dict(vocabulary, label=''),
+                  dict(vocabulary, semanticVersion='1.0'), dict(vocabulary, vocabularyRef='comuni'),
+                  dict(number, unit={}), dict(number, datatype='http://www.w3.org/2001/XMLSchema#date')):
+        column['term'] = wrong
+        assert not validator.is_valid(rule), wrong
 
 
 def test_projection_and_selectors():

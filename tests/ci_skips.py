@@ -38,8 +38,13 @@ PLATFORM = {
 # Only config-contract may defer this exact case. The owning job must pass it.
 STACK = 'tests/test_summary_stack_live.py::test_summary_through_real_stack'
 
-# The peer checkouts live in ths-owner-contract, which runs this case and accepts no skip.
-PEER = 'tests/test_gateway_incident_contract.py::test_java_sample_matches_mcp_decoder'
+# The peer checkouts live in ths-owner-contract, which runs these cases and accepts no skip.
+PEER = {
+    'tests/test_gateway_incident_contract.py::test_java_sample_matches_mcp_decoder': 'requires MCP checkout',
+    'tests/test_codelist_meaning_review.py::test_chat_proposal_same_example': 'OUF_MCP_CHECKOUT is not available',
+    'tests/test_csv_version.py::test_every_row_model_address_of_the_owner_and_of_the_caller_is_served':
+        'OUF_ONBOARDING_CHECKOUT and OUF_MCP_CHECKOUT are not available',
+}
 
 GENERATIONS = 'requires isolated Onboarding V140 and OUF_TEST_DISCOVERY_DOCUMENTS'
 DISCOVERY = {
@@ -56,8 +61,8 @@ REQUIRED = {'summary-stack': {STACK}, 'discovery-postgres': set(DISCOVERY)}
 def allowed(nodeid, reason, job):
     if nodeid in DISCOVERY:
         return job == 'config-contract' and reason == DISCOVERY[nodeid]
-    if nodeid == PEER:
-        return job == 'config-contract' and reason == 'requires MCP checkout'
+    if nodeid in PEER:
+        return job == 'config-contract' and reason == PEER[nodeid]
     if nodeid == STACK:
         return job == 'config-contract' and reason == 'requires complete summary stack'
     module = nodeid.split('::')[0].removeprefix('tests/').removesuffix('.py')
