@@ -220,6 +220,17 @@ def upstream(env):
     return env.vertical.requests[0]
 
 
+def test_opaque_cursor_is_one_encoded_parameter():
+    parameters = items_parameters(cursor='a b&n=1#%')
+    body = dict(bindingRef=REF, parameters=parameters, correlationId='3f2c8a0e-6d2b-4c47-9a51-0a1b2c3d4e5f')
+    assert sa.target_of(sa.parse_request(json.dumps(body).encode())).endswith('&cursor=a%20b%26n%3D1%23%25')
+    for bad in ('', 'x'*4097, 'a\r\nb', '\ud800', 1, None):
+        parameters['cursor'] = bad
+        with pytest.raises(sa.SourceFailure) as invalid:
+            sa.parse_request(json.dumps(body).encode())
+        assert invalid.value.status == 400
+
+
 def test_items_cursor_reaches_registered_origin_with_bearer_and_bytes_unchanged(env):
     reply = fx.Reply.json(fx.items())
     env.vertical.plan = lambda path: reply
@@ -274,13 +285,14 @@ def test_watermark_and_snapshot_queries_follow_the_closed_templates(env):
     env.call({'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'WATERMARK',
               'changedSince': '2026-11-24T22:05:00.123456789Z', 'afterId': 'E 0/1?à'})
     env.call({'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'WATERMARK', 'cursor': 'abc.def'})
-    env.call({'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'SNAPSHOT', 'page': 'p-1', 'limit': 1000})
+    env.call({'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'SNAPSHOT', 'cursor': 'p-1', 'limit': 1000,
+              'fields': ['Città', 'ID']})
     env.call({'resource': 'ITEMS', 'collection': 'edicole'})
     assert [r['path'] for r in env.vertical.requests] == [
         '/collections/edicole/items?mode=WATERMARK&changedSince=2026-11-24T22%3A05%3A00.123456789Z'
         '&afterId=E%200%2F1%3F%C3%A0',
         '/collections/edicole/items?mode=WATERMARK&cursor=abc.def',
-        '/collections/edicole/items?mode=SNAPSHOT&limit=1000&page=p-1',
+        '/collections/edicole/items?mode=SNAPSHOT&limit=1000&cursor=p-1&fields=Citt%C3%A0%2CID',
         '/collections/edicole/items',
     ]
 
@@ -315,11 +327,9 @@ SSRF_VECTORS = [
     ('free url', {'resource': 'COLLECTIONS', 'url': 'https://evil.example.invalid/'}),
     ('caller headers', {'resource': 'COLLECTIONS', 'headers': {'Authorization': 'Bearer x'}}),
     ('crlf in token', items_parameters(cursor='abc\r\nX-Injected: 1')),
-    ('url in token', items_parameters(cursor='https://evil.example.invalid/x')),
-    ('query delimiter in token', items_parameters(cursor='a&admin=1')),
-    ('percent in token', items_parameters(cursor='a%2Fadmin')),
-    ('fragment in token', items_parameters(cursor='a#b')),
-    ('space in token', items_parameters(cursor='a b')),
+    ('empty token', items_parameters(cursor='')),
+    ('oversize token', items_parameters(cursor='a'*4097)),
+    ('invalid unicode token', items_parameters(cursor='\ud800')),
     ('control in afterId', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'WATERMARK',
                             'changedSince': '2026-11-24T22:05:00Z', 'afterId': 'E\u0000'}),
     ('afterId without changedSince', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'WATERMARK',
@@ -329,8 +339,6 @@ SSRF_VECTORS = [
     ('watermark no position', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'WATERMARK'}),
     ('bad changedSince', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'WATERMARK',
                           'changedSince': '24/11/2026'}),
-    ('cursor in snapshot', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': 'SNAPSHOT', 'cursor': 'a'}),
-    ('page in cursor', items_parameters(page='p')),
     ('position without mode', {'resource': 'ITEMS', 'collection': 'edicole', 'cursor': 'a'}),
     ('null mode', {'resource': 'ITEMS', 'collection': 'edicole', 'mode': None}),
     ('limit zero', items_parameters(limit=0)),
@@ -531,7 +539,7 @@ def test_source_errors_map_to_the_typed_table(env, reply, expected):
     env.vertical.plan = lambda path: reply
     failure = env.failure(items_parameters(cursor='a'))
     assert json.loads(failure.body()) == expected
-    assert failure.status == sa.SourceFailure.STATUS[expected['code']]
+    assert failure.status == (reply.status if 500 <= reply.status <= 599 else sa.SourceFailure.STATUS[expected['code']])
     assert len(env.vertical.requests) == 1  # one attempt, redirects never followed
     if 'retryAfter' in expected:
         assert failure.headers() == {'Retry-After': str(expected['retryAfter'])}
@@ -561,6 +569,43 @@ def test_page_at_the_limit_passes_and_limit_plus_one_fails_without_partial_body(
     failure = env.failure(items_parameters())
     assert failure.code == 'SOURCE_RESPONSE_TOO_LARGE' and failure.status == 502
     assert failure.body() == b'{"code":"SOURCE_RESPONSE_TOO_LARGE"}'
+
+
+@pytest.mark.parametrize('status', [408, 425, 429, 500, 502, 503, 504, 599])
+@pytest.mark.parametrize('failure', [None, TimeoutError, http.client.IncompleteRead(b'partial')])
+def test_wait_headers_precede_body(monkeypatch, status, failure):
+    from contextlib import nullcontext
+    from email.message import Message
+    from unittest.mock import MagicMock
+
+    _, bindings = sa.load_registry(json.dumps(registry()).encode())
+    monkeypatch.setattr(sa, 'request_deadline', lambda _: nullcontext())
+    monkeypatch.setattr(sa, 'validate_destination', lambda *_: ['192.0.2.1'])
+    monkeypatch.setattr(sa.ssl, 'create_default_context', MagicMock())
+    connection = MagicMock()
+    response = connection.getresponse.return_value.__enter__.return_value
+    response.status, response.headers = status, Message()
+    response.headers['Content-Length'] = '100'
+    response.headers['Retry-After'] = '137'
+    response.read.return_value = b'{"schemaVersion":"private"}'
+    response.read.side_effect = failure
+    upstream = sa.exchange(bindings[REF], '/', 'fixture', trust_file=None, resolver=None,
+                           connection_factory=lambda *_: connection)
+    result = sa.interpret(None, None, upstream)
+    assert (result.status, result.headers(), upstream.body) == (status, {'Retry-After': '137'}, b'')
+    connection.request.assert_called_once()
+    connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize('status', [408, 425, 429, 500, 502, 503, 504, 599])
+@pytest.mark.parametrize('mode', ['incomplete', 'chunked-incomplete'])
+def test_interrupted_wait_keeps_owner_delay(env, status, mode):
+    env.vertical.plan = lambda path: fx.Reply(status, b'{"schemaVersion":"private"}',
+                                              [('Retry-After', '137')], mode=mode)
+    failure = env.failure(items_parameters())
+    assert failure.status == status and failure.headers()['Retry-After'] == '137'
+    assert json.loads(failure.body()) == {
+        'code': 'SOURCE_RATE_LIMITED' if status == 429 else 'SOURCE_UNAVAILABLE', 'retryAfter': 137}
 
 
 @pytest.mark.parametrize('mode,log', [('incomplete', 'RESPONSE_INCOMPLETE'), ('chunked-incomplete', 'TRANSPORT_FAILED')])

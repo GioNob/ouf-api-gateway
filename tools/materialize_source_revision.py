@@ -3,6 +3,7 @@ import copy
 import json
 from pathlib import Path
 
+from tools.owner_timeouts import read_seconds
 from tools.apisix_request_schema import dispatch_validation
 from tools.delegation_functions import capture_original_body, function
 from tools.materialize_operational_execute import operational_host
@@ -56,6 +57,7 @@ def materialize(existing, runtime, delegation_key_env, owner_key_env, *, use_rou
     route = copy.deepcopy(templates[0])
     route.update(id=route_id, uri=uri, methods=['POST'])
     route['labels']['ouf-mediation'] = 'source-revision-v1'
+    route['labels']['ouf-exposure'] = 'internal'
     schema = ROOT / 'schemas/mcp-gateway-source-revision-prepare-dispatch-v1.json'
     ceiling = policy['maxRequestBytes']
     route['plugins']['request-validation'] = dispatch_validation(json.loads(schema.read_bytes()), ceiling)
@@ -66,7 +68,7 @@ def materialize(existing, runtime, delegation_key_env, owner_key_env, *, use_rou
                  use_route_labels=use_route_labels)]}
     route['plugins']['proxy-rewrite'] = {'uri': path}
     route['upstream'] = {'type': 'roundrobin', 'scheme': 'http', 'nodes': nodes,
-        'retries': 0, 'timeout': {'connect': 3, 'send': 10, 'read': 10}}
+        'retries': 0, 'timeout': {'connect': 3, 'send': 10, 'read': read_seconds(route_id, 10)}}
     if any(r.get('id') == route_id or ((r.get('uri') == uri or uri in r.get('uris', []))
            and (not r.get('methods') or 'POST' in r['methods'])) for r in result['routes']):
         raise ValueError('revision route already exists; reconcile before materialization')

@@ -1,0 +1,29 @@
+{
+  "tlsName": "egress.example",
+  "catalogs": [
+    {
+      "id": "public",
+      "name": "Schema.gov.it",
+      "authority": "HIGH",
+      "order": 1,
+      "baseUrl": "https://schema.gov.it",
+      "queryPath": "/sparql",
+      "profile": "sparql-v1",
+      "graph": "https://github.com/italia/daf-ontologie-vocabolari-controllati",
+      "namespaces": ["https://w3id.org/italia/onto/"],
+      "metadataPrefixes": [
+        "https://w3id.org/italia/onto/ADMS/",
+        "https://w3id.org/italia/onto/NDC/",
+        "https://w3id.org/italia/onto/dcatapit/",
+        "http://dati.gov.it/onto/dcatapit#"
+      ],
+      "ca": "system",
+      "credentialFile": null,
+      "timeoutSeconds": 4,
+      "maxRequestBytes": 65536,
+      "maxResponseBytes": 8388608,
+      "concurrency": 3,
+      "quotaPerMinute": 30
+    }
+  ]
+}

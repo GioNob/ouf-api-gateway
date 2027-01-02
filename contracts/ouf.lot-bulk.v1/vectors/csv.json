@@ -1,0 +1,1785 @@
+{
+ "mode": "CSV",
+ "originals": [
+  {
+   "route": "ORIGINAL",
+   "path": "/api/internal/v1/lake/originals/20000000-0000-4000-8000-000000000007/parts/1",
+   "headers": {
+    "Content-Type": "application/octet-stream",
+    "Content-Length": "682",
+    "X-OUF-Source-Id": "csv-10000000-0000-4000-8000-000000000001",
+    "X-OUF-Run-Id": "20000000-0000-4000-8000-000000000007",
+    "X-OUF-Content-Hash": "sha256:894e73da8ab61ddb8eb62926eda66d87957f31d463384f9e1b8c552e789f7bc3",
+    "Idempotency-Key": "original:20000000-0000-4000-8000-000000000007:1",
+    "X-OUF-Media-Type": "text/csv"
+   },
+   "content": "avvio,giorno,id_sede,importo,posti,sede,titolo,voce,nota esclusa\n01/02/2024,2024-06-01,\" 007 \",\"1,50\",12,Nord,Uno,L'Isola,riservata 0\n29/02/2020,2020-02-29,7,0,-3,Sud,\" Due \",Isloa,riservata 1\n,2000-01-01,3,,,Nord,Tre,\"  CITTÀ\t  ALTA \",riservata 2\n31/12/1999,,4,\"-2,0\",\" 5 \",,,High,riservata 3\n01/01/2000,2024-06-01,5,\" 3,25 \",+4,Est,Cinque,Prima,riservata 4\n\" 05/05/2010 \",1999-01-01,6,+4,0,Ovest,Sei,,riservata 5\n02/02/2022,2010-05-05,8,\"1000000,1\",2147483647,Sud,Sette,L’ISOLA,riservata 6\n03/03/2023,2024-06-01,9,5,99999999999,Est,Otto,Citt. Alta,riservata 7\n\" \",\" \",10,\" \",\" \",\" \",\"  \",\"  \",riservata 8\n04/04/2024,2024-02-29,11,\"0,10\",-0,Nord,Città Alta,L'Isola,riservata 9\n",
+   "response": {
+    "objectRef": "lake://30000000-0000-4000-8000-000000000001",
+    "part": 1,
+    "contentHash": "sha256:894e73da8ab61ddb8eb62926eda66d87957f31d463384f9e1b8c552e789f7bc3",
+    "bytes": 682,
+    "durable": true,
+    "duplicate": false
+   }
+  }
+ ],
+ "outcome": {
+  "anomalies": [
+   {
+    "code": "DOUBT",
+    "count": 2,
+    "evidenceRef": "trace",
+    "field": "voce"
+   }
+  ],
+  "blocks": [],
+  "contract": "ouf.lot-outcome.v1",
+  "duplicateRows": 0,
+  "excluded": [],
+  "handoffCount": 18,
+  "handoffsHash": "sha256:5954fcb0a97503dfe77f5cbf6839bde2f8b520c49f37cc8d6c40c87920ddf79e",
+  "lot": {
+   "baseVisibleHash": null,
+   "bundleHash": "sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812",
+   "ingestionRunId": "20000000-0000-4000-8000-000000000007",
+   "lotId": "20000000-0000-4000-8000-000000000006",
+   "partitionKey": "part-0",
+   "revision": 1,
+   "scope": {
+    "bundleRef": "390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68",
+    "bundleVersion": "1",
+    "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+    "tenant": "ente-1",
+    "typeCode": "CSV_29779D5C0E08108B"
+   },
+   "sequenceNo": 1
+  },
+  "measures": [
+   {
+    "coverage": {
+     "ambiguous": 0,
+     "ambiguousRows": 0,
+     "matched": 10,
+     "matchedRows": 10,
+     "unmatched": 0,
+     "unmatchedRows": 0
+    },
+    "distinct": 10,
+    "distribution": [
+     {
+      "bucketHash": "sha256:266aa5886067fbbc1a3a39fe432fc5bbf561abc90e4b8a322215ac17df6ce012",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:2bf175f9655e7bb7357b9f0a7c6051465a5ae701104ffe741b98e852c0e4d460",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:536549599ec6c3b859cd3970025779a13d061783c73e663fea7f963e98379aa8",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:82c4f652a2eaf8aaa4bcb2f37f7342e0aa00d12d2836eaf2c443e928662d0a37",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:92e9e7e5922d26e17e48f0869ab25cc99499fdab722c065de8e0965c96c68e86",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:986b79d4b69dffb1d19836f47b27073d95bf55201b3385aceb7e0687a21d8667",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:a4aab3f1f08004e907d2357fafe74cab56359bcb32e23f52e7eb1d3a9c0a2ad3",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:ade1a1c2a61af0f279a4978dfddcdb6acd33f5a8b61e62c5fd881e8a88a387bc",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:d10a4bc9e0c1fa4e8f3d7ce2512b8756e47ca5fa451f373c39a1431bb88db49f",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:f326bd84707ed76597becb832280595d1a5aaceb0905dc40e3553ebb861bde80",
+      "count": 1
+     }
+    ],
+    "field": "id_sede",
+    "missing": 0,
+    "observations": 10
+   },
+   {
+    "coverage": {
+     "ambiguous": 0,
+     "ambiguousRows": 0,
+     "matched": 4,
+     "matchedRows": 8,
+     "unmatched": 0,
+     "unmatchedRows": 0
+    },
+    "distinct": 4,
+    "distribution": [
+     {
+      "bucketHash": "sha256:5215a8acc5ac52af897cc72c9f897f9426f6d68b722060f6d699a83af00dca28",
+      "count": 2
+     },
+     {
+      "bucketHash": "sha256:581e995fee011acce1de984ab80f06c415c850e3feacb5a9354a908dce207501",
+      "count": 2
+     },
+     {
+      "bucketHash": "sha256:c2464f9696569f57bf985d1d9b7f28d98a8fa613eeeae4dfb2ac6261e113dc5c",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:c2d93d7ba3eb06bc8cbee7811b9e247aeb514ec0bda7896820c1ba193a4644cb",
+      "count": 3
+     }
+    ],
+    "field": "sede",
+    "missing": 2,
+    "observations": 8
+   },
+   {
+    "coverage": {
+     "ambiguous": 0,
+     "ambiguousRows": 0,
+     "matched": 3,
+     "matchedRows": 4,
+     "unmatched": 5,
+     "unmatchedRows": 5
+    },
+    "distinct": 8,
+    "distribution": [],
+    "field": "voce",
+    "missing": 1,
+    "observations": 9,
+    "summary": {
+     "contract": "ouf.codelist.summary.v3",
+     "distinct": {
+      "doubt": 2,
+      "missing": 1,
+      "negative": 3,
+      "positive": 3,
+      "total": 9
+     },
+     "explanation": "Esiti negativi: 3. Dubbi: 2. Mancanti: 1.",
+     "meaning": "Relazioni confermate: 4.",
+     "route": "Combinazioni distinte esaminate: 9.",
+     "rows": {
+      "doubt": 2,
+      "missing": 1,
+      "negative": 3,
+      "positive": 4,
+      "total": 10
+     },
+     "status": "VERIFIED_PARTIAL"
+    }
+   },
+   {
+    "coverage": {
+     "ambiguous": 0,
+     "ambiguousRows": 0,
+     "matched": 8,
+     "matchedRows": 8,
+     "unmatched": 0,
+     "unmatchedRows": 0
+    },
+    "distinct": 8,
+    "distribution": [
+     {
+      "bucketHash": "sha256:0a6ee254422f618405a10614053bfeb87b083252ca31653b0173bf95cf792fb1",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:530a40e1ec09a34a44083ca67ba0557ee361c6b5088f564a9a6e228576143e4d",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:5a04c33ee13fbae3bfa3be1c61a896d5761dabbc56b7aded7c99cad1116964ca",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:6ef0b186a0d370bd767703e0f6a97a38b417c1afc302869005155a52bd0a1b6a",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:86ad3446ed1453cb835b875879c0064ee9867a3cf459340fab7dfeec7e6fab0d",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:a7f80da85b40b3f22ec023fb5cf597ee35dbc666b18500474faac732a0d43fa3",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:d21c8eae48a0c848bbeb7c1f7142d93934912a833c87ac5199782b04a0617c94",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:faabc14f2fa2a100a22a2ab3dd903f1b71db30dcdeb83a94906b4af72a5f3ed6",
+      "count": 1
+     }
+    ],
+    "field": "titolo",
+    "missing": 2,
+    "observations": 8
+   },
+   {
+    "coverage": {
+     "ambiguous": 0,
+     "ambiguousRows": 0,
+     "matched": 8,
+     "matchedRows": 8,
+     "unmatched": 0,
+     "unmatchedRows": 0
+    },
+    "distinct": 8,
+    "distribution": [
+     {
+      "bucketHash": "sha256:0b8535b13de0eaf2d8561bad38d5ef6317f86ebdc18acf8d95ab3f66105365d6",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:199ca7b8a8fd85fc22965dc9d4bbda340b57045314e2669384679d98c1bdd1d1",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:2650ae54b0fa5b66764b64f9bc9034fa79feef245fb36ef52c4b1a31d5be148f",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:3884e72e1d33ea71dbe03ba65a6dd50a3e74ee2c3080f9cd6326df0eb029f6a5",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:3b7b0faa72c3d78e5e956a42470ac7d489825d71bf497bc8c22fd873c53bcbc8",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:98089e6d36f78e9766c9ea34d5acb3611f3a92cd81c5eb102095d924ffc7d08b",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:d10a4bc9e0c1fa4e8f3d7ce2512b8756e47ca5fa451f373c39a1431bb88db49f",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:f9cacf3cb91a12e03bc4546834f95a50a4c5fe02276ac260148ea9296c442d39",
+      "count": 1
+     }
+    ],
+    "field": "posti",
+    "missing": 2,
+    "observations": 8
+   },
+   {
+    "coverage": {
+     "ambiguous": 0,
+     "ambiguousRows": 0,
+     "matched": 8,
+     "matchedRows": 8,
+     "unmatched": 0,
+     "unmatchedRows": 0
+    },
+    "distinct": 8,
+    "distribution": [
+     {
+      "bucketHash": "sha256:0b8535b13de0eaf2d8561bad38d5ef6317f86ebdc18acf8d95ab3f66105365d6",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:14cecfdb2ed4c9ecb7d8fca11b45ecb9a4acb5eda8e8e13c6f422e011583048a",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:3a14f4f5c706e20a147e26ff84e4c36489938856d88e721eb39a5873f5e7d462",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:52de9936ef80f25c6f0ac74a97857332abfcda855137bb3cb149c695f6bc78af",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:98089e6d36f78e9766c9ea34d5acb3611f3a92cd81c5eb102095d924ffc7d08b",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:d0553c24288357344c2b903d717fd0fa0bacf2d04e05acb8a81fa9f79fe93578",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:d10a4bc9e0c1fa4e8f3d7ce2512b8756e47ca5fa451f373c39a1431bb88db49f",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:ff8043e809d3d67d190be3dd04f355f0fa029a6f0c4df53faef4dee0e89de8d4",
+      "count": 1
+     }
+    ],
+    "field": "importo",
+    "missing": 2,
+    "observations": 8
+   },
+   {
+    "coverage": {
+     "ambiguous": 0,
+     "ambiguousRows": 0,
+     "matched": 6,
+     "matchedRows": 8,
+     "unmatched": 0,
+     "unmatchedRows": 0
+    },
+    "distinct": 6,
+    "distribution": [
+     {
+      "bucketHash": "sha256:11df588eb9806b3034f85926053564fad5e22bccab51dccd9e8339283e7b1e81",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:25983d6c7d4ac8a54ef3af958a49d66d179c958f4f7ba5742ee6db8d6e9952de",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:6175d83c0746222e0ab262cca4d490acf336fda6f6fbb33704acb68d4341b808",
+      "count": 3
+     },
+     {
+      "bucketHash": "sha256:6d022ddf77bf9fcde8dc8680f2c637205d8679045d39e7d8c3e45e842a9da791",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:926ea8de6ef45a29dd26eb50a04ddec6aef493f5d2021cb15a588940fae537ba",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:e05c6529a9360667c83e76444e646c8040843b818d502f9ba5ef70a7cfc8a83d",
+      "count": 1
+     }
+    ],
+    "field": "giorno",
+    "missing": 2,
+    "observations": 8
+   },
+   {
+    "coverage": {
+     "ambiguous": 0,
+     "ambiguousRows": 0,
+     "matched": 8,
+     "matchedRows": 8,
+     "unmatched": 0,
+     "unmatchedRows": 0
+    },
+    "distinct": 8,
+    "distribution": [
+     {
+      "bucketHash": "sha256:29bc9de7a2e338e2e0b8d25d10b28605da8a87dfef67cca0efbf992a9a60c219",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:2acfd99ed915a0e9ce061b52212e4da065d1c84545893649577fa4f50c1cd571",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:5dd69a2a7785105c35631cc804170d470b8c221029d850b2aa8951ad9d32b8aa",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:70f73edc594106ad1a6404d1e6d66fca3479de77727d6a4f3dc74679d5946678",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:ab4ec7da5065d435f5a6cf63a6c4728a63e4db2594c195618216d3266070f304",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:b1d8c7e94b539f47ed27d12ab5719e8078566a138e02d07e3f58db27f69ede17",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:d81ca4624fee3bfe9406a364372c6eaf18fbd7ab55a0ddb676088618275eb89b",
+      "count": 1
+     },
+     {
+      "bucketHash": "sha256:e9763ae0e51ceae1245e4dea41caec3e1ca2a69ef68ac4eecc96d935c5fb04b4",
+      "count": 1
+     }
+    ],
+    "field": "avvio",
+    "missing": 2,
+    "observations": 8
+   }
+  ],
+  "pendingSummary": {
+   "codes": 2,
+   "occurrences": 2
+  },
+  "represented": 10,
+  "results": [],
+  "reviews": [],
+  "rows": 10,
+  "status": "COMPLETE",
+  "outcomeHash": "sha256:059a7d2e846e30621fae3e40597da85afca0b8a653b5f0cc6aa79dd315d1573b"
+ },
+ "rowHashes": [
+  "sha256:e27671d09fe80259e62853ba5b913c0035340f267f49fbf86e9d90d079e27850",
+  "sha256:74c06a82e90682da9adb3d1de80babaa8adfb71fbac9063db959d720bf73110b",
+  "sha256:6335f9d635995eea2981197153c6deec3a75e182838ee3aff807762ccbcf7cd0",
+  "sha256:51d9c27765560dfa5a408b717dcedea64cef3071ae4401d17dc3667bb6e6c934",
+  "sha256:2278dcd37f97617a8345711abcbd211ed8d8de51e2a14d1c368001e70b984833",
+  "sha256:f0c0f377185ff0eb8970957212953328d1eedcfb4339ae34b38127e04c8e333e",
+  "sha256:f69e2af33bc5b20263f715d0d4a6b1fb4a73d564b90bc69045205cf814630a71",
+  "sha256:e4070bf09ca3b98bc9176605d202f71c43e27a9bb5c0ace50831bc3dd3032727",
+  "sha256:da946a9b1497e61d1dec4d86d4b4f78fcdfac95c54340ab1d46874b14a7d4b9e",
+  "sha256:f84211c60fab94047fd0a685470e34fbf90ffbda993a2ed6924c8c0f6bb328e7"
+ ],
+ "manifests": [
+  {
+   "route": "MANIFEST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Content-Length": "1968",
+    "X-OUF-Source-Id": "csv-10000000-0000-4000-8000-000000000001",
+    "X-OUF-Run-Id": "20000000-0000-4000-8000-000000000007",
+    "X-OUF-Content-Hash": "sha256:5ee10ece3f583b9a0cbae9a4a68592c23ce1b53c8ec236190e6abf9fb919c36f",
+    "Idempotency-Key": "manifest:sha256:5ee10ece3f583b9a0cbae9a4a68592c23ce1b53c8ec236190e6abf9fb919c36f"
+   },
+   "body": {
+    "contract": "ouf.lot-manifest.v1",
+    "lot": {
+     "baseVisibleHash": null,
+     "bundleHash": "sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812",
+     "ingestionRunId": "20000000-0000-4000-8000-000000000007",
+     "lotId": "20000000-0000-4000-8000-000000000006",
+     "partitionKey": "part-0",
+     "revision": 1,
+     "scope": {
+      "bundleRef": "390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68",
+      "bundleVersion": "1",
+      "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+      "tenant": "ente-1",
+      "typeCode": "CSV_29779D5C0E08108B"
+     },
+     "sequenceNo": 1
+    },
+    "outcomeHash": "sha256:059a7d2e846e30621fae3e40597da85afca0b8a653b5f0cc6aa79dd315d1573b",
+    "final": true,
+    "fileHash": "sha256:894e73da8ab61ddb8eb62926eda66d87957f31d463384f9e1b8c552e789f7bc3",
+    "common": {
+     "ingestionRunId": "20000000-0000-4000-8000-000000000007",
+     "publicationRef": "390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68",
+     "acquiredAt": "2026-01-02T00:01:00Z",
+     "contractRefs": {
+      "adapterProfileRef": "adapter://managed-tabular/1",
+      "authorityPolicyRef": "policy:fixture",
+      "bundleRef": "390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68",
+      "mappingRefs": [
+       "390978ca-df5a-5662-8367-e8e45af9b093"
+      ],
+      "semanticPublicationSetRef": "10000000-0000-4000-8000-000000000001",
+      "sourceSchemaRef": "onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B"
+     },
+     "dataAccessLabels": [
+      {
+       "labelId": "RESTRICTED"
+      }
+     ]
+    },
+    "originals": [
+     {
+      "part": 1,
+      "ref": "lake://30000000-0000-4000-8000-000000000001",
+      "contentHash": "sha256:894e73da8ab61ddb8eb62926eda66d87957f31d463384f9e1b8c552e789f7bc3",
+      "bytes": 682
+     }
+    ],
+    "groups": [
+     {
+      "itemsHash": "sha256:dc30b99f3588482bbf8fdf15f08682373cd97c1922f67c394652b48fcd1b9b6a",
+      "elements": 9,
+      "firstRow": 0,
+      "lastRow": 4,
+      "mode": "SHARED"
+     },
+     {
+      "itemsHash": "sha256:333ef4e826cbe74cf05fd8e51186e16c3286d61a5391fdc3ead03e60d98c1fb6",
+      "elements": 9,
+      "firstRow": 5,
+      "lastRow": 9,
+      "mode": "SHARED"
+     }
+    ]
+   }
+  }
+ ],
+ "groups": [
+  {
+   "route": "GROUP",
+   "headers": {
+    "Content-Type": "application/json",
+    "Content-Length": "16985",
+    "X-OUF-Source-Id": "csv-10000000-0000-4000-8000-000000000001",
+    "X-OUF-Run-Id": "20000000-0000-4000-8000-000000000007",
+    "X-OUF-Content-Hash": "sha256:9e6d3cbffac48753d37f5426014a5c52ba0921d2ed514efa45217ec03dcd620c",
+    "Idempotency-Key": "group:sha256:dc30b99f3588482bbf8fdf15f08682373cd97c1922f67c394652b48fcd1b9b6a"
+   },
+   "body": {
+    "contract": "ouf.lot-handoff-group.v1",
+    "lotId": "20000000-0000-4000-8000-000000000006",
+    "itemsHash": "sha256:dc30b99f3588482bbf8fdf15f08682373cd97c1922f67c394652b48fcd1b9b6a",
+    "rows": [
+     {
+      "ordinal": 0,
+      "group": "all",
+      "part": 1,
+      "bytes": [
+       65,
+       134
+      ],
+      "recordHash": "sha256:e27671d09fe80259e62853ba5b913c0035340f267f49fbf86e9d90d079e27850",
+      "record": "{\"avvio\":\"01/02/2024\",\"giorno\":\"2024-06-01\",\"id_sede\":\" 007 \",\"importo\":\"1,50\",\"posti\":\"12\",\"sede\":\"Nord\",\"titolo\":\"Uno\",\"voce\":\"L'Isola\"}"
+     },
+     {
+      "ordinal": 1,
+      "group": "all",
+      "part": 1,
+      "bytes": [
+       134,
+       193
+      ],
+      "recordHash": "sha256:74c06a82e90682da9adb3d1de80babaa8adfb71fbac9063db959d720bf73110b",
+      "record": "{\"avvio\":\"29/02/2020\",\"giorno\":\"2020-02-29\",\"id_sede\":\"7\",\"importo\":\"0\",\"posti\":\"-3\",\"sede\":\"Sud\",\"titolo\":\" Due \",\"voce\":\"Isloa\"}"
+     },
+     {
+      "ordinal": 2,
+      "group": "all",
+      "part": 1,
+      "bytes": [
+       193,
+       249
+      ],
+      "recordHash": "sha256:6335f9d635995eea2981197153c6deec3a75e182838ee3aff807762ccbcf7cd0",
+      "record": "{\"avvio\":null,\"giorno\":\"2000-01-01\",\"id_sede\":\"3\",\"importo\":null,\"posti\":null,\"sede\":\"Nord\",\"titolo\":\"Tre\",\"voce\":\"  CITTÀ\\t  ALTA \"}"
+     },
+     {
+      "ordinal": 3,
+      "group": "all",
+      "part": 1,
+      "bytes": [
+       249,
+       295
+      ],
+      "recordHash": "sha256:51d9c27765560dfa5a408b717dcedea64cef3071ae4401d17dc3667bb6e6c934",
+      "record": "{\"avvio\":\"31/12/1999\",\"giorno\":null,\"id_sede\":\"4\",\"importo\":\"-2,0\",\"posti\":\" 5 \",\"sede\":null,\"titolo\":null,\"voce\":\"High\"}"
+     },
+     {
+      "ordinal": 4,
+      "group": "all",
+      "part": 1,
+      "bytes": [
+       295,
+       360
+      ],
+      "recordHash": "sha256:2278dcd37f97617a8345711abcbd211ed8d8de51e2a14d1c368001e70b984833",
+      "record": "{\"avvio\":\"01/01/2000\",\"giorno\":\"2024-06-01\",\"id_sede\":\"5\",\"importo\":\" 3,25 \",\"posti\":\"+4\",\"sede\":\"Est\",\"titolo\":\"Cinque\",\"voce\":\"Prima\"}"
+     }
+    ],
+    "elements": [
+     {
+      "row": 0,
+      "idempotencyKey": "handoff:56cf323238715cf512f9934e01473cd19eb3f24e96713aa38985f7c86ae1c984",
+      "item": {
+       "handoffId": "b2fe6bfe-57b3-3ef7-9ee8-1f0d1a7b2ad2",
+       "lineageId": "01fb704b-41fe-3e00-9a80-f42d6948e43f",
+       "payloadHash": "sha256:91c15e7ba329d9186d47452d47b3482ca47d60a13ab99fad0f2fb2ccae608034",
+       "sourceObjectId": "sha256:56cf323238715cf512f9934e01473cd19eb3f24e96713aa38985f7c86ae1c984",
+       "typeCode": "CSV_29779D5C0E08108B"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:avvio": "2024-02-01",
+        "urn:fixture:prisma:giorno": "2024-06-01",
+        "urn:fixture:prisma:importo": {
+         "decimal": "1.5"
+        },
+        "urn:fixture:prisma:posti": "12",
+        "urn:fixture:prisma:titolo": "Uno",
+        "urn:fixture:property": "urn:fixture:a"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:08272b699bbedf200c9bddf295664a43036084f99ec4e06f14673d09d41c01fa",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "codeResolutions": {
+        "urn:fixture:property": {
+         "class": "POSITIVE",
+         "contract": "ouf.codelist.value.v3",
+         "dependsOn": [],
+         "indexHash": "sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e",
+         "iri": "urn:fixture:a",
+         "originals": [
+          {
+           "field": "voce",
+           "original": "L'Isola"
+          }
+         ],
+         "reason": "EXACT",
+         "referenceDate": "2024-06-01",
+         "revisionId": "10000000-0000-4000-8000-000000000007",
+         "routesUsed": [
+          {
+           "criterion": "LABEL",
+           "field": "voce",
+           "route": 0
+          }
+         ],
+         "ruleHash": "sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc",
+         "ruleId": "urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60",
+         "ruleVersion": 1,
+         "target": {
+          "branchIri": "urn:fixture:branch",
+          "level": "1",
+          "node": "record",
+          "propertyIri": "urn:fixture:property",
+          "rangeIri": "urn:fixture:class",
+          "schemeIri": "urn:fixture:scheme"
+         }
+        }
+       },
+       "contentHash": "sha256:08272b699bbedf200c9bddf295664a43036084f99ec4e06f14673d09d41c01fa",
+       "handoffId": "b2fe6bfe-57b3-3ef7-9ee8-1f0d1a7b2ad2",
+       "ingestionId": "1d8b5c91-e468-3303-9ece-caf618381dba",
+       "lineageId": "01fb704b-41fe-3e00-9a80-f42d6948e43f",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "record",
+        "ordinal": 0,
+        "step": 0
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:56cf323238715cf512f9934e01473cd19eb3f24e96713aa38985f7c86ae1c984",
+        "typeCode": "CSV_29779D5C0E08108B"
+       }
+      }
+     },
+     {
+      "row": 0,
+      "idempotencyKey": "handoff:bf5e8569bef1afb17dfdd1cec9fee889faeba361c391f86c04cb86f4ca3303b0",
+      "item": {
+       "handoffId": "09030745-23c4-3450-be51-a3257cafdd9b",
+       "lineageId": "f2384e38-32fc-3fc4-9591-33ca752fca88",
+       "payloadHash": "sha256:551e5b26d81779bffc8a6de78cdbdc4b53a2b70b6f86f780b7b939d6251bf646",
+       "sourceObjectId": "sha256:bf5e8569bef1afb17dfdd1cec9fee889faeba361c391f86c04cb86f4ca3303b0",
+       "typeCode": "CSV_29779D5C0E08108B_1"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:nome": "Nord"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:5394fa116e2b62059ece2d6e6635ca1a7361134cd125f7ac4aee28a767db4135",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "contentHash": "sha256:5394fa116e2b62059ece2d6e6635ca1a7361134cd125f7ac4aee28a767db4135",
+       "handoffId": "09030745-23c4-3450-be51-a3257cafdd9b",
+       "ingestionId": "f5303575-196d-363f-86b5-6890d7df378b",
+       "lineageId": "f2384e38-32fc-3fc4-9591-33ca752fca88",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "luogo",
+        "ordinal": 0,
+        "step": 1
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:bf5e8569bef1afb17dfdd1cec9fee889faeba361c391f86c04cb86f4ca3303b0",
+        "typeCode": "CSV_29779D5C0E08108B_1"
+       }
+      }
+     },
+     {
+      "row": 1,
+      "idempotencyKey": "handoff:540df97b0c374055ec4ca6bf53d6a8a5ac40df7252e11077847864bfd518651b",
+      "item": {
+       "handoffId": "0c4939ec-7eb0-38ad-9ce4-2be0d6fdc32b",
+       "lineageId": "d98cd6f9-0617-339b-8944-27313c385054",
+       "payloadHash": "sha256:13f542a841e48596a63940e422a7f1f5385094736275174b6f651eb3ea07d50b",
+       "sourceObjectId": "sha256:540df97b0c374055ec4ca6bf53d6a8a5ac40df7252e11077847864bfd518651b",
+       "typeCode": "CSV_29779D5C0E08108B"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:avvio": "2020-02-29",
+        "urn:fixture:prisma:giorno": "2020-02-29",
+        "urn:fixture:prisma:importo": {
+         "decimal": "0"
+        },
+        "urn:fixture:prisma:posti": "-3",
+        "urn:fixture:prisma:titolo": " Due ",
+        "urn:fixture:property": "urn:fixture:a"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:7f26a07229dcedaa34f7b2e4b9eefda8a240f2e841ebb8373681ea3e62ba981a",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "codeResolutions": {
+        "urn:fixture:property": {
+         "class": "POSITIVE",
+         "contract": "ouf.codelist.value.v3",
+         "dependsOn": [],
+         "indexHash": "sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e",
+         "iri": "urn:fixture:a",
+         "originals": [
+          {
+           "field": "voce",
+           "original": "Isloa"
+          }
+         ],
+         "reason": "UNIQUE",
+         "referenceDate": "2024-06-01",
+         "revisionId": "10000000-0000-4000-8000-000000000007",
+         "routesUsed": [
+          {
+           "criterion": "LABEL",
+           "field": "voce",
+           "route": 0
+          }
+         ],
+         "ruleHash": "sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc",
+         "ruleId": "urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60",
+         "ruleVersion": 1,
+         "target": {
+          "branchIri": "urn:fixture:branch",
+          "level": "1",
+          "node": "record",
+          "propertyIri": "urn:fixture:property",
+          "rangeIri": "urn:fixture:class",
+          "schemeIri": "urn:fixture:scheme"
+         }
+        }
+       },
+       "contentHash": "sha256:7f26a07229dcedaa34f7b2e4b9eefda8a240f2e841ebb8373681ea3e62ba981a",
+       "handoffId": "0c4939ec-7eb0-38ad-9ce4-2be0d6fdc32b",
+       "ingestionId": "8a579274-f6a7-3c0e-9710-740a4043b585",
+       "lineageId": "d98cd6f9-0617-339b-8944-27313c385054",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "record",
+        "ordinal": 1,
+        "step": 0
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:540df97b0c374055ec4ca6bf53d6a8a5ac40df7252e11077847864bfd518651b",
+        "typeCode": "CSV_29779D5C0E08108B"
+       }
+      }
+     },
+     {
+      "row": 1,
+      "idempotencyKey": "handoff:72db094824dd787d9fbd8193f9cb13e54969872b43db332856689ab4dec45214",
+      "item": {
+       "handoffId": "be8004cd-fd7c-3e5e-876b-90e400a8a9a4",
+       "lineageId": "9e6cb3ce-0490-3e05-8f4e-d1cd68c5857d",
+       "payloadHash": "sha256:e1dcd81497bd005abcb24365ca270542b7825694a72bbeca85eb786e17ea3401",
+       "sourceObjectId": "sha256:72db094824dd787d9fbd8193f9cb13e54969872b43db332856689ab4dec45214",
+       "typeCode": "CSV_29779D5C0E08108B_1"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:nome": "Sud"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:9f3d4e1fcf77564a2f1abef1243935f46c7c50ce0c8267b1d1ce8a962bda4b47",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "contentHash": "sha256:9f3d4e1fcf77564a2f1abef1243935f46c7c50ce0c8267b1d1ce8a962bda4b47",
+       "handoffId": "be8004cd-fd7c-3e5e-876b-90e400a8a9a4",
+       "ingestionId": "16c7349f-d70a-3ab1-b96d-5f71bf8bfce1",
+       "lineageId": "9e6cb3ce-0490-3e05-8f4e-d1cd68c5857d",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "luogo",
+        "ordinal": 1,
+        "step": 1
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:72db094824dd787d9fbd8193f9cb13e54969872b43db332856689ab4dec45214",
+        "typeCode": "CSV_29779D5C0E08108B_1"
+       }
+      }
+     },
+     {
+      "row": 2,
+      "idempotencyKey": "handoff:170aa72d812adff34524dc9f8434dbf92d9a8dbe262f9aecdad99240cba50ada",
+      "item": {
+       "handoffId": "b8796020-431d-32d1-85ba-18590c329101",
+       "lineageId": "a968e255-2193-3f5c-b3ba-ea7a84176afc",
+       "payloadHash": "sha256:47bdf908ccbef45de2cee248e3bd58cc8cc3bbe07d7c12019b5630da8734498e",
+       "sourceObjectId": "sha256:170aa72d812adff34524dc9f8434dbf92d9a8dbe262f9aecdad99240cba50ada",
+       "typeCode": "CSV_29779D5C0E08108B"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:giorno": "2000-01-01",
+        "urn:fixture:prisma:titolo": "Tre"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:eb4b0f5ad8eba2bba945fbbe7d31bcf3980d2aa28ee2335c61eeaf81911bf3d4",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "codeResolutions": {
+        "urn:fixture:property": {
+         "alternatives": [
+          "urn:fixture:a",
+          "urn:fixture:b"
+         ],
+         "class": "DOUBT",
+         "contract": "ouf.codelist.value.v3",
+         "dependsOn": [],
+         "indexHash": "sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e",
+         "originals": [
+          {
+           "field": "voce",
+           "original": "  CITTÀ\t  ALTA "
+          }
+         ],
+         "reason": "HOMONYM",
+         "referenceDate": "2024-06-01",
+         "revisionId": "10000000-0000-4000-8000-000000000007",
+         "routesUsed": [],
+         "ruleHash": "sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc",
+         "ruleId": "urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60",
+         "ruleVersion": 1,
+         "target": {
+          "branchIri": "urn:fixture:branch",
+          "level": "1",
+          "node": "record",
+          "propertyIri": "urn:fixture:property",
+          "rangeIri": "urn:fixture:class",
+          "schemeIri": "urn:fixture:scheme"
+         }
+        }
+       },
+       "contentHash": "sha256:eb4b0f5ad8eba2bba945fbbe7d31bcf3980d2aa28ee2335c61eeaf81911bf3d4",
+       "handoffId": "b8796020-431d-32d1-85ba-18590c329101",
+       "ingestionId": "f69faf1e-df1b-31aa-bcdc-7b27990b81c3",
+       "lineageId": "a968e255-2193-3f5c-b3ba-ea7a84176afc",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "record",
+        "ordinal": 2,
+        "step": 0
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:170aa72d812adff34524dc9f8434dbf92d9a8dbe262f9aecdad99240cba50ada",
+        "typeCode": "CSV_29779D5C0E08108B"
+       }
+      }
+     },
+     {
+      "row": 2,
+      "idempotencyKey": "handoff:23d89073a6820a5fcde55ef6140f08581d7599b24900a4ea5a688b1b0f5f355f",
+      "item": {
+       "handoffId": "ff645e1d-9dcb-3359-8ef9-81060dfc29c8",
+       "lineageId": "8a8d184d-2f70-37af-b7f6-6a248962dd98",
+       "payloadHash": "sha256:94c56bc65b266e8cfd363785fa6f8b581508ecbcb6bbd6a08c94fe3f9289a756",
+       "sourceObjectId": "sha256:23d89073a6820a5fcde55ef6140f08581d7599b24900a4ea5a688b1b0f5f355f",
+       "typeCode": "CSV_29779D5C0E08108B_1"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:nome": "Nord"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:5394fa116e2b62059ece2d6e6635ca1a7361134cd125f7ac4aee28a767db4135",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "contentHash": "sha256:5394fa116e2b62059ece2d6e6635ca1a7361134cd125f7ac4aee28a767db4135",
+       "handoffId": "ff645e1d-9dcb-3359-8ef9-81060dfc29c8",
+       "ingestionId": "200d7893-ef9a-3e8b-ab3f-263cd8a671bd",
+       "lineageId": "8a8d184d-2f70-37af-b7f6-6a248962dd98",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "luogo",
+        "ordinal": 2,
+        "step": 1
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:23d89073a6820a5fcde55ef6140f08581d7599b24900a4ea5a688b1b0f5f355f",
+        "typeCode": "CSV_29779D5C0E08108B_1"
+       }
+      }
+     },
+     {
+      "row": 3,
+      "idempotencyKey": "handoff:28c0117fff894007b9496f5555d6c5aea9da29d1d05b2e091036a7495fac6242",
+      "item": {
+       "handoffId": "4cff3d85-64cf-3420-8ff0-8bf6cacfc679",
+       "lineageId": "a47ac4e6-e92e-3eda-9ec6-3de59498300c",
+       "payloadHash": "sha256:0c8c6bdb402e5f4a5a7395c748054ea1f6e29a76e9220bcd83b7947524f85c86",
+       "sourceObjectId": "sha256:28c0117fff894007b9496f5555d6c5aea9da29d1d05b2e091036a7495fac6242",
+       "typeCode": "CSV_29779D5C0E08108B"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:avvio": "1999-12-31",
+        "urn:fixture:prisma:importo": {
+         "decimal": "-2"
+        },
+        "urn:fixture:prisma:posti": "5"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:34e88e0ac8245b4463760ffd430b2571ffc53ddb88e792924995f4ebb1472a59",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "codeResolutions": {
+        "urn:fixture:property": {
+         "class": "NEGATIVE",
+         "contract": "ouf.codelist.value.v3",
+         "dependsOn": [],
+         "indexHash": "sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e",
+         "originals": [
+          {
+           "field": "voce",
+           "original": "High"
+          }
+         ],
+         "reason": "NONE",
+         "referenceDate": "2024-06-01",
+         "revisionId": "10000000-0000-4000-8000-000000000007",
+         "routesUsed": [],
+         "ruleHash": "sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc",
+         "ruleId": "urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60",
+         "ruleVersion": 1,
+         "target": {
+          "branchIri": "urn:fixture:branch",
+          "level": "1",
+          "node": "record",
+          "propertyIri": "urn:fixture:property",
+          "rangeIri": "urn:fixture:class",
+          "schemeIri": "urn:fixture:scheme"
+         }
+        }
+       },
+       "contentHash": "sha256:34e88e0ac8245b4463760ffd430b2571ffc53ddb88e792924995f4ebb1472a59",
+       "handoffId": "4cff3d85-64cf-3420-8ff0-8bf6cacfc679",
+       "ingestionId": "e805612f-c557-3cdb-8afc-b40297d6df94",
+       "lineageId": "a47ac4e6-e92e-3eda-9ec6-3de59498300c",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "record",
+        "ordinal": 3,
+        "step": 0
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:28c0117fff894007b9496f5555d6c5aea9da29d1d05b2e091036a7495fac6242",
+        "typeCode": "CSV_29779D5C0E08108B"
+       }
+      }
+     },
+     {
+      "row": 4,
+      "idempotencyKey": "handoff:5a0a20f69d6eb4d493a275329511cea09b751faee1b2c96532ad5a409a276b30",
+      "item": {
+       "handoffId": "0bec91d3-02d9-3b16-906f-f5cb11ba86ee",
+       "lineageId": "c3b402b3-602c-366f-a779-8e1f27eccd2c",
+       "payloadHash": "sha256:dc96b17ead783d772a4678016f652926c49dc65c6b47d62f8922ff4c050f84d7",
+       "sourceObjectId": "sha256:5a0a20f69d6eb4d493a275329511cea09b751faee1b2c96532ad5a409a276b30",
+       "typeCode": "CSV_29779D5C0E08108B"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:avvio": "2000-01-01",
+        "urn:fixture:prisma:giorno": "2024-06-01",
+        "urn:fixture:prisma:importo": {
+         "decimal": "3.25"
+        },
+        "urn:fixture:prisma:posti": "4",
+        "urn:fixture:prisma:titolo": "Cinque"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:7e95ad762adaa05707c19992b0c364ccc506afbb8a49025447e6f7ef35792b73",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "codeResolutions": {
+        "urn:fixture:property": {
+         "class": "NEGATIVE",
+         "contract": "ouf.codelist.value.v3",
+         "dependsOn": [],
+         "indexHash": "sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e",
+         "originals": [
+          {
+           "field": "voce",
+           "original": "Prima"
+          }
+         ],
+         "reason": "OUT_OF_PERIOD",
+         "referenceDate": "2024-06-01",
+         "revisionId": "10000000-0000-4000-8000-000000000007",
+         "routesUsed": [],
+         "ruleHash": "sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc",
+         "ruleId": "urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60",
+         "ruleVersion": 1,
+         "target": {
+          "branchIri": "urn:fixture:branch",
+          "level": "1",
+          "node": "record",
+          "propertyIri": "urn:fixture:property",
+          "rangeIri": "urn:fixture:class",
+          "schemeIri": "urn:fixture:scheme"
+         }
+        }
+       },
+       "contentHash": "sha256:7e95ad762adaa05707c19992b0c364ccc506afbb8a49025447e6f7ef35792b73",
+       "handoffId": "0bec91d3-02d9-3b16-906f-f5cb11ba86ee",
+       "ingestionId": "97899a3b-798a-3970-a105-c55620fb9132",
+       "lineageId": "c3b402b3-602c-366f-a779-8e1f27eccd2c",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "record",
+        "ordinal": 4,
+        "step": 0
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:5a0a20f69d6eb4d493a275329511cea09b751faee1b2c96532ad5a409a276b30",
+        "typeCode": "CSV_29779D5C0E08108B"
+       }
+      }
+     },
+     {
+      "row": 4,
+      "idempotencyKey": "handoff:8ffda866a6b102553893e93579ef0805384958d9fcb28cc63e760fa39f88bcc6",
+      "item": {
+       "handoffId": "eec34858-0fee-328b-80ee-d6a494559f7d",
+       "lineageId": "6311d7b4-9cb6-340e-bc5f-ada51b47bb0a",
+       "payloadHash": "sha256:1dad940be46bf4e3e97cf553ab1087f0de9ebe8ebe07c393e6d0bf489b993f86",
+       "sourceObjectId": "sha256:8ffda866a6b102553893e93579ef0805384958d9fcb28cc63e760fa39f88bcc6",
+       "typeCode": "CSV_29779D5C0E08108B_1"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:nome": "Est"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:002d717b5162221997364ea87ed354f52a15a3fe17aa5df0779a99861b9ef9f7",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "contentHash": "sha256:002d717b5162221997364ea87ed354f52a15a3fe17aa5df0779a99861b9ef9f7",
+       "handoffId": "eec34858-0fee-328b-80ee-d6a494559f7d",
+       "ingestionId": "7880862b-b3be-302f-9416-99b7b4df6113",
+       "lineageId": "6311d7b4-9cb6-340e-bc5f-ada51b47bb0a",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "luogo",
+        "ordinal": 4,
+        "step": 1
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:8ffda866a6b102553893e93579ef0805384958d9fcb28cc63e760fa39f88bcc6",
+        "typeCode": "CSV_29779D5C0E08108B_1"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "route": "GROUP",
+   "headers": {
+    "Content-Type": "application/json",
+    "Content-Length": "17027",
+    "X-OUF-Source-Id": "csv-10000000-0000-4000-8000-000000000001",
+    "X-OUF-Run-Id": "20000000-0000-4000-8000-000000000007",
+    "X-OUF-Content-Hash": "sha256:763dcfeb692b2ae5fa5603de2a99363c0336468d74a4276b209d882353817695",
+    "Idempotency-Key": "group:sha256:333ef4e826cbe74cf05fd8e51186e16c3286d61a5391fdc3ead03e60d98c1fb6"
+   },
+   "body": {
+    "contract": "ouf.lot-handoff-group.v1",
+    "lotId": "20000000-0000-4000-8000-000000000006",
+    "itemsHash": "sha256:333ef4e826cbe74cf05fd8e51186e16c3286d61a5391fdc3ead03e60d98c1fb6",
+    "rows": [
+     {
+      "ordinal": 5,
+      "group": "all",
+      "part": 1,
+      "bytes": [
+       360,
+       416
+      ],
+      "recordHash": "sha256:f0c0f377185ff0eb8970957212953328d1eedcfb4339ae34b38127e04c8e333e",
+      "record": "{\"avvio\":\" 05/05/2010 \",\"giorno\":\"1999-01-01\",\"id_sede\":\"6\",\"importo\":\"+4\",\"posti\":\"0\",\"sede\":\"Ovest\",\"titolo\":\"Sei\",\"voce\":null}"
+     },
+     {
+      "ordinal": 6,
+      "group": "all",
+      "part": 1,
+      "bytes": [
+       416,
+       495
+      ],
+      "recordHash": "sha256:f69e2af33bc5b20263f715d0d4a6b1fb4a73d564b90bc69045205cf814630a71",
+      "record": "{\"avvio\":\"02/02/2022\",\"giorno\":\"2010-05-05\",\"id_sede\":\"8\",\"importo\":\"1000000,1\",\"posti\":\"2147483647\",\"sede\":\"Sud\",\"titolo\":\"Sette\",\"voce\":\"L’ISOLA\"}"
+     },
+     {
+      "ordinal": 7,
+      "group": "all",
+      "part": 1,
+      "bytes": [
+       495,
+       565
+      ],
+      "recordHash": "sha256:e4070bf09ca3b98bc9176605d202f71c43e27a9bb5c0ace50831bc3dd3032727",
+      "record": "{\"avvio\":\"03/03/2023\",\"giorno\":\"2024-06-01\",\"id_sede\":\"9\",\"importo\":\"5\",\"posti\":\"99999999999\",\"sede\":\"Est\",\"titolo\":\"Otto\",\"voce\":\"Citt. Alta\"}"
+     },
+     {
+      "ordinal": 8,
+      "group": "all",
+      "part": 1,
+      "bytes": [
+       565,
+       610
+      ],
+      "recordHash": "sha256:da946a9b1497e61d1dec4d86d4b4f78fcdfac95c54340ab1d46874b14a7d4b9e",
+      "record": "{\"avvio\":\" \",\"giorno\":\" \",\"id_sede\":\"10\",\"importo\":\" \",\"posti\":\" \",\"sede\":\" \",\"titolo\":\"  \",\"voce\":\"  \"}"
+     },
+     {
+      "ordinal": 9,
+      "group": "all",
+      "part": 1,
+      "bytes": [
+       610,
+       682
+      ],
+      "recordHash": "sha256:f84211c60fab94047fd0a685470e34fbf90ffbda993a2ed6924c8c0f6bb328e7",
+      "record": "{\"avvio\":\"04/04/2024\",\"giorno\":\"2024-02-29\",\"id_sede\":\"11\",\"importo\":\"0,10\",\"posti\":\"-0\",\"sede\":\"Nord\",\"titolo\":\"Città Alta\",\"voce\":\"L'Isola\"}"
+     }
+    ],
+    "elements": [
+     {
+      "row": 5,
+      "idempotencyKey": "handoff:669dee82d8495e5c31e2ec8bb2a3dea6fdfc338f885713e01b1b7e6bf75a63a6",
+      "item": {
+       "handoffId": "a0f5f577-af56-34fd-8be2-f74298fe612f",
+       "lineageId": "b4b76c67-6d81-36ca-8a2b-9b8f5bccf2a7",
+       "payloadHash": "sha256:d1be227f4a15b4e722f43728c5f324f8514c93fb7d4fc69bc7624560ecb6efe4",
+       "sourceObjectId": "sha256:669dee82d8495e5c31e2ec8bb2a3dea6fdfc338f885713e01b1b7e6bf75a63a6",
+       "typeCode": "CSV_29779D5C0E08108B"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:avvio": "2010-05-05",
+        "urn:fixture:prisma:giorno": "1999-01-01",
+        "urn:fixture:prisma:importo": {
+         "decimal": "4"
+        },
+        "urn:fixture:prisma:posti": "0",
+        "urn:fixture:prisma:titolo": "Sei"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:fff11c3c8e9d5e288c6d8d177ea5d866c4964881e3c572aba152d8313d3b2b0d",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "codeResolutions": {
+        "urn:fixture:property": {
+         "class": "NEGATIVE",
+         "contract": "ouf.codelist.value.v3",
+         "dependsOn": [],
+         "indexHash": "sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e",
+         "originals": [
+          {
+           "field": "voce",
+           "original": null
+          }
+         ],
+         "reason": "FIELD_MISSING",
+         "referenceDate": "2024-06-01",
+         "revisionId": "10000000-0000-4000-8000-000000000007",
+         "routesUsed": [],
+         "ruleHash": "sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc",
+         "ruleId": "urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60",
+         "ruleVersion": 1,
+         "target": {
+          "branchIri": "urn:fixture:branch",
+          "level": "1",
+          "node": "record",
+          "propertyIri": "urn:fixture:property",
+          "rangeIri": "urn:fixture:class",
+          "schemeIri": "urn:fixture:scheme"
+         }
+        }
+       },
+       "contentHash": "sha256:fff11c3c8e9d5e288c6d8d177ea5d866c4964881e3c572aba152d8313d3b2b0d",
+       "handoffId": "a0f5f577-af56-34fd-8be2-f74298fe612f",
+       "ingestionId": "8495e3c9-ed34-3944-8a4f-8caf25b74311",
+       "lineageId": "b4b76c67-6d81-36ca-8a2b-9b8f5bccf2a7",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "record",
+        "ordinal": 5,
+        "step": 0
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:669dee82d8495e5c31e2ec8bb2a3dea6fdfc338f885713e01b1b7e6bf75a63a6",
+        "typeCode": "CSV_29779D5C0E08108B"
+       }
+      }
+     },
+     {
+      "row": 5,
+      "idempotencyKey": "handoff:f12a2a4a9b8e3f36f68d87954fc0fbc1b556376c34b2676470bae392cb5b818b",
+      "item": {
+       "handoffId": "6f492074-cffb-3d01-b258-3cb11154279a",
+       "lineageId": "259fe818-920b-3620-a277-fef3b914ce6a",
+       "payloadHash": "sha256:bdb69fd80294bfc83161d592c34a2013a162aa856f54b00db27bfb42e58fc2be",
+       "sourceObjectId": "sha256:f12a2a4a9b8e3f36f68d87954fc0fbc1b556376c34b2676470bae392cb5b818b",
+       "typeCode": "CSV_29779D5C0E08108B_1"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:nome": "Ovest"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:543cb41c1329a5ba606649ff2fb64a44aa49cb7e21765bd10c92a82fba52f2ca",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "contentHash": "sha256:543cb41c1329a5ba606649ff2fb64a44aa49cb7e21765bd10c92a82fba52f2ca",
+       "handoffId": "6f492074-cffb-3d01-b258-3cb11154279a",
+       "ingestionId": "f0d2d058-ba6a-3473-9a97-63067feccd3a",
+       "lineageId": "259fe818-920b-3620-a277-fef3b914ce6a",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "luogo",
+        "ordinal": 5,
+        "step": 1
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:f12a2a4a9b8e3f36f68d87954fc0fbc1b556376c34b2676470bae392cb5b818b",
+        "typeCode": "CSV_29779D5C0E08108B_1"
+       }
+      }
+     },
+     {
+      "row": 6,
+      "idempotencyKey": "handoff:e16e7aadc30c0087ee625be3c31e9e3f9afc2d1bbc8d3034ffa449cdced348a6",
+      "item": {
+       "handoffId": "15918845-3ca7-3305-b2d1-cc6cc3948e40",
+       "lineageId": "d2dbaed0-8d90-3d23-8146-ce9552326c58",
+       "payloadHash": "sha256:e34c1d5e2a2efd5b4aba5d85f83e4313549c8df9656a960f38aa3f5d52c58599",
+       "sourceObjectId": "sha256:e16e7aadc30c0087ee625be3c31e9e3f9afc2d1bbc8d3034ffa449cdced348a6",
+       "typeCode": "CSV_29779D5C0E08108B"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:avvio": "2022-02-02",
+        "urn:fixture:prisma:giorno": "2010-05-05",
+        "urn:fixture:prisma:importo": {
+         "decimal": "1000000.1"
+        },
+        "urn:fixture:prisma:posti": "2147483647",
+        "urn:fixture:prisma:titolo": "Sette",
+        "urn:fixture:property": "urn:fixture:a"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:3194c49146ed7976cf06b75e9502cfde06c94d08419273d4ca582a3a2e6223ba",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "codeResolutions": {
+        "urn:fixture:property": {
+         "class": "POSITIVE",
+         "contract": "ouf.codelist.value.v3",
+         "dependsOn": [],
+         "indexHash": "sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e",
+         "iri": "urn:fixture:a",
+         "originals": [
+          {
+           "field": "voce",
+           "original": "L’ISOLA"
+          }
+         ],
+         "reason": "EXACT",
+         "referenceDate": "2024-06-01",
+         "revisionId": "10000000-0000-4000-8000-000000000007",
+         "routesUsed": [
+          {
+           "criterion": "LABEL",
+           "field": "voce",
+           "route": 0
+          }
+         ],
+         "ruleHash": "sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc",
+         "ruleId": "urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60",
+         "ruleVersion": 1,
+         "target": {
+          "branchIri": "urn:fixture:branch",
+          "level": "1",
+          "node": "record",
+          "propertyIri": "urn:fixture:property",
+          "rangeIri": "urn:fixture:class",
+          "schemeIri": "urn:fixture:scheme"
+         }
+        }
+       },
+       "contentHash": "sha256:3194c49146ed7976cf06b75e9502cfde06c94d08419273d4ca582a3a2e6223ba",
+       "handoffId": "15918845-3ca7-3305-b2d1-cc6cc3948e40",
+       "ingestionId": "e035bdc4-5ab8-3064-a9ad-5e36438fa370",
+       "lineageId": "d2dbaed0-8d90-3d23-8146-ce9552326c58",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "record",
+        "ordinal": 6,
+        "step": 0
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:e16e7aadc30c0087ee625be3c31e9e3f9afc2d1bbc8d3034ffa449cdced348a6",
+        "typeCode": "CSV_29779D5C0E08108B"
+       }
+      }
+     },
+     {
+      "row": 6,
+      "idempotencyKey": "handoff:acf4443a9849478c48a271d674a4ec999eb9e8867256aa68a5582446d40cfabd",
+      "item": {
+       "handoffId": "f3ae2cbe-90dc-3137-af45-bf24a1ef48ab",
+       "lineageId": "75da163a-4003-32a0-b2fb-44575abeabd0",
+       "payloadHash": "sha256:1337395bcc87ce6e9a0a82f2114e387c7ac079401f52f8e37a3bea580ee30a94",
+       "sourceObjectId": "sha256:acf4443a9849478c48a271d674a4ec999eb9e8867256aa68a5582446d40cfabd",
+       "typeCode": "CSV_29779D5C0E08108B_1"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:nome": "Sud"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:9f3d4e1fcf77564a2f1abef1243935f46c7c50ce0c8267b1d1ce8a962bda4b47",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "contentHash": "sha256:9f3d4e1fcf77564a2f1abef1243935f46c7c50ce0c8267b1d1ce8a962bda4b47",
+       "handoffId": "f3ae2cbe-90dc-3137-af45-bf24a1ef48ab",
+       "ingestionId": "2363030a-8d62-3785-81bc-d6b72bd1d5c9",
+       "lineageId": "75da163a-4003-32a0-b2fb-44575abeabd0",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "luogo",
+        "ordinal": 6,
+        "step": 1
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:acf4443a9849478c48a271d674a4ec999eb9e8867256aa68a5582446d40cfabd",
+        "typeCode": "CSV_29779D5C0E08108B_1"
+       }
+      }
+     },
+     {
+      "row": 7,
+      "idempotencyKey": "handoff:09084d3e085aba6f6a35f5e978818c14f3cfd4d29b75a3303c4c14d680323dee",
+      "item": {
+       "handoffId": "31295939-df7f-33e3-ba96-8a1cc4931fd6",
+       "lineageId": "85ee4402-c924-33c7-9829-5845789fd0e9",
+       "payloadHash": "sha256:ab647f08bfae701aa84c9e172975dc652d30b57fe22becc8e7e33a8077c98e65",
+       "sourceObjectId": "sha256:09084d3e085aba6f6a35f5e978818c14f3cfd4d29b75a3303c4c14d680323dee",
+       "typeCode": "CSV_29779D5C0E08108B"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:avvio": "2023-03-03",
+        "urn:fixture:prisma:giorno": "2024-06-01",
+        "urn:fixture:prisma:importo": {
+         "decimal": "5"
+        },
+        "urn:fixture:prisma:posti": "99999999999",
+        "urn:fixture:prisma:titolo": "Otto"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:59a87d7c26c6aa82c8e7261a30bf110a8bfc72bc1b6f397ec1b7b6f174a0f213",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "codeResolutions": {
+        "urn:fixture:property": {
+         "alternatives": [
+          "urn:fixture:a",
+          "urn:fixture:b"
+         ],
+         "class": "DOUBT",
+         "contract": "ouf.codelist.value.v3",
+         "dependsOn": [],
+         "indexHash": "sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e",
+         "originals": [
+          {
+           "field": "voce",
+           "original": "Citt. Alta"
+          }
+         ],
+         "reason": "MULTIPLE",
+         "referenceDate": "2024-06-01",
+         "revisionId": "10000000-0000-4000-8000-000000000007",
+         "routesUsed": [],
+         "ruleHash": "sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc",
+         "ruleId": "urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60",
+         "ruleVersion": 1,
+         "target": {
+          "branchIri": "urn:fixture:branch",
+          "level": "1",
+          "node": "record",
+          "propertyIri": "urn:fixture:property",
+          "rangeIri": "urn:fixture:class",
+          "schemeIri": "urn:fixture:scheme"
+         }
+        }
+       },
+       "contentHash": "sha256:59a87d7c26c6aa82c8e7261a30bf110a8bfc72bc1b6f397ec1b7b6f174a0f213",
+       "handoffId": "31295939-df7f-33e3-ba96-8a1cc4931fd6",
+       "ingestionId": "25c2b898-a269-32f6-9193-d2d7c2953c3e",
+       "lineageId": "85ee4402-c924-33c7-9829-5845789fd0e9",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "record",
+        "ordinal": 7,
+        "step": 0
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:09084d3e085aba6f6a35f5e978818c14f3cfd4d29b75a3303c4c14d680323dee",
+        "typeCode": "CSV_29779D5C0E08108B"
+       }
+      }
+     },
+     {
+      "row": 7,
+      "idempotencyKey": "handoff:ba308555424af3f0ec18816909498218daf2f1655024f5647c578ed4e413f319",
+      "item": {
+       "handoffId": "c01af0d8-5686-38af-bb5b-c56db4e2aa05",
+       "lineageId": "28353c08-d30b-364e-918f-dc61ac743c94",
+       "payloadHash": "sha256:2d4310242f9ddb8ced3c4f6a8ff66ec014e0fdb2c12c731a20d24a2c04d54cc5",
+       "sourceObjectId": "sha256:ba308555424af3f0ec18816909498218daf2f1655024f5647c578ed4e413f319",
+       "typeCode": "CSV_29779D5C0E08108B_1"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:nome": "Est"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:002d717b5162221997364ea87ed354f52a15a3fe17aa5df0779a99861b9ef9f7",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "contentHash": "sha256:002d717b5162221997364ea87ed354f52a15a3fe17aa5df0779a99861b9ef9f7",
+       "handoffId": "c01af0d8-5686-38af-bb5b-c56db4e2aa05",
+       "ingestionId": "24bb47ef-4685-3628-9d46-98693357abaa",
+       "lineageId": "28353c08-d30b-364e-918f-dc61ac743c94",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "luogo",
+        "ordinal": 7,
+        "step": 1
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:ba308555424af3f0ec18816909498218daf2f1655024f5647c578ed4e413f319",
+        "typeCode": "CSV_29779D5C0E08108B_1"
+       }
+      }
+     },
+     {
+      "row": 8,
+      "idempotencyKey": "handoff:9bfcbd0dbe495b6a134b5707d269619f72645256f4073ebaf4075afe90d8b75c",
+      "item": {
+       "handoffId": "8d90b98b-f7ed-3932-861f-13bc3794e529",
+       "lineageId": "ad336891-977b-34db-9253-b8de95844883",
+       "payloadHash": "sha256:448730129089a386c6968191fafb5fec2437b6de7c5dfcfe31bca8f6eb214ddd",
+       "sourceObjectId": "sha256:9bfcbd0dbe495b6a134b5707d269619f72645256f4073ebaf4075afe90d8b75c",
+       "typeCode": "CSV_29779D5C0E08108B"
+      },
+      "payload": {
+       "canonicalPayload": {},
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:70458e870f6c221bb1ac4d8ed9dbf9831ceb1882a6cb29a69543c83ae1ec30a8",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "codeResolutions": {
+        "urn:fixture:property": {
+         "class": "NEGATIVE",
+         "contract": "ouf.codelist.value.v3",
+         "dependsOn": [],
+         "indexHash": "sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e",
+         "originals": [
+          {
+           "field": "voce",
+           "original": "  "
+          }
+         ],
+         "reason": "EMPTY",
+         "referenceDate": "2024-06-01",
+         "revisionId": "10000000-0000-4000-8000-000000000007",
+         "routesUsed": [],
+         "ruleHash": "sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc",
+         "ruleId": "urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60",
+         "ruleVersion": 1,
+         "target": {
+          "branchIri": "urn:fixture:branch",
+          "level": "1",
+          "node": "record",
+          "propertyIri": "urn:fixture:property",
+          "rangeIri": "urn:fixture:class",
+          "schemeIri": "urn:fixture:scheme"
+         }
+        }
+       },
+       "contentHash": "sha256:70458e870f6c221bb1ac4d8ed9dbf9831ceb1882a6cb29a69543c83ae1ec30a8",
+       "handoffId": "8d90b98b-f7ed-3932-861f-13bc3794e529",
+       "ingestionId": "c3630c4d-b7c5-326f-b6e6-17107dcb9618",
+       "lineageId": "ad336891-977b-34db-9253-b8de95844883",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "record",
+        "ordinal": 8,
+        "step": 0
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:9bfcbd0dbe495b6a134b5707d269619f72645256f4073ebaf4075afe90d8b75c",
+        "typeCode": "CSV_29779D5C0E08108B"
+       }
+      }
+     },
+     {
+      "row": 9,
+      "idempotencyKey": "handoff:a3f5b3a9396eb5506397c70539c9db929dbe338739e761096931363a66178db6",
+      "item": {
+       "handoffId": "3b1853fc-7fa3-3a42-9645-5438edc0a307",
+       "lineageId": "1b411e57-69db-3159-ba50-aaa00e6d1fd6",
+       "payloadHash": "sha256:92ef3531499d88fd0885e9f13d5082281e4976e823ada7f8d93b4e78589cca6b",
+       "sourceObjectId": "sha256:a3f5b3a9396eb5506397c70539c9db929dbe338739e761096931363a66178db6",
+       "typeCode": "CSV_29779D5C0E08108B"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:avvio": "2024-04-04",
+        "urn:fixture:prisma:giorno": "2024-02-29",
+        "urn:fixture:prisma:importo": {
+         "decimal": "0.1"
+        },
+        "urn:fixture:prisma:posti": "0",
+        "urn:fixture:prisma:titolo": "Città Alta",
+        "urn:fixture:property": "urn:fixture:a"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:fccfabda12fe0ea1afd341abbc2c3fda7548e17c709e6476a3a8e2a728f34ba8",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "codeResolutions": {
+        "urn:fixture:property": {
+         "class": "POSITIVE",
+         "contract": "ouf.codelist.value.v3",
+         "dependsOn": [],
+         "indexHash": "sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e",
+         "iri": "urn:fixture:a",
+         "originals": [
+          {
+           "field": "voce",
+           "original": "L'Isola"
+          }
+         ],
+         "reason": "EXACT",
+         "referenceDate": "2024-06-01",
+         "revisionId": "10000000-0000-4000-8000-000000000007",
+         "routesUsed": [
+          {
+           "criterion": "LABEL",
+           "field": "voce",
+           "route": 0
+          }
+         ],
+         "ruleHash": "sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc",
+         "ruleId": "urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60",
+         "ruleVersion": 1,
+         "target": {
+          "branchIri": "urn:fixture:branch",
+          "level": "1",
+          "node": "record",
+          "propertyIri": "urn:fixture:property",
+          "rangeIri": "urn:fixture:class",
+          "schemeIri": "urn:fixture:scheme"
+         }
+        }
+       },
+       "contentHash": "sha256:fccfabda12fe0ea1afd341abbc2c3fda7548e17c709e6476a3a8e2a728f34ba8",
+       "handoffId": "3b1853fc-7fa3-3a42-9645-5438edc0a307",
+       "ingestionId": "f1160a2c-23f2-3232-a052-f2db73c596bd",
+       "lineageId": "1b411e57-69db-3159-ba50-aaa00e6d1fd6",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "record",
+        "ordinal": 9,
+        "step": 0
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:a3f5b3a9396eb5506397c70539c9db929dbe338739e761096931363a66178db6",
+        "typeCode": "CSV_29779D5C0E08108B"
+       }
+      }
+     },
+     {
+      "row": 9,
+      "idempotencyKey": "handoff:fe26123e07068ac12a5ecaf02b41b9ade64676d0f969d6b990a810dd1ed28ba8",
+      "item": {
+       "handoffId": "f9498cf5-6d23-34b5-b1c6-277ab91ee1fe",
+       "lineageId": "bcd4a46c-5c43-322b-aada-7a4fb1327f95",
+       "payloadHash": "sha256:af392c346c67697f65d32dba81d958aea16e94ad5100888c047e785497610295",
+       "sourceObjectId": "sha256:fe26123e07068ac12a5ecaf02b41b9ade64676d0f969d6b990a810dd1ed28ba8",
+       "typeCode": "CSV_29779D5C0E08108B_1"
+      },
+      "payload": {
+       "canonicalPayload": {
+        "urn:fixture:prisma:nome": "Nord"
+       },
+       "changeRepresentation": {
+        "canonicalContentHash": "sha256:5394fa116e2b62059ece2d6e6635ca1a7361134cd125f7ac4aee28a767db4135",
+        "mode": "FULL_SNAPSHOT"
+       },
+       "contentHash": "sha256:5394fa116e2b62059ece2d6e6635ca1a7361134cd125f7ac4aee28a767db4135",
+       "handoffId": "f9498cf5-6d23-34b5-b1c6-277ab91ee1fe",
+       "ingestionId": "cf2927f3-5389-3b8c-b27c-1b9dc0ae1b3e",
+       "lineageId": "bcd4a46c-5c43-322b-aada-7a4fb1327f95",
+       "lotOccurrence": {
+        "group": "all",
+        "indices": [],
+        "node": "luogo",
+        "ordinal": 9,
+        "step": 1
+       },
+       "operation": "UPSERT",
+       "sourceIdentity": {
+        "sourceId": "csv-10000000-0000-4000-8000-000000000001",
+        "sourceObjectId": "sha256:fe26123e07068ac12a5ecaf02b41b9ade64676d0f969d6b990a810dd1ed28ba8",
+        "typeCode": "CSV_29779D5C0E08108B_1"
+       }
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "singles": [
+  {
+   "idempotencyKey": "handoff:56cf323238715cf512f9934e01473cd19eb3f24e96713aa38985f7c86ae1c984",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"b2fe6bfe-57b3-3ef7-9ee8-1f0d1a7b2ad2\",\"lineageId\":\"01fb704b-41fe-3e00-9a80-f42d6948e43f\",\"payloadHash\":\"sha256:91c15e7ba329d9186d47452d47b3482ca47d60a13ab99fad0f2fb2ccae608034\",\"sourceObjectId\":\"sha256:56cf323238715cf512f9934e01473cd19eb3f24e96713aa38985f7c86ae1c984\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:avvio\":\"2024-02-01\",\"urn:fixture:prisma:giorno\":\"2024-06-01\",\"urn:fixture:prisma:importo\":{\"decimal\":\"1.5\"},\"urn:fixture:prisma:posti\":\"12\",\"urn:fixture:prisma:titolo\":\"Uno\",\"urn:fixture:property\":\"urn:fixture:a\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:08272b699bbedf200c9bddf295664a43036084f99ec4e06f14673d09d41c01fa\",\"mode\":\"FULL_SNAPSHOT\"},\"codeResolutions\":{\"urn:fixture:property\":{\"class\":\"POSITIVE\",\"contract\":\"ouf.codelist.value.v3\",\"dependsOn\":[],\"indexHash\":\"sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e\",\"iri\":\"urn:fixture:a\",\"originals\":[{\"field\":\"voce\",\"original\":\"L'Isola\"}],\"reason\":\"EXACT\",\"referenceDate\":\"2024-06-01\",\"revisionId\":\"10000000-0000-4000-8000-000000000007\",\"routesUsed\":[{\"criterion\":\"LABEL\",\"field\":\"voce\",\"route\":0}],\"ruleHash\":\"sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc\",\"ruleId\":\"urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60\",\"ruleVersion\":1,\"target\":{\"branchIri\":\"urn:fixture:branch\",\"level\":\"1\",\"node\":\"record\",\"propertyIri\":\"urn:fixture:property\",\"rangeIri\":\"urn:fixture:class\",\"schemeIri\":\"urn:fixture:scheme\"}}},\"contentHash\":\"sha256:08272b699bbedf200c9bddf295664a43036084f99ec4e06f14673d09d41c01fa\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"b2fe6bfe-57b3-3ef7-9ee8-1f0d1a7b2ad2\",\"ingestionId\":\"1d8b5c91-e468-3303-9ece-caf618381dba\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"01fb704b-41fe-3e00-9a80-f42d6948e43f\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"record\",\"ordinal\":0,\"step\":0},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:56cf323238715cf512f9934e01473cd19eb3f24e96713aa38985f7c86ae1c984\",\"typeCode\":\"CSV_29779D5C0E08108B\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:bf5e8569bef1afb17dfdd1cec9fee889faeba361c391f86c04cb86f4ca3303b0",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"09030745-23c4-3450-be51-a3257cafdd9b\",\"lineageId\":\"f2384e38-32fc-3fc4-9591-33ca752fca88\",\"payloadHash\":\"sha256:551e5b26d81779bffc8a6de78cdbdc4b53a2b70b6f86f780b7b939d6251bf646\",\"sourceObjectId\":\"sha256:bf5e8569bef1afb17dfdd1cec9fee889faeba361c391f86c04cb86f4ca3303b0\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:nome\":\"Nord\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:5394fa116e2b62059ece2d6e6635ca1a7361134cd125f7ac4aee28a767db4135\",\"mode\":\"FULL_SNAPSHOT\"},\"contentHash\":\"sha256:5394fa116e2b62059ece2d6e6635ca1a7361134cd125f7ac4aee28a767db4135\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"09030745-23c4-3450-be51-a3257cafdd9b\",\"ingestionId\":\"f5303575-196d-363f-86b5-6890d7df378b\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"f2384e38-32fc-3fc4-9591-33ca752fca88\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"luogo\",\"ordinal\":0,\"step\":1},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:bf5e8569bef1afb17dfdd1cec9fee889faeba361c391f86c04cb86f4ca3303b0\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:540df97b0c374055ec4ca6bf53d6a8a5ac40df7252e11077847864bfd518651b",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"0c4939ec-7eb0-38ad-9ce4-2be0d6fdc32b\",\"lineageId\":\"d98cd6f9-0617-339b-8944-27313c385054\",\"payloadHash\":\"sha256:13f542a841e48596a63940e422a7f1f5385094736275174b6f651eb3ea07d50b\",\"sourceObjectId\":\"sha256:540df97b0c374055ec4ca6bf53d6a8a5ac40df7252e11077847864bfd518651b\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:avvio\":\"2020-02-29\",\"urn:fixture:prisma:giorno\":\"2020-02-29\",\"urn:fixture:prisma:importo\":{\"decimal\":\"0\"},\"urn:fixture:prisma:posti\":\"-3\",\"urn:fixture:prisma:titolo\":\" Due \",\"urn:fixture:property\":\"urn:fixture:a\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:7f26a07229dcedaa34f7b2e4b9eefda8a240f2e841ebb8373681ea3e62ba981a\",\"mode\":\"FULL_SNAPSHOT\"},\"codeResolutions\":{\"urn:fixture:property\":{\"class\":\"POSITIVE\",\"contract\":\"ouf.codelist.value.v3\",\"dependsOn\":[],\"indexHash\":\"sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e\",\"iri\":\"urn:fixture:a\",\"originals\":[{\"field\":\"voce\",\"original\":\"Isloa\"}],\"reason\":\"UNIQUE\",\"referenceDate\":\"2024-06-01\",\"revisionId\":\"10000000-0000-4000-8000-000000000007\",\"routesUsed\":[{\"criterion\":\"LABEL\",\"field\":\"voce\",\"route\":0}],\"ruleHash\":\"sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc\",\"ruleId\":\"urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60\",\"ruleVersion\":1,\"target\":{\"branchIri\":\"urn:fixture:branch\",\"level\":\"1\",\"node\":\"record\",\"propertyIri\":\"urn:fixture:property\",\"rangeIri\":\"urn:fixture:class\",\"schemeIri\":\"urn:fixture:scheme\"}}},\"contentHash\":\"sha256:7f26a07229dcedaa34f7b2e4b9eefda8a240f2e841ebb8373681ea3e62ba981a\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"0c4939ec-7eb0-38ad-9ce4-2be0d6fdc32b\",\"ingestionId\":\"8a579274-f6a7-3c0e-9710-740a4043b585\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"d98cd6f9-0617-339b-8944-27313c385054\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"record\",\"ordinal\":1,\"step\":0},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:540df97b0c374055ec4ca6bf53d6a8a5ac40df7252e11077847864bfd518651b\",\"typeCode\":\"CSV_29779D5C0E08108B\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:72db094824dd787d9fbd8193f9cb13e54969872b43db332856689ab4dec45214",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"be8004cd-fd7c-3e5e-876b-90e400a8a9a4\",\"lineageId\":\"9e6cb3ce-0490-3e05-8f4e-d1cd68c5857d\",\"payloadHash\":\"sha256:e1dcd81497bd005abcb24365ca270542b7825694a72bbeca85eb786e17ea3401\",\"sourceObjectId\":\"sha256:72db094824dd787d9fbd8193f9cb13e54969872b43db332856689ab4dec45214\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:nome\":\"Sud\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:9f3d4e1fcf77564a2f1abef1243935f46c7c50ce0c8267b1d1ce8a962bda4b47\",\"mode\":\"FULL_SNAPSHOT\"},\"contentHash\":\"sha256:9f3d4e1fcf77564a2f1abef1243935f46c7c50ce0c8267b1d1ce8a962bda4b47\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"be8004cd-fd7c-3e5e-876b-90e400a8a9a4\",\"ingestionId\":\"16c7349f-d70a-3ab1-b96d-5f71bf8bfce1\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"9e6cb3ce-0490-3e05-8f4e-d1cd68c5857d\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"luogo\",\"ordinal\":1,\"step\":1},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:72db094824dd787d9fbd8193f9cb13e54969872b43db332856689ab4dec45214\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:170aa72d812adff34524dc9f8434dbf92d9a8dbe262f9aecdad99240cba50ada",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"b8796020-431d-32d1-85ba-18590c329101\",\"lineageId\":\"a968e255-2193-3f5c-b3ba-ea7a84176afc\",\"payloadHash\":\"sha256:47bdf908ccbef45de2cee248e3bd58cc8cc3bbe07d7c12019b5630da8734498e\",\"sourceObjectId\":\"sha256:170aa72d812adff34524dc9f8434dbf92d9a8dbe262f9aecdad99240cba50ada\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:giorno\":\"2000-01-01\",\"urn:fixture:prisma:titolo\":\"Tre\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:eb4b0f5ad8eba2bba945fbbe7d31bcf3980d2aa28ee2335c61eeaf81911bf3d4\",\"mode\":\"FULL_SNAPSHOT\"},\"codeResolutions\":{\"urn:fixture:property\":{\"alternatives\":[\"urn:fixture:a\",\"urn:fixture:b\"],\"class\":\"DOUBT\",\"contract\":\"ouf.codelist.value.v3\",\"dependsOn\":[],\"indexHash\":\"sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e\",\"originals\":[{\"field\":\"voce\",\"original\":\"  CITTÀ\\t  ALTA \"}],\"reason\":\"HOMONYM\",\"referenceDate\":\"2024-06-01\",\"revisionId\":\"10000000-0000-4000-8000-000000000007\",\"routesUsed\":[],\"ruleHash\":\"sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc\",\"ruleId\":\"urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60\",\"ruleVersion\":1,\"target\":{\"branchIri\":\"urn:fixture:branch\",\"level\":\"1\",\"node\":\"record\",\"propertyIri\":\"urn:fixture:property\",\"rangeIri\":\"urn:fixture:class\",\"schemeIri\":\"urn:fixture:scheme\"}}},\"contentHash\":\"sha256:eb4b0f5ad8eba2bba945fbbe7d31bcf3980d2aa28ee2335c61eeaf81911bf3d4\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"b8796020-431d-32d1-85ba-18590c329101\",\"ingestionId\":\"f69faf1e-df1b-31aa-bcdc-7b27990b81c3\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"a968e255-2193-3f5c-b3ba-ea7a84176afc\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"record\",\"ordinal\":2,\"step\":0},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:170aa72d812adff34524dc9f8434dbf92d9a8dbe262f9aecdad99240cba50ada\",\"typeCode\":\"CSV_29779D5C0E08108B\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:23d89073a6820a5fcde55ef6140f08581d7599b24900a4ea5a688b1b0f5f355f",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"ff645e1d-9dcb-3359-8ef9-81060dfc29c8\",\"lineageId\":\"8a8d184d-2f70-37af-b7f6-6a248962dd98\",\"payloadHash\":\"sha256:94c56bc65b266e8cfd363785fa6f8b581508ecbcb6bbd6a08c94fe3f9289a756\",\"sourceObjectId\":\"sha256:23d89073a6820a5fcde55ef6140f08581d7599b24900a4ea5a688b1b0f5f355f\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:nome\":\"Nord\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:5394fa116e2b62059ece2d6e6635ca1a7361134cd125f7ac4aee28a767db4135\",\"mode\":\"FULL_SNAPSHOT\"},\"contentHash\":\"sha256:5394fa116e2b62059ece2d6e6635ca1a7361134cd125f7ac4aee28a767db4135\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"ff645e1d-9dcb-3359-8ef9-81060dfc29c8\",\"ingestionId\":\"200d7893-ef9a-3e8b-ab3f-263cd8a671bd\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"8a8d184d-2f70-37af-b7f6-6a248962dd98\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"luogo\",\"ordinal\":2,\"step\":1},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:23d89073a6820a5fcde55ef6140f08581d7599b24900a4ea5a688b1b0f5f355f\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:28c0117fff894007b9496f5555d6c5aea9da29d1d05b2e091036a7495fac6242",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"4cff3d85-64cf-3420-8ff0-8bf6cacfc679\",\"lineageId\":\"a47ac4e6-e92e-3eda-9ec6-3de59498300c\",\"payloadHash\":\"sha256:0c8c6bdb402e5f4a5a7395c748054ea1f6e29a76e9220bcd83b7947524f85c86\",\"sourceObjectId\":\"sha256:28c0117fff894007b9496f5555d6c5aea9da29d1d05b2e091036a7495fac6242\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:avvio\":\"1999-12-31\",\"urn:fixture:prisma:importo\":{\"decimal\":\"-2\"},\"urn:fixture:prisma:posti\":\"5\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:34e88e0ac8245b4463760ffd430b2571ffc53ddb88e792924995f4ebb1472a59\",\"mode\":\"FULL_SNAPSHOT\"},\"codeResolutions\":{\"urn:fixture:property\":{\"class\":\"NEGATIVE\",\"contract\":\"ouf.codelist.value.v3\",\"dependsOn\":[],\"indexHash\":\"sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e\",\"originals\":[{\"field\":\"voce\",\"original\":\"High\"}],\"reason\":\"NONE\",\"referenceDate\":\"2024-06-01\",\"revisionId\":\"10000000-0000-4000-8000-000000000007\",\"routesUsed\":[],\"ruleHash\":\"sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc\",\"ruleId\":\"urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60\",\"ruleVersion\":1,\"target\":{\"branchIri\":\"urn:fixture:branch\",\"level\":\"1\",\"node\":\"record\",\"propertyIri\":\"urn:fixture:property\",\"rangeIri\":\"urn:fixture:class\",\"schemeIri\":\"urn:fixture:scheme\"}}},\"contentHash\":\"sha256:34e88e0ac8245b4463760ffd430b2571ffc53ddb88e792924995f4ebb1472a59\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"4cff3d85-64cf-3420-8ff0-8bf6cacfc679\",\"ingestionId\":\"e805612f-c557-3cdb-8afc-b40297d6df94\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"a47ac4e6-e92e-3eda-9ec6-3de59498300c\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"record\",\"ordinal\":3,\"step\":0},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:28c0117fff894007b9496f5555d6c5aea9da29d1d05b2e091036a7495fac6242\",\"typeCode\":\"CSV_29779D5C0E08108B\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:5a0a20f69d6eb4d493a275329511cea09b751faee1b2c96532ad5a409a276b30",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"0bec91d3-02d9-3b16-906f-f5cb11ba86ee\",\"lineageId\":\"c3b402b3-602c-366f-a779-8e1f27eccd2c\",\"payloadHash\":\"sha256:dc96b17ead783d772a4678016f652926c49dc65c6b47d62f8922ff4c050f84d7\",\"sourceObjectId\":\"sha256:5a0a20f69d6eb4d493a275329511cea09b751faee1b2c96532ad5a409a276b30\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:avvio\":\"2000-01-01\",\"urn:fixture:prisma:giorno\":\"2024-06-01\",\"urn:fixture:prisma:importo\":{\"decimal\":\"3.25\"},\"urn:fixture:prisma:posti\":\"4\",\"urn:fixture:prisma:titolo\":\"Cinque\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:7e95ad762adaa05707c19992b0c364ccc506afbb8a49025447e6f7ef35792b73\",\"mode\":\"FULL_SNAPSHOT\"},\"codeResolutions\":{\"urn:fixture:property\":{\"class\":\"NEGATIVE\",\"contract\":\"ouf.codelist.value.v3\",\"dependsOn\":[],\"indexHash\":\"sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e\",\"originals\":[{\"field\":\"voce\",\"original\":\"Prima\"}],\"reason\":\"OUT_OF_PERIOD\",\"referenceDate\":\"2024-06-01\",\"revisionId\":\"10000000-0000-4000-8000-000000000007\",\"routesUsed\":[],\"ruleHash\":\"sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc\",\"ruleId\":\"urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60\",\"ruleVersion\":1,\"target\":{\"branchIri\":\"urn:fixture:branch\",\"level\":\"1\",\"node\":\"record\",\"propertyIri\":\"urn:fixture:property\",\"rangeIri\":\"urn:fixture:class\",\"schemeIri\":\"urn:fixture:scheme\"}}},\"contentHash\":\"sha256:7e95ad762adaa05707c19992b0c364ccc506afbb8a49025447e6f7ef35792b73\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"0bec91d3-02d9-3b16-906f-f5cb11ba86ee\",\"ingestionId\":\"97899a3b-798a-3970-a105-c55620fb9132\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"c3b402b3-602c-366f-a779-8e1f27eccd2c\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"record\",\"ordinal\":4,\"step\":0},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:5a0a20f69d6eb4d493a275329511cea09b751faee1b2c96532ad5a409a276b30\",\"typeCode\":\"CSV_29779D5C0E08108B\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:8ffda866a6b102553893e93579ef0805384958d9fcb28cc63e760fa39f88bcc6",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"eec34858-0fee-328b-80ee-d6a494559f7d\",\"lineageId\":\"6311d7b4-9cb6-340e-bc5f-ada51b47bb0a\",\"payloadHash\":\"sha256:1dad940be46bf4e3e97cf553ab1087f0de9ebe8ebe07c393e6d0bf489b993f86\",\"sourceObjectId\":\"sha256:8ffda866a6b102553893e93579ef0805384958d9fcb28cc63e760fa39f88bcc6\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:nome\":\"Est\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:002d717b5162221997364ea87ed354f52a15a3fe17aa5df0779a99861b9ef9f7\",\"mode\":\"FULL_SNAPSHOT\"},\"contentHash\":\"sha256:002d717b5162221997364ea87ed354f52a15a3fe17aa5df0779a99861b9ef9f7\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"eec34858-0fee-328b-80ee-d6a494559f7d\",\"ingestionId\":\"7880862b-b3be-302f-9416-99b7b4df6113\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"6311d7b4-9cb6-340e-bc5f-ada51b47bb0a\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"luogo\",\"ordinal\":4,\"step\":1},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:8ffda866a6b102553893e93579ef0805384958d9fcb28cc63e760fa39f88bcc6\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:669dee82d8495e5c31e2ec8bb2a3dea6fdfc338f885713e01b1b7e6bf75a63a6",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"a0f5f577-af56-34fd-8be2-f74298fe612f\",\"lineageId\":\"b4b76c67-6d81-36ca-8a2b-9b8f5bccf2a7\",\"payloadHash\":\"sha256:d1be227f4a15b4e722f43728c5f324f8514c93fb7d4fc69bc7624560ecb6efe4\",\"sourceObjectId\":\"sha256:669dee82d8495e5c31e2ec8bb2a3dea6fdfc338f885713e01b1b7e6bf75a63a6\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:avvio\":\"2010-05-05\",\"urn:fixture:prisma:giorno\":\"1999-01-01\",\"urn:fixture:prisma:importo\":{\"decimal\":\"4\"},\"urn:fixture:prisma:posti\":\"0\",\"urn:fixture:prisma:titolo\":\"Sei\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:fff11c3c8e9d5e288c6d8d177ea5d866c4964881e3c572aba152d8313d3b2b0d\",\"mode\":\"FULL_SNAPSHOT\"},\"codeResolutions\":{\"urn:fixture:property\":{\"class\":\"NEGATIVE\",\"contract\":\"ouf.codelist.value.v3\",\"dependsOn\":[],\"indexHash\":\"sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e\",\"originals\":[{\"field\":\"voce\",\"original\":null}],\"reason\":\"FIELD_MISSING\",\"referenceDate\":\"2024-06-01\",\"revisionId\":\"10000000-0000-4000-8000-000000000007\",\"routesUsed\":[],\"ruleHash\":\"sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc\",\"ruleId\":\"urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60\",\"ruleVersion\":1,\"target\":{\"branchIri\":\"urn:fixture:branch\",\"level\":\"1\",\"node\":\"record\",\"propertyIri\":\"urn:fixture:property\",\"rangeIri\":\"urn:fixture:class\",\"schemeIri\":\"urn:fixture:scheme\"}}},\"contentHash\":\"sha256:fff11c3c8e9d5e288c6d8d177ea5d866c4964881e3c572aba152d8313d3b2b0d\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"a0f5f577-af56-34fd-8be2-f74298fe612f\",\"ingestionId\":\"8495e3c9-ed34-3944-8a4f-8caf25b74311\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"b4b76c67-6d81-36ca-8a2b-9b8f5bccf2a7\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"record\",\"ordinal\":5,\"step\":0},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:669dee82d8495e5c31e2ec8bb2a3dea6fdfc338f885713e01b1b7e6bf75a63a6\",\"typeCode\":\"CSV_29779D5C0E08108B\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:f12a2a4a9b8e3f36f68d87954fc0fbc1b556376c34b2676470bae392cb5b818b",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"6f492074-cffb-3d01-b258-3cb11154279a\",\"lineageId\":\"259fe818-920b-3620-a277-fef3b914ce6a\",\"payloadHash\":\"sha256:bdb69fd80294bfc83161d592c34a2013a162aa856f54b00db27bfb42e58fc2be\",\"sourceObjectId\":\"sha256:f12a2a4a9b8e3f36f68d87954fc0fbc1b556376c34b2676470bae392cb5b818b\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:nome\":\"Ovest\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:543cb41c1329a5ba606649ff2fb64a44aa49cb7e21765bd10c92a82fba52f2ca\",\"mode\":\"FULL_SNAPSHOT\"},\"contentHash\":\"sha256:543cb41c1329a5ba606649ff2fb64a44aa49cb7e21765bd10c92a82fba52f2ca\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"6f492074-cffb-3d01-b258-3cb11154279a\",\"ingestionId\":\"f0d2d058-ba6a-3473-9a97-63067feccd3a\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"259fe818-920b-3620-a277-fef3b914ce6a\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"luogo\",\"ordinal\":5,\"step\":1},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:f12a2a4a9b8e3f36f68d87954fc0fbc1b556376c34b2676470bae392cb5b818b\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:e16e7aadc30c0087ee625be3c31e9e3f9afc2d1bbc8d3034ffa449cdced348a6",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"15918845-3ca7-3305-b2d1-cc6cc3948e40\",\"lineageId\":\"d2dbaed0-8d90-3d23-8146-ce9552326c58\",\"payloadHash\":\"sha256:e34c1d5e2a2efd5b4aba5d85f83e4313549c8df9656a960f38aa3f5d52c58599\",\"sourceObjectId\":\"sha256:e16e7aadc30c0087ee625be3c31e9e3f9afc2d1bbc8d3034ffa449cdced348a6\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:avvio\":\"2022-02-02\",\"urn:fixture:prisma:giorno\":\"2010-05-05\",\"urn:fixture:prisma:importo\":{\"decimal\":\"1000000.1\"},\"urn:fixture:prisma:posti\":\"2147483647\",\"urn:fixture:prisma:titolo\":\"Sette\",\"urn:fixture:property\":\"urn:fixture:a\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:3194c49146ed7976cf06b75e9502cfde06c94d08419273d4ca582a3a2e6223ba\",\"mode\":\"FULL_SNAPSHOT\"},\"codeResolutions\":{\"urn:fixture:property\":{\"class\":\"POSITIVE\",\"contract\":\"ouf.codelist.value.v3\",\"dependsOn\":[],\"indexHash\":\"sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e\",\"iri\":\"urn:fixture:a\",\"originals\":[{\"field\":\"voce\",\"original\":\"L’ISOLA\"}],\"reason\":\"EXACT\",\"referenceDate\":\"2024-06-01\",\"revisionId\":\"10000000-0000-4000-8000-000000000007\",\"routesUsed\":[{\"criterion\":\"LABEL\",\"field\":\"voce\",\"route\":0}],\"ruleHash\":\"sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc\",\"ruleId\":\"urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60\",\"ruleVersion\":1,\"target\":{\"branchIri\":\"urn:fixture:branch\",\"level\":\"1\",\"node\":\"record\",\"propertyIri\":\"urn:fixture:property\",\"rangeIri\":\"urn:fixture:class\",\"schemeIri\":\"urn:fixture:scheme\"}}},\"contentHash\":\"sha256:3194c49146ed7976cf06b75e9502cfde06c94d08419273d4ca582a3a2e6223ba\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"15918845-3ca7-3305-b2d1-cc6cc3948e40\",\"ingestionId\":\"e035bdc4-5ab8-3064-a9ad-5e36438fa370\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"d2dbaed0-8d90-3d23-8146-ce9552326c58\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"record\",\"ordinal\":6,\"step\":0},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:e16e7aadc30c0087ee625be3c31e9e3f9afc2d1bbc8d3034ffa449cdced348a6\",\"typeCode\":\"CSV_29779D5C0E08108B\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:acf4443a9849478c48a271d674a4ec999eb9e8867256aa68a5582446d40cfabd",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"f3ae2cbe-90dc-3137-af45-bf24a1ef48ab\",\"lineageId\":\"75da163a-4003-32a0-b2fb-44575abeabd0\",\"payloadHash\":\"sha256:1337395bcc87ce6e9a0a82f2114e387c7ac079401f52f8e37a3bea580ee30a94\",\"sourceObjectId\":\"sha256:acf4443a9849478c48a271d674a4ec999eb9e8867256aa68a5582446d40cfabd\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:nome\":\"Sud\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:9f3d4e1fcf77564a2f1abef1243935f46c7c50ce0c8267b1d1ce8a962bda4b47\",\"mode\":\"FULL_SNAPSHOT\"},\"contentHash\":\"sha256:9f3d4e1fcf77564a2f1abef1243935f46c7c50ce0c8267b1d1ce8a962bda4b47\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"f3ae2cbe-90dc-3137-af45-bf24a1ef48ab\",\"ingestionId\":\"2363030a-8d62-3785-81bc-d6b72bd1d5c9\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"75da163a-4003-32a0-b2fb-44575abeabd0\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"luogo\",\"ordinal\":6,\"step\":1},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:acf4443a9849478c48a271d674a4ec999eb9e8867256aa68a5582446d40cfabd\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:09084d3e085aba6f6a35f5e978818c14f3cfd4d29b75a3303c4c14d680323dee",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"31295939-df7f-33e3-ba96-8a1cc4931fd6\",\"lineageId\":\"85ee4402-c924-33c7-9829-5845789fd0e9\",\"payloadHash\":\"sha256:ab647f08bfae701aa84c9e172975dc652d30b57fe22becc8e7e33a8077c98e65\",\"sourceObjectId\":\"sha256:09084d3e085aba6f6a35f5e978818c14f3cfd4d29b75a3303c4c14d680323dee\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:avvio\":\"2023-03-03\",\"urn:fixture:prisma:giorno\":\"2024-06-01\",\"urn:fixture:prisma:importo\":{\"decimal\":\"5\"},\"urn:fixture:prisma:posti\":\"99999999999\",\"urn:fixture:prisma:titolo\":\"Otto\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:59a87d7c26c6aa82c8e7261a30bf110a8bfc72bc1b6f397ec1b7b6f174a0f213\",\"mode\":\"FULL_SNAPSHOT\"},\"codeResolutions\":{\"urn:fixture:property\":{\"alternatives\":[\"urn:fixture:a\",\"urn:fixture:b\"],\"class\":\"DOUBT\",\"contract\":\"ouf.codelist.value.v3\",\"dependsOn\":[],\"indexHash\":\"sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e\",\"originals\":[{\"field\":\"voce\",\"original\":\"Citt. Alta\"}],\"reason\":\"MULTIPLE\",\"referenceDate\":\"2024-06-01\",\"revisionId\":\"10000000-0000-4000-8000-000000000007\",\"routesUsed\":[],\"ruleHash\":\"sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc\",\"ruleId\":\"urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60\",\"ruleVersion\":1,\"target\":{\"branchIri\":\"urn:fixture:branch\",\"level\":\"1\",\"node\":\"record\",\"propertyIri\":\"urn:fixture:property\",\"rangeIri\":\"urn:fixture:class\",\"schemeIri\":\"urn:fixture:scheme\"}}},\"contentHash\":\"sha256:59a87d7c26c6aa82c8e7261a30bf110a8bfc72bc1b6f397ec1b7b6f174a0f213\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"31295939-df7f-33e3-ba96-8a1cc4931fd6\",\"ingestionId\":\"25c2b898-a269-32f6-9193-d2d7c2953c3e\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"85ee4402-c924-33c7-9829-5845789fd0e9\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"record\",\"ordinal\":7,\"step\":0},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:09084d3e085aba6f6a35f5e978818c14f3cfd4d29b75a3303c4c14d680323dee\",\"typeCode\":\"CSV_29779D5C0E08108B\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:ba308555424af3f0ec18816909498218daf2f1655024f5647c578ed4e413f319",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"c01af0d8-5686-38af-bb5b-c56db4e2aa05\",\"lineageId\":\"28353c08-d30b-364e-918f-dc61ac743c94\",\"payloadHash\":\"sha256:2d4310242f9ddb8ced3c4f6a8ff66ec014e0fdb2c12c731a20d24a2c04d54cc5\",\"sourceObjectId\":\"sha256:ba308555424af3f0ec18816909498218daf2f1655024f5647c578ed4e413f319\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:nome\":\"Est\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:002d717b5162221997364ea87ed354f52a15a3fe17aa5df0779a99861b9ef9f7\",\"mode\":\"FULL_SNAPSHOT\"},\"contentHash\":\"sha256:002d717b5162221997364ea87ed354f52a15a3fe17aa5df0779a99861b9ef9f7\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"c01af0d8-5686-38af-bb5b-c56db4e2aa05\",\"ingestionId\":\"24bb47ef-4685-3628-9d46-98693357abaa\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"28353c08-d30b-364e-918f-dc61ac743c94\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"luogo\",\"ordinal\":7,\"step\":1},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:ba308555424af3f0ec18816909498218daf2f1655024f5647c578ed4e413f319\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:9bfcbd0dbe495b6a134b5707d269619f72645256f4073ebaf4075afe90d8b75c",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"8d90b98b-f7ed-3932-861f-13bc3794e529\",\"lineageId\":\"ad336891-977b-34db-9253-b8de95844883\",\"payloadHash\":\"sha256:448730129089a386c6968191fafb5fec2437b6de7c5dfcfe31bca8f6eb214ddd\",\"sourceObjectId\":\"sha256:9bfcbd0dbe495b6a134b5707d269619f72645256f4073ebaf4075afe90d8b75c\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:70458e870f6c221bb1ac4d8ed9dbf9831ceb1882a6cb29a69543c83ae1ec30a8\",\"mode\":\"FULL_SNAPSHOT\"},\"codeResolutions\":{\"urn:fixture:property\":{\"class\":\"NEGATIVE\",\"contract\":\"ouf.codelist.value.v3\",\"dependsOn\":[],\"indexHash\":\"sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e\",\"originals\":[{\"field\":\"voce\",\"original\":\"  \"}],\"reason\":\"EMPTY\",\"referenceDate\":\"2024-06-01\",\"revisionId\":\"10000000-0000-4000-8000-000000000007\",\"routesUsed\":[],\"ruleHash\":\"sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc\",\"ruleId\":\"urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60\",\"ruleVersion\":1,\"target\":{\"branchIri\":\"urn:fixture:branch\",\"level\":\"1\",\"node\":\"record\",\"propertyIri\":\"urn:fixture:property\",\"rangeIri\":\"urn:fixture:class\",\"schemeIri\":\"urn:fixture:scheme\"}}},\"contentHash\":\"sha256:70458e870f6c221bb1ac4d8ed9dbf9831ceb1882a6cb29a69543c83ae1ec30a8\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"8d90b98b-f7ed-3932-861f-13bc3794e529\",\"ingestionId\":\"c3630c4d-b7c5-326f-b6e6-17107dcb9618\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"ad336891-977b-34db-9253-b8de95844883\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"record\",\"ordinal\":8,\"step\":0},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:9bfcbd0dbe495b6a134b5707d269619f72645256f4073ebaf4075afe90d8b75c\",\"typeCode\":\"CSV_29779D5C0E08108B\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:a3f5b3a9396eb5506397c70539c9db929dbe338739e761096931363a66178db6",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"3b1853fc-7fa3-3a42-9645-5438edc0a307\",\"lineageId\":\"1b411e57-69db-3159-ba50-aaa00e6d1fd6\",\"payloadHash\":\"sha256:92ef3531499d88fd0885e9f13d5082281e4976e823ada7f8d93b4e78589cca6b\",\"sourceObjectId\":\"sha256:a3f5b3a9396eb5506397c70539c9db929dbe338739e761096931363a66178db6\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:avvio\":\"2024-04-04\",\"urn:fixture:prisma:giorno\":\"2024-02-29\",\"urn:fixture:prisma:importo\":{\"decimal\":\"0.1\"},\"urn:fixture:prisma:posti\":\"0\",\"urn:fixture:prisma:titolo\":\"Città Alta\",\"urn:fixture:property\":\"urn:fixture:a\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:fccfabda12fe0ea1afd341abbc2c3fda7548e17c709e6476a3a8e2a728f34ba8\",\"mode\":\"FULL_SNAPSHOT\"},\"codeResolutions\":{\"urn:fixture:property\":{\"class\":\"POSITIVE\",\"contract\":\"ouf.codelist.value.v3\",\"dependsOn\":[],\"indexHash\":\"sha256:419163e51c2be12310fb322ca4a079049de24d4eef2814223f499592d472906e\",\"iri\":\"urn:fixture:a\",\"originals\":[{\"field\":\"voce\",\"original\":\"L'Isola\"}],\"reason\":\"EXACT\",\"referenceDate\":\"2024-06-01\",\"revisionId\":\"10000000-0000-4000-8000-000000000007\",\"routesUsed\":[{\"criterion\":\"LABEL\",\"field\":\"voce\",\"route\":0}],\"ruleHash\":\"sha256:66d25f49fcdbf2e96ed91704c89cc3c9d8eec7c15d95fcd60c489713bc77effc\",\"ruleId\":\"urn:ouf:codelist:rule:d52171eb17d936735234a90efe946dc488140fa6690c6137f267e4c76abe1b60\",\"ruleVersion\":1,\"target\":{\"branchIri\":\"urn:fixture:branch\",\"level\":\"1\",\"node\":\"record\",\"propertyIri\":\"urn:fixture:property\",\"rangeIri\":\"urn:fixture:class\",\"schemeIri\":\"urn:fixture:scheme\"}}},\"contentHash\":\"sha256:fccfabda12fe0ea1afd341abbc2c3fda7548e17c709e6476a3a8e2a728f34ba8\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"3b1853fc-7fa3-3a42-9645-5438edc0a307\",\"ingestionId\":\"f1160a2c-23f2-3232-a052-f2db73c596bd\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"1b411e57-69db-3159-ba50-aaa00e6d1fd6\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"record\",\"ordinal\":9,\"step\":0},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:a3f5b3a9396eb5506397c70539c9db929dbe338739e761096931363a66178db6\",\"typeCode\":\"CSV_29779D5C0E08108B\"}}}"
+  },
+  {
+   "idempotencyKey": "handoff:fe26123e07068ac12a5ecaf02b41b9ade64676d0f969d6b990a810dd1ed28ba8",
+   "message": "{\"contract\":\"ouf.lot-handoff.v1\",\"item\":{\"handoffId\":\"f9498cf5-6d23-34b5-b1c6-277ab91ee1fe\",\"lineageId\":\"bcd4a46c-5c43-322b-aada-7a4fb1327f95\",\"payloadHash\":\"sha256:af392c346c67697f65d32dba81d958aea16e94ad5100888c047e785497610295\",\"sourceObjectId\":\"sha256:fe26123e07068ac12a5ecaf02b41b9ade64676d0f969d6b990a810dd1ed28ba8\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"},\"lot\":{\"baseVisibleHash\":null,\"bundleHash\":\"sha256:b38a3c7d1301fce61644baf7eb16c3349cbae737c7f63f418a24239b8e6cc812\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lotId\":\"20000000-0000-4000-8000-000000000006\",\"partitionKey\":\"part-0\",\"revision\":1,\"scope\":{\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"bundleVersion\":\"1\",\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"tenant\":\"ente-1\",\"typeCode\":\"CSV_29779D5C0E08108B\"},\"sequenceNo\":1},\"payload\":{\"acquiredAt\":\"2026-01-02T00:01:00Z\",\"canonicalPayload\":{\"urn:fixture:prisma:nome\":\"Nord\"},\"changeRepresentation\":{\"canonicalContentHash\":\"sha256:5394fa116e2b62059ece2d6e6635ca1a7361134cd125f7ac4aee28a767db4135\",\"mode\":\"FULL_SNAPSHOT\"},\"contentHash\":\"sha256:5394fa116e2b62059ece2d6e6635ca1a7361134cd125f7ac4aee28a767db4135\",\"contractRefs\":{\"adapterProfileRef\":\"adapter://managed-tabular/1\",\"authorityPolicyRef\":\"policy:fixture\",\"bundleRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"mappingRefs\":[\"390978ca-df5a-5662-8367-e8e45af9b093\"],\"semanticPublicationSetRef\":\"10000000-0000-4000-8000-000000000001\",\"sourceSchemaRef\":\"onboarding://sources/csv-10000000-0000-4000-8000-000000000001/schemas/CSV_29779D5C0E08108B\"},\"dataAccessLabels\":[{\"labelId\":\"RESTRICTED\"}],\"handoffId\":\"f9498cf5-6d23-34b5-b1c6-277ab91ee1fe\",\"ingestionId\":\"cf2927f3-5389-3b8c-b27c-1b9dc0ae1b3e\",\"ingestionRunId\":\"20000000-0000-4000-8000-000000000007\",\"lineageId\":\"bcd4a46c-5c43-322b-aada-7a4fb1327f95\",\"lotOccurrence\":{\"group\":\"all\",\"indices\":[],\"node\":\"luogo\",\"ordinal\":9,\"step\":1},\"operation\":\"UPSERT\",\"publicationRef\":\"390978ca-df5a-5662-8367-e8e45af9b093:1:sha256:eb17e3ac4e95973b1bcf323f1a8a44de8d5aa286479157385c5f1d8a185f2c68\",\"rawObjectRef\":\"lake://30000000-0000-4000-8000-000000000001\",\"sourceIdentity\":{\"sourceId\":\"csv-10000000-0000-4000-8000-000000000001\",\"sourceObjectId\":\"sha256:fe26123e07068ac12a5ecaf02b41b9ade64676d0f969d6b990a810dd1ed28ba8\",\"typeCode\":\"CSV_29779D5C0E08108B_1\"}}}"
+  }
+ ]
+}

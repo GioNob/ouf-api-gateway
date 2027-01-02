@@ -1,0 +1,12 @@
+**
+!tools/
+tools/*
+!tools/live_catalog.py
+!tools/live_cache.py
+!tools/live_gate.py
+!tools/retry_after.py
+!tools/live_http.py
+!tools/live_sparql.py
+!tools/semantic_provider_boundary.py
+!tools/semantic_provider_relay.py
+!tools/southbound_security.py

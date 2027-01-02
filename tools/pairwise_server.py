@@ -6,6 +6,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -37,7 +38,14 @@ class HTTPUpstream:
         except urllib.error.HTTPError as error:
             response = error
         with response:
-            return BackendResponse(response.status, response.read(), dict(response.headers.items()))
+            result = BackendResponse(response.status, b"", dict(response.headers.items()))
+            try:
+                payload = response.read()
+            except (HTTPException, OSError):
+                if result.temporary:
+                    return result
+                raise
+            return BackendResponse(result.status, payload, result.headers)
 
     def recover(self, service, path, headers, timeout_seconds):
         if service != "ouf-udp-object-resolution" or not path.startswith("/internal/v1/attempt-outcomes/"):
@@ -50,7 +58,9 @@ class HTTPUpstream:
         except urllib.error.URLError:
             return BackendResponse(503, b"", {})
         with response:
-            return BackendResponse(response.status, response.read(65537), dict(response.headers.items()))
+            status, fields = response.status, dict(response.headers.items())
+            # Only a 200 can contain authoritative evidence. Never wait for an error body.
+            return BackendResponse(status, response.read(65537) if status == 200 else b"", fields)
 
 
 def handler(dispatcher, recovery, expected_token, service_identity="ouf-mcp-server"):
@@ -93,6 +103,8 @@ def handler(dispatcher, recovery, expected_token, service_identity="ouf-mcp-serv
         def _problem(self, error):
             payload = json.dumps(error.problem(), separators=(",", ":")).encode()
             self.send_response(error.status); self.send_header("Content-Type", "application/problem+json")
+            if error.retry_after is not None:
+                self.send_header("Retry-After", str(error.retry_after))
             self.end_headers(); self.wfile.write(payload)
 
         def log_message(self, *_): pass

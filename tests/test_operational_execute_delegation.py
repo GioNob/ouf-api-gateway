@@ -68,7 +68,7 @@ def test_operational_delegation_denies_changed_identity_authority_or_scope(mode)
     elif mode == 'missing-key': kwargs['key'] = None
     elif mode == 'correlation': body['CorrelationID'] = 'different' # override emitted wire header below
     delegated = proof(context)
-    if mode == 'forged': delegated = delegated[:-2] + 'zz'
+    if mode == 'forged': delegated = delegated[:-9] + ('B' if delegated[-9] == 'A' else 'A') + delegated[-8:]
     if mode == 'correlation':
         engine = Engine(claims, {'X-OUF-Delegation': delegated, 'X-Correlation-ID': 'original', 'Idempotency-Key': body['IdempotencyKey'], 'X-Tool-Attempt-ID': body['AttemptID']}, body)
         with pytest.raises(Denied):
@@ -86,7 +86,11 @@ def test_operational_queries_are_closed_and_incident_cursor_is_explicit(capabili
     (valid if producer_incidents else invalid).append(cursor)
     if producer_incidents: valid.append({'snapshot': True, 'limit': 100})
     else: invalid.append({'snapshot': True})
-    invalid += [{'snapshot': None}, {'cursor': None}, {'snapshot': True, 'cursor': cursor['cursor']}, {'cursor': '11111111-AAAA-4111-8111-111111111111'}, {'cursor': cursor['cursor'], 'limit': 1}, {'cursor': '00000000-0000-0000-0000-000000000000'}, {'snapshot': False}]
+    external = producer_incidents and CAPABILITIES[capability][0] != 'gateway'
+    (valid if external else invalid).extend([{'cursor': c} for c in (
+        'v2:page=', '11111111-AAAA-4111-8111-111111111111', '00000000-0000-0000-0000-000000000000')])
+    invalid += [{'cursor': ''}, {'cursor': 'x'*257}, {'cursor': 'x\n'}]
+    invalid += [{'snapshot': None}, {'cursor': None}, {'snapshot': True, 'cursor': cursor['cursor']}, {'cursor': cursor['cursor'], 'limit': 1}, {'snapshot': False}]
     if CAPABILITIES[capability][0] == 'gateway': invalid.append({'sourceId': 'source'})
     else: valid.append({'sourceId': 'source'})
     if capability.endswith('.incidents'): valid.append({'state': 'OPEN'})

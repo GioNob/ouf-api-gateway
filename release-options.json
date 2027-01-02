@@ -1,0 +1,27 @@
+{
+  "contract": "ouf.gateway.release-options.v1",
+  "options": [
+    "--certificate-settings",
+    "--csv-version",
+    "--open-data-object-url",
+    "--references",
+    "--verified-meaning-terms",
+    "--csv-external-discovery-v2",
+    "--include-analysis-batch-start",
+    "--analysis-batch-contract",
+    "ouf.analysis.batch.installation.v3",
+    "--include-row-model",
+    "--include-row-model-v2",
+    "--open-data",
+    "--publishedData",
+    "--codelist-doubts",
+    "--csv-local-key",
+    "--include-row-model-exchange",
+    "--lot-bulk",
+    "--codelist-v2",
+    "--column-meaning",
+    "--csv-meaning-review",
+    "--csv-reader-proofs",
+    "--codelist-v3"
+  ]
+}

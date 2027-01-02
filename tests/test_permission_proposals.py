@@ -61,7 +61,20 @@ def test_materialized_routes_are_closed_and_have_no_confirmation_backend():
 
 def test_ths_routes_only_forward_to_session_owner():
     routes=[r for r in materialize(runtime(),'$ENV://OIDC_SECRET','DELEGATION_KEY','OWNER_KEY')['routes'] if r['id'].startswith('authorization-ths-')]
-    assert len(routes)==3
+    assert len(routes)==4
+    logout, = (r for r in routes if r['id']=='authorization-ths-logout')
+    assert logout['uris']==['/trusted-human/authorization/logout'] and logout['methods']==['POST']
     assert all(r['upstream']['nodes']=={'ouf-onboarding:8080':1} for r in routes)
     assert all('openid-connect' not in r['plugins'] for r in routes)
     assert all('/api/trusted-human/v1/authorization/*' not in r['uris'] for r in routes)
+
+
+def test_csv_policy_binds_one_key_and_exact_ordered_envelope():
+    from tests.test_permission_role_contract import csv_policy
+    body = dict(request(), Arguments=csv_policy(32), IdempotencyKey='22222222-3333-4444-8555-666666666666')
+    engine = execute(body)
+    encoded, _ = engine.headers[b'x-ouf-authorization-receipt'].split(b'.')
+    receipt = json.loads(base64.urlsafe_b64decode(encoded + b'=='))
+    assert receipt['idempotencyKey'] == body['IdempotencyKey']
+    assert receipt['bodyHash'] == hashlib.sha256(json.dumps(body).encode()).hexdigest()
+    assert json.loads(engine.body) == body

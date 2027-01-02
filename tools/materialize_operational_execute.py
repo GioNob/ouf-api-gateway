@@ -9,7 +9,7 @@ from pathlib import Path
 from tools.apisix_request_schema import dispatch_validation
 from tools.delegation_functions import function
 from tools.materialize_apisix_execute_runtime import materialize as status_runtime
-from tools.mcp_dispatch_contract import capability_contracts, envelope_refs, result_ceiling
+from tools.mcp_dispatch_contract import capability_contracts, envelope_refs, opaque_cursor, result_ceiling
 
 ROOT = Path(__file__).resolve().parents[1]
 CAPABILITIES = {
@@ -77,13 +77,16 @@ def dispatch_schema(capability):
     # The global MCP vector has a separate qualification gate.
     if incidents:
         token = copy.deepcopy(fields['Arguments']['oneOf'][1]['properties']['cursor'])
+        # Bookmarks remain UUIDs. Only the producer interprets a page cursor.
+        cursor = token if owner == 'gateway' else opaque_cursor(256)
+        fields['Arguments']['oneOf'][1]['properties']['cursor'] = cursor
         initial = {k: copy.deepcopy(v) for k, v in query.items() if k != 'since'}
         initial['coverage'] = {'enum': [True]}
         fields['Arguments']['oneOf'] += [
             {'type': 'object', 'additionalProperties': False,
              'required': ['snapshot', 'coverage'], 'properties': initial},
             {'type': 'object', 'additionalProperties': False,
-             'required': ['cursor', 'coverage'], 'properties': {'cursor': token, 'coverage': {'enum': [True]}}},
+             'required': ['cursor', 'coverage'], 'properties': {'cursor': cursor, 'coverage': {'enum': [True]}}},
             {'type': 'object', 'additionalProperties': False,
              'required': ['resumeFrom'], 'properties': {'resumeFrom': token, 'limit': copy.deepcopy(query['limit'])}},
         ]

@@ -1,0 +1,515 @@
+{
+ "chiave": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "KEY_UNIQUENESS_OR_MINIMALITY",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "KEY_UNIQUENESS_OR_MINIMALITY",
+    "alternatives": [],
+    "userMessage": "Chiedi quale chiave identifica la riga e ripresenta la proposta dopo la scelta."
+   },
+   "state": "RETURNED",
+   "onboardingVersionId": "10000000-0000-4000-8000-000000000001",
+   "practiceRef": "10000000-0000-4000-8000-000000000001",
+   "sourceId": "prisma-csv",
+   "profileHash": "sha256:576ed35e076b50ea1b5315fc8f6b60baa2460f7360a1842abc1f381a39d02022",
+   "version": 5,
+   "revision": 1,
+   "challengeStatus": "NONE",
+   "terminal": false,
+   "resume": {
+    "contract": "ouf.next-step.v1",
+    "action": "CALL_TOOL",
+    "tool": "source.onboarding.read",
+    "arguments": {
+     "sourceId": "prisma-csv",
+     "onboardingVersionId": "10000000-0000-4000-8000-000000000001"
+    },
+    "reasonCode": "CSV_READ_PRACTICE",
+    "userMessage": "Rileggi questa pratica e verifica la revisione prima di continuare."
+   },
+   "rowOutcome": {
+    "status": "PARTIAL",
+    "hasExcluded": false,
+    "hasIdenticalCopies": false,
+    "reasons": [
+     "KEY_REPEATED"
+    ],
+    "keyOrdinals": [
+     0
+    ],
+    "questions": [
+     {
+      "code": "KEY_UNIQUENESS_OR_MINIMALITY",
+      "answeredIn": "CHAT",
+      "ordinals": [
+       0
+      ],
+      "alternativeOrdinal": 1
+     }
+    ],
+    "hasMoreQuestions": false
+   }
+  }
+ },
+ "collegato": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "KEY_INCOMPLETE",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "KEY_INCOMPLETE",
+    "alternatives": [],
+    "userMessage": "Chiedi quale chiave identifica la riga e ripresenta la proposta dopo la scelta."
+   },
+   "state": "RETURNED",
+   "onboardingVersionId": "10000000-0000-4000-8000-000000000001",
+   "practiceRef": "10000000-0000-4000-8000-000000000001",
+   "sourceId": "prisma-csv",
+   "profileHash": "sha256:576ed35e076b50ea1b5315fc8f6b60baa2460f7360a1842abc1f381a39d02022",
+   "version": 5,
+   "revision": 1,
+   "challengeStatus": "NONE",
+   "terminal": false,
+   "resume": {
+    "contract": "ouf.next-step.v1",
+    "action": "CALL_TOOL",
+    "tool": "source.onboarding.read",
+    "arguments": {
+     "sourceId": "prisma-csv",
+     "onboardingVersionId": "10000000-0000-4000-8000-000000000001"
+    },
+    "reasonCode": "CSV_READ_PRACTICE",
+    "userMessage": "Rileggi questa pratica e verifica la revisione prima di continuare."
+   },
+   "rowOutcome": {
+    "status": "PARTIAL",
+    "hasExcluded": false,
+    "hasIdenticalCopies": false,
+    "reasons": [
+     "NODE_KEY_MISSING"
+    ],
+    "keyOrdinals": [
+     0
+    ],
+    "questions": [
+     {
+      "code": "KEY_INCOMPLETE",
+      "answeredIn": "CHAT",
+      "ordinals": [
+       0
+      ]
+     }
+    ],
+    "hasMoreQuestions": false
+   }
+  }
+ },
+ "nessuna-riga": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "CSV_ALL_ROWS_QUARANTINED",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "HUMAN_THS",
+    "reasonCode": "CSV_ALL_ROWS_QUARANTINED",
+    "alternatives": [],
+    "userMessage": "Controlla nella scheda THS le righe in quarantena."
+   },
+   "state": "RETURNED",
+   "onboardingVersionId": "10000000-0000-4000-8000-000000000001",
+   "practiceRef": "10000000-0000-4000-8000-000000000001",
+   "sourceId": "prisma-csv",
+   "profileHash": "sha256:576ed35e076b50ea1b5315fc8f6b60baa2460f7360a1842abc1f381a39d02022",
+   "version": 5,
+   "revision": 1,
+   "challengeStatus": "NONE",
+   "terminal": false,
+   "resume": {
+    "contract": "ouf.next-step.v1",
+    "action": "CALL_TOOL",
+    "tool": "source.onboarding.read",
+    "arguments": {
+     "sourceId": "prisma-csv",
+     "onboardingVersionId": "10000000-0000-4000-8000-000000000001"
+    },
+    "reasonCode": "CSV_READ_PRACTICE",
+    "userMessage": "Rileggi questa pratica e verifica la revisione prima di continuare."
+   },
+   "rowOutcome": {
+    "status": "ALL",
+    "hasExcluded": false,
+    "hasIdenticalCopies": false,
+    "reasons": [
+     "KEY_REPEATED"
+    ],
+    "keyOrdinals": [
+     0
+    ],
+    "questions": [],
+    "hasMoreQuestions": false
+   },
+   "reviewUrl": "https://127.0.0.1/trusted-human/onboarding/?practice=10000000-0000-4000-8000-000000000001"
+  }
+ },
+ "chiave-da-correggere": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "KEY_UNIQUENESS_OR_MINIMALITY",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "KEY_UNIQUENESS_OR_MINIMALITY",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
+   }
+  }
+ },
+ "significati": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "LEAF_COVERAGE",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "LEAF_COVERAGE",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
+   }
+  }
+ },
+ "prova-superata": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "SEM_ASSESS_BINDING_STALE",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "SEM_ASSESS_BINDING_STALE",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
+   }
+  }
+ },
+ "argomenti": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "ROW_ARGUMENTS",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "ROW_ARGUMENTS",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
+   }
+  }
+ },
+ "testo-libero": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "ROW_INVALID",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "ROW_INVALID",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
+   }
+  }
+ },
+ "prove-lettori": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "CSV_READER_LIMIT",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "CSV_READER_LIMIT",
+    "alternatives": [],
+    "userMessage": "La tabella o i numeri superano i limiti della lettura proposta."
+   }
+  }
+ },
+ "rifare-verifica": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "CODELIST_REVERIFY_REQUIRED",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "CODELIST_REVERIFY_REQUIRED",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
+   }
+  }
+ },
+ "vocabolario-non-verificato": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "CSV_VOCABULARY_UNVERIFIED",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "CSV_VOCABULARY_UNVERIFIED",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
+   }
+  }
+ },
+ "conflitto": {
+  "status": 409,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "CSV_CONFLICT",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "CSV_CONFLICT",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
+   }
+  }
+ },
+ "troppo-grande": {
+  "status": 413,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "ROW_SIZE",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "ROW_SIZE",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
+   }
+  }
+ },
+ "servizio-assente": {
+  "status": 503,
+  "headers": {
+   "Content-Type": "application/json",
+   "Retry-After": "15"
+  },
+  "body": {
+   "code": "CSV_SERVICE_WAIT",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "POLL",
+    "reasonCode": "CSV_SERVICE_WAIT",
+    "userMessage": "Un servizio è in attesa. La richiesta è conservata."
+   },
+   "retryable": true,
+   "retryAfter": 15
+  }
+ },
+ "negato": {
+  "status": 403,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "ROW_DENIED",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "ROW_DENIED",
+    "alternatives": [],
+    "userMessage": "Controlla la richiesta in ouf."
+   }
+  }
+ },
+ "database": {
+  "status": 503,
+  "headers": {
+   "Content-Type": "application/problem+json"
+  },
+  "body": {
+   "code": "ONB_PERSISTENCE_FAILURE",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "status": 503
+  }
+ },
+ "vocabolario": {
+  "status": 422,
+  "headers": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "CODELIST_ABSTAIN",
+   "workflowState": "ERROR",
+   "reasonCode": "OWNER_ERROR",
+   "allowedActions": [
+    "NONE"
+   ],
+   "next": {
+    "contract": "ouf.next-step.v1",
+    "action": "BLOCKED",
+    "actor": "AGENT",
+    "reasonCode": "CODELIST_ABSTAIN",
+    "alternatives": [],
+    "userMessage": "Rivedi il vocabolario della colonna indicata e ripresenta la proposta."
+   },
+   "state": "RETURNED",
+   "onboardingVersionId": "10000000-0000-4000-8000-000000000001",
+   "practiceRef": "10000000-0000-4000-8000-000000000001",
+   "sourceId": "prisma-csv",
+   "profileHash": "sha256:576ed35e076b50ea1b5315fc8f6b60baa2460f7360a1842abc1f381a39d02022",
+   "version": 5,
+   "revision": 1,
+   "challengeStatus": "NONE",
+   "terminal": false,
+   "resume": {
+    "contract": "ouf.next-step.v1",
+    "action": "CALL_TOOL",
+    "tool": "source.onboarding.read",
+    "arguments": {
+     "sourceId": "prisma-csv",
+     "onboardingVersionId": "10000000-0000-4000-8000-000000000001"
+    },
+    "reasonCode": "CSV_READ_PRACTICE",
+    "userMessage": "Rileggi questa pratica e verifica la revisione prima di continuare."
+   },
+   "codelistSummaries": [
+    {
+     "contract": "ouf.codelist.summary.v3",
+     "field": "titolo",
+     "status": "ABSTAINED",
+     "reason": "INCOMPATIBLE"
+    }
+   ]
+  }
+ }
+}

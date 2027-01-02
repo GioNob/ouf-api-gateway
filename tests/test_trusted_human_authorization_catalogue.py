@@ -11,6 +11,7 @@ from tools.materialize_trusted_human_authorization_runtime import (
     MAX_BODY,
     METHODS,
     NAMESPACE,
+    authorization_guard,
     materialize,
 )
 
@@ -58,7 +59,14 @@ def test_materialization_preserves_path_and_bearer_for_owner_revalidation():
         pre = route["plugins"]["serverless-pre-function"]["functions"][0]
         assert "X-OUF-Gateway-Verified" in pre and "clear_header" in pre
         assert "Authorization" not in pre
-        assert "serverless-post-function" not in route["plugins"]
+        assert oidc["bearer_only"] is True and oidc["set_access_token_header"] is False
+        assert "proxy-rewrite" not in route["plugins"]
+        post = route["plugins"]["serverless-post-function"]
+        assert post == {"phase": "access", "functions": [authorization_guard()]}
+        guard, = post["functions"]
+        assert "ngx.var.http_authorization" in guard
+        assert "ngx.req.clear_header" not in guard and "ngx.req.set_header" not in guard
+        assert "ngx.req.set_uri" not in guard
 
 
 def test_materializer_rejects_plain_oidc_secret():

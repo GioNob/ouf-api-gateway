@@ -21,9 +21,6 @@ def materialize(bindings, installation, secret_ref):
         route = materialize_route(bindings[route_id], installation, secret_ref, streaming_runtime=True)
         # The materializer borrows this plugin from the shared compiled RouteBinding.
         route['plugins']['limit-count'] = route['plugins']['limit-count'].copy()
-        if route_id in ('trusted-human-managed-file-actions-post', 'trusted-human-managed-file-upload'):
-            # The installed routes use a shorter read timeout than the source bindings.
-            route['upstream']['timeout']['read'] = 10
         # Own quota class: same installed value as the approvals today, independent tomorrow.
         yield with_installation_limits(route, 'thsOnboardingRest')
 

@@ -2,8 +2,15 @@
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools.oidc_availability import oidc_options
+from tools.public_mcp_scopes import published_tools, scope_guard, supported_scopes
 
 class MaterializationError(RuntimeError):
     pass
@@ -88,21 +95,23 @@ def trusted_post_function(allowed_actors):
     )
 
 
-def oauth_response_values(installation, required_scope):
+def oauth_response_values(installation, required_scope, *, tools=None):
     issuer = require_https_url(installation, "issuerUrl")
     origin = require_https_url(installation, "publicApiBaseUrl", origin_only=True)
-    challenge = f'Bearer resource_metadata="{origin}{PROTECTED_RESOURCE_METADATA_PATH}", scope="{required_scope}"'
+    scopes = supported_scopes(required_scope, published_tools() if tools is None else tools)
+    requested = " ".join(scopes)
+    challenge = f'Bearer resource_metadata="{origin}{PROTECTED_RESOURCE_METADATA_PATH}", scope="{requested}"'
     metadata = {
         "authorization_servers": [issuer],
         "bearer_methods_supported": ["header"],
         "resource": origin + "/mcp",
         "resource_name": "OUF MCP Server",
-        "scopes_supported": [required_scope],
+        "scopes_supported": scopes,
     }
     return challenge, json.dumps(metadata, sort_keys=True, separators=(",", ":"))
 
 
-def materialize_mcp_route(route, installation, oidc_secret_ref):
+def materialize_mcp_route(route, installation, oidc_secret_ref, *, tools=None):
     if route.get("uri") != "/mcp":
         raise MaterializationError("MCP endpoint materializer only accepts /mcp")
     if route.get("methods") != ["POST"]:
@@ -126,7 +135,8 @@ def materialize_mcp_route(route, installation, oidc_secret_ref):
         raise MaterializationError("missing MCP allowedActorTypes")
 
     issuer = require_https_url(installation, "issuerUrl")
-    challenge, _ = oauth_response_values(installation, required_scope)
+    tools = published_tools() if tools is None else tools
+    challenge, _ = oauth_response_values(installation, required_scope, tools=tools)
     service = require_text(backend, "service")
     port = backend.get("port")
     path = require_text(backend, "path")
@@ -166,6 +176,7 @@ def materialize_mcp_route(route, installation, oidc_secret_ref):
             "functions": [trusted_pre_function(sorted(set(stripped)))],
         },
         "openid-connect": {
+            **oidc_options(),
             "client_id": audience,
             "client_secret": oidc_secret_ref,
             "discovery": issuer + "/.well-known/openid-configuration",
@@ -173,7 +184,9 @@ def materialize_mcp_route(route, installation, oidc_secret_ref):
             "unauth_action": "deny",
             "use_jwks": True,
             "ssl_verify": True,
-            "required_scopes": [required_scope],
+            # Bearer only. The access guard enforces connect and per-call scopes
+            # together so an early generic OIDC 403 cannot swallow the challenge.
+            "scope": " ".join(supported_scopes(required_scope, tools)),
             "claim_validator": {
                 "audience": {
                     "required": True,
@@ -191,7 +204,7 @@ def materialize_mcp_route(route, installation, oidc_secret_ref):
         },
         "serverless-post-function": {
             "phase": "access",
-            "functions": [trusted_post_function(allowed_actors)],
+            "functions": [scope_guard(required_scope, tools, allowed_actors), trusted_post_function(allowed_actors)],
         },
     }
 
@@ -214,13 +227,13 @@ def materialize_mcp_route(route, installation, oidc_secret_ref):
     }
 
 
-def materialize_protected_resource_route(route, installation):
+def materialize_protected_resource_route(route, installation, *, tools=None):
     policy = route.get("x-ouf-policy")
     if not isinstance(policy, dict):
         raise MaterializationError("missing governed MCP route policy")
 
     required_scope = require_text(policy, "requiredScope")
-    _, metadata = oauth_response_values(installation, required_scope)
+    _, metadata = oauth_response_values(installation, required_scope, tools=tools)
 
     return {
         "id": PROTECTED_RESOURCE_ROUTE_ID,
@@ -262,8 +275,9 @@ def materialize(runtime, oidc_secret_ref):
     if len(candidates) != 1:
         raise MaterializationError(f"expected exactly one public MCP endpoint, found {len(candidates)}")
 
-    route = materialize_mcp_route(candidates[0], installation, oidc_secret_ref)
-    protected_resource = materialize_protected_resource_route(candidates[0], installation)
+    tools = published_tools()
+    route = materialize_mcp_route(candidates[0], installation, oidc_secret_ref, tools=tools)
+    protected_resource = materialize_protected_resource_route(candidates[0], installation, tools=tools)
     return {
         "formatVersion": "1.0",
         "installationId": require_text(installation, "installationId"),

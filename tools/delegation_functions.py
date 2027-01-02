@@ -32,7 +32,7 @@ def operational_source(with_receipt):
 
 def function(kind, installation, key_env, owner_key_env=None, operational_binding=None, *,
              use_route_labels=False, ths_link=None, issue_handoff=False, discovery_mode=None, read_mode=None,
-             spatial_review=False):
+             spatial_review=False, column_meaning=False, verified_meaning_terms=False, csv_external_discovery_v2=False):
     if use_route_labels and kind not in ('issue_delegation', 'execute_semantic_proposals', 'execute_source_revision', 'execute_managed_file',
                                          'execute_managed_file_retained', 'execute_semantic_discovery', 'execute_discovery_adopt',
                                          'execute_semantic_read', 'execute_managed_upload', 'execute_permissions',
@@ -115,8 +115,28 @@ def function(kind, installation, key_env, owner_key_env=None, operational_bindin
         raise ValueError('invalid function')
     template = 'execute_semantic_proposals' if kind == 'execute_discovery_adopt' else kind
     source = (ROOT / (template + '.lua')).read_text()
+    if kind in ('execute_object_search', 'execute_semantic_discovery'):
+        from tools.csv_lua import lua_source
+        source = lua_source(template + '.lua', verified_meaning_terms=verified_meaning_terms,
+                            csv_external_discovery_v2=csv_external_discovery_v2)
+        if verified_meaning_terms:
+            if kind != 'execute_semantic_discovery' or discovery_mode != 'request' or not use_route_labels:
+                raise ValueError('verified terms require the private discovery request route')
+            from tools.verified_meaning import verify_source
+            source = source.replace('-- MATERIALIZE VERIFIED TERMS', verify_source(v2=csv_external_discovery_v2))
     if kind == 'execute_semantic_read':
         from tools.mcp_dispatch_contract import SEARCH_SCOPE, capability_contracts
+        if column_meaning and read_mode == 'search-batch':
+            from tools.apisix_request_schema import apisix_dialect
+            from tools.csv_lua import lua_source
+            from tools.analysis_batch_protocol import BATCH_DIAGNOSTICS
+            from tools.mcp_dispatch_contract import column_contract
+            schema = apisix_dialect(column_contract()['outputSchema'], csv_local_key=True)
+            guard = lua_source('source_api_json.lua', csv=True) + '\n' + lua_source('verify_csv_profile.lua')
+            source = source.replace('local args = body', guard + '\nlocal args = body')
+            source += '\n' + lua_source('search_batch_v2.lua').replace(
+                '__OUTPUT__', json.dumps(schema, separators=(',', ':'))).replace(
+                '__BATCH_DIAGNOSTICS__', json.dumps(BATCH_DIAGNOSTICS))
         source = source.replace('USE_CAPTURED_READ_BODY', 'false' if read_mode == 'get' else 'READ_MODE')
         kinds = capability_contracts()[SEARCH_SCOPE]['inputSchema']['properties']['type']['enum']
         source = source.replace('-- MATERIALIZE SEARCH TYPES',
@@ -171,6 +191,7 @@ def function(kind, installation, key_env, owner_key_env=None, operational_bindin
             binding = '{' + ', '.join(settings + ['fields={' + ', '.join(fields) + '}']) + '}'
         source = source.replace('-- MATERIALIZE THS LINK', 'local ths_link = ' + binding)
     if template == 'execute_semantic_proposals':
+        source = source.replace('__PROPOSAL_RECEIPT__\n', (ROOT / 'semantic_proposal_receipt.lua').read_text())
         adopt = kind == 'execute_discovery_adopt'
         human_only = 'true' if adopt else "CAPABILITY == 'ouf.semantic.proposal.read'"
         source = source.replace('HUMAN_ONLY', human_only)

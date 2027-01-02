@@ -1,0 +1,42 @@
+{
+ "origin": "https://example.invalid",
+ "practiceRef": "35b9cd1b-5653-440b-ae84-c259cfeceda5",
+ "answers": {
+  "closed": {
+   "closedByOther": "2026-12-26T09:12:06.206390778Z",
+   "publicColumns": 1,
+   "publishedDataUrl": "https://example.invalid/trusted-human/published-data/?practice=35b9cd1b-5653-440b-ae84-c259cfeceda5",
+   "visibilityUrl": "https://example.invalid/trusted-human/published-data/?practice=35b9cd1b-5653-440b-ae84-c259cfeceda5"
+  },
+  "held": {
+   "closedByOther": "2026-12-26T09:12:06.206390778Z",
+   "openData": {
+    "reviewUrl": "https://example.invalid/trusted-human/published-data/?practice=35b9cd1b-5653-440b-ae84-c259cfeceda5",
+    "rows": 40,
+    "status": "HELD",
+    "toDecide": 30,
+    "url": "https://dati.ente.example/opendata/esempio"
+   },
+   "publicColumns": 1,
+   "publishedDataUrl": "https://example.invalid/trusted-human/published-data/?practice=35b9cd1b-5653-440b-ae84-c259cfeceda5",
+   "visibilityUrl": "https://example.invalid/trusted-human/published-data/?practice=35b9cd1b-5653-440b-ae84-c259cfeceda5"
+  },
+  "off": {
+   "closedByOther": "2026-12-26T09:12:06.206390778Z",
+   "openData": {
+    "reviewUrl": "https://example.invalid/trusted-human/published-data/?practice=35b9cd1b-5653-440b-ae84-c259cfeceda5",
+    "rows": 0,
+    "status": "OFF",
+    "toDecide": 0,
+    "url": null
+   },
+   "publicColumns": 1,
+   "publishedDataUrl": "https://example.invalid/trusted-human/published-data/?practice=35b9cd1b-5653-440b-ae84-c259cfeceda5",
+   "visibilityUrl": "https://example.invalid/trusted-human/published-data/?practice=35b9cd1b-5653-440b-ae84-c259cfeceda5"
+  },
+  "published": {
+   "publishedDataUrl": "https://example.invalid/trusted-human/published-data/?practice=35b9cd1b-5653-440b-ae84-c259cfeceda5",
+   "visibilityUrl": "https://example.invalid/trusted-human/published-data/?practice=35b9cd1b-5653-440b-ae84-c259cfeceda5"
+  }
+ }
+}

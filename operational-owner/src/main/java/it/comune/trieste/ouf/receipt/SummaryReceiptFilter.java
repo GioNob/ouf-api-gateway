@@ -40,14 +40,17 @@ public final class SummaryReceiptFilter extends OncePerRequestFilter {
       String secret=Files.readString(keyFile,StandardCharsets.US_ASCII).strip();
       if(!secret.matches("[a-fA-F0-9]{64}"))throw new IllegalStateException();
       key=secret.getBytes(StandardCharsets.US_ASCII);
-    }catch(Exception e){res.sendError(503,"OWNER_IDENTITY_UNAVAILABLE");return;}
+    }catch(Exception e){res.setHeader("Retry-After","5");res.sendError(503,"OWNER_IDENTITY_UNAVAILABLE");return;}
     byte[] body=req.getInputStream().readNBytes(65537);
     if(body.length>65536){res.sendError(413);return;}
     HttpServletRequest wrapped;
     JsonNode receipt;
     try{
-      String signed=req.getHeader(HEADER);
-      if(signed==null||signed.length()>16384)throw new SecurityException();
+      // One receipt, and no second identity: Ingestion applies the same rule.
+      if(req.getHeaders("Authorization").hasMoreElements())throw new SecurityException();
+      var values=req.getHeaders(HEADER);
+      String signed=values.hasMoreElements()?values.nextElement():null;
+      if(signed==null||values.hasMoreElements()||signed.length()>16384)throw new SecurityException();
       String[] parts=signed.split("\\.",-1);
       if(parts.length!=2||!parts[0].matches("[A-Za-z0-9_-]+")||!parts[1].matches("[A-Za-z0-9_-]+"))throw new SecurityException();
       Mac mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec(key,"HmacSHA256"));

@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from ops.apisix.deploy_internal_m2m_routes import apply, restore
+from tests.release_bundle_fixture import before_oidc_availability, before_route_exposure
 from tests.release_bundle_fixture import (
     BASE_3D69CB4, BASE_5ED88C8, MODULE_API_IDS, ONBOARDING_IDS, READ_OPERATIONS_IDS, SEMANTIC_MCP_IDS,
     THS_OWNER_IDS, THS_PAGES_IDS, THS_RECOVERY_IDS, canonical_json, ci_profile, load_release_routes, sha256,
@@ -118,11 +119,12 @@ class ModuleApiRelease(unittest.TestCase):
     def test_predecessors_and_service_bindings(self):
         """GW-60i-01. Identita dei due predecessori e binding Semantic per nome anche senza export."""
         base = BASE_5ED88C8
-        for ids, digest in [(BASE_3D69CB4, 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'),
-                            (base, 'aea36cbfcf8f846fe19bedbdc5357c5cac0189770d5b0621e597b999f3473468')]:
+        for ids, digest in [(BASE_3D69CB4, '118d32dfc55908a94cfe950138257d3ca89eceaade8661328419209ad1fd7118'),
+                            (base, '99f4901c137e63c55c0dbec7ddf6a869637229c69219c54e677a126b6b472457')]:
             self.assertEqual(sha256(canonical_json(pre_geopackage_resources([r for r in self.resources if r['id'] in ids]))), digest)
         adopted = [r for r in self.resources if r['id'] in MODULE_API_IDS]
-        self.assertEqual(sha256(canonical_json(adopted)), '6e0d76b9c9c6a8d113b285c0cc237b1358e1f92ed51e6a15264c215c0ba8bb2b')
+        historical = [dict(r, body=before_oidc_availability(before_route_exposure(r['id'], r['body']))) for r in adopted]
+        self.assertEqual(sha256(canonical_json(historical)), '7195773ae94c3b0fb9e3151cfa92754c22b3fac7a11438b76ff81758d1bd6051')
         family = {r['id']: r['body'] for r in adopted}
         self.assertEqual(set(family), set(MODULE_API_IDS))
         for key, route in family.items():
@@ -149,7 +151,7 @@ class ModuleApiRelease(unittest.TestCase):
         for change in changes:
             key = change.target_id
             expected = expected_route(change.before, desired, profile)
-            self.assertFalse(list(changed_paths(expected, change.after)), key)
+            self.assertFalse(list(changed_paths(expected, before_oidc_availability(before_route_exposure(key, change.after)))), key)
             state[key] = json.loads(canonical_json(change.after))
             self.assertEqual(Change(key, key, state[key], desired[key]).action, 'unchanged')
         for change in reversed(changes):

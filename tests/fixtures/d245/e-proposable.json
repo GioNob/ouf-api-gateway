@@ -1,0 +1,42 @@
+{
+  "state": "PROPOSABLE",
+  "relation": "https://v.invalid/suppliedBy",
+  "inverse": "https://v.invalid/supplies",
+  "label": "è alimentata da",
+  "direction": "OUTBOUND",
+  "targetType": "https://v.invalid/cabinet",
+  "from": [
+    "https://v.invalid/powerCabinetCode"
+  ],
+  "to": [
+    "https://v.invalid/cabinetCode"
+  ],
+  "evidence": "APPROVED_PATH",
+  "definitionId": null,
+  "definitionVersion": null,
+  "definitionHash": null,
+  "profileIds": [
+    "p1"
+  ],
+  "draft": {
+    "contract": "ReferenceDefinitionV1",
+    "origin": "ouf",
+    "iri": "https://v.invalid/suppliedBy",
+    "inverseIri": "https://v.invalid/supplies",
+    "domain": "https://v.invalid/camera",
+    "range": "https://v.invalid/cabinet",
+    "maxOut": null,
+    "maxIn": null,
+    "profiles": [
+      {
+        "id": "p1",
+        "modes": [
+          "identico"
+        ],
+        "context": [],
+        "aliases": [],
+        "precise": false
+      }
+    ]
+  }
+}

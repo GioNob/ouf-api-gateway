@@ -1,0 +1,94 @@
+{
+  "ouf.codelist-exchange.v1/exchange.schema.json": [
+    "terminalREAD",
+    "terminalMANDATE",
+    "privatePin",
+    "evidenceRequest",
+    "evidencePage",
+    "heldRelations",
+    "retrySeconds",
+    "csvMaxRows",
+    "meaningTargets",
+    "targetStopped"
+  ],
+  "ouf.codelist-exchange.v2/exchange.schema.json": [
+    "terminalREAD",
+    "terminalMANDATE",
+    "privatePin",
+    "evidenceRequest",
+    "evidencePage",
+    "heldRelations",
+    "retrySeconds",
+    "csvMaxRows",
+    "meaningTargets",
+    "targetStopped"
+  ],
+  "ouf.codelist-exchange.v3/exchange.schema.json": [
+    "terminalREAD",
+    "terminalMANDATE",
+    "privatePin",
+    "evidenceRequest",
+    "evidencePage",
+    "heldRelations",
+    "retrySeconds",
+    "csvMaxRows",
+    "meaningTargets",
+    "targetStopped"
+  ],
+  "ouf.csv-reader-proofs.v1/transport.schema.json": [
+    "privatePin",
+    "evidencePage"
+  ],
+  "ouf.csv-reader-proofs.v2/transport.schema.json": [
+    "privatePin",
+    "evidencePage"
+  ],
+  "ouf.csv-reader-proofs.v3/transport.schema.json": [
+    "privatePin",
+    "evidencePage"
+  ],
+  "ouf.row-model.v2/ouf.row-model.v2.schema.json": [
+    "evidenceRequest",
+    "evidencePage",
+    "oversized"
+  ],
+  "ouf.lot-bulk.v1/responses.schema.json": [
+    "quarantine"
+  ],
+  "ouf.lot-bulk.v1/ouf.lot-handoff-group.v1.schema.json": [
+    "oversized"
+  ],
+  "ouf.csv-row-outcome.v1/ouf.csv-row-outcome.v1.schema.json": [
+    "heldRelations"
+  ],
+  "mcp-capabilities.json": [
+    "continuation",
+    "reviewRenewal",
+    "publicResponse",
+    "upload",
+    "retrySeconds"
+  ],
+  "mcp-onboarding_mcp-capabilities.json": [
+    "reviewRenewal",
+    "upload"
+  ],
+  "mcp-read_operations_mcp-capabilities.json": [
+    "continuation",
+    "publicResponse"
+  ],
+  "ouf.source-fetch.v1/vectors.json": [
+    "retrySeconds"
+  ],
+  "analysis-batch-mandate-v1.md": [
+    "retrySeconds"
+  ],
+  "ouf.codelist-exchange.v1/routes.json": [
+    "snapshotProbeBytes"
+  ],
+  "ouf.codelist-exchange.v2/routes.json": [
+    "snapshotProbeBytes"
+  ],
+  "ouf.codelist-exchange.v3/routes.json": [
+    "snapshotProbeBytes"
+  ]
+}

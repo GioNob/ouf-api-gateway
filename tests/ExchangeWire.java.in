@@ -1,0 +1,287 @@
+package it.comune.trieste.ouf.ingestion;
+
+import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.node.*;
+import java.util.*;
+import java.util.regex.Pattern;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import javax.crypto.Cipher;
+import javax.crypto.Mac;
+import javax.crypto.spec.*;
+import java.time.*;
+import java.time.format.*;
+
+class RowProvenance {
+  static boolean validDate(String s){throw new AssertionError();}
+  static boolean validUrl(String s){throw new AssertionError();}
+}
+
+// The Python fixture substitutes the original wire code from the pinned Git objects.
+// Storage, clocks and identity checks are outside these tests.
+class ExchangeWire {
+  static final ObjectMapper JSON=new ObjectMapper();
+  static final JsonNode data=load(), SCHEMA=data.get("schema"), RESPONSES=data.get("responses");
+  static JsonNode load(){
+    try{return JSON.readTree(System.in);}catch(Exception e){throw new AssertionError(e);}
+  }
+  static ObjectNode obj(){return JSON.createObjectNode();}
+  static ObjectNode shallow(JsonNode n){return n.deepCopy();}
+  static String str(JsonNode n,String key){return n.required(key).textValue();}
+  static void require(boolean value){if(!value)throw new IllegalArgumentException();}
+  static void require(boolean value,String why){if(!value)throw new IllegalArgumentException(why);}
+  static void check(boolean value){if(!value)throw new AssertionError();}
+  static void same(JsonNode a,JsonNode b){try{check(JSON.readTree(a.toString()).equals(JSON.readTree(b.toString())));}catch(Exception e){throw new AssertionError(e);}}
+
+  // Python supplies canonically sorted objects. The two owners project independently.
+  static class RowModelLocalKey { @SEM_POLICY@ }
+  enum DataType { INTEGER, DATE }
+  static final String INVALID="CSV_PROFILE";
+  record RowModelLimits(int rows){
+    static final RowModelLimits CONTRACT=new RowModelLimits(1000000);
+    void checkWidth(int n){require(n<=512);}
+    void check(int n,int width){require(n<=rows);checkWidth(width);}
+  }
+  static String canonical(JsonNode n){return n.toString();}
+  @SEM_PROOF_TYPES@
+    @SEM_PROOF@
+  }
+  record RowCsvReaderProofs(JsonNode transport){enum Reader { @ONB_IDS@ }}
+  @ONB_SELECT@
+  }
+  @ONB_READERS@
+  }
+  static ObjectNode project(JsonNode source,RowCsvReaderProofs proofs){
+    @ONB_REDUCE@
+  }
+  static void bind(JsonNode head,JsonNode pin,JsonNode sourceDocument){
+    var limits=RowModelLimits.CONTRACT;
+    @SEM_BIND@
+    var full=CsvReaderProofs.from(head,limits);
+    var reduced=CsvReaderProofs.reduced(pin,sourceDocument.required("readerProofs"),limits);
+    same(full.projection(hash(source)),reduced.transport());
+    same(project(source,new RowCsvReaderProofs(full.transport())),reduced.transport());
+  }
+  static void privatePin(){
+    var doc=data.at("/privatePin/valid");
+    bind(doc.get("pin"),doc.get("csvPin"),doc.get("csvSource"));
+    for(var change:data.at("/privatePin/invalid")){
+      var bad=doc.deepCopy();
+      var node=bad;
+      var path=change.get("path").asText().split("[.]");
+      for(int i=0;i<path.length-1;i++)node=node.required(path[i]);
+      ((ObjectNode)node).set(path[path.length-1],change.get("set"));
+      try{bind(bad.get("pin"),bad.get("csvPin"),bad.get("csvSource"));throw new AssertionError();}
+      catch(IllegalArgumentException expected){}
+    }
+  }
+
+  static class Udp {
+    @UDP_CONSTANTS@
+    static final int PROBE_READ=1;
+    static JsonNode reply(JsonNode body,String state){
+      int route=PROBE_READ;
+      @UDP_REPLY@
+      throw new AssertionError();
+    }
+  }
+  static class RowModelArchive { @MANDATE_STATES@ }
+  static JsonNode mandate(JsonNode request,String status){
+    boolean probe=true;
+    var state=RowModelArchive.MandateState.valueOf(status);
+    String digest=hash(request.required("request"));
+    var fence=request.get("fence");
+    var generation=request.at("/request/generation").asText();
+    @MANDATE@
+  }
+  @TERMINALS@
+  @ING_DELAY@
+  }
+  static class PublicationAccessFailure extends RuntimeException {
+    PublicationAccessFailure(String reason,boolean flag,Object arg){}
+    @UDP_DELAY@
+    }
+  }
+  static class ProviderFailurePolicy {
+    @DECISION@
+    static Decision blocked(String code){throw new AssertionError();}
+    @TRANSIENT@
+    }
+    @SEM_DELAY@
+    }
+    @SEM_HINT@
+    }
+  }
+  @ONB_DELAY@
+  @IRI@
+  }
+  static String hash(JsonNode node){
+    try{
+      byte[] digest=MessageDigest.getInstance("SHA-256").digest(JSON.writeValueAsBytes(node));
+      return "sha256:"+HexFormat.of().formatHex(digest);
+    }catch(Exception e){throw new AssertionError(e);}
+  }
+  static String delivered(String raw,int MAX_CELL_CHARS){
+    @MASK@
+  }
+  static boolean recount(String text,int MAX_CELL_CHARS){
+    var sent=delivered(text,MAX_CELL_CHARS);
+    List<String> cells=Collections.singletonList(sent.isEmpty()?null:sent);
+    var delivered=obj();
+    if(!sent.isEmpty())delivered.put(sent,1);
+    var counts=obj().put("frequenciesHash",hash(delivered));
+    int remaining=delivered.size(),distinct=delivered.size();
+    try{
+      @FREQUENCIES@
+      return true;
+    }catch(IllegalArgumentException ex){
+      if(!"CSV_FREQUENCIES".equals(ex.getMessage()))throw ex;
+      return false;
+    }
+  }
+  record Rejected(String handoff,long ordinal,String itemText,String code){}
+  @RECEIPT@
+  }
+  static class CONTRACTS {
+    static void document(JsonNode schema,String key,JsonNode value){
+      require(new CompiledSchema(schema,CompiledSchema.Dialect.BASE,null).validate(key,value)==null);
+    }
+  }
+  record Request(byte[] body,int elementCount){}
+  static void group(JsonNode answer)throws Exception{
+    var sent=new Request(JSON.writeValueAsBytes(data.get("group")),-1);
+    @GROUP@
+  }
+  record Limits(int cellChars){}
+  @TEXT@
+  }
+  static void validateCell(JsonNode cell){
+    @CELL@
+  }
+  static class RowV2 {
+    static boolean columnPolicy(JsonNode b){return false;}
+    static void csvAccess(JsonNode b,boolean x){}
+    static void access(JsonNode leaf){}
+  }
+  record Cells(JsonNode columns,int offset,BitSet excluded){
+    boolean covers(String field,long count){return columns.has(field);}
+    JsonNode at(String field,int i){return columns.get(field).get(i-offset);}
+    boolean notRecord(int i){return excluded.get(i);}
+  }
+  @PAGE_HEADER@
+  }
+  static JsonNode producePage(JsonNode doc){
+    int offset=doc.get("offset").asInt(),end=offset+2,count=doc.get("nextOffset").isNull()?end:end+1;
+    String digest=str(doc,"profileHash");
+    var basis=obj();
+    var leaves=basis.putObject("plan").putArray("leaves");
+    for(String f:List.of("G","X"))leaves.addObject().put("action","INCLUDE").put("field",f);
+    var cells=new Cells(doc.get("columns"),offset,new BitSet());
+    if(!doc.get("notRecords").isEmpty())cells.excluded.set(2);
+    @PAGE@
+    return page;
+  }
+  record Profile(int rowCount){}
+  static class Evidence {static Object empty(){throw new IllegalArgumentException();}}
+  static class RowModelGateway {static class Unavailable extends RuntimeException {
+    Unavailable(java.time.Duration d,String s){}
+  }}
+  static Object consumePage(JsonNode response){
+    var request=data.at("/evidenceRequest/valid/0");
+    long offset=request.get("offset").longValue();
+    String profileHash=str(request,"profileHash");
+    boolean cached=false,joint=false;
+    var profile=new Profile(response.path("nextOffset").isNull()?3:4);
+    var result=new LinkedHashMap<String,List<String>>();
+    for(String k:List.of("G","X"))result.put(k,new ArrayList<>());
+    var notRecords=new BitSet();
+    @COLUMNS@
+    if (!next.isNull()) @NEXT@
+    return notRecords;
+  }
+  @RENEWAL@ {}
+  record Decision(ObjectNode summary){}
+  record Receipt(String fileId,String idempotencyKey){}
+  static void accepted(Receipt r){if(@UPLOAD@)throw new AssertionError();}
+
+  public static void main(String[] args)throws Exception{
+    privatePin();
+    for(var n:data.at("/retrySeconds/valid")){
+      var duration=Duration.ofSeconds(n.longValue());
+      for(String hint:List.of(n.asText(),DateTimeFormatter.RFC_1123_DATE_TIME.format(Instant.EPOCH.plus(duration).atZone(ZoneOffset.UTC)))){
+        check(hint(List.of(hint),Instant.EPOCH)==n.longValue());
+        check(duration.equals(retryAfter(List.of(hint),Instant.EPOCH)));
+        check(Instant.EPOCH.plus(duration).equals(PublicationAccessFailure.retryAfter(hint,Instant.EPOCH)));
+        check(duration.equals(ProviderFailurePolicy.http(503,hint,Clock.fixed(Instant.EPOCH,ZoneOffset.UTC)).retryAfter()));
+      }
+    }
+    for(boolean valid:List.of(true,false)){
+      String slot=valid?"valid":"invalid";
+      for(String op:List.of("READ","MANDATE")){
+        var request=data.at("/requests/PROBE_"+op+"/request/body");
+        var schema=op.equals("READ")?TERMINAL_READ:TERMINAL_MANDATE;
+        var validator=new CompiledSchema(schema,CompiledSchema.Dialect.CODELIST,null);
+        for(var sample:data.at("/terminal"+op+"/"+slot)){
+          if(valid){
+            var state=str(sample,"status");
+            same(sample,op.equals("READ")?Udp.reply(request,state):mandate(request,state));
+          }
+          check((validator.validate("terminal",sample)==null)==valid);
+        }
+      }
+      for(var sample:data.at("/quarantine/"+slot)){
+        if(valid && !sample.get("duplicate").asBoolean()){
+          var one=sample.at("/rejected/0");
+          same(sample,groupReceipt(UUID.fromString(str(sample,"receiptRef")),str(data.get("group"),"itemsHash"),
+               data.at("/group/elements").size()-1,List.of(new Rejected(str(one,"handoffId"),0,"",str(one,"code")))));
+        }
+        try{group(sample);check(valid);}catch(IllegalArgumentException ex){check(!valid);}
+      }
+      for(var doc:data.at("/evidencePage/"+slot)){
+        if(valid)same(producePage(doc),doc);
+        try{consumePage(doc);check(valid);}catch(IllegalArgumentException ex){check(!valid);}
+      }
+      for(var cell:data.at("/oversized/"+slot)){
+        if(!cell.isObject())continue; // null and text are cells, never markers
+        try{validateCell(cell);check(valid);}catch(IllegalArgumentException ex){check(!valid);}
+      }
+    }
+    int MAX_CELL_CHARS=1000000;
+    var column=Map.entry("field",0);
+    var value="x".repeat(MAX_CELL_CHARS+1);
+    var included=obj();
+    boolean oversized=value.length()>MAX_CELL_CHARS;
+    @MARKER@
+    same(included.get("field"),data.at("/oversized/valid/0"));
+    same(included.get("field"),JSON.valueToTree(evidenceText(value,new Limits(MAX_CELL_CHARS))));
+    for(var v:data.at("/reviewRenewal/valid")){
+      var renewal=JSON.treeToValue(v,CsvReviewRenewal.class);
+      var body=Map.<String,Object>of("challengeId",new UUID(0,3),"reviewRenewal",renewal);
+      var input=obj().put("version",3);
+      var out=obj();
+      @ORIGIN@
+      same(out.required("reviewRenewal"),v);
+    }
+    for(var n:data.at("/heldRelations/valid")){
+      var counts=obj();
+      counts.putObject("relations").set("held",n);
+      var decision=new Decision(obj());
+      @HELD@
+      check(decision.summary.required("heldRelations").longValue()==n.longValue());
+    }
+    var output=obj();
+    check(recount("ordinary",MAX_CELL_CHARS));
+    output.put("oversizedCountMatches",recount(value,MAX_CELL_CHARS));
+    output.put("iri257",!invalidIri("urn:"+"x".repeat(253)));
+    var tokens=output.putArray("tokens");
+    for(int size:List.of(16,36)){
+      byte[] position=new byte[size];
+      String token=PageCursor.LOCAL.seal(new byte[]{1},position);
+      check(Arrays.equals(position,PageCursor.LOCAL.open(new byte[]{1},token,size).array()));
+      tokens.add(token);
+    }
+    System.out.println(output);
+    for(var file:data.at("/upload/valid"))accepted(new Receipt(str(file,"fileId"),str(file,"key")));
+  }
+}

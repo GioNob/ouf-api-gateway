@@ -7,7 +7,7 @@ import pytest
 from jsonschema import Draft7Validator, FormatChecker
 
 from tests.dispatch_schema_parity import predecessor_arguments, review_predecessor_schemas
-from tests.release_bundle_fixture import pre_geopackage_route
+from tests.release_bundle_fixture import HUMAN_COMMAND_IDS, pre_geopackage_route
 from tests.test_dispatch_schema_contract import dispatch_body, dispatch_profiles, semantic_review_batch_cases
 from tools.compile_config import ROOT, compile_config
 from tools.gateway_release_bundle import canonical, digest
@@ -102,7 +102,8 @@ def test_predecessor_schemas():
 def test_predecessor_compiled_config():
     """GW-59J-BUNDLE. Restore the pre-F3 routes and the two predecessor Arguments."""
     compiled = compile_config(ROOT / 'ouf-config')
-    compiled['routes'] = [pre_geopackage_route(route['id'], route) for route in compiled['routes']]
+    compiled['routes'] = [pre_geopackage_route(route['id'], route) for route in compiled['routes']
+                          if route['id'] not in HUMAN_COMMAND_IDS]
     routes = {r['id']: r for r in compiled['routes']}
     for cap, arguments in predecessor_arguments().items():
         route_id, _ = ROUTES[cap]
@@ -110,4 +111,4 @@ def test_predecessor_compiled_config():
         fields['Arguments'] = arguments
     del compiled['configurationSha256']
     # Baseline a1fd81c with the discovery candidates Arguments from f0ed442.
-    assert digest(canonical(compiled)) == '0a257ec471b59a38c6792eb4217e6c148bd0038aeea50bcbe4b94ad3734b4afe'
+    assert digest(canonical(compiled)) == '0580f6cf8e3cd5425ee754658690ef13a8cdb275dc0cdba88353e6d84022f23d'

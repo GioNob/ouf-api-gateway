@@ -1,0 +1,488 @@
+{
+  "budgets": {
+    "ExcelTables": 30000,
+    "ManagedFilePickerPage": 40,
+    "RowCsvReadings": 30,
+    "SourceApiRecovery": 5,
+    "SourceApiService": 4,
+    "SourceApiTransport": 25,
+    "WorkflowThsApi": 15
+  },
+  "logout": "/trusted-human/authorization/logout",
+  "mappings": [
+    "GET /trusted-human/authorization/",
+    "GET /trusted-human/authorization/api/permissions",
+    "GET /trusted-human/authorization/api/proposals/{id}",
+    "GET /trusted-human/authorization/permissions.css",
+    "GET /trusted-human/authorization/permissions.js",
+    "GET /trusted-human/authorization/session.js",
+    "GET /trusted-human/codelist-doubts/",
+    "GET /trusted-human/codelist-doubts/api/page",
+    "GET /trusted-human/codelist-doubts/review.css",
+    "GET /trusted-human/codelist-doubts/review.js",
+    "GET /trusted-human/ingestion-run-recovery/",
+    "GET /trusted-human/ingestion-run-recovery/api/{runId}/{version}",
+    "GET /trusted-human/ingestion-run-recovery/recovery.css",
+    "GET /trusted-human/ingestion-run-recovery/recovery.js",
+    "GET /trusted-human/managed-files/",
+    "GET /trusted-human/managed-files/expiry/",
+    "GET /trusted-human/managed-files/expiry/api/preview",
+    "GET /trusted-human/managed-files/expiry/api/term",
+    "GET /trusted-human/managed-files/expiry/expiry.css",
+    "GET /trusted-human/managed-files/expiry/expiry.js",
+    "GET /trusted-human/managed-files/picker.js",
+    "GET /trusted-human/managed-files/recovery/",
+    "GET /trusted-human/managed-files/recovery/api/{assetId}/{jobId}",
+    "GET /trusted-human/managed-files/recovery/api/{assetId}/{jobId}/ownership",
+    "GET /trusted-human/managed-files/recovery/recovery.css",
+    "GET /trusted-human/managed-files/recovery/recovery.js",
+    "GET /trusted-human/managed-files/session",
+    "GET /trusted-human/onboarding/",
+    "GET /trusted-human/onboarding/api/destinations/{selectionRef}",
+    "GET /trusted-human/onboarding/api/practices/{id}/rows",
+    "GET /trusted-human/onboarding/api/practices/{id}/rows/list",
+    "GET /trusted-human/onboarding/api/{id}",
+    "GET /trusted-human/onboarding/api/{id}/discovery",
+    "GET /trusted-human/onboarding/api/{id}/rows",
+    "GET /trusted-human/onboarding/api/{id}/rows/list",
+    "GET /trusted-human/onboarding/api/{id}/term-plan",
+    "GET /trusted-human/onboarding/api/{id}/values",
+    "GET /trusted-human/onboarding/api/{practiceRef}/references",
+    "GET /trusted-human/onboarding/certificate-settings/",
+    "GET /trusted-human/onboarding/certificate-settings/api/settings",
+    "GET /trusted-human/onboarding/certificate-settings/settings.css",
+    "GET /trusted-human/onboarding/certificate-settings/settings.js",
+    "GET /trusted-human/onboarding/recoveries/",
+    "GET /trusted-human/onboarding/recoveries/api/discovery",
+    "GET /trusted-human/onboarding/recoveries/api/mandates",
+    "GET /trusted-human/onboarding/recoveries/api/materialization",
+    "GET /trusted-human/onboarding/recoveries/api/materialization/{id}",
+    "GET /trusted-human/onboarding/recoveries/api/quarantine",
+    "GET /trusted-human/onboarding/recoveries/api/reminders",
+    "GET /trusted-human/onboarding/recoveries/recoveries.css",
+    "GET /trusted-human/onboarding/recoveries/recoveries.js",
+    "GET /trusted-human/onboarding/references/",
+    "GET /trusted-human/onboarding/references/review.js",
+    "GET /trusted-human/onboarding/review.css",
+    "GET /trusted-human/onboarding/review.js",
+    "GET /trusted-human/onboarding/row-model/{analysisId}/lots/{lotId}",
+    "GET /trusted-human/onboarding/source-api/credential",
+    "GET /trusted-human/onboarding/source-api/credential/{id}",
+    "GET /trusted-human/onboarding/source-api/form.js",
+    "GET /trusted-human/onboarding/source-api/notices",
+    "GET /trusted-human/onboarding/source-api/review/{id}",
+    "GET /trusted-human/onboarding/source-api/row-model/{practice}/{analysis}",
+    "GET /trusted-human/onboarding/source-api/time-zero/{id}",
+    "GET /trusted-human/published-data/",
+    "GET /trusted-human/published-data/api/open-data",
+    "GET /trusted-human/published-data/api/publications",
+    "GET /trusted-human/published-data/api/rows",
+    "GET /trusted-human/published-data/api/visibility",
+    "GET /trusted-human/published-data/review.css",
+    "GET /trusted-human/published-data/review.js",
+    "GET /trusted-human/r2f",
+    "GET /trusted-human/r2f/review.js",
+    "GET /trusted-human/r2f/style.css",
+    "GET /trusted-human/reference-doubts/",
+    "GET /trusted-human/reference-doubts/api/page",
+    "GET /trusted-human/reference-doubts/review.css",
+    "GET /trusted-human/reference-doubts/review.js",
+    "GET /trusted-human/resolution/",
+    "GET /trusted-human/resolution/api/package",
+    "GET /trusted-human/resolution/review.css",
+    "GET /trusted-human/resolution/review.js",
+    "GET /trusted-human/semantic/",
+    "GET /trusted-human/semantic/api/{id}",
+    "GET /trusted-human/semantic/review.css",
+    "GET /trusted-human/semantic/review.js",
+    "GET /trusted-human/table-review/",
+    "GET /trusted-human/table-review/api/{id}",
+    "GET /trusted-human/table-review/api/{id}/semantic",
+    "GET /trusted-human/table-review/review.css",
+    "GET /trusted-human/table-review/review.js",
+    "POST /trusted-human/authorization/api/proposals/{id}/confirm",
+    "POST /trusted-human/authorization/api/proposals/{id}/reject",
+    "POST /trusted-human/authorization/api/revocations",
+    "POST /trusted-human/codelist-doubts/api/approve",
+    "POST /trusted-human/ingestion-run-recovery/api/{runId}/{version}/abort",
+    "POST /trusted-human/ingestion-run-recovery/api/{runId}/{version}/resume",
+    "POST /trusted-human/managed-files/expiry/api/term",
+    "POST /trusted-human/managed-files/recovery/api/{assetId}/{jobId}/budget",
+    "POST /trusted-human/managed-files/recovery/api/{assetId}/{jobId}/cancel",
+    "POST /trusted-human/managed-files/recovery/api/{assetId}/{jobId}/ownership",
+    "POST /trusted-human/managed-files/recovery/api/{assetId}/{jobId}/resume",
+    "POST /trusted-human/managed-files/rejection",
+    "POST /trusted-human/managed-files/upload",
+    "POST /trusted-human/onboarding/api/destinations/{selectionRef}/choose",
+    "POST /trusted-human/onboarding/api/practices/{id}/rows",
+    "POST /trusted-human/onboarding/api/{id}/access",
+    "POST /trusted-human/onboarding/api/{id}/activate",
+    "POST /trusted-human/onboarding/api/{id}/budget",
+    "POST /trusted-human/onboarding/api/{id}/changes",
+    "POST /trusted-human/onboarding/api/{id}/confirm",
+    "POST /trusted-human/onboarding/api/{id}/continue-visible",
+    "POST /trusted-human/onboarding/api/{id}/discovery-decision",
+    "POST /trusted-human/onboarding/api/{id}/discovery-meaning",
+    "POST /trusted-human/onboarding/api/{id}/meanings",
+    "POST /trusted-human/onboarding/api/{id}/reject",
+    "POST /trusted-human/onboarding/api/{id}/resume",
+    "POST /trusted-human/onboarding/api/{id}/rows",
+    "POST /trusted-human/onboarding/api/{id}/term-plan",
+    "POST /trusted-human/onboarding/api/{id}/term-plan/advance",
+    "POST /trusted-human/onboarding/api/{id}/term-plan/decision",
+    "POST /trusted-human/onboarding/api/{practiceRef}/csv-version/differences",
+    "POST /trusted-human/onboarding/api/{practiceRef}/csv-version/lookup",
+    "POST /trusted-human/onboarding/api/{practiceRef}/csv-version/rename",
+    "POST /trusted-human/onboarding/api/{practiceRef}/csv-version/renew",
+    "POST /trusted-human/onboarding/api/{practiceRef}/references/decide",
+    "POST /trusted-human/onboarding/api/{practiceRef}/references/prepare",
+    "POST /trusted-human/onboarding/api/{practiceRef}/references/preview",
+    "POST /trusted-human/onboarding/certificate-settings/api/preview",
+    "POST /trusted-human/onboarding/certificate-settings/api/settings",
+    "POST /trusted-human/onboarding/recoveries/api/discovery/{id}",
+    "POST /trusted-human/onboarding/recoveries/api/mandates/{id}",
+    "POST /trusted-human/onboarding/recoveries/api/materialization/{id}",
+    "POST /trusted-human/onboarding/recoveries/api/quarantine/{id}",
+    "POST /trusted-human/onboarding/source-api/api/credential/{id}",
+    "POST /trusted-human/onboarding/source-api/api/credential/{id}/reconcile",
+    "POST /trusted-human/onboarding/source-api/api/time-zero/{id}",
+    "POST /trusted-human/onboarding/source-api/notices/{id}/review",
+    "POST /trusted-human/onboarding/source-api/row-model/{practice}/{analysis}",
+    "POST /trusted-human/published-data/api/open-data/decide",
+    "POST /trusted-human/published-data/api/open-data/prepare",
+    "POST /trusted-human/published-data/api/open-data/preview",
+    "POST /trusted-human/published-data/api/open-data/stop",
+    "POST /trusted-human/published-data/api/visibility",
+    "POST /trusted-human/published-data/api/visibility/confirm",
+    "POST /trusted-human/published-data/api/visibility/decide",
+    "POST /trusted-human/published-data/api/visibility/seen",
+    "POST /trusted-human/published-data/api/withdraw",
+    "POST /trusted-human/reference-doubts/api/decide",
+    "POST /trusted-human/resolution/api/package/confirm",
+    "POST /trusted-human/semantic/api/{id}/decision",
+    "POST /trusted-human/semantic/api/{id}/publish",
+    "POST /trusted-human/table-review/api/{id}/confirm",
+    "POST /trusted-human/table-review/api/{id}/patch",
+    "POST /trusted-human/table-review/api/{id}/semantic/decision",
+    "POST /trusted-human/table-review/api/{id}/submit"
+  ],
+  "namespaces": [
+    "/trusted-human/authorization/",
+    "/trusted-human/codelist-doubts/",
+    "/trusted-human/ingestion-run-recovery/",
+    "/trusted-human/managed-files/",
+    "/trusted-human/onboarding/",
+    "/trusted-human/published-data/",
+    "/trusted-human/reference-doubts/",
+    "/trusted-human/resolution/",
+    "/trusted-human/semantic/",
+    "/trusted-human/table-review/"
+  ],
+  "pickerPinned": "pinned",
+  "pickerSelectors": [
+    "handoff",
+    "assetId"
+  ],
+  "scripts": {
+    "certificate-settings.js": {
+      "calls": [
+        "GET api/settings",
+        "POST api/preview",
+        "POST api/settings"
+      ],
+      "parameters": [],
+      "urls": [
+        "api/"
+      ]
+    },
+    "codelist-doubts.js": {
+      "calls": [],
+      "parameters": [
+        "list",
+        "page"
+      ],
+      "urls": [
+        "api/approve",
+        "api/page"
+      ]
+    },
+    "discovery-offers.js": {
+      "calls": [
+        "GET api/{}/discovery",
+        "POST api/{}/discovery-decision",
+        "POST api/{}/discovery-meaning"
+      ],
+      "parameters": [
+        "after"
+      ],
+      "urls": [
+        "api/"
+      ]
+    },
+    "file-expiry.js": {
+      "calls": [],
+      "parameters": [
+        "days"
+      ],
+      "urls": [
+        "api/preview",
+        "api/term"
+      ]
+    },
+    "ingestion-run-recovery.js": {
+      "calls": [
+        "POST api/{}/{}/abort",
+        "POST api/{}/{}/resume"
+      ],
+      "parameters": [
+        "expectedVersion",
+        "runId"
+      ],
+      "urls": [
+        "api/"
+      ]
+    },
+    "managed-file-picker.js": {
+      "calls": [],
+      "parameters": [
+        "abandon",
+        "assetId",
+        "handoff",
+        "header",
+        "isolations",
+        "offset",
+        "pinned",
+        "preview",
+        "profileId",
+        "receipt",
+        "sheet",
+        "version"
+      ],
+      "urls": [
+        "/trusted-human/managed-files/session",
+        "/trusted-human/managed-files/upload"
+      ]
+    },
+    "open-data.js": {
+      "calls": [
+        "POST api/open-data/decide",
+        "POST api/open-data/prepare",
+        "POST api/open-data/preview",
+        "POST api/open-data/stop"
+      ],
+      "parameters": [
+        "edizione",
+        "practice",
+        "refresh"
+      ],
+      "urls": [
+        "api/open-data"
+      ]
+    },
+    "permissions.js": {
+      "calls": [
+        "POST api/proposals/{}/confirm",
+        "POST api/proposals/{}/reject"
+      ],
+      "parameters": [
+        "after",
+        "policyRef",
+        "proposal"
+      ],
+      "urls": [
+        "/trusted-human/authorization/api/permissions",
+        "/trusted-human/authorization/api/proposals/{}",
+        "/trusted-human/authorization/api/revocations",
+        "/trusted-human/authorization/logout"
+      ]
+    },
+    "profile-recovery.js": {
+      "calls": [
+        "POST api/{}/{}/budget",
+        "POST api/{}/{}/cancel",
+        "POST api/{}/{}/ownership",
+        "POST api/{}/{}/resume"
+      ],
+      "parameters": [
+        "asset",
+        "job"
+      ],
+      "urls": [
+        "api/{}/{}"
+      ]
+    },
+    "published-data.js": {
+      "calls": [
+        "POST api/visibility",
+        "POST api/visibility/confirm",
+        "POST api/visibility/decide"
+      ],
+      "parameters": [
+        "cursor",
+        "groupCursor",
+        "practice",
+        "version"
+      ],
+      "urls": [
+        "../onboarding/",
+        "api/publications",
+        "api/rows",
+        "api/visibility",
+        "api/withdraw"
+      ]
+    },
+    "r2f.js": {
+      "calls": [],
+      "parameters": [
+        "id",
+        "kind"
+      ],
+      "urls": [
+        "/api/udp/v1/governance/{}",
+        "/api/udp/v1/governance/{}/{}",
+        "/trusted-human/r2f"
+      ]
+    },
+    "recoveries.js": {
+      "calls": [
+        "GET api/discovery",
+        "GET api/mandates",
+        "GET api/materialization",
+        "GET api/quarantine",
+        "GET api/reminders",
+        "POST api/discovery/{}",
+        "POST api/mandates/{}",
+        "POST api/materialization/{}",
+        "POST api/quarantine/{}"
+      ],
+      "parameters": [
+        "cursor"
+      ],
+      "urls": [
+        "api/",
+        "api/materialization/"
+      ]
+    },
+    "reference-doubts.js": {
+      "calls": [],
+      "parameters": [
+        "listId",
+        "page"
+      ],
+      "urls": [
+        "api/decide",
+        "api/page"
+      ]
+    },
+    "references-page.js": {
+      "calls": [],
+      "parameters": [
+        "practice"
+      ],
+      "urls": []
+    },
+    "references.js": {
+      "calls": [
+        "POST api/{}/references/decide",
+        "POST api/{}/references/prepare",
+        "POST api/{}/references/preview"
+      ],
+      "parameters": [
+        "challenge",
+        "cursor"
+      ],
+      "urls": [
+        "/trusted-human/onboarding/api/",
+        "/trusted-human/reference-doubts/",
+        "/trusted-human/semantic/",
+        "api/"
+      ]
+    },
+    "reload.js": {
+      "calls": [],
+      "parameters": [],
+      "urls": []
+    },
+    "resolution.js": {
+      "calls": [],
+      "parameters": [],
+      "urls": [
+        "api/package",
+        "api/package/confirm"
+      ]
+    },
+    "session.js": {
+      "calls": [],
+      "parameters": [],
+      "urls": []
+    },
+    "source-api-credential.js": {
+      "calls": [],
+      "parameters": [],
+      "urls": []
+    },
+    "table-review.js": {
+      "calls": [
+        "POST api/{}/confirm",
+        "POST api/{}/patch",
+        "POST api/{}/semantic/decision",
+        "POST api/{}/submit"
+      ],
+      "parameters": [
+        "cursor",
+        "tableReviewId"
+      ],
+      "urls": [
+        "api/"
+      ]
+    },
+    "transport.js": {
+      "calls": [],
+      "parameters": [],
+      "urls": []
+    },
+    "workflow-review.js": {
+      "calls": [
+        "POST /trusted-human/onboarding/api/{}/activate",
+        "POST /trusted-human/onboarding/api/{}/budget",
+        "POST /trusted-human/onboarding/api/{}/changes",
+        "POST /trusted-human/onboarding/api/{}/confirm",
+        "POST /trusted-human/onboarding/api/{}/reject",
+        "POST /trusted-human/onboarding/api/{}/resume",
+        "POST /trusted-human/semantic/api/{}/decision",
+        "POST /trusted-human/semantic/api/{}/publish",
+        "POST api/destinations/{}/choose",
+        "POST api/{}/csv-version/differences",
+        "POST api/{}/csv-version/lookup",
+        "POST api/{}/csv-version/rename",
+        "POST api/{}/csv-version/renew",
+        "POST api/{}/term-plan/advance",
+        "POST api/{}/term-plan/decision"
+      ],
+      "parameters": [
+        "challenge",
+        "challenges",
+        "from",
+        "limit",
+        "line",
+        "offset",
+        "practice",
+        "revision",
+        "selectionRef",
+        "view"
+      ],
+      "urls": [
+        "/trusted-human/onboarding/references/",
+        "api/",
+        "api/destinations/",
+        "api/practices/",
+        "api/{}",
+        "api/{}/",
+        "api/{}/decision",
+        "api/{}/values"
+      ]
+    }
+  },
+  "sourceSha256": "42c74e1fe044e961140f8a978d52a5f31ba72c86d104f3fec635f7b06c506aad",
+  "version": 1
+}

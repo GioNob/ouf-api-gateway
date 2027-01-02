@@ -1,0 +1,15 @@
+{
+  "contract": "ouf.row-model.v2",
+  "view": "MEANING_METADATA_V1",
+  "analysisId": "00000000-0000-4000-8000-000000000030",
+  "practiceRef": "00000000-0000-4000-8000-000000000002",
+  "batchId": "abababababababababababababababababababababababababababababababab",
+  "unitProfileRef": {
+    "profileId": "00000000-0000-4000-8000-000000000005",
+    "profileVersion": 1,
+    "unitRef": "table:0",
+    "schemaHash": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  },
+  "revision": 1,
+  "ordinal": 1
+}

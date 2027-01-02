@@ -4,6 +4,7 @@ import copy
 import json
 from pathlib import Path
 
+from tools.owner_timeouts import read_seconds
 from tools.apisix_request_schema import dispatch_validation
 from tools.delegation_functions import capture_original_body, function
 from tools.materialize_operational_execute import materialize as operational_runtime
@@ -69,6 +70,7 @@ def add_to_existing(existing, runtime, delegation_key_env, semantic_owner_key_en
         if any(r.get('id') == route['id'] or r.get('uri') == route['uri'] for r in result['routes']):
             raise ValueError('semantic proposal route already exists; reconcile before materialization')
         route['labels']['ouf-mediation'] = 'semantic-proposal-v1'
+        route['labels']['ouf-exposure'] = binding['labels']['exposure']
         body_schema = next(s for s in schemas if s['properties']['CapabilityID']['const'] == cap)
         if mode in ('validate', 'review'):
             body_schema['properties']['Arguments'] = envelope_refs(dispatch_input_schema(cap, capability_contracts()[cap]['inputSchema']))
@@ -84,7 +86,7 @@ def add_to_existing(existing, runtime, delegation_key_env, semantic_owner_key_en
             use_route_labels=use_route_labels)]
         route['plugins']['proxy-rewrite']['uri'] = path
         route['upstream'] = {'type': 'roundrobin', 'scheme': 'http', 'nodes': {'ouf-semantic-registry:8080': 1},
-                             'retries': 0, 'timeout': {'connect': 3, 'send': 3, 'read': 3}}
+                             'retries': 0, 'timeout': {'connect': 3, 'send': 3, 'read': read_seconds(route['id'], 3)}}
         result['routes'].append(route)
     result['semanticProposalProfile'] = 'ouf.semantic-proposal-channel.v1'
     result['semanticProposalOwnerKeyEnv'] = semantic_owner_key_env

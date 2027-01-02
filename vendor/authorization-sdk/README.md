@@ -1,7 +1,7 @@
-# Shared Authorization SDK 1.1.0
+# Shared Authorization SDK 1.3.0
 
 Normative authority: Reality Baseline 1.7, Authorization PET 1.5 §§109.2–3,
-109.5–8, Matrix 1.7. Coordinates: `it.comune.trieste.ouf:authorization-sdk:1.2.0`.
+109.5–8, Matrix 1.7. Coordinates: `it.comune.trieste.ouf:authorization-sdk:1.3.0`.
 Canonical source ownership stays here in the Authorization control-plane repository.
 The source bundle is mirrored byte-for-byte in Java consumers under `vendor/` with
 source commit and SHA-256 manifest. CI builds and installs the same Maven artifact;
@@ -40,3 +40,16 @@ common `it.comune.trieste.ouf.authorization`, and in-repository consumers migrat
 in this tranche. No previously published SDK artifact coordinates are replaced.
 
 R1b: optional trusted role/assurance claims and grant constraints, explicit DENY precedence, resource/detail decision metadata, HTTPS background refresh with SHA-256 and bounded staleness. See owner docs/AUTHORIZATION_R1B.md. Unknown policy fields fail closed.
+
+Capability descriptors accept a positive `revision`. A missing revision means v1. V1 serialization omits the field to preserve the original bundle bytes and hash. Strict readers of older SDKs must be upgraded before a policy with revision 2 or later is activated.
+
+D-244 applies to both HUMAN and SERVICE. Permission windows start at a required RFC 3339
+instant (inclusive). The required end is either an RFC 3339 instant (exclusive) or
+the exact string `UNTIL_REVOKED`. Dates from 2099 UTC onwards are reserved to prevent
+placeholder expiries. Use PermissionValidity.Start and End on the corresponding role
+assignment fields too. Never convert an unbounded end or nextChange to milliseconds
+or database time. Intersect with finite evidence deadlines first.
+
+In src/test/resources/permission-validity-v1.json, hash the UTF-8 bytes of the decoded
+canonical string, without a newline. SHA-256 is lowercase hex. Object member order,
+explicit nulls and omission of absent constraints follow the existing bundle format.

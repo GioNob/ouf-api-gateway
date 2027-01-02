@@ -15,7 +15,13 @@ class TLSBootstrapDenied(ValueError):
     pass
 
 
-def materialize_tls(route_binding, transport, *, certificate_pem, private_key_pem):
+def materialize_tls(route_binding, transport=None, *, certificate_pem=None, private_key_pem=None):
+    if route_binding == {}:
+        return None
+    plan = materialize({'routes': []}, route_binding)
+    live = 'liveCatalog' in route_binding
+    if live:
+        route_binding = route_binding['liveCatalog']
     exact(transport, ('listenAddress', 'listenPort', 'serverHostname', 'sslResourceId'))
     bounded(transport['listenPort'], 1024, 65535)
     hostname(transport['serverHostname'])
@@ -40,11 +46,14 @@ def materialize_tls(route_binding, transport, *, certificate_pem, private_key_pe
             or not 64 <= len(private_key_pem) <= 65536 \
             or not re.fullmatch(r'-----BEGIN ((?:EC |RSA )?PRIVATE KEY)-----\n[A-Za-z0-9+/=\n]+-----END \1-----\s*', private_key_pem):
         raise TLSBootstrapDenied('BOUNDED_SERVER_PRIVATE_KEY_REQUIRED')
-    plan = materialize({'routes': []}, route_binding)
-    if transport['serverHostname'] == route_binding['upstream']['upstream_host']:
+    peer = route_binding['tlsName'] if live else route_binding['upstream']['upstream_host']
+    if transport['serverHostname'] == peer:
         raise TLSBootstrapDenied('DISTINCT_TLS_ROLE_IDENTITIES_REQUIRED')
     tls = plan['providerTLSRequirement']
     rate_plugins = ['limit-count'] if any('limit-count' in route['plugins'] for route in plan['routes']) else []
+    envs = [route_binding['oidcSecretRef'].removeprefix('$ENV://')]
+    if not live:
+        envs.append(route_binding['receiptKeyEnvironment'])
     runtime = {'apisix': {
         'node_listen': [], 'enable_admin': False, 'enable_control': False,
         'enable_ipv6': address.version == 6, 'enable_http2': False,
@@ -54,12 +63,20 @@ def materialize_tls(route_binding, transport, *, certificate_pem, private_key_pe
         'deployment': {'role': 'data_plane', 'role_data_plane': {'config_provider': 'yaml'}},
         'plugins': ['client-control', *rate_plugins,
                     'openid-connect', 'serverless-pre-function', 'serverless-post-function'],
-        'nginx_config': {'envs': [route_binding['oidcSecretRef'].removeprefix('$ENV://'),
-                                  route_binding['receiptKeyEnvironment']],
+        'nginx_config': {'envs': envs,
             'http_configuration_snippet': tls['nginxHTTPConfigurationSnippet']}}
     if not re.fullmatch(r'\$ENV://[A-Z][A-Z0-9_]{1,127}', route_binding['oidcSecretRef']) \
-            or runtime['nginx_config']['envs'][0] == runtime['nginx_config']['envs'][1]:
+            or len(set(envs)) != len(envs):
         raise TLSBootstrapDenied('DISTINCT_ENV_REFERENCES_REQUIRED')
+    if live:
+        # Keep the optional data plane isolated. Request targets can appear even
+        # in NGINX error messages before a plugin gets a chance to redact them.
+        runtime['nginx_config'].update(
+            worker_processes=1, error_log='/dev/null', error_log_level='emerg',
+            http={'enable_access_log': False},
+            http_server_configuration_snippet=(
+                'error_log /dev/null emerg;\nclient_body_buffer_size 128k;\n'
+                'client_body_temp_path /dev/shm/catalog_body;'))
     resources = {'routes': copy.deepcopy(plan['routes']), 'ssls': [{
         'id': transport['sslResourceId'], 'type': 'server', 'status': 1,
         'snis': [transport['serverHostname']], 'cert': certificate_pem, 'key': private_key_pem,

@@ -24,6 +24,7 @@ spec:
       - X-OUF-Token-Issuer
       - X-OUF-Token-Audience
       - X-OUF-Granted-Scopes
+      - X-OUF-Analysis-Mandate-Authorization
     claimProjection:
       X-OUF-Service-Principal: azp
       X-OUF-Principal-ID: sub

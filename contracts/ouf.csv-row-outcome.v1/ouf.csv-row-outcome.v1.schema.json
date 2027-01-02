@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ouf.csv-row-outcome.v1",
+  "title": "Rows of a CSV file: how many enter, how many do not and why, and the open questions about a key",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "rows",
+    "entered",
+    "held",
+    "identicalCopies",
+    "notRecords",
+    "excluded",
+    "reasons",
+    "questionCount",
+    "questions"
+  ],
+  "properties": {
+    "contract": {
+      "const": "ouf.csv-row-outcome.v1"
+    },
+    "rows": {
+      "$ref": "#/$defs/count"
+    },
+    "entered": {
+      "$ref": "#/$defs/count"
+    },
+    "held": {
+      "$ref": "#/$defs/count"
+    },
+    "identicalCopies": {
+      "$ref": "#/$defs/count"
+    },
+    "notRecords": {
+      "$ref": "#/$defs/count"
+    },
+    "excluded": {
+      "$ref": "#/$defs/count"
+    },
+    "reasons": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "count"
+        ],
+        "properties": {
+          "code": {
+            "enum": [
+              "COLUMN_COUNT",
+              "HEADER_REPEATED",
+              "NO_GROUP",
+              "KEY_MISSING",
+              "KEY_REPEATED",
+              "NODE_KEY_MISSING"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "questionCount": {
+      "$ref": "#/$defs/count"
+    },
+    "questions": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/question"
+      }
+    }
+  },
+  "$defs": {
+    "count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "answeredIn",
+        "key",
+        "alternative",
+        "rows",
+        "groups",
+        "confirmed",
+        "yes",
+        "no"
+      ],
+      "properties": {
+        "code": {
+          "enum": [
+            "KEY_UNIQUENESS_OR_MINIMALITY",
+            "KEY_INCOMPLETE",
+            "IDENTICAL_ROWS"
+          ]
+        },
+        "answeredIn": {
+          "enum": [
+            "CHAT",
+            "PAGE"
+          ]
+        },
+        "key": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "alternative": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rows": {
+          "$ref": "#/$defs/count"
+        },
+        "groups": {
+          "$ref": "#/$defs/count"
+        },
+        "confirmed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "yes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "effect",
+            "entered"
+          ],
+          "properties": {
+            "effect": {
+              "enum": [
+                "SAME_PROPOSAL",
+                "OPTIONAL_KEY",
+                "ONE_ROW_PER_GROUP"
+              ]
+            },
+            "entered": {
+              "$ref": "#/$defs/count"
+            }
+          }
+        },
+        "no": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "effect",
+            "entered"
+          ],
+          "properties": {
+            "effect": {
+              "enum": [
+                "ALTERNATIVE_KEY",
+                "SAME_PROPOSAL",
+                "ALL_HELD"
+              ]
+            },
+            "entered": {
+              "$ref": "#/$defs/count"
+            }
+          }
+        }
+      }
+    }
+  }
+}

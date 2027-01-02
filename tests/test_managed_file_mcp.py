@@ -206,7 +206,7 @@ def test_wide_create_preserves_every_column_and_receipt_body_hash(count):
     assert len(json.loads(engine.body)['Arguments']['fields'])==count
     assert route['plugins']['request-validation']['max_req_body_size']==3*1024*1024
     assert route['plugins']['client-control']['max_body_size']==3*1024*1024
-    assert route['upstream']['timeout']['read']==10
+    assert route['upstream']['timeout']['read']==15
     e['Arguments']['fields']*=4
     assert not validator.is_valid(e)
 

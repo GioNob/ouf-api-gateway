@@ -7,6 +7,7 @@ import copy
 import json
 from pathlib import Path
 
+from tools.owner_timeouts import read_seconds
 from tools.apisix_request_schema import dispatch_validation
 from tools.delegation_functions import capture_original_body, function
 from tools.materialize_managed_file_ths import materialize as human_picker
@@ -50,7 +51,7 @@ def review_page(picker, flow):
     page['plugins']['client-control'] = {'max_body_size': 65536}
     page['plugins'].pop('proxy-control', None)
     # The source action includes a bounded 35s readiness probe plus activation.
-    page['upstream']['timeout'] = {'connect': 3, 'send': 3, 'read': read_timeout}
+    page['upstream']['timeout'] = {'connect': 3, 'send': 3, 'read': read_seconds(route_id, read_timeout)}
     return page
 
 
@@ -95,6 +96,7 @@ def ths_link_route(template, binding, installation, delegation_key_env, owner_ke
     route = copy.deepcopy(template)
     route.update(id=route_id, uri=uri, methods=['POST'])
     route['labels']['ouf-mediation'] = 'onboarding-review-v1'
+    route['labels']['ouf-exposure'] = binding['labels']['exposure']
     plugins = route['plugins']
     plugins['request-validation'] = binding['plugins']['request-validation']
     plugins['client-control'] = {'max_body_size': policy['maxRequestBytes']}
@@ -147,9 +149,9 @@ def materialize(existing, runtime, delegation_key_env, owner_key_env, *, use_rou
         route = copy.deepcopy(templates[0])
         route.update(id=route_id, uri=uri, methods=['POST'])
         route['labels']['ouf-mediation'] = 'onboarding-review-v1'
+        route['labels']['ouf-exposure'] = binding['labels']['exposure']
         if mode == 'review-prepare':
             route.update(priority=0, status=1)
-            route['labels']['ouf-exposure'] = binding['labels']['exposure']
             route['plugins']['request-validation'] = binding['plugins']['request-validation']
             route['plugins']['request-id'] = binding['plugins']['request-id']
         else:
@@ -163,7 +165,7 @@ def materialize(existing, runtime, delegation_key_env, owner_key_env, *, use_rou
         if mode == 'review-prepare':
             route['plugins']['client-control'] = {'max_body_size': request_limit}
         route['upstream'] = {'type': 'roundrobin', 'scheme': 'http', 'nodes': {'ouf-onboarding:8080': 1},
-                             'retries': 0, 'timeout': {'connect': 3, 'send': timeout, 'read': timeout}}
+                             'retries': 0, 'timeout': {'connect': 3, 'send': timeout, 'read': read_seconds(route['id'], timeout)}}
         _append(result, route)
     # Reuse the existing owner-session boundary; no browser tokens enter MCP.
     human_routes = human_picker(runtime)['routes']

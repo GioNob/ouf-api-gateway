@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "onboardingRevision": "917403a62fe7eafc49a6afcc95e737d56992f0cc",
+  "onboardingRevision": "57409e3a5b166ac3b5a94ccdd8f3299d55e39579",
   "oidc": {
     "GET": ["/oauth2/authorization/ouf-ths", "/login/oauth2/code/ouf-ths"]
   },
@@ -9,10 +9,16 @@
       "html": "permissions.html",
       "page": "/trusted-human/authorization/",
       "scripts": ["permissions.js"],
+      "additionalAssets": ["session.js"],
+      "pageQueries": ["", "proposal={value}"],
       "stylesheets": ["permissions.css"],
+      "getQueries": {
+        "api/proposals/{proposalId}": [""],
+        "api/permissions": ["", "policyRef={policy}&after={grant}"]
+      },
       "api": {
-        "GET": ["api/proposals/{proposalId}"],
-        "POST": ["api/proposals/{proposalId}/confirm", "api/proposals/{proposalId}/reject"]
+        "GET": ["api/proposals/{proposalId}", "api/permissions"],
+        "POST": ["api/proposals/{proposalId}/confirm", "api/proposals/{proposalId}/reject", "api/revocations", "logout"]
       }
     },
     "managed-files": {
@@ -20,19 +26,158 @@
       "page": "/trusted-human/managed-files/",
       "scripts": ["picker.js"],
       "stylesheets": [],
+      "getQueries": {
+        "session": [
+          "", "handoff={value}", "receipt={value}", "assetId={value}&profileId={value}",
+          "isolations=1&handoff={fileId}&offset={offset}", "isolations=1&handoff={fileId}&pinned={fileId}&offset={offset}",
+          "isolations=1&assetId={fileId}&offset={offset}",
+          "isolations=1&assetId={fileId}&pinned={fileId}&offset={offset}"
+        ]
+      },
+      "pageQueries": ["", "handoff={value}", "assetId={value}&profileId={value}"],
+      "postQueries": {
+        "upload": [
+          "", "handoff={value}", "assetId={value}&profileId={value}",
+          "handoff={value}&abandon=1&version={number}", "receipt={value}&abandon=1&version={number}",
+          "preview=1", "preview=1&handoff={value}", "preview=1&sheet={number}",
+          "preview=1&handoff={value}&sheet={number}", "preview=1&sheet={number}&header={number}",
+          "preview=1&handoff={value}&sheet={number}&header={number}"
+        ],
+        "rejection": ["handoff={value}"]
+      },
       "api": {
         "GET": ["session"],
         "POST": ["upload", "rejection"]
       }
     },
+    "file-expiry": {
+      "html": "file-expiry.html",
+      "page": "/trusted-human/managed-files/expiry/",
+      "scripts": ["expiry.js"],
+      "stylesheets": ["expiry.css"],
+      "getQueries": {"api/term": [""], "api/preview": ["days={number}"]},
+      "api": {"GET": ["api/term", "api/preview"], "POST": ["api/term"]}
+    },
+    "recoveries": {
+      "html": "recoveries.html",
+      "page": "/trusted-human/onboarding/recoveries/",
+      "scripts": ["recoveries.js"],
+      "stylesheets": ["recoveries.css"],
+      "getQueries": {
+        "api/quarantine": [""], "api/discovery": [""], "api/materialization": ["", "cursor={opaque}"],
+        "api/materialization/{id}": [""], "api/mandates": [""], "api/reminders": [""]
+      },
+      "api": {
+        "GET": ["api/quarantine", "api/discovery", "api/materialization", "api/materialization/{id}", "api/mandates", "api/reminders"],
+        "POST": ["api/quarantine/{id}", "api/discovery/{id}", "api/materialization/{id}", "api/mandates/{id}"]
+      }
+    },
+    "certificate-settings": {
+      "profile": "certificate_settings",
+      "html": "certificate-settings.html",
+      "page": "/trusted-human/onboarding/certificate-settings/",
+      "scripts": ["settings.js"],
+      "stylesheets": ["settings.css"],
+      "getQueries": {"api/settings": [""]},
+      "api": {"GET": ["api/settings"], "POST": ["api/preview", "api/settings"]}
+    },
+    "table-review": {
+      "profile": "table_review",
+      "html": "table-review.html",
+      "page": "/trusted-human/table-review/",
+      "pageQueries": ["tableReviewId={value}"],
+      "ownerRoutes": {
+        "ths-table-review-read": ["GET", "/api/internal/v1/mcp/table-review/{tableReviewId}", "ouf.source.analysis.table-review.read"],
+        "ths-table-review-patch": ["POST", "/api/internal/v1/mcp/table-review/{tableReviewId}/patch", "ouf.source.analysis.table-review.patch"],
+        "ths-table-review-submit": ["POST", "/api/internal/v1/mcp/table-review/{tableReviewId}/submit", "ouf.source.analysis.table-review.submit"],
+        "ths-table-review-confirm": ["POST", "/api/internal/v1/mcp/table-review/{tableReviewId}/confirm", "ouf.source.analysis.table-review.confirm"],
+        "semantic-human-proposal-read": ["POST", "/api/semantic/v1/proposal-commands/read", "ouf.semantic.proposal.read"],
+        "semantic-human-card": ["GET", "/api/trusted-human/v1/semantic-approval-challenges/{id}", "ouf.semantic.review"],
+        "semantic-human-decision": ["POST", "/api/trusted-human/v1/semantic-approval-challenges/{id}/decision", "ouf.semantic.approve"]
+      },
+      "scripts": ["review.js"],
+      "stylesheets": ["review.css"],
+      "getQueries": {
+        "api/{id}": ["", "cursor={table}"],
+        "api/{id}/semantic": [""]
+      },
+      "api": {
+        "GET": ["api/{id}", "api/{id}/semantic"],
+        "POST": ["api/{id}/patch", "api/{id}/submit", "api/{id}/confirm", "api/{id}/semantic/decision"]
+      }
+    },
+    "source-api": {
+      "profile": "include_source_api_conversation",
+      "base": "/trusted-human/onboarding/source-api/",
+      "pages": ["notices", "credential", "credential/{id}", "time-zero/{id}", "review/{id}"],
+      "scripts": ["form.js"],
+      "api": {"POST": ["notices/{id}/review", "api/credential/{id}", "api/credential/{id}/reconcile", "api/time-zero/{id}"]}
+    },
+    "row-model": {
+      "profile": "include_row_model",
+      "base": "/trusted-human/onboarding/source-api/row-model/",
+      "pages": ["{practice}/{analysis}"],
+      "api": {"POST": ["{practice}/{analysis}"]}
+    },
+    "lot-report": {
+      "profile": "include_row_model_v2",
+      "base": "/trusted-human/onboarding/row-model/",
+      "pages": ["{analysisId}/lots/{lotId}"]
+    },
     "onboarding": {
+      "pageQueries": ["", "challenge={value}", "challenges={value},{value}", "practice={value}",
+        "view=destinations&selectionRef={uuid}", "view=csv-version&practice={uuid}&revision={revision}",
+        "view=rename&practice={uuid}&revision={revision}"],
+      "profiles": {
+        "csv_external_discovery_v2": ["api/{challengeId}/discovery", "api/{challengeId}/discovery-meaning",
+          "api/{challengeId}/discovery-decision"],
+        "csv_version": ["api/destinations/{selectionRef}", "api/destinations/{selectionRef}/choose",
+          "api/{practiceRef}/csv-version/lookup", "api/{practiceRef}/csv-version/differences",
+          "api/{practiceRef}/csv-version/renew", "api/{practiceRef}/csv-version/rename"],
+        "references": ["api/{practiceRef}/references", "api/{practiceRef}/references/prepare", "api/{practiceRef}/references/preview", "api/{practiceRef}/references/decide"],
+        "include_row_model_v2": ["api/{challengeId}/term-plan", "api/{challengeId}/term-plan/advance", "api/{challengeId}/term-plan/decision",
+          "api/{challengeId}/access", "api/{challengeId}/continue-visible", "api/{challengeId}/values", "api/{challengeId}/rows",
+          "api/{challengeId}/rows/list", "api/practices/{practiceId}/rows", "api/practices/{practiceId}/rows/list"],
+        "csv_meaning_review": ["api/{challengeId}/meanings"]
+      },
       "html": "workflow-review.html",
       "page": "/trusted-human/onboarding/",
       "scripts": ["review.js"],
       "stylesheets": ["review.css"],
+      "getQueries": {
+        "api/{challengeId}": [""],
+        "api/destinations/{selectionRef}": ["offset={destinationOffset}&limit={destinationLimit}"],
+        "api/{practiceRef}/references": ["", "cursor={reference}"],
+        "api/{challengeId}/term-plan": [""],
+        "api/{challengeId}/discovery": ["after={discoveryVersion}"],
+        "api/{challengeId}/values": ["from={start}"],
+        "api/{challengeId}/rows": ["", "line={line}"],
+        "api/{challengeId}/rows/list": [""],
+        "api/practices/{practiceId}/rows": ["", "line={line}"],
+        "api/practices/{practiceId}/rows/list": [""]
+      },
       "api": {
-        "GET": ["api/{challengeId}"],
+        "GET": ["api/{challengeId}", "api/{challengeId}/term-plan", "api/{challengeId}/values", "api/{challengeId}/rows", "api/{challengeId}/rows/list", "api/practices/{practiceId}/rows", "api/practices/{practiceId}/rows/list",
+          "api/destinations/{selectionRef}", "api/{practiceRef}/references", "api/{challengeId}/discovery"],
         "POST": [
+          "api/{challengeId}/discovery-meaning",
+          "api/{challengeId}/discovery-decision",
+          "api/destinations/{selectionRef}/choose",
+          "api/{practiceRef}/csv-version/lookup",
+          "api/{practiceRef}/csv-version/differences",
+          "api/{practiceRef}/csv-version/renew",
+          "api/{practiceRef}/csv-version/rename",
+          "api/{practiceRef}/references/prepare",
+          "api/{practiceRef}/references/preview",
+          "api/{practiceRef}/references/decide",
+          "api/{challengeId}/access",
+          "api/{challengeId}/continue-visible",
+          "api/{challengeId}/meanings",
+          "api/{challengeId}/term-plan",
+          "api/{challengeId}/term-plan/advance",
+          "api/{challengeId}/term-plan/decision",
+          "api/{challengeId}/rows",
+          "api/practices/{practiceId}/rows",
           "api/{challengeId}/confirm",
           "api/{challengeId}/reject",
           "api/{challengeId}/changes",
@@ -43,40 +188,109 @@
       }
     },
     "semantic": {
+      "pageQueries": ["challenge={value}", "challenges={value},{value}"],
       "html": "workflow-review.html",
       "page": "/trusted-human/semantic/",
       "scripts": ["review.js"],
       "stylesheets": ["review.css"],
+      "getQueries": {
+        "api/{challengeId}": [""]
+      },
       "api": {
         "GET": ["api/{challengeId}"],
         "POST": ["api/{challengeId}/decision", "api/{challengeId}/publish"]
       }
+    },
+    "published-data": {
+      "profile": "publishedData",
+      "profiles": {"open_data": ["api/open-data", "api/open-data/prepare", "api/open-data/preview", "api/open-data/decide", "api/open-data/stop"]},
+      "pageQueries": ["", "practice={value}"],
+      "html": "published-data.html",
+      "page": "/trusted-human/published-data/",
+      "scripts": ["review.js"],
+      "stylesheets": ["review.css"],
+      "getQueries": {
+        "api/rows": ["practice={uuid}", "practice={uuid}&cursor={form}", "practice={uuid}&cursor={linked}&version=2", "practice={uuid}&groupCursor={linked}"],
+        "api/visibility": ["practice={value}"],
+        "api/publications": [""],
+        "api/open-data": ["practice={value}", "practice={value}&refresh=true"]
+      },
+      "api": {
+        "GET": ["api/rows", "api/visibility", "api/publications", "api/open-data"],
+        "POST": ["api/visibility", "api/visibility/decide", "api/visibility/confirm", "api/visibility/seen", "api/withdraw",
+                 "api/open-data/prepare", "api/open-data/preview", "api/open-data/decide", "api/open-data/stop"]
+      }
+    },
+    "codelist-doubts": {
+      "profile": "codelist_doubts",
+      "pageQueries": ["", "list={value}&page={number}"],
+      "html": "codelist-doubts.html",
+      "page": "/trusted-human/codelist-doubts/",
+      "scripts": ["review.js"],
+      "stylesheets": ["review.css"],
+      "getQueries": {
+        "api/page": ["", "list={uuid}&page={page}"]
+      },
+      "api": {
+        "GET": ["api/page"],
+        "POST": ["api/approve"]
+      }
+    },
+    "reference-questions": {
+      "profile": "references",
+      "html": "references-page.html",
+      "stylesheets": ["../review.css"],
+      "page": "/trusted-human/onboarding/references/",
+      "pageQueries": ["", "practice={uuid}"],
+      "scripts": ["review.js"]
+    },
+    "reference-doubts": {
+      "profile": "references",
+      "html": "reference-doubts.html",
+      "pageQueries": ["", "listId={uuid}&page={page}"],
+      "page": "/trusted-human/reference-doubts/",
+      "scripts": ["review.js"],
+      "stylesheets": ["review.css"],
+      "getQueries": {"api/page": ["", "listId={uuid}&page={page}"]},
+      "api": {"GET": ["api/page"], "POST": ["api/decide"]}
     },
     "resolution": {
       "html": "resolution.html",
       "page": "/trusted-human/resolution/",
       "scripts": ["/trusted-human/resolution/review.js"],
       "stylesheets": ["/trusted-human/resolution/review.css"],
+      "getQueries": {
+        "api/package": [""]
+      },
       "api": {
         "GET": ["api/package"],
         "POST": ["api/package/confirm"]
       }
     },
     "ingestion-run-recovery": {
+      "pageQueries": ["runId={value}&expectedVersion={number}"],
       "html": "ingestion-run-recovery.html",
       "page": "/trusted-human/ingestion-run-recovery/",
       "scripts": ["recovery.js"],
       "stylesheets": ["recovery.css"],
+      "getQueries": {
+        "api/{runId}/{expectedVersion}": [""]
+      },
       "api": {
         "GET": ["api/{runId}/{expectedVersion}"],
         "POST": ["api/{runId}/{expectedVersion}/resume", "api/{runId}/{expectedVersion}/abort"]
       }
     },
     "profile-recovery": {
+      "pageQueries": ["asset={value}&job={value}"],
       "html": "profile-recovery.html",
       "page": "/trusted-human/managed-files/recovery/",
       "scripts": ["recovery.js"],
       "stylesheets": ["recovery.css"],
+      "getQueries": {
+        "api/{assetId}/{jobId}": [""],
+        "api/{assetId}/{jobId}/ownership": [""]
+      },
       "api": {
         "GET": ["api/{assetId}/{jobId}", "api/{assetId}/{jobId}/ownership"],
         "POST": [

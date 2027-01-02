@@ -69,6 +69,21 @@ The APISIX access pipeline reconstructs only:
 
 Client-supplied values for those headers are removed before the OIDC decision.
 
+## Delega per le proprie analisi
+
+Su `POST /mcp` il Gateway elimina anche ogni valore di
+`X-OUF-Analysis-Mandate-Authorization` ricevuto dal chiamante. Dopo la verifica
+OIDC e degli scope, inoltra in questa intestazione il bearer della persona
+(`HUMAN`) solo per una singola richiesta `tools/call` nei due casi seguenti.
+
+- `source.analysis.read` con `view=MINE`, anche con `analysisId`.
+- `source.analysis.decide` con `stopConfirmed` uguale al booleano `true`.
+
+Le richieste multiple e gli altri strumenti restano senza delega. MCP verifica
+titolarità e conferma. La credenziale vale per la singola richiesta e va esclusa
+da registri, tracce e persistenza. Il Gateway rimuove sempre `Authorization`
+prima dell'inoltro.
+
 ## Deployment
 
 `ops/apisix/deploy_mcp_route.sh`:

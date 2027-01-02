@@ -202,6 +202,38 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 1024
+                    },
+                    "unit": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "label"
+                      ],
+                      "properties": {
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "pattern": "\\S",
+                          "not": {
+                            "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+                          }
+                        },
+                        "iri": {
+                          "type": "string",
+                          "maxLength": 2048,
+                          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s<>\"{}|\\\\^\\x60]+$"
+                        }
+                      }
+                    },
+                    "notation": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "pattern": "\\S",
+                      "not": {
+                        "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+                      }
                     }
                   }
                 }
@@ -714,6 +746,123 @@
                 "definition": {
                   "type": "object",
                   "maxProperties": 0
+                }
+              }
+            }
+          ],
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "definition"
+                ],
+                "properties": {
+                  "definition": {
+                    "required": [
+                      "unit"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "artifactType": {
+                    "const": "PROPERTY"
+                  },
+                  "definition": {
+                    "properties": {
+                      "datatype": {
+                        "enum": [
+                          "http://www.w3.org/2001/XMLSchema#integer",
+                          "http://www.w3.org/2001/XMLSchema#int",
+                          "http://www.w3.org/2001/XMLSchema#decimal"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "datatype"
+                    ],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "vocabularyRef"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "definition"
+                ],
+                "properties": {
+                  "definition": {
+                    "required": [
+                      "notation"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "artifactType": {
+                    "const": "CONCEPT"
+                  },
+                  "definition": {
+                    "properties": {
+                      "vocabularyRef": {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s<>\"{}|\\\\^\\x60]+$"
+                      }
+                    },
+                    "required": [
+                      "vocabularyRef"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "artifactType": {
+                    "const": "PROPERTY"
+                  },
+                  "definition": {
+                    "required": [
+                      "vocabularyRef"
+                    ]
+                  }
+                },
+                "required": [
+                  "definition"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "definition": {
+                    "not": {
+                      "required": [
+                        "datatype"
+                      ]
+                    },
+                    "properties": {
+                      "rangeRefs": {
+                        "maxItems": 0
+                      },
+                      "vocabularyRef": {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s<>\"{}|\\\\^\\x60]+$"
+                      }
+                    }
+                  }
                 }
               }
             }

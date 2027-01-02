@@ -1,11 +1,14 @@
 """Materializza le API REST Semantic e le rotte interne fra moduli della famiglia F7."""
 import copy
 
+from tools.materialize_semantic_human_runtime import COMMANDS
+
 from tools.materialize_apisix_authorization_runtime import workload_guard
 from tools.materialize_apisix_internal_m2m_routes import materialize_route
 from tools.materialize_r4a_identity_preflight import materialize as preflight
 
 SEMANTIC = (
+    *COMMANDS,
     'semantic-approval-request', 'semantic-artifact-propose', 'semantic-artifact-search',
     'semantic-rdf-import', 'semantic-revision-validate',
 )
@@ -33,6 +36,8 @@ def module_api_routes(runtime, bindings, semantic_routes, reviewed_routes, clien
     for key in SEMANTIC:
         route = copy.deepcopy(indexed[key])
         route.update(priority=0, status=1)
+        if key in COMMANDS:
+            route['labels']['ouf-mcp-workload'] = installation('iam.workloadClients.mcpServer')
         # Own quota classes: today's installed values, independent of the THS and MCP families.
         bind_quota(route, 'semanticRestApi', installation)
         yield route, 'ouf-semantic-registry'

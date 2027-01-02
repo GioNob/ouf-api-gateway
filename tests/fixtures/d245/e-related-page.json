@@ -1,0 +1,20 @@
+{
+  "hits": [
+    {
+      "relationshipId": "00000000-0000-4000-8000-000000000047",
+      "urbanObjectId": "00000000-0000-4000-8000-000000000011",
+      "canonicalType": "T2"
+    }
+  ],
+  "truncated": false,
+  "plan": {
+    "anchorObjectId": "00000000-0000-4000-8000-000000000010",
+    "anchorType": "T1",
+    "relationIri": "https://v.invalid/r",
+    "direction": "OUTBOUND",
+    "targetTypes": ["T2"],
+    "maxResults": 20,
+    "physicalStrategy": "FIXED_RELATIONSHIP_JOIN"
+  },
+  "partial": false
+}

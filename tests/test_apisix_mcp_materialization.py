@@ -57,7 +57,9 @@ def test_materializes_oidc_protected_mcp_route_and_oauth_discovery():
     assert oidc["bearer_only"] is True
     assert oidc["use_jwks"] is True
     assert oidc["ssl_verify"] is True
-    assert oidc["required_scopes"] == ["mcp.connect"]
+    scopes = oidc["scope"].split()
+    assert scopes[0] == "mcp.connect" and "ouf.semantic.discovery" in scopes
+    assert "required_scopes" not in oidc
     assert oidc["claim_validator"]["audience"] == {
         "required": True,
         "match_with_client_id": True,
@@ -67,11 +69,11 @@ def test_materializes_oidc_protected_mcp_route_and_oauth_discovery():
     assert challenge["vars"] == [["status", "==", 401]]
     assert challenge["headers"]["set"]["WWW-Authenticate"] == (
         'Bearer resource_metadata="https://api.ouf-lab.it/.well-known/oauth-protected-resource", '
-        'scope="mcp.connect"'
+        f'scope="{" ".join(scopes)}"'
     )
 
     pre = route["plugins"]["serverless-pre-function"]["functions"][0]
-    post = route["plugins"]["serverless-post-function"]["functions"][0]
+    post = route["plugins"]["serverless-post-function"]["functions"][-1]
     assert "X-OUF-Gateway-Verified" in pre
     assert "clear_header" in pre
     assert "X-OUF-Gateway-Verified" in post
@@ -95,7 +97,7 @@ def test_materializes_oidc_protected_mcp_route_and_oauth_discovery():
         "bearer_methods_supported": ["header"],
         "resource": "https://api.ouf-lab.it/mcp",
         "resource_name": "OUF MCP Server",
-        "scopes_supported": ["mcp.connect"],
+        "scopes_supported": scopes,
     }
     assert mocking["response_headers"] == {
         "Cache-Control": "public, max-age=300",

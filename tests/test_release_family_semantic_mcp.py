@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from ops.apisix.deploy_internal_m2m_routes import restore, validate_routes
+from tests.release_bundle_fixture import before_oidc_availability, before_ths_queries
 from tests.release_bundle_fixture import BASE_3D69CB4, SEMANTIC_MCP_IDS, canonical_json, ci_profile, load_release_routes
 from tests.release_bundle_fixture import pre_geopackage_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
@@ -119,7 +120,7 @@ class ReleaseTests(unittest.TestCase):
         rows = [r for r in self.bundle['resources'] if r['id'] in BASE_3D69CB4]
         self.assertEqual({r['id'] for r in rows}, BASE_3D69CB4)
         self.assertEqual(hashlib.sha256(canonical_json(pre_geopackage_resources(rows))).hexdigest(),
-                         'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c')
+                         '118d32dfc55908a94cfe950138257d3ca89eceaade8661328419209ad1fd7118')
 
     @unittest.skipUnless(MANIFEST.is_file(), 'private source manifest unavailable')
     def test_snapshot_source(self):
@@ -168,7 +169,7 @@ class ReleaseTests(unittest.TestCase):
                 plugins = route['plugins']
                 self.assertEqual(route['methods'], ['POST'])
                 self.assertEqual(route['upstream'], {'type': 'roundrobin', 'scheme': 'http', 'retries': 0,
-                    'timeout': dict(connect=3, send=3, read=3), 'nodes': [{'host': 'semantic.invalid', 'port': 18181, 'weight': 1}]})
+                    'timeout': dict(connect=3, send=3, read=15), 'nodes': [{'host': 'semantic.invalid', 'port': 18181, 'weight': 1}]})
                 self.assertEqual(plugins['proxy-rewrite']['uri'], dispatch_case(key)[0])
                 self.assertEqual(plugins['limit-count'], {'count': 17, 'time_window': 29, 'rejected_code': 429})
                 self.assertEqual(plugins['request-validation']['max_req_body_size'], 65536)
@@ -232,14 +233,14 @@ class ReleaseTests(unittest.TestCase):
             for field in redacted:
                 self.assertEqual(oidc[field], '<redatto>')
                 oidc[field] = reference['plugins']['openid-connect'][field]
-        self.assertEqual(list(changed_paths(installed[CREATE], reference)), [])
+        self.assertEqual(list(changed_paths(installed[CREATE], before_ths_queries(CREATE, reference))), [])
         changes = adoption_plan(desired, inventory(list(installed.values())))
         self.assertEqual({c.target_id: c.action for c in changes}, dict.fromkeys(SEMANTIC_MCP_IDS, 'update'))
         arguments = '/plugins/request-validation/body_schema/properties/Arguments/'
         arg = arguments + 'properties/'
         common = {'/labels/ouf-exposure', '/plugins/request-id', '/plugins/openid-connect/claim_validator/issuer',
                   '/plugins/request-validation/rejected_msg', '/plugins/serverless-post-function/functions/0',
-                  arg + 'revisionId/pattern'}
+                  arg + 'revisionId/pattern', '/upstream/timeout/read'}
         for change in changes:
             key = change.target_id
             labels = change.after['labels']
@@ -264,7 +265,7 @@ class ReleaseTests(unittest.TestCase):
                     extra.update({arguments + 'oneOf', arguments + 'required', arg + 'batchAction',
                                   arg + 'commandKey/pattern', arg + 'item', arg + 'reviewBatchId',
                                   arg + 'reviewContextRef', arg + 'validationRunId/pattern'})
-            self.assertEqual(set(changed_paths(change.before, change.after)), common | extra, key)
+            self.assertEqual(set(changed_paths(change.before, before_oidc_availability(change.after))), common | extra, key)
         images = copy.deepcopy(installed)
         replay(changes, images)
         readback = inventory(list(images.values()))

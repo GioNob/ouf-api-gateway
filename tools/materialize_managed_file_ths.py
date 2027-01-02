@@ -3,6 +3,9 @@ import argparse
 import json
 from pathlib import Path
 
+from tools.owner_timeouts import read_seconds
+from tools.ths_browser import session_guard
+
 ROUTE_ID = 'trusted-human-managed-file-picker'
 URI = '/trusted-human/managed-files/*'
 LOGIN_ROUTE_ID = 'authorization-ths-login'
@@ -29,21 +32,19 @@ def materialize(runtime):
     return {'formatVersion': '1.0', 'installationId': installation['installationId'],
             'installationRevision': installation['revision'], 'routes': [{
                 'id': ROUTE_ID, 'uri': URI, 'methods': ['GET', 'POST'],
-                'labels': {'ouf-managed': 'true', 'ouf-installation': installation['installationId'],
+                'labels': {'ouf-exposure': 'public', 'ouf-managed': 'true', 'ouf-installation': installation['installationId'],
                            'ouf-capability': CAP, 'ouf-surface': 'TRUSTED_HUMAN_MANAGED_FILE'},
                 'plugins': {
                     'client-control': {'max_body_size': 10485760},
                     'proxy-control': {'request_buffering': False},
                     'serverless-pre-function': {'phase': 'rewrite', 'functions': [
-                        "return function() for k,_ in pairs(ngx.req.get_headers(0)) do "
-                        "local n=k:lower(); if n:sub(1,6)=='x-ouf-' or n=='authorization' "
-                        "then ngx.req.clear_header(k) end end end"]},
+                        session_guard(recoveries=False)]},
                 },
                 'upstream': {'type': 'roundrobin', 'scheme': 'http',
                              'nodes': {'ouf-onboarding:8080': 1}, 'retries': 0,
-                             'timeout': {'connect': 10, 'send': 30, 'read': 30}},
+                             'timeout': {'connect': 10, 'send': 30, 'read': read_seconds(ROUTE_ID, 30)}},
             }, {
-                'id': LOGIN_ROUTE_ID, 'uris': LOGIN_URIS, 'methods': ['GET'],
+                'id': LOGIN_ROUTE_ID, 'labels': {'ouf-exposure': 'public'}, 'uris': LOGIN_URIS, 'methods': ['GET'],
                 'plugins': {
                     'client-control': {'max_body_size': 65536},
                     'serverless-pre-function': {'phase': 'rewrite', 'functions': [

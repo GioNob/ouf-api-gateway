@@ -44,6 +44,15 @@ def hostname(value):
 
 
 def compile_plan(config):
+    if config == {} or (isinstance(config, dict) and 'liveCatalog' in config):
+        candidate = materialize({'routes': []}, config)
+        return {'schema': 'ouf.live-catalog-runtime-plan.v1', 'southboundRoutes': candidate,
+                'southboundReplicas': int(bool(config)), 'installed': False, 'providerCalls': 0,
+                'installationGates': ['DEDICATED_TLS_BOOTSTRAP', 'PERSISTENT_AGGREGATE_QUOTA',
+                                      'HOST_MEDIATED_PRIVATE_PEER', 'FENCE_VERIFY',
+                                      'CERTIFICATE_RENEWAL_AND_PROBE'] if config else [],
+                'notReleaseAcceptance': True}
+
     from tools.semantic_provider_adapter import AdapterBinding
 
     required = {'routes', 'adapter', 'tlsIdentities', 'dns'}

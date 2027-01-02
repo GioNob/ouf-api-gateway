@@ -203,10 +203,10 @@ def semantic_candidate_cases():
     page = dict(legacy, projection='COMPACT', limit=64, cursor='A' * 88, includeState=True)
     return (
         [legacy, dict(legacy, includeState=True), dict(legacy, projection='COMPACT'),
-         dict(legacy, cursor=page['cursor']), dict(legacy, limit=1), page],
+         dict(legacy, cursor=page['cursor']), dict(legacy, limit=1), page, dict(page, cursor='next.page=')],
         [dict(legacy, includeState='true'), {'includeState': True}, {'projection': 'COMPACT'},
          dict(page, analysisId='a' * 64), dict(page, limit=0), dict(page, limit=65),
-         dict(page, limit=1.5), dict(page, projection='FULL'), dict(page, cursor='A' * 87),
+         dict(page, limit=1.5), dict(page, projection='FULL'), dict(page, cursor='A' * 257),
          dict(page, cursor='A' * 87 + '\n')],
     )
 
@@ -274,8 +274,14 @@ def wave2_dispatch_cases(routes=()):
             intent = {'intentId': 'i0', 'intent': 'quantità', 'context': {},
                       'preferredLanguages': ['it', 'en'], 'requestedArtifactType': 'DATATYPE'}
             batch = {'contract': 'ouf.semantic.published-batch.v1', 'limitPerIntent': 3, 'intents': [intent]}
-            cases[route['uri']] = ('/api/internal/v1/semantic/consultation/search-batch', [batch],
-                                   [dict(batch, limitPerIntent=9), dict(batch, intents=[dict(intent, context=None)])])
+            pin = '11111111-1111-4111-8111-111111111111'
+            accepted = [batch]
+            rejected = [dict(batch, limitPerIntent=9), dict(batch, intents=[dict(intent, context=None)]),
+                        dict(batch, publicationSetId=pin + '0'), dict(batch, publicationSetId=None),
+                        dict(batch, intents=[dict(intent, publicationSetId=pin)])]
+            (accepted if any(r['id'] == 'row-model-reconcile' for r in routes) else rejected).append(
+                dict(batch, publicationSetId=pin))
+            cases[route['uri']] = ('/api/internal/v1/semantic/consultation/search-batch', accepted, rejected)
     return cases
 
 

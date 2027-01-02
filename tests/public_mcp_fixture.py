@@ -59,22 +59,34 @@ def public_mcp_profile(installation, port):
     }
 
 
-def check_public_mcp_http(request, token, installation):
+def check_public_mcp_http(request, token, installation, *, codelist_doubts=False):
     """GW-60e-06. Observe the resolved artifact on a real APISIX 3.18 data plane."""
     path = '/.well-known/oauth-protected-resource'
     origin = installation['publicApiBaseUrl'].rstrip('/')
+    values = oauth_profile_values(installation, {'requiredScope': 'mcp.connect'}, codelist_doubts=codelist_doubts)
+    scopes = json.loads(values['gateway.publicMcpMetadataJson'])['scopes_supported']
     expected = {'authorization_servers': [installation['issuerUrl'].rstrip('/')],
                 'bearer_methods_supported': ['header'], 'resource': origin + '/mcp',
-                'resource_name': 'OUF MCP Server', 'scopes_supported': ['mcp.connect']}
+                'resource_name': 'OUF MCP Server', 'scopes_supported': scopes}
     status, raw, headers = request('GET', path, with_headers=True)
     legacy_status, legacy_raw = request('GET', LEGACY_METADATA_PROBE)
-    assert status == legacy_status == 200 and raw == legacy_raw
+    assert status == legacy_status == 200
+    legacy = json.loads(legacy_raw)
+    assert legacy == dict(expected, scopes_supported=[s for s in scopes if s != 'codelist.doubt.count'])
+    if not codelist_doubts:
+        assert raw == legacy_raw
     assert json.loads(raw) == expected
     assert headers['Cache-Control'] == 'public, max-age=300' and headers['X-Content-Type-Options'] == 'nosniff'
     status, _, headers = request('POST', '/mcp', {}, with_headers=True)
-    assert status == 401 and headers['WWW-Authenticate'] == f'Bearer resource_metadata="{origin}{path}", scope="mcp.connect"'
+    assert status == 401 and headers['WWW-Authenticate'] == values['gateway.publicMcpChallenge']
     call = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}
-    assert request('POST', '/mcp', call, token(scope='other.scope'))[0] == 403
+    for body, granted, missing in (
+            (call, 'other.scope', 'mcp.connect'),
+            (dict(call, method='tools/call', params={'name': 'semantic.search', 'arguments': {}}),
+             'mcp.connect', 'ouf.semantic.search')):
+        status, _, headers = request('POST', '/mcp', body, token(scope=granted), with_headers=True)
+        assert status == 403 and headers['WWW-Authenticate'] == (
+            f'Bearer error="insufficient_scope", resource_metadata="{origin}{path}", scope="{missing}"')
     assert request('POST', '/mcp', b'"scalar"', token())[0] == 400
     for body in (call, [call]):
         status, raw, headers = request('POST', '/mcp', body, token(), 'forged', with_headers=True)

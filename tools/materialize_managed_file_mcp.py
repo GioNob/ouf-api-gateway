@@ -4,6 +4,7 @@ import copy
 import json
 from pathlib import Path
 
+from tools.owner_timeouts import read_seconds
 from tools.apisix_request_schema import dispatch_validation
 from tools.delegation_functions import function
 from tools.mcp_dispatch_contract import PICKER_CAPABILITY, PICKER_ISSUE
@@ -65,7 +66,7 @@ def materialize(runtime,oidc_secret_ref,delegation_key_env,owner_key_env, *, use
         route['plugins']['proxy-rewrite']['uri']=path
         route['upstream']['nodes']={'ouf-onboarding:8080':1}
         route['plugins']['client-control']={'max_body_size':request_limit}
-        route['upstream']['timeout']={'connect':3,'send':timeout,'read':timeout}
+        route['upstream']['timeout']={'connect':3,'send':timeout,'read':read_seconds(route_id, timeout)}
         result['routes'].append(route)
     return result
 

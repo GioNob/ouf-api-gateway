@@ -1,0 +1,10 @@
+{
+  "contract": "ouf.analysis.batch.installation.v3",
+  "localClock": {
+    "mode": "linux-adjtimex",
+    "maxErrorMs": 1000
+  },
+  "clockSkewMs": 2000,
+  "timeoutSeconds": 5,
+  "readinessSeconds": 10
+}

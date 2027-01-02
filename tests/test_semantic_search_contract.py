@@ -32,8 +32,10 @@ class SearchContractTest(unittest.TestCase):
         manifest['capabilities'] = [row for row in manifest['capabilities']
                                     if row['capabilityId'] != contracts.SEARCH_BATCH]
         manifest['capabilities'].append(published)
+        parents = contracts.MANIFEST.parents
         try:
             with patch.object(contracts, 'MANIFEST') as source:
+                source.parents = parents
                 source.read_bytes.return_value = json.dumps(manifest).encode()
                 contracts.capability_contracts.cache_clear()
                 self.assertEqual(contracts.capability_contracts()[contracts.SEARCH_BATCH], published)

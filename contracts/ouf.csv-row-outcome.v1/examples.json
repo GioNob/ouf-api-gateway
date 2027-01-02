@@ -1,0 +1,260 @@
+{
+  "otherKey": {
+    "contract": "ouf.csv-row-outcome.v1",
+    "rows": 5,
+    "entered": 1,
+    "held": 4,
+    "identicalCopies": 0,
+    "notRecords": 0,
+    "excluded": 0,
+    "reasons": [
+      {
+        "code": "KEY_REPEATED",
+        "count": 4
+      }
+    ],
+    "questionCount": 1,
+    "questions": [
+      {
+        "code": "KEY_UNIQUENESS_OR_MINIMALITY",
+        "answeredIn": "CHAT",
+        "key": [
+          "quartiere"
+        ],
+        "alternative": "codice",
+        "rows": 4,
+        "groups": 2,
+        "confirmed": null,
+        "yes": {
+          "effect": "SAME_PROPOSAL",
+          "entered": 1
+        },
+        "no": {
+          "effect": "ALTERNATIVE_KEY",
+          "entered": 5
+        }
+      }
+    ]
+  },
+  "optionalLink": {
+    "contract": "ouf.csv-row-outcome.v1",
+    "rows": 4,
+    "entered": 2,
+    "held": 2,
+    "identicalCopies": 0,
+    "notRecords": 0,
+    "excluded": 0,
+    "reasons": [
+      {
+        "code": "NODE_KEY_MISSING",
+        "count": 2
+      }
+    ],
+    "questionCount": 1,
+    "questions": [
+      {
+        "code": "KEY_INCOMPLETE",
+        "answeredIn": "CHAT",
+        "key": [
+          "via"
+        ],
+        "alternative": null,
+        "rows": 2,
+        "groups": 0,
+        "confirmed": null,
+        "yes": {
+          "effect": "OPTIONAL_KEY",
+          "entered": 4
+        },
+        "no": {
+          "effect": "SAME_PROPOSAL",
+          "entered": 2
+        }
+      }
+    ]
+  },
+  "allIdentical": {
+    "contract": "ouf.csv-row-outcome.v1",
+    "rows": 4,
+    "entered": 0,
+    "held": 4,
+    "identicalCopies": 0,
+    "notRecords": 0,
+    "excluded": 0,
+    "reasons": [
+      {
+        "code": "KEY_REPEATED",
+        "count": 4
+      }
+    ],
+    "questionCount": 1,
+    "questions": [
+      {
+        "code": "IDENTICAL_ROWS",
+        "answeredIn": "PAGE",
+        "key": [
+          "codice"
+        ],
+        "alternative": null,
+        "rows": 4,
+        "groups": 2,
+        "confirmed": false,
+        "yes": {
+          "effect": "ONE_ROW_PER_GROUP",
+          "entered": 2
+        },
+        "no": {
+          "effect": "ALL_HELD",
+          "entered": 0
+        }
+      }
+    ]
+  },
+  "allIdenticalAnswered": {
+    "contract": "ouf.csv-row-outcome.v1",
+    "rows": 4,
+    "entered": 2,
+    "held": 0,
+    "identicalCopies": 2,
+    "notRecords": 0,
+    "excluded": 0,
+    "reasons": [],
+    "questionCount": 1,
+    "questions": [
+      {
+        "code": "IDENTICAL_ROWS",
+        "answeredIn": "PAGE",
+        "key": [
+          "codice"
+        ],
+        "alternative": null,
+        "rows": 4,
+        "groups": 2,
+        "confirmed": true,
+        "yes": {
+          "effect": "ONE_ROW_PER_GROUP",
+          "entered": 2
+        },
+        "no": {
+          "effect": "ALL_HELD",
+          "entered": 0
+        }
+      }
+    ]
+  },
+  "inReview": {
+    "contract": "ouf.csv-row-outcome.v1",
+    "rows": 9,
+    "entered": 3,
+    "held": 6,
+    "identicalCopies": 0,
+    "notRecords": 0,
+    "excluded": 0,
+    "reasons": [
+      {
+        "code": "KEY_REPEATED",
+        "count": 4
+      },
+      {
+        "code": "COLUMN_COUNT",
+        "count": 1
+      },
+      {
+        "code": "KEY_MISSING",
+        "count": 1
+      }
+    ],
+    "questionCount": 1,
+    "questions": [
+      {
+        "code": "IDENTICAL_ROWS",
+        "answeredIn": "PAGE",
+        "key": [
+          "codice"
+        ],
+        "alternative": null,
+        "rows": 2,
+        "groups": 1,
+        "confirmed": false,
+        "yes": {
+          "effect": "ONE_ROW_PER_GROUP",
+          "entered": 4
+        },
+        "no": {
+          "effect": "ALL_HELD",
+          "entered": 3
+        }
+      }
+    ]
+  },
+  "inReviewAnswered": {
+    "contract": "ouf.csv-row-outcome.v1",
+    "rows": 9,
+    "entered": 3,
+    "held": 4,
+    "identicalCopies": 1,
+    "notRecords": 1,
+    "excluded": 0,
+    "reasons": [
+      {
+        "code": "KEY_REPEATED",
+        "count": 2
+      },
+      {
+        "code": "COLUMN_COUNT",
+        "count": 1
+      },
+      {
+        "code": "KEY_MISSING",
+        "count": 1
+      }
+    ],
+    "questionCount": 1,
+    "questions": [
+      {
+        "code": "IDENTICAL_ROWS",
+        "answeredIn": "PAGE",
+        "key": [
+          "codice"
+        ],
+        "alternative": null,
+        "rows": 2,
+        "groups": 1,
+        "confirmed": true,
+        "yes": {
+          "effect": "ONE_ROW_PER_GROUP",
+          "entered": 3
+        },
+        "no": {
+          "effect": "ALL_HELD",
+          "entered": 2
+        }
+      }
+    ]
+  },
+  "approved": {
+    "contract": "ouf.csv-row-outcome.v1",
+    "rows": 9,
+    "entered": 3,
+    "held": 6,
+    "identicalCopies": 0,
+    "notRecords": 0,
+    "excluded": 0,
+    "reasons": [
+      {
+        "code": "KEY_REPEATED",
+        "count": 4
+      },
+      {
+        "code": "COLUMN_COUNT",
+        "count": 1
+      },
+      {
+        "code": "KEY_MISSING",
+        "count": 1
+      }
+    ],
+    "questionCount": 0,
+    "questions": []
+  }
+}

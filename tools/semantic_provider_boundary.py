@@ -284,14 +284,14 @@ def _project_words(alternatives, native):
     return tuple(tuple((word, prefix and native) for word, prefix in alt) for alt in alternatives)
 
 
-def _discovery_word_cost(alternatives, native):
+def _discovery_word_cost(alternatives, native, maximum=_MAX_DISCOVERY_WORDS):
     """Minimum root-word cost for the ordered, de-duplicated synonym expansion."""
     synonyms = tuple((len(word), _search_alternatives(word)) for word in _SYNONYMS)
     # Portable SPARQL omits the stem flag, after Java deduplicates with the flag.
     # Keep both identities while walking the bounded sequence.
     states = {(0, frozenset()): 0}
     best = None
-    for _ in range(_MAX_DISCOVERY_WORDS):
+    for _ in range(maximum):
         next_states = {}
         for (offset, seen), cost in states.items():
             alt = alternatives[offset]
@@ -324,10 +324,16 @@ def _discovery_word_cost(alternatives, native):
 class _DiscoveryQuery:
     """Read the Java wire grammar in order. Every consumed byte is fixed or typed."""
 
-    def __init__(self, query, max_intent_chars):
+    def __init__(self, query, max_intent_chars, policy=None):
         self.query = query
         self.offset = 0
         self.max_intent_chars = max_intent_chars
+        self.policy = policy
+
+    def graph(self):
+        value = self.iri()
+        if self.policy and value != self.policy.graph:
+            self.reject()
 
     def accept(self, fragment):
         if self.query.startswith(fragment, self.offset):
@@ -356,6 +362,11 @@ class _DiscoveryQuery:
     def reject():
         raise ProviderRequestDenied('SEARCH_GRAMMAR_REJECTED')
 
+    def reject_terms(self):
+        if self.policy:
+            raise ProviderRequestDenied('INTENT_INVALID')
+        self.reject()
+
     def slots(self, template, **fields):
         for fragment in re.split(r'(\$[a-z]+)', dedent(template)):
             if fragment.startswith('$'):
@@ -372,7 +383,7 @@ class _DiscoveryQuery:
             self.reject()
         return value
 
-    def prefixes(self, variable, *, local=False, maximum=_MAX_NAMESPACES):
+    def prefixes(self, variable, *, local=False, maximum=_MAX_NAMESPACES, metadata=False):
         string = f'STR({variable})'
         self.take('(')
         prefixes = []
@@ -381,6 +392,8 @@ class _DiscoveryQuery:
             prefix = self.literal()
             if len(prefix) > _MAX_IRI_LENGTH or not prefix.endswith(('/', '#')) or not _HTTP_IRI.fullmatch(prefix):
                 self.reject()
+            if self.policy:
+                self.policy.prefix(prefix, metadata)
             prefixes.append(prefix)
             self.take(')')
             if local:
@@ -397,11 +410,11 @@ class _DiscoveryQuery:
             self.reject()
         excluded = ()
         if metadata and self.accept(' FILTER(!'):
-            excluded = self.prefixes(variable)
+            excluded = self.prefixes(variable, metadata=True)
             self.take(')')
         return allow, excluded
 
-    def fulltext(self, variable, score, *, samples=False):
+    def fulltext(self, variable, score, *, samples=False, expected=None):
         if samples and self.accept('FILTER(false)'):
             return (), False
         native = self.accept(f'{variable} bif:contains ')
@@ -412,10 +425,15 @@ class _DiscoveryQuery:
                 self.take(f' BIND(?textScore{_LABEL_WEIGHT} AS {score})')
         else:
             alternatives = self.portable_words(variable, score or '?portableMatches', samples)
+        if self.policy and expected is not None and alternatives != _project_words(expected, native):
+            self.reject()
         if not samples:
-            cost = _discovery_word_cost(alternatives, native)
+            maximum = _MAX_DISCOVERY_WORDS
+            if self.policy:
+                maximum = self.policy.words(alternatives)
+            cost = _discovery_word_cost(alternatives, native, maximum)
             if cost is None:
-                self.reject()
+                self.reject_terms()
             if cost > self.max_intent_chars:
                 raise ProviderRequestDenied('INTENT_INVALID')
         return alternatives, native
@@ -471,7 +489,7 @@ def _read_bif(expression, samples):
 
 def _hl_text(query):
     query.take('  GRAPH ')
-    query.iri()
+    query.graph()
     query.take(' {\n    VALUES ?t { ')
     artifact = query.choose({key: value + ' }\n' for key, value in _TEXT_TYPES.items()})
     query.take('    ?resource a ?t ; ?p ?label .\n'
@@ -492,6 +510,8 @@ def _hl_properties(query):
     def class_iri():
         nonlocal row_class, namespace
         value = query.iri()
+        if query.policy:
+            query.policy.identifier(value)
         if row_class is None:
             row_class = value
             separator = max(value.rfind('/'), value.rfind('#'))
@@ -540,7 +560,7 @@ def _hl_properties(query):
             OPTIONAL { ?p rdfs:range ?r . FILTER(isIRI(?r)) }
           }
         } GROUP BY ?p ?t ORDER BY ?p ?t LIMIT 2001
-        ''', graph=query.iri, rowclass=class_iri, namespace=class_namespace, scope=scope)
+        ''', graph=query.graph, rowclass=class_iri, namespace=class_namespace, scope=scope)
     return 'PROPERTY'
 
 
@@ -555,7 +575,7 @@ def _hl_classes(query):
             OPTIONAL { ?k rdfs:comment ?c . FILTER(LANG(?c) = "it") }
           }
         } GROUP BY ?k ORDER BY ?k LIMIT 2001
-        ''', graph=query.iri, namespace=lambda: query.prefixes('?k', maximum=1), scope=lambda: query.scope('?k'))
+        ''', graph=query.graph, namespace=lambda: query.prefixes('?k', maximum=1), scope=lambda: query.scope('?k'))
     return 'CLASS'
 
 
@@ -607,7 +627,7 @@ def _standalone_terms(query, resource_scope):
         words = list(_words(value))
         if (not value.strip(_JAVA_WHITESPACE) or len(words) > 1 or '\n' in value or '\r' in value
                 or any(normalize('NFC', word.lower()) in _METALANGUAGE for word in words)):
-            query.reject()
+            query.reject_terms()
         term = f'LCASE({_jena_literal(value)})'
         query.take(f')),1,0) AS ?labelMatchCount) OPTIONAL {{ {_DESCRIPTION}'
                    f' FILTER({_DESCRIPTION_TEST}{term})) }}'
@@ -621,15 +641,15 @@ def _standalone_terms(query, resource_scope):
         query.take('IF(CONTAINS(?searchLabel,')
         term = query.literal()
         if list(_words(term)) != [term] or term != term.lower() or term in _STOP_WORDS or normalize('NFC', term) in _METALANGUAGE:
-            query.reject()
+            query.reject_terms()
         terms.append(term)
         query.take('),1,0)')
         if not query.accept(' + '):
             break
     else:
-        query.reject()
+        query.reject_terms()
     if len(set(terms)) != len(terms):
-        query.reject()
+        query.reject_terms()
     literals = [_jena_literal(term) for term in terms]
     hits = ' '.join(
         f'(MAX(IF(CONTAINS(?searchDescription,{literal}),1,0)) AS ?descriptionHit{index})'
@@ -674,7 +694,7 @@ def _standalone_ranking(query, terms):
 
 def _standalone(query):
     query.take(' ?legacyMatch ?matchedComment ?score FROM ')
-    query.iri()
+    query.graph()
     query.take(' WHERE { ')
     scope_start = query.offset
     artifact = query.choose(PATTERNS)
@@ -684,11 +704,13 @@ def _standalone(query):
     query.take(' FILTER(isIRI(?resource)) OPTIONAL { ?resource rdfs:label|skos:prefLabel ?label }'
                ' BIND(LCASE(STR(COALESCE(?label,""))) AS ?searchLabel)')
     terms, by_words = _standalone_terms(query, resource_scope)
+    if query.policy:
+        query.policy.terms(terms)
     if sum(_utf16_length(term.replace('i\u0307', '\u0130') if by_words else term)
            for term in terms) > query.max_intent_chars:
         raise ProviderRequestDenied('INTENT_INVALID')
     _standalone_ranking(query, terms)
-    phrase_alts = () if by_words else _phrase_alternatives(terms[0])
+    expected = _phrase_alternatives(' '.join(terms)) if query.policy or not by_words else None
     if query.accept(' OPTIONAL { SELECT ?resource (MAX(?fullTextScore) AS ?providerScore)'):
         query.take(' (GROUP_CONCAT(DISTINCT IF(?p IN (rdfs:comment,skos:definition),STR(?searchLiteral),"");separator=" " )'
                    ' AS ?matchedComment) WHERE { ' + PATTERNS[artifact] + ' '
@@ -697,14 +719,14 @@ def _standalone(query):
         if query.scope('?resource', metadata=data_column) != scope:
             query.reject()
         query.take(' ')
-        alternatives, native = query.fulltext('?searchLiteral', '?fullTextScore')
-        if not by_words and alternatives != _project_words(phrase_alts, native):
+        alternatives, native = query.fulltext('?searchLiteral', '?fullTextScore', expected=expected)
+        if not query.policy and not by_words and alternatives != _project_words(expected, native):
             query.reject()
         query.take(' } GROUP BY ?resource }'
                    ' BIND(IF(?legacyMatch,1,0) + COALESCE(?providerScore/(1+?providerScore),0) AS ?score)'
                    ' FILTER(?legacyMatch || BOUND(?providerScore))')
     else:
-        if phrase_alts or (by_words and any(next(_italian_tokens(term), None) for term in terms)):
+        if expected or (by_words and any(next(_italian_tokens(term), None) for term in terms)):
             query.reject()
         query.take(' BIND(0 AS ?score) FILTER(?legacyMatch)')
     query.take(' } ORDER BY DESC(?score) ')
@@ -716,12 +738,14 @@ def _standalone(query):
     return artifact
 
 
-def _new_search_form(query, max_intent_chars):
-    wire = _DiscoveryQuery(query, max_intent_chars)
+def _new_search_form(query, max_intent_chars, policy=None):
+    wire = _DiscoveryQuery(query, max_intent_chars, policy)
     if wire.accept(_HL_PREFIX):
         templates = {_HL_SELECT: _hl_text, _PROFILE_SELECT: _hl_properties,
                      _CLASSES_SELECT: _hl_classes, _VALUES_SELECT: _hl_values}
         select = wire.choose({select: select for select in templates})
+        if policy and select == _VALUES_SELECT:
+            wire.reject()
         artifact, row_limit = templates[select](wire), _SEARCH_LIMITS[select]
     else:
         wire.take(PREFIX + _STANDALONE_SELECT)
@@ -749,13 +773,16 @@ def _form(body, max_bytes, fields):
     return dict(pairs)
 
 
-def validate_search_form(body, *, max_bytes, max_intent_chars):
+def validate_search_form(body, *, max_bytes, max_intent_chars, policy=None):
     if type(max_intent_chars) is not int or not 1 <= max_intent_chars <= _MAX_INTENT_UNITS:
         raise ProviderRequestDenied('INTENT_LIMIT_INVALID')
     form = _form(body, max_bytes, ('query', 'format'))
     if form['format'] != 'application/sparql-results+json':
         raise ProviderRequestDenied('RESPONSE_FORMAT_INVALID')
     query = form['query']
+    if policy:
+        # Live discovery requires an explicit graph and namespace scope.
+        return _new_search_form(query, max_intent_chars, policy)
     for artifact_type, pattern in PATTERNS.items():
         head = PREFIX + HEAD + pattern
         start = head + MIDDLE

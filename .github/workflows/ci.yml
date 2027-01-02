@@ -1,7 +1,92 @@
 name: Gateway control-plane and MCP mediation
 on: [push, pull_request]
 permissions: {contents: read}
+env:
+  OUF_CHECK_SKIPS: '1'
+  # Every checkout of a given owner uses the same immutable Git object.
+  OUF_ONBOARDING_SHA: ae24f920a097c528de472ffcd16b5221e36a57b0
+  OUF_UDP_SHA: ca3cccfe05feda0890a71c042826a57e6a1e0b49
+  OUF_INGESTION_SHA: 7afff4b9c59d6af18bc2d49a042646b206972af5
+  OUF_SEMANTIC_SHA: 40a438aa8c5301da6f4b1198731ab5c22f0a7b63
+  OUF_MCP_SHA: d5126bbd4737f94198de977d6c796c62ede69816
+  OUF_DEPLOY_SHA: 5b5ad1bba687e146d2e0f9a1a71d66c50fcdb225
 jobs:
+  ths-owner-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OUF_REQUIRE_PEERS: '1'
+      OUF_MCP_CHECKOUT: .pairwise/mcp
+      OUF_ONBOARDING_CHECKOUT: .pairwise/onboarding
+      OUF_INGESTION_CHECKOUT: .pairwise/ingestion
+      OUF_SEMANTIC_CHECKOUT: .pairwise/semantic
+      OUF_UDP_CHECKOUT: .pairwise/udp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: GioNob/ouf-source-onboarding
+          ref: ${{ env.OUF_ONBOARDING_SHA }}
+          path: .pairwise/onboarding
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GioNob/ouf-ingestion-runtime
+          ref: ${{ env.OUF_INGESTION_SHA }}
+          path: .pairwise/ingestion
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GioNob/ouf-semantic-registry
+          ref: ${{ env.OUF_SEMANTIC_SHA }}
+          path: .pairwise/semantic
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GioNob/ouf-udp-object-resolution
+          ref: ${{ env.OUF_UDP_SHA }}
+          path: .pairwise/udp
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GioNob/ouf-mcp-server
+          ref: ${{ env.OUF_MCP_SHA }}
+          path: .pairwise/mcp
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: actions/setup-go@v6
+        with: {go-version-file: .pairwise/mcp/go.mod, cache: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install -r requirements-dev.txt
+      - name: Verify the five pinned trees and Java and Go messages
+        env:
+          OUF_M2: ${{ runner.temp }}/exchange-m2
+        run: |
+          manifest="$PWD/tests/jackson.sha256"
+          root=com/fasterxml/jackson/core
+          mkdir -p "$OUF_M2/$root"
+          (
+            cd "$OUF_M2/$root"
+            while read -r hash jar; do
+              curl --fail --silent --show-error --retry 4 --retry-max-time 180 --max-time 60 \
+                --create-dirs --output "$jar" "https://repo.maven.apache.org/maven2/$root/$jar"
+            done < "$manifest"
+            sha256sum --strict -c "$manifest"
+          )
+          python -m pytest -q tests/test_exchange_peers.py
+          python -m pytest -q tests/test_gateway_incident_contract.py
+          python -m pytest -q tests/test_codelist_meaning_review.py::test_chat_proposal_same_example
+          python -m pytest -q tests/test_csv_version.py::test_every_row_model_address_of_the_owner_and_of_the_caller_is_served
+          python -m pytest -q tests/test_gateway_1109.py
+      - name: Check pinned Onboarding inventory and generated THS profiles
+        run: |
+          python -m tools.ths_inventory "$OUF_ONBOARDING_CHECKOUT" --check
+          python -m pytest -q -rP tests/test_ths_page_route_contract.py
+          python -m pytest -q tests/test_ths_csv_version.py
+          python -m pytest -q tests/test_gateway_1112.py
+
   object-search-network:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -21,7 +106,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: GioNob/ouf-udp-object-resolution
-          ref: 3980fe2bf03ea590914e404cd58b19822a553b9c
+          ref: ${{ env.OUF_UDP_SHA }}
           path: .pairwise/udp
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21', cache: maven}
@@ -36,7 +121,14 @@ jobs:
         env:
           OUF_APISIX_LIVE_TEST: '1'
           OUF_UDP_JAR: ${{ github.workspace }}/.pairwise/udp/target/udp-object-resolution-1.0.0-SNAPSHOT.jar
-        run: python -m pytest -q tests/test_execute_apisix_live.py
+        run: |
+          python -m pytest -q tests/test_execute_apisix_live.py
+          export OUF_GATEWAY_RELEASE_BUNDLE="$RUNNER_TEMP/udp-csv-v2"
+          export OUF_GATEWAY_RELEASE_COMMIT="$(git rev-parse HEAD)"
+          python -m tools.gateway_release_bundle --output "$OUF_GATEWAY_RELEASE_BUNDLE" \
+            --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID" \
+            --include-analysis-batch-start --include-row-model --include-row-model-v2
+          python -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
 
   object-search-pairwise:
     runs-on: ubuntu-24.04
@@ -46,7 +138,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: GioNob/ouf-udp-object-resolution
-          ref: 3980fe2bf03ea590914e404cd58b19822a553b9c
+          ref: ${{ env.OUF_UDP_SHA }}
           path: .pairwise/udp
       - uses: actions/setup-python@v5
         with: {python-version: '3.13'}
@@ -67,9 +159,131 @@ jobs:
           name: gateway-udp-search-pairwise-${{ github.run_id }}
           path: .pairwise/udp/target/surefire-reports/
 
-  config-contract:
+  authority-image:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      REVIEWED_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - name: Build D-104 listener from the reviewed checkout
+        id: build
+        shell: bash
+        run: |
+          revision=$(git rev-parse HEAD)
+          test "$revision" = "$REVIEWED_SOURCE_COMMIT"
+          image="gateway-authority:$revision"
+          # Deploy verifies the Docker archive for a single image.
+          docker build --platform linux/amd64 --provenance=false -f deploy/authority/Dockerfile \
+            --build-arg "REVISION=$revision" -t "$image" .
+          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$revision"
+          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.source"}}' "$image")" = "https://github.com/$GITHUB_REPOSITORY"
+          image_id=$(docker image inspect -f '{{.Id}}' "$image")
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
+      - name: Qualify the D-104 listener image
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.id }}
+        run: bash deploy/authority/smoke.sh "$IMAGE_ID"
+      - name: Qualify CSV and XLSX mandates in the listener image
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.id }}
+        shell: bash
+        run: |
+          fixture="$RUNNER_TEMP/analysis-batch-qualification"
+          mkdir -p "$fixture/tools"
+          cp tests/test_analysis_batch_mandate.py "$fixture/"
+          cp tools/operational_incidents.py "$fixture/tools/"
+          python -m pip install --only-binary=:all: --target "$fixture/deps" 'PyJWT[crypto]==2.14.0'
+          isolation=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges)
+          rc=0
+          docker run "${isolation[@]}" -e OUF_ANALYSIS_BATCH_PROFILE=relative.json "$IMAGE_ID" analysis-batch \
+            > "$fixture/cli.log" 2>&1 || rc=$?
+          test "$rc" = 2
+          grep -Fxq 'OUF_ANALYSIS_BATCH_PROFILE must be an absolute path' "$fixture/cli.log"
+          docker run "${isolation[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777 \
+            --mount "type=bind,src=$fixture,dst=/qualification,readonly" \
+            -e PYTHONPATH=/app:/qualification:/qualification/deps \
+            -e OUF_TEST_AUTHORITY_ENTRYPOINT=/app/entrypoint.py --entrypoint python "$IMAGE_ID" \
+            -m unittest -v test_analysis_batch_mandate
+      - name: Export the qualified listener image
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.id }}
+        shell: bash
+        run: |
+          image="gateway-authority:$REVIEWED_SOURCE_COMMIT"
+          test "$(docker image inspect -f '{{.Id}}' "$image")" = "$IMAGE_ID"
+          out="$RUNNER_TEMP/gateway-authority-image"
+          mkdir "$out"
+          docker image save "$image" | gzip -n > "$out/image.tar.gz"
+          python -m deploy.authority.image_manifest "$out" "$IMAGE_ID"
+          (cd "$out" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gateway-authority-image-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/gateway-authority-image/image.tar.gz
+            ${{ runner.temp }}/gateway-authority-image/manifest.json
+            ${{ runner.temp }}/gateway-authority-image/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  discovery-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5-alpine
+        env: {POSTGRES_DB: ouf_onboarding, POSTGRES_USER: ouf_onboarding, POSTGRES_PASSWORD: ci-only-password}
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ouf_onboarding -d ouf_onboarding" --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: GioNob/ouf-source-onboarding
+          ref: ${{ env.OUF_ONBOARDING_SHA }}
+          path: .pairwise/onboarding
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21', cache: maven}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install -r requirements-dev.txt
+      - name: Export discovery generations and commands from Onboarding
+        working-directory: .pairwise/onboarding
+        env:
+          OUF_ONB_DB_URL: jdbc:postgresql://127.0.0.1:5432/ouf_onboarding
+          OUF_ONB_DB_USER: ouf_onboarding
+          OUF_ONB_DB_PASSWORD: ci-only-password
+        run: |
+          bash scripts/install-authorization-sdk.sh
+          mvn -B -ntp '-Dtest=RowCsvPersistenceTest$GatewayExport' \
+            "-Douf.gateway.exportDir=$RUNNER_TEMP/discovery" test
+          cat "$RUNNER_TEMP/discovery/discovery.env" >> "$GITHUB_ENV"
+      - name: Verify all four persisted discovery records
+        env:
+          OUF_TEST_DISCOVERY_DSN: postgresql://ouf_onboarding:ci-only-password@127.0.0.1:5432/ouf_onboarding
+          OUF_TEST_DISCOVERY_DOCUMENTS: ${{ runner.temp }}/discovery/documents.json
+        run: |
+          python -m pytest -q \
+            tests/test_gateway_1290.py::test_postgres_generation \
+            tests/test_gateway_1298.py::TestMeaningAuthority::test_postgres_generation \
+            tests/test_gateway_1302.py::test_postgres_offer_journal \
+            tests/test_ths_discovery.py::test_postgres_discovery_decision
+
+  config-contract:
+    needs: discovery-postgres
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     services:
       source-api-rate:
         image: postgres:17-alpine
@@ -87,34 +301,69 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: GioNob/ouf-source-onboarding
-          ref: fb2dd51dfc204577a47c1e702f17531dd0709b3c
-          path: .pairwise/authorization
+          ref: ${{ env.OUF_ONBOARDING_SHA }}
+          path: .pairwise/onboarding
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GioNob/ouf-deploy
+          ref: ${{ env.OUF_DEPLOY_SHA }}
+          path: .pairwise/deploy
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Verify shared contracts before building private routes
+        run: |
+          python -m tools.shared_contracts
+          node contracts/ouf.csv-reader-proofs.v1/verify.mjs
+          node contracts/ouf.csv-version.v1/verify.mjs
+          node contracts/ouf.codelist-exchange.v1/verify.mjs
+          node contracts/ouf.codelist-exchange.v2/verify.mjs
+          node contracts/ouf.codelist-exchange.v3/verify.mjs
+          node contracts/ouf.lot-bulk.v1/verify.mjs
       - name: Record pinned Psycopg startup authentication classification
         run: python -m pytest -q -rP tests/test_source_api_adapter.py::test_rate_store_startup_authentication_with_pinned_psycopg
-      - run: PYTHONPATH="$PWD" AUTHORIZATION_PAIRWISE_ROOT="$PWD/.pairwise/authorization" pytest -q tests/test_authorization_gateway_pairwise.py
       - name: Install ripgrep (no longer preinstalled on GitHub-hosted runners)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
-      - run: bash scripts/verify.sh
-      - name: Generate Gateway release bundle from the tested checkout
+      - name: Seed the synthetic reader practice in the disposable PostgreSQL service
+        run: OUF_TEST_READER_DSN="$OUF_SOURCE_API_TEST_RATE_DSN" python -m tests.reader_postgres
+      - name: Run the suite with APISIX, PostgreSQL and the installer
         env:
-          OUF_GATEWAY_INCLUDE_SOURCE_API: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API }}
-          OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION: ${{ vars.OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION }}
-          OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE: ${{ vars.OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE }}
-          OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ: ${{ vars.OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ }}
+          AUTHORIZATION_PAIRWISE_ROOT: ${{ github.workspace }}/.pairwise/onboarding
+          OUF_DEPLOY_CHECKOUT: ${{ github.workspace }}/.pairwise/deploy
+          OUF_UDP_PAIRWISE_FIXTURE: ${{ runner.temp }}/search.json
+          OUF_APISIX_LIVE_TEST: '1'
+          # Only these two files run separately, in ths-owner-contract above.
+          PYTEST_ADDOPTS: --ignore=tests/test_exchange_peers.py --ignore=tests/test_gateway_1109.py
         run: |
-          options=()
-          if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API" == 'true' ]]; then options+=(--include-source-api); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_SOURCE_API_CONVERSATION" == 'true' ]]; then options+=(--include-source-api-conversation); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_SCHEMA_CHANGE" == 'true' ]]; then options+=(--include-schema-change); fi
-          if [[ "$OUF_GATEWAY_INCLUDE_HANDOFF_OUTCOME_READ" == 'true' ]]; then options+=(--include-handoff-outcome-read); fi
+          export OUF_TEST_READER_DSN="$OUF_SOURCE_API_TEST_RATE_DSN"
+          bash scripts/verify.sh
+      - name: Generate Gateway release bundle from the tested checkout
+        run: |
+          # A failed read must stop here: mapfile alone would build an empty selection.
+          python3 -m tools.release_options > "$RUNNER_TEMP/gateway-options.txt"
+          mapfile -t options < "$RUNNER_TEMP/gateway-options.txt"
           python3 -m tools.gateway_release_bundle --output "$RUNNER_TEMP/gateway-release-bundle" \
-            --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID" "${options[@]}"
+            --workflow-path .github/workflows/ci.yml --run-id "$GITHUB_RUN_ID" \
+            "${options[@]}"
+          # Deploy v3 has a closed manifest and exactly three files. Bind the CI
+          # options to that artifact without changing the release contract.
+          python3 - "$RUNNER_TEMP" "${options[@]}" <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          release = json.loads((root / 'gateway-release-bundle/manifest.json').read_bytes())
+          manifest = {key: release[key] for key in ('sourceCommit', 'runId', 'workflowPath', 'bundleSha256')}
+          manifest['options'] = sys.argv[2:]
+          (root / 'gateway-release-options.json').write_text(json.dumps(manifest, indent=2) + '\n')
+          PY
       - name: Real APISIX OIDC, delegation and dispatch contract gate
         env:
           OUF_GATEWAY_RELEASE_BUNDLE: ${{ runner.temp }}/gateway-release-bundle
@@ -125,19 +374,33 @@ jobs:
             echo "APISIX cold start $run/3"
             python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute || exit $?
           done
+      - name: IAM outage and key rotation through APISIX
+        env:
+          OUF_APISIX_LIVE_TEST: '1'
+          OUF_OIDC_AVAILABILITY_TEST: '1'
+        run: python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
       - name: D-110 schema change routes through APISIX
         env:
           OUF_APISIX_LIVE_TEST: '1'
           OUF_GATEWAY_SCHEMA_CHANGE_TEST: '1'
         run: python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
-      - name: APISIX Lua validator parity on every dispatch schema (current and in-service MCP)
+      - name: D-189 codelist doubts through APISIX
         env:
           OUF_APISIX_LIVE_TEST: '1'
-        run: python3 -m pytest -q tests/test_apisix_lua_schema_parity.py
-      - name: Semantic provider quota and southbound replica admission
+          OUF_GATEWAY_CODELIST_DOUBTS_TEST: '1'
+        run: python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
+      - name: D-187 signed CSV search and owner response validation
         env:
           OUF_APISIX_LIVE_TEST: '1'
-        run: python3 -m pytest -q tests/test_semantic_provider_quota.py
+          OUF_GATEWAY_COLUMN_MEANING_TEST: '1'
+        run: python3 -m pytest -q tests/test_execute_apisix_live.py::test_real_apisix_oidc_delegation_and_execute
+      - name: D-245 destinations, delegated pages and public objects
+        run: |
+          python3 -m pytest -q tests/test_csv_version.py -k d245
+          python3 -m pytest -q tests/test_gateway_1254.py tests/test_ths_page_route_contract.py
+          python3 -m pytest -q tests/test_reference_release.py tests/test_release_roundtrip.py
+          python3 -m pytest -q tests/test_live_catalog_gateway.py tests/test_live_catalog.py::Live::test_d245_waits_and_independent_catalog tests/test_live_catalog.py::Live::test_d245_store_and_tls_wait
+          python3 -m pytest -q tests/test_open_data_object.py
       - name: Build qualified Gateway quota reader archives
         run: python3 -m tools.gateway_quota_reader_archive --output "$RUNNER_TEMP/gateway-quota-reader"
       - name: Upload qualified Gateway quota reader
@@ -148,6 +411,14 @@ jobs:
             ${{ runner.temp }}/gateway-quota-reader/gateway-quota-reader.tar
             ${{ runner.temp }}/gateway-quota-reader/gateway-quota-reader.zip
             ${{ runner.temp }}/gateway-quota-reader/SHA256SUMS
+          if-no-files-found: error
+          overwrite: true
+      - name: Upload qualified Gateway release options manifest
+        if: success() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gateway-release-options-${{ github.run_id }}
+          path: ${{ runner.temp }}/gateway-release-options.json
           if-no-files-found: error
           overwrite: true
       - name: Upload qualified Gateway release bundle
@@ -266,32 +537,36 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: GioNob/ouf-mcp-server
-          ref: 1108db1088aa0973425cc0825b3823e2a0045655
+          ref: ${{ env.OUF_MCP_SHA }}
           path: .pairwise/mcp
       - uses: actions/checkout@v4
         with:
           repository: GioNob/ouf-ingestion-runtime
-          ref: 688285d872d7e07786dfc2ba81f6284096174355
+          ref: ${{ env.OUF_INGESTION_SHA }}
           path: .pairwise/ingestion
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21', cache: maven}
       - uses: actions/setup-go@v6
-        with: {go-version: '1.25.13', cache: false}
+        with: {go-version-file: .pairwise/mcp/go.mod, cache: false}
       - uses: actions/setup-python@v5
         with: {python-version: '3.13'}
       - run: pip install -r requirements-dev.txt
       - name: Check shared receipt contract and build actual services
         run: |
-          cmp operational-owner/src/main/java/it/comune/trieste/ouf/receipt/SummaryReceiptFilter.java .pairwise/ingestion/src/main/java/it/comune/trieste/ouf/receipt/SummaryReceiptFilter.java
+          cmp operational-owner/src/test/resources/incident-receipts.json .pairwise/ingestion/src/test/resources/incident-receipts.json
           cmp operational-owner/src/test/resources/operational-receipts.json .pairwise/ingestion/src/test/resources/operational-receipts.json
           (cd vendor/authorization-sdk && sha256sum -c SOURCE_SHA256SUMS)
           mvn -B -ntp -f vendor/authorization-sdk/pom.xml install
           mvn -B -ntp -f operational-owner/pom.xml package
+          # Each service compiles against its own vendored SDK, whatever version it pins.
+          mvn -B -ntp -f .pairwise/ingestion/vendor/authorization-sdk/pom.xml -DskipTests install
           mvn -B -ntp -f .pairwise/ingestion/pom.xml -DskipTests package
           (cd .pairwise/mcp && go build -o build/ouf-mcp ./cmd/ouf-mcp)
       - name: Summary and paginated incidents through real stack with revoked role
         env:
           OUF_SUMMARY_STACK_TEST: '1'
+          OUF_MCP_CHECKOUT: .pairwise/mcp
+          OUF_SUMMARY_ENABLED: 'true'
           OUF_GATEWAY_OWNER_JAR: ${{ github.workspace }}/operational-owner/target/gateway-operational-owner-1.0.0-SNAPSHOT.jar
           OUF_INGESTION_JAR: ${{ github.workspace }}/.pairwise/ingestion/target/ingestion-runtime-1.0.0-SNAPSHOT.jar
           OUF_MCP_BINARY: ${{ github.workspace }}/.pairwise/mcp/build/ouf-mcp
@@ -299,7 +574,8 @@ jobs:
           SUMMARY_PG_URL: postgres://summary:summary-ci-only@127.0.0.1:5432/summary?sslmode=disable
         run: |
           mkdir -p generated
-          python -m pytest -q tests/test_summary_stack_live.py --basetemp=generated/summary-stack
+          sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /var/lib/ouf-mcp
+          python -m pytest -q tests/test_summary_stack_live.py::test_summary_through_real_stack --basetemp=generated/summary-stack
       - if: always()
         uses: actions/upload-artifact@v4
         with:

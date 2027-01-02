@@ -11,8 +11,9 @@ import pytest
 from jsonschema import Draft7Validator
 
 from tests.preview_adoption_fixture import PREVIEW, assert_preview_adoption, public_preview_pair
+from tests.release_bundle_fixture import before_oidc_availability
 from tests.release_bundle_fixture import BASELINE_51M_IDS, READ_OPERATIONS_IDS, ci_profile, load_release_routes
-from tests.release_bundle_fixture import pre_geopackage_resources
+from tests.release_bundle_fixture import LATER_THS_IDS, pre_geopackage_resources
 from tools.apisix_request_schema import verify_dispatch_arguments
 from tools.gateway_release_bundle import ROOT, canonical, digest, generate
 from tools.plan_read_operations_mcp import adoption_plan, restore_plan, selectors_overlap
@@ -52,11 +53,11 @@ def test_train_predecessor_and_dedicated_dispatch():
     """GW-60m-b-01/02. Pin the 97 existing train resources and verify the dedicated wire policy."""
     from tools.gateway_release_bundle import ordered_resources, placeholder_names, release_resources
     rows = ordered_resources(release_resources())
-    predecessor = [r for r in rows if r['id'] not in DEDICATED_IDS]
+    predecessor = [r for r in rows if r['id'] not in DEDICATED_IDS and r['id'] not in LATER_THS_IDS]
     assert len(predecessor) == 97
     # Baseline 5fcb9b7 plus the extraction/upload, review batch and discovery changes through f0ed442.
     restored = pre_geopackage_resources(predecessor)
-    assert digest(canonical(restored)) == '699b2483c4facd0169c94865c0dfb09397070591d86ebc6de9cbfb7dba56b1f3'
+    assert digest(canonical(restored)) == '5643d358c4370c13761ca177fdf6c10af5bce9b72c81838497ab06b56118d620'
     routes = {r['id']: r['body'] for r in rows if r['id'] in DEDICATED_IDS}
     assert routes.keys() == DEDICATED_IDS
     assert set(placeholder_names(rows)) == set(placeholder_names(predecessor))
@@ -70,7 +71,7 @@ def test_train_predecessor_and_dedicated_dispatch():
         assert route['uri'] == '/internal/capabilities/v1/execute/' + cap and route['methods'] == ['POST']
         assert route['upstream']['nodes'] == [{'host': {'$installation': 'services.bindings.' + backend},
                                                'port': {'$installation': 'services.ports.' + backend}, 'weight': 1}]
-        assert route['upstream']['timeout'] == {'connect': 3, 'send': 3, 'read': 3}
+        assert route['upstream']['timeout'] == {'connect': 3, 'send': 3, 'read': 15 if key == 'mcp-related-search' else 3}
         assert route['labels']['ouf-owner-key-env'] == {'$installation': key_env}
         assert route['labels']['ouf-mcp-workload'] == {'$installation': 'iam.workloadClients.mcpServer'}
         quota = route['plugins']['limit-count']
@@ -88,7 +89,7 @@ def test_predecessor_and_adopted_ids(artifact):
     """GW-60d-01. Pin the explicit predecessor independently of future families."""
     rows = resources(artifact)
     baseline = [r for r in rows if r['id'] in BASELINE_51M_IDS]
-    assert digest(canonical(pre_geopackage_resources(baseline))) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
+    assert digest(canonical(pre_geopackage_resources(baseline))) == '118d32dfc55908a94cfe950138257d3ca89eceaade8661328419209ad1fd7118'
     assert {r['id'] for r in rows}.issuperset(READ_OPERATIONS_IDS)
     assert set(READ_OPERATIONS_IDS) == ROUTES.keys()
     # GW-60d-c-01. DN-L3-3: one contract, the owner limit, adopted on the live ID.
@@ -117,7 +118,7 @@ def test_recursive_schema_drift(artifact, key):
     if key == INCIDENTS:
         assert set(args['properties']) == {'limit', 'sourceId', 'since', 'state', 'coverage', 'snapshot', 'cursor', 'resumeFrom'}
         assert len(args['oneOf']) == 6
-        del args['oneOf'][4]['properties']['cursor']['not']
+        del args['oneOf'][4]['properties']['cursor']['maxLength']
     elif key == 'mcp-ingestion-status':
         assert 'since' not in args['properties']
         args['properties']['since'] = {'type': 'string'}
@@ -318,7 +319,7 @@ def review_change(change):
     host, port = address.rsplit(':', 1)
     expected['upstream']['nodes'] = [{'host': host, 'port': int(port), 'weight': old['upstream']['nodes'][address]}]
     # A failure reports paths only, never installation data.
-    assert list(changed_paths(expected, new)) == [], key
+    assert list(changed_paths(expected, before_oidc_availability(new))) == [], key
 
 
 @pytest.mark.skipif(not EXPORT.exists(), reason='private sanitized APISIX handoff required')
@@ -329,7 +330,7 @@ def test_export_plan_recursive_review_and_exact_restore(artifact, monkeypatch):
     desired = resolved(artifact, profile)
     # The 60d before-images cover only the twelve adopted IDs. New selectors have no before-image.
     monkeypatch.setattr('tools.plan_read_operations_mcp.ROUTES', {k: v for k, v in ROUTES.items() if k not in DEDICATED_IDS})
-    desired = [r for r in desired if r['id'] not in DEDICATED_IDS]
+    desired = [r for r in desired if r['id'] not in DEDICATED_IDS and r['id'] not in LATER_THS_IDS]
     rows = [normalize_export(r, profile) for r in raw]
     changes = adoption_plan(desired, inventory(rows))
     assert Counter(c.action for c in changes) == {'update': 12}
@@ -359,10 +360,13 @@ def test_preview_adoption_from_public_predecessor(artifact):
     assert_preview_adoption(*public_preview_pair(artifact))
 
 
-def check_read_owner_http(reads, post, token, dispatch_body):
+def check_read_owner_http(reads, post, token, dispatch_body, *, related_calls=None):
     """GW-60d-04. Verify the bytes captured by the HTTP owner after APISIX mediation."""
     by_id = {r['id']: r for r in reads}
     related_args = json.loads((ROOT / 'tests/fixtures/mcp-related-search-dispatch.json').read_bytes())['Arguments']
+    if related_calls is not None:
+        from tests.test_gateway_1254 import fixture
+        related_args = fixture('e-related-search')
     for key, scopes, args, header, domain, secret in [
         ('mcp-related-search', 'urban.object.related_search', related_args,
          'x-ouf-udp-search-receipt', 'ouf-udp-search-owner-v1.', '34'),
@@ -378,7 +382,11 @@ def check_read_owner_http(reads, post, token, dispatch_body):
         ('execute-urban-acquisition-read', 'lineage.object.read lineage.property.read urban.object.read',
          {'sourceId': 'source-a', 'runId': UUID, 'afterHandoffId': 'next'}, 'x-ouf-udp-acquisition-receipt',
          'ouf-udp-acquisition-owner-v1.', '34'),
+        ('mcp-codelist-doubts-count', 'codelist.doubt.count', {'view': 'NOTICE'}, 'x-ouf-udp-codelist-doubts-receipt',
+         'ouf-udp-codelist-doubts-owner-v1.', '34'),
     ]:
+        if key not in by_id and key == 'mcp-codelist-doubts-count':
+            continue  # Absent while its switch is off.
         route = by_id[key]
         code, raw = post('/mcp', {}, token(scope='mcp.connect ' + scopes))
         assert code == 200
@@ -389,6 +397,10 @@ def check_read_owner_http(reads, post, token, dispatch_body):
         code, raw = post(route['uri'], body, token('SERVICE'), delegated)
         assert code == 200, (key, code)
         response = json.loads(raw)
+        if key == 'mcp-related-search' and related_calls is not None:
+            # The response filter accepts only UDP pages. Inspect the signed bytes at the synthetic owner.
+            assert response == fixture('e-related-page')
+            response, = related_calls
         assert json.loads(response['wire']) == args
         headers = response['headers']
         assert not {'authorization', 'cookie', 'x-ouf-delegation'} & headers.keys()
@@ -399,6 +411,11 @@ def check_read_owner_http(reads, post, token, dispatch_body):
         assert receipt['bodyHash'] == hashlib.sha256(response['wire'].encode()).hexdigest()
         assert receipt['path'] == route['plugins']['proxy-rewrite']['uri']
         assert receipt['capability'] == body['CapabilityID']
+        if key == 'mcp-codelist-doubts-count':
+            assert receipt['purpose'] == 'udp-codelist-doubts-owner' and receipt['scope'].split() == ['mcp.connect', scopes]
+            code, raw = post('/mcp', {}, token(scope='mcp.connect'))
+            assert code == 200
+            assert post(route['uri'], body, token('SERVICE'), json.loads(raw)['proof'])[0] == 403
         if key in ('mcp-related-search', 'mcp-operations-explain'):
             # GW-60m-b-03. The owner contract is independent of the generated proxy rewrite.
             assert receipt['method'] == 'POST' and receipt['v'] == 1

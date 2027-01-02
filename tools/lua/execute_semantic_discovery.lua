@@ -22,11 +22,21 @@ for _, key in ipairs({'principal','tenant','acr','client','scope'}) do
 end
 local roles = role_header(p.roles)
 if roles == nil then return fail(403) end
+-- BEGIN VERIFIED_MEANING
+local body = ctx.ouf_meaning_raw
+--[[ LEGACY
 ngx.req.read_body()
 local body = ngx.req.get_body_data()
+--]]
+-- END VERIFIED_MEANING
 if not body or #body > 65536 then return fail(413) end
 -- MATERIALIZE DISCOVERY ORIGINAL BODY
+-- BEGIN VERIFIED_MEANING
+local e = ctx.ouf_meaning_envelope
+--[[ LEGACY
 local e = cjson.decode(body)
+--]]
+-- END VERIFIED_MEANING
 -- request-validation enforces the closed permission envelope before this function.
 if type(e) ~= 'table' or type(e.Identity) ~= 'table' then return fail(400) end
 local i = e.Identity
@@ -61,7 +71,14 @@ else
     if not uuid(a.requestId) then return fail(400) end
 end
 -- MATERIALIZE DISCOVERY KEYS
+-- BEGIN VERIFIED_MEANING
+local verified = a.meaningEvidence ~= nil
+if not verified then
+-- END VERIFIED_MEANING
 for k,_ in pairs(a) do if not keys[name][k] then return fail(400) end end
+-- BEGIN VERIFIED_MEANING
+end
+-- END VERIFIED_MEANING
 -- MATERIALIZE CANDIDATE LIMIT CHECK
 local headers = ngx.req.get_headers()
 if headers['x-correlation-id'] ~= e.CorrelationID or headers['idempotency-key'] ~= e.IdempotencyKey
@@ -78,6 +95,12 @@ for name, _ in pairs(all) do
 end
 local owner_key = os.getenv(OWNER_KEY_ENV)
 if type(owner_key) ~= 'string' or #owner_key ~= 64 or owner_key:find('[^0-9a-fA-F]') then return fail(503) end
+-- BEGIN VERIFIED_MEANING
+if same(owner_key, os.getenv(DELEGATION_KEY_ENV)) then return fail(503) end
+if verified then
+    -- MATERIALIZE VERIFIED TERMS
+end
+-- END VERIFIED_MEANING
 -- Preserve the validated original JSON, including empty arrays and objects.
 local args = body
 local digest = require('resty.openssl.digest').new('sha256')
@@ -86,7 +109,20 @@ local receipt = {v=1,purpose='semantic-discovery-owner',method='POST',
     path='/api/internal/v1/semantic/discovery/'..name,bodyHash=body_hash,
     capability=e.CapabilityID,iat=now,exp=math.min(p.exp,now+30),issuer=p.iss,audience=p.aud,
     workload=MCP_WORKLOAD,subject=p.principal,tenant=p.tenant,acr=p.acr,roles=roles,scope=p.scope}
+-- BEGIN VERIFIED_MEANING
+-- BEGIN DISCOVERY_V2
+if verified then
+    for k,v in pairs(verified) do receipt[k] = v end
+end
+--[[ LEGACY
+if verified then receipt.termsOrigin = 'MCP_ONBOARDING_METADATA_V1' end
+--]]
+-- END DISCOVERY_V2
+-- END VERIFIED_MEANING
 local encoded = encode64(cjson.encode(receipt))
+-- BEGIN VERIFIED_MEANING
+if #encoded + 44 > 16384 then return fail(403) end
+-- END VERIFIED_MEANING
 local hmac = require('resty.openssl.hmac').new(owner_key,'sha256')
 local signed = hmac and hmac:final('ouf-semantic-discovery-owner-v1.'..encoded)
 if not signed then return fail(503) end

@@ -1,0 +1,18 @@
+{
+  "resume": {
+    "items": [], "partial": false, "truncated": false,
+    "cursor": "11111111-1111-4111-8111-111111111111",
+    "snapshotRef": "33333333-3333-4333-8333-333333333333",
+    "itemsDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "expiresAt": "2030-01-01T00:00:00Z", "snapshotExpiresAt": "2030-01-01T00:00:00Z",
+    "priorityProfile": "ouf.incident-priority.v1",
+    "cursorProfile": "ouf.incident-owner-cursor.v1",
+    "consultationRecorded": false,
+    "bookmarkProfile": "ouf.owner-publication-bookmark.v1",
+    "publicationBookmark": "44444444-4444-4444-8444-444444444444",
+    "coverage": {"parentBookmark": "44444444-4444-4444-8444-444444444444", "noPublicationProgress": true}
+  },
+  "continuationFields": {
+    "truncated": true, "nextCursor": "22222222-2222-4222-8222-222222222222"
+  }
+}

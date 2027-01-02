@@ -15,6 +15,7 @@ import uuid
 from datetime import datetime,timedelta,timezone
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import pytest
 import yaml
@@ -28,16 +29,6 @@ def summary_stack_routes(rt):
     doc = materialize(rt, '$ENV://OIDC_SECRET', 'DELEGATION_KEY', 'OWNER_KEY',
                       producer_receipt_key_envs={'gateway': 'GATEWAY_SUMMARY_RECEIPT_KEY',
                                                  'ingestion': 'INGESTION_SUMMARY_RECEIPT_KEY'})
-    # The MCP and Ingestion pins in summary-stack use the d6900983 catch-up
-    # contract. Its three incident routes shared this exact Arguments schema.
-    fixture = Path(__file__).parent / 'fixtures' / 'summary-stack-incident-arguments.json'
-    arguments = json.loads(fixture.read_text())
-    routes_by_uri = {route['uri']: route for route in doc['routes'] if 'uri' in route}
-    for capability in ('ouf.operations.incidents', 'ouf.ingestion.operations.incidents',
-                       'ouf.gateway.operations.incidents'):
-        route = routes_by_uri['/internal/capabilities/v1/execute/' + capability]
-        schema = route['plugins']['request-validation']['body_schema']
-        schema['properties']['Arguments'] = copy.deepcopy(arguments)
     return doc['routes']
 
 def free_port():
@@ -75,7 +66,10 @@ def test_summary_through_real_stack(tmp_path):
     bundle={'bundleId':'bundle','version':6,'publishedAt':now.isoformat(),'capabilities':[],'grants':[]}
     for cap in caps:
         bundle['capabilities'].append(dict(capabilityId=cap,operation='READ',requiredScope='operations.incident.read' if cap.endswith('incidents') or cap=='operations.incident.read' else 'operations.status.read',allowedActors=['HUMAN']))
-        bundle['grants'].append(dict(grantId=cap,capabilityId=cap,tenantId='tenant-a',validFrom=(now-timedelta(minutes=1)).isoformat(),validUntil=(now+timedelta(hours=1)).isoformat(),constraints=dict(externalRoleRef='ouf:viewer',resourceType='operational' if cap in ['operations.status.read','operations.incident.read'] else 'capability',allowedDetailLevels=['TENANT_OPERATIONAL'])))
+        # The two grants the installer publishes: MCP admits without a detail level, each owner then requires its own.
+        levels=['TENANT_OPERATIONAL']+(['RESTRICTED_OPERATIONAL'] if cap.startswith('ouf.gateway.') else [])
+        for level,limits in (('base',{}),('detail',dict(allowedDetailLevels=levels))):
+            bundle['grants'].append(dict(grantId=cap+'-'+level,capabilityId=cap,tenantId='tenant-a',validFrom=(now-timedelta(minutes=1)).isoformat(),validUntil=(now+timedelta(hours=1)).isoformat(),constraints=dict(externalRoleRef='ouf:viewer',**limits)))
     raw=json.dumps(bundle,separators=(',',':')).encode();digest=hashlib.sha256(raw).hexdigest()
     active=dict(bundleId='bundle',bundleVersion=6,activatedAt=now.isoformat(),contentHash=digest,bundle=bundle)
     class Issuer(BaseHTTPRequestHandler):
@@ -84,6 +78,13 @@ def test_summary_through_real_stack(tmp_path):
             elif self.path=='/jwks':value={'keys':[jwk]}
             elif self.path=='/active' and self.headers.get('Authorization')=='Bearer '+workload_token:value=active
             else:self.send_error(403);return
+            self.reply(value)
+        def do_POST(self):
+            # MCP recognises its own delegated calls by the client that obtains this token, as the installer configures it.
+            form=parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode())
+            if self.path!='/token' or (form.get('client_id'),form.get('client_secret'),form.get('grant_type'))!=([workload],['fixture-only'],['client_credentials']):self.send_error(401);return
+            self.reply(dict(access_token=workload_token,expires_in=600,token_type='Bearer'))
+        def reply(self,value):
             body=json.dumps(value,separators=(',',':')).encode();self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
         def log_message(self,*args):pass
     workload_token=token(service=True)
@@ -98,7 +99,8 @@ def test_summary_through_real_stack(tmp_path):
                       f'--ouf.summary.receipt-key-file={ing_key}','--ouf.summary.tenant-id=tenant-a',f'--ouf.summary.issuer={issuer}',f'--ouf.summary.audience={aud}',f'--ouf.summary.workload={workload}',
                       f'--ouf.authorization.bundle-file={tmp_path / "policy.json"}','--ouf.authorization.bundle-id=bundle','--ouf.authorization.bundle-version=6',f'--ouf.authorization.bundle-sha256={digest}']
             stack.enter_context(process(ing_args,tmp_path/'ingestion.log',ing_port))
-            env=dict(os.environ,MCP_DATABASE_URL=os.environ['SUMMARY_PG_URL'],MCP_WORKLOAD_TOKEN=workload_token,MCP_FINGERPRINT_KEY='ci-only-fingerprint-key-material-32-bytes',MCP_AUTHORIZATION_BUNDLE_ENDPOINT=f'http://127.0.0.1:{server.server_port}/active',MCP_GATEWAY_ENDPOINT=f'http://127.0.0.1:{api_port}/internal/capabilities/v1/execute')
+            mcp_secret=tmp_path/'mcp-client.secret';mcp_secret.write_text('fixture-only');mcp_secret.chmod(0o600)
+            env=dict(os.environ,MCP_DATABASE_URL=os.environ['SUMMARY_PG_URL'],MCP_OIDC_CLIENT_ID=workload,MCP_OIDC_CLIENT_SECRET_FILE=str(mcp_secret),MCP_OIDC_TOKEN_ENDPOINT=f'http://127.0.0.1:{server.server_port}/token',MCP_FINGERPRINT_KEY='ci-only-fingerprint-key-material-32-bytes',MCP_AUTHORIZATION_BUNDLE_ENDPOINT=f'http://127.0.0.1:{server.server_port}/active',MCP_GATEWAY_ENDPOINT=f'http://127.0.0.1:{api_port}/internal/capabilities/v1/execute')
             subprocess.run([os.environ['OUF_MCP_BINARY'],'migrate'],env=env,check=True,capture_output=True,timeout=30)
             stack.enter_context(process([os.environ['OUF_MCP_BINARY'],'server','--http',f'127.0.0.1:{mcp_port}'],tmp_path/'mcp.log',mcp_port,env))
             routes = summary_stack_routes(rt)
@@ -144,29 +146,44 @@ def test_summary_through_real_stack(tmp_path):
                 assert code==200,(code,body)
                 result=json.loads(body)['result'];assert not result.get('isError'),body
                 return json.loads(result['content'][0]['text'])
-            first=incidents({'limit':1})
-            assert first['partial'] is False and first['hasMore'] is True,first
-            page=incidents({'limit':1,'cursor':first['nextCursor']})
-            assert page['partial'] is False and len(page['items'])==1 and page['hasMore'] is True,page
+            both=incidents({'limit':5})
+            assert both['partial'] is False and both['unavailableProducers']==[] and both['truncated'] is False,both
+            assert sorted(item['impact_summary'] for item in both['items'] if item['module']=='GATEWAY')==['A normalized failure','Second failure'],both
+            assert incidents({'limit':1})['truncated'] is True
+            old = now - timedelta(days=6)
+            with contextlib.closing(SQLiteOperationalIncidentStore(gateway_db, clock=lambda: old)) as store:
+                for i in range(101):
+                    store.open_incident(dedup_key=f'old-{i}',event_type='FAILURE',severity='WARNING',
+                                        error_code='SAFE',impact_summary=f'Old {i}',visibility_class='TENANT_OPERATIONAL')
+            start = incidents({'snapshot':True,'state':'OPEN','limit':80})
+            assert start['truncated'] and not start['partial']
+            page = start
+            seen = []
+            for _ in range(5):
+                assert page['snapshotRef'] == start['snapshotRef'] and not page['partial']
+                seen.extend(item['impact_summary'] for item in page['items'] if item['module']=='GATEWAY')
+                if not page['truncated']:
+                    break
+                page = incidents({'cursor':page['nextCursor']})
+            assert not page['truncated'] and len(seen)==103
+            assert {f'Old {i}' for i in range(101)} <= set(seen)
+            pending = incidents({'snapshot':True,'state':'OPEN','limit':1})
             with contextlib.closing(SQLiteOperationalIncidentStore(gateway_db)) as store:
                 store.resolve_incident('visible','Recovered')
-            last=incidents({'limit':1,'cursor':page['nextCursor']})
-            assert last['hasMore'] is False and last['partial'] is False,last
-            assert last['items'][0]['lifecycle_state']=='OPEN',last
-            assert last['items'][0]['incident_id']!=page['items'][0]['incident_id']
-            code,body=invoke([],'ouf.operations.incidents',{'limit':1,'cursor':page['nextCursor']})
+                for i in range(101):
+                    store.resolve_incident(f'old-{i}','Recovered')
+            still=incidents({'limit':5,'state':'OPEN'})
+            assert [item['impact_summary'] for item in still['items'] if item['module']=='GATEWAY']==['Second failure'],still
+            code,body=invoke([],'ouf.operations.incidents',{'limit':5})
             assert code==200 and json.loads(body)['result'].get('isError') is True,body
-            for severity in ('INFO','CRITICAL'):
-                with contextlib.closing(SQLiteOperationalIncidentStore(gateway_db)) as store:
-                    store.open_incident(dedup_key=severity,event_type='FAILURE',severity=severity,error_code='SAFE',impact_summary='Severity fixture',visibility_class='TENANT_OPERATIONAL')
-                start=incidents({'limit':1,'severity':severity})
-                filtered=incidents({'limit':1,'severity':severity,'cursor':start['nextCursor']})
-                assert filtered['partial'] is False and filtered['hasMore'] is False,filtered
-                assert len(filtered['items'])==1 and filtered['items'][0]['severity']==severity,filtered
             with contextlib.closing(SQLiteOperationalIncidentStore(gateway_db)) as store:
                 store.open_incident(dedup_key='visible',event_type='FAILURE',severity='ERROR',error_code='SAFE',impact_summary='Restricted now',visibility_class='RESTRICTED_OPERATIONAL')
-            restricted=incidents({'limit':1,'cursor':page['nextCursor']})
-            assert restricted['items']==[] and restricted['partial'] is True and restricted['hasMore'] is False,restricted
+            hidden=incidents({'limit':5,'state':'OPEN'})
+            assert hidden['partial'] is True and 'Restricted now' not in str(hidden) and 'Second failure' in str(hidden),hidden
+            # MCP rejects a partial owner snapshot on revalidation.
+            code,body=invoke(['ouf:viewer'],'ouf.operations.incidents',{'cursor':pending['nextCursor']})
+            assert code==200 and json.loads(body)['result'].get('isError') is True,body
+            assert b'Restricted now' not in body and b'A normalized failure' not in body
     except Exception:
         subprocess.run(['docker','logs','--tail','40',name],check=False)
         for log in tmp_path.glob('*.log'):print(log.name,log.read_text()[-6000:])

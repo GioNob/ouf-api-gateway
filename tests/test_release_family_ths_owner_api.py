@@ -1,10 +1,12 @@
 """Offline adoption on the sanitized APISIX exports and probes for the HTTP gate."""
 import copy
 import json
+import re
 import subprocess
 import sys
 
 import pytest
+from lupa import LuaRuntime
 
 from ops.apisix.deploy_internal_m2m_routes import apply, restore
 from ops.apisix.deploy_semantic_human import ROUTES, install, validate_snapshot
@@ -12,7 +14,7 @@ from ops.apisix.deploy_status_execute import apply_routes
 from tests.test_execute_delegation import Denied, Engine
 from tests.release_bundle_fixture import (
     BASE_3D69CB4_IDS, THS_OWNER_IDS, THS_RECOVERY_IDS, canonical_json, ci_profile, inventory_after_60u,
-    load_release_routes, sha256,
+    OLD_RECOVERY_IDS, before_ths_queries, load_release_routes, sha256,
 )
 from tests.release_bundle_fixture import pre_geopackage_resources
 from tools.gateway_release_bundle import ROOT, generate
@@ -24,7 +26,15 @@ READINESS = '/api/trusted-human/v1/ingestion/onboarding-readiness'
 PREFLIGHT = '/api/udp/v1/governance/identity/preflight'
 QUARANTINE_ITEM = '/api/trusted-human/v1/ingestion/quarantine/A1111111-b111-4111-8111-111111111111'
 MATERIALIZATION_JOB = '/api/udp/v1/governance/materialization/jobs/A1111111-b111-4111-8111-111111111111'
+JOBS, JOB_ID = MATERIALIZATION_JOB.rsplit('/', 1)
+QUARANTINE = QUARANTINE_ITEM.rsplit('/', 1)[0]
+DISCOVERY = '/api/semantic/v1/operations/discovery'
+RESUME = DISCOVERY + '/incidents/' + JOB_ID + ':resume'
 RECOVERY_HTTP_CASES = {
+    ('GET', QUARANTINE): 'ingestion.quarantine.read',
+    ('GET', JOBS): 'udp.materialization.retry',
+    ('GET', DISCOVERY): 'ouf.semantic.discovery.operations.read',
+    ('POST', RESUME): 'ouf.semantic.discovery.operations.resume',
     ('GET', QUARANTINE_ITEM): 'ingestion.quarantine.read',
     ('POST', QUARANTINE_ITEM + '/retry'): 'ouf.ingestion.quarantine.retry',
     ('GET', MATERIALIZATION_JOB): 'udp.materialization.retry',
@@ -69,19 +79,103 @@ def release(tmp_path_factory):
     return directory
 
 
+@pytest.mark.parametrize('request_key,scope', RECOVERY_HTTP_CASES.items())
+def test_recovery_selectors(release, request_key, scope):
+    method, path = request_key
+    resources = json.loads((release / 'bundle.json').read_bytes())['resources']
+
+    def matches(body):
+        uri = body.get('uri', '')
+        return (method in body.get('methods', []) and
+                (path == uri or uri.endswith('*') and path.startswith(uri[:-1])) and
+                all(re.fullmatch(pattern, path) for _, _, pattern in body.get('vars', [])))
+
+    route, = (r['body'] for r in resources if r['kind'] == 'routes' and matches(r['body']))
+    assert route['labels']['ouf-exposure'] == 'internal'
+    assert route['upstream']['retries'] == 0
+    oidc = route['plugins']['openid-connect']
+    assert oidc['required_scopes'] == [scope] and oidc['bearer_only'] and oidc['ssl_verify']
+    if path.startswith(QUARANTINE):
+        service = 'ouf-ingestion-runtime'
+        assert 'host' not in route
+    else:
+        service = 'ouf-semantic-registry' if path.startswith(DISCOVERY) else 'ouf-udp-object-resolution'
+        assert route['host'] == {'$installation': 'gateway.publicApiHost'}
+    assert route['upstream']['nodes'][0]['host'] == {'$installation': 'services.bindings.' + service}
+    if path.startswith(DISCOVERY):
+        upstream = route['upstream']
+        assert upstream['scheme'] == 'https' and upstream['pass_host'] == 'rewrite'
+        assert upstream['upstream_host'] == upstream['nodes'][0]['host']
+        assert route['name'] == 'semantic-discovery-operations-' + ('read' if method == 'GET' else 'resume')
+    if path in (JOBS, QUARANTINE, DISCOVERY):
+        assert route['uri'] == path and 'vars' not in route
+    else:
+        field, op, regex = route['vars'][0]
+        assert (field, op) == ('uri', '~~')
+        assert not re.fullmatch(regex, path.replace(JOB_ID, 'wrong'))
+        assert not re.fullmatch(regex, path + '/other')
+    if path == RESUME:
+        assert not re.fullmatch(regex, path.removesuffix(':resume'))
+
+
+def test_recovery_transients(release):
+    resources = json.loads((release / 'bundle.json').read_bytes())['resources']
+    for r in resources:
+        page = r['id'] == 'trusted-human-onboarding-review'
+        if not page and r['id'] not in THS_RECOVERY_IDS:
+            continue
+        hook = r['body']['plugins']['serverless-' + ('post' if page else 'pre') + '-function']
+        assert hook['phase'] == 'header_filter'
+        lua = LuaRuntime()
+        run = lua.execute(hook['functions'][0])
+        for status in (200, 400, 401, 403, 404, 409, 412, 422, 500, 408, 425, 429, 502, 503, 504):
+            transient = status in (408, 425, 429, 502, 503, 504)
+            for hint in (None, '120'):
+                lua.execute("ngx={var={uri='/trusted-human/onboarding/recoveries/api/discovery'},header={}}")
+                ngx = lua.globals().ngx
+                ngx.status, ngx.header['Retry-After'] = status, hint
+                run(None, None)
+                assert ngx.status == status
+                assert ngx.header['Retry-After'] == (hint or ('5' if transient else None))
+        ngx.status, ngx.header = 502, lua.table_from({'X-OUF-Startup': 'invalid'})
+        run(None, None)
+        assert ngx.status == 502 and not ngx.header['Retry-After']
+        if page:
+            ngx.var.uri, ngx.header = '/trusted-human/onboarding/', lua.table()
+            run(None, None)
+            assert ngx.status == 502 and not ngx.header['Retry-After']
+
+
+def test_job_pagination(release):
+    resources = json.loads((release / 'bundle.json').read_bytes())['resources']
+    jobs, = (r['body'] for r in resources if r['id'] == 'r4a-udp-human-materialization-list')
+    assert 'proxy-rewrite' not in jobs['plugins']
+    lua = LuaRuntime()
+    lua.execute('ngx={var={},exit=function(code) return code end}')
+    check = lua.execute(jobs['plugins']['serverless-post-function']['functions'][-1])
+    cursor = 'cursor=Ab_-' + '1' * 71
+    for query in (None, 'limit=1', cursor, 'limit=50&' + cursor, cursor + '&limit=20', 'cursor=v2.page%3D'):
+        lua.globals().ngx.var.args = query
+        assert check() is None and lua.globals().ngx.var.args == query
+    for query in ('limit=0', 'limit=51', 'limit=two', 'limit=2&limit=1', 'cursor=', 'cursor=x&cursor=y',
+                  'tenant=other', 'limit=5&', 'cursor=a#b', 'cursor=%00', 'cursor=' + 'a'*4097):
+        lua.globals().ngx.var.args = query
+        assert check() == 400
+
+
 def test_predecessor_and_adopted_ids(release):
     """GW-60h-01 / GW-60h-08. Freeze both explicit predecessors independently of other families."""
     resources = json.loads((release / 'bundle.json').read_bytes())['resources']
     old = [r for r in resources if r['id'] in BASE_3D69CB4_IDS]
-    assert sha256(canonical_json(pre_geopackage_resources(old))) == 'bd0db64ee154aa4eec926f49a8224767c7fe690bf8c971069feaf9aed467493c'
+    assert sha256(canonical_json(pre_geopackage_resources(old))) == '118d32dfc55908a94cfe950138257d3ca89eceaade8661328419209ad1fd7118'
     first_pass = BASE_3D69CB4_IDS.union(THS_OWNER_IDS)
     previous = [r for r in resources if r['id'] in first_pass]
-    assert sha256(canonical_json(pre_geopackage_resources(previous))) == '169f20ac68e7cdd3040349b0dcc39981bd216762bfa4c49643f31835ecddec0a'
+    assert sha256(canonical_json(pre_geopackage_resources(previous))) == 'dd1f32c30602b4db81f427c164b0ff8ba5e6c4e42bfcc54676b4961bc311c108'
     ids = {r['id'] for r in resources}
     assert first_pass.union(THS_RECOVERY_IDS) <= ids
 
 
-def test_verified_public_route_bodies(release):
+def test_verified_owner_route_bodies(release):
     """GW-60h-02 / GW-60h-06. Retain the verified field and placeholder shapes in export-free CI."""
     expected = {
         'semantic-human-card': '5ed7f48339cf0edf7d6ee75e97da4c0b413ad221fcfbe478315c674cd02d550f',
@@ -90,34 +184,37 @@ def test_verified_public_route_bodies(release):
         'trusted-human-ingestion-onboarding-readiness': '5e73b850914144185fd950496a331d76cf6c3754a07ea7c7ed3b3d8da3a91a81',
         'ths-identity-preflight-read': '239f1d0681afdcdcd5966474af1d680abde866af43f5c5bd83b49327f722bb6f',
         'ths-identity-preflight-create': '36071d474df859be4ee2bfca2cc5e64df79c24198290e8143e40dc8d1721355d',
-        'r4a-ingestion-human-quarantine-read': '46e9a35fd3b98777ab9025cf2df8b47b191536f68a32ce976db862d8f6bbf9c9',
-        'r4a-ingestion-human-quarantine-retry': 'ecf2b476685fd11c9e548dc9c4ac7e892e178fdb6cd921677edf6bcfb39f0f26',
-        'r4a-udp-human-materialization-review': 'a4ca9c5dbcb871006942bed451d23f2b02c9e62e68ce41092b332fcd2b6c42ec',
-        'r4a-udp-human-materialization-retry': '956630d291b48929b6197ce555b3d6f6fa5c5d6d5ea5ff367c3d239cb8cf5177',
+        'r4a-ingestion-human-quarantine-read': '0702ff5f62911066fa86da9906d509f6f24556bda28b8125b0d01e2a0ce13c5a',
+        'r4a-ingestion-human-quarantine-retry': '42d0860fc9491ece74a682d9fb9d894af8d0d7425bded7383fb281191fb4713f',
+        'r4a-udp-human-materialization-review': '7c6cf09c65d03f02268c89f7b0d4d355c568baf8f44d60805d63b1b1adcd15e9',
+        'r4a-udp-human-materialization-retry': '6c623f8fa492602db845b28f3a6ad1ea47ca36eb1302723965f79db73ac7f766',
     }
     resources = json.loads((release / 'bundle.json').read_bytes())['resources']
-    assert {r['id']: sha256(canonical_json(r['body'])) for r in resources if r['id'] in expected} == expected
+    assert {r['id']: sha256(canonical_json(before_ths_queries(r['id'], r['body'])))
+            for r in resources if r['id'] in expected} == expected
 
 
 def test_recovery_lua_preserves_owner_request(release):
-    """GW-60h-10. Execute the published rewrite and access functions with synthetic claims."""
+    """GW-60h-10. Execute the published access functions with synthetic claims."""
     resources = json.loads((release / 'bundle.json').read_bytes())['resources']
     for route in resources:
         if route['id'] not in THS_RECOVERY_IDS:
             continue
         plugins = route['body']['plugins']
-        rewrite, = plugins['serverless-pre-function']['functions']
-        access, = plugins['serverless-post-function']['functions']
+        assert plugins['serverless-post-function']['phase'] == 'access'
+        strip, access, *guards = plugins['serverless-post-function']['functions']
         for actor in ('HUMAN', 'HUMAN_USER', 'SERVICE'):
             engine = Engine({'ouf_actor_type': actor}, {'X-OUF-Role': 'forged', 'Idempotency-Key': 'request-1'})
             original = engine.body, engine.headers[b'authorization']
-            engine.lua.execute(rewrite.encode())(None, None)
+            engine.lua.execute(strip.encode())(None, None)
             assert b'x-ouf-role' not in engine.headers
             if actor == 'SERVICE':
                 with pytest.raises(Denied, match='403'):
                     engine.lua.execute(access.encode())(None, None)
             else:
                 engine.lua.execute(access.encode())(None, None)
+                for guard in guards:
+                    engine.lua.execute(guard.encode())(None, None)
                 assert (engine.body, engine.headers[b'authorization']) == original
                 assert engine.headers[b'idempotency-key'] == b'request-1'
 
@@ -203,7 +300,7 @@ def selectors_overlap(left, right):
 
 @pytest.mark.parametrize(('filename', 'ids', 'oidc_fields'), [
     ('live-routes-60h.json', THS_OWNER_IDS, ('client_secret', 'set_access_token_header', 'set_id_token_header')),
-    ('live-routes-60h-b.json', THS_RECOVERY_IDS, ('client_secret',)),
+    ('live-routes-60h-b.json', OLD_RECOVERY_IDS, ('client_secret',)),
 ])
 def test_export_plan_readback_restore(release, filename, ids, oidc_fields):
     """GW-60h-02 / GW-60h-06. Check every field, retain before-images and verify reverse readback."""
@@ -228,7 +325,7 @@ def test_export_plan_readback_restore(release, filename, ids, oidc_fields):
         for field in oidc_fields:
             assert oidc[field] == '<redatto>'
             oidc[field] = desired[ref]['plugins']['openid-connect'][field]
-        assert list(changed_paths(installed, target)) == ['/upstream/nodes'], key
+        assert list(changed_paths(installed, before_ths_queries(key, target))) == ['/upstream/nodes'], key
         address, = installed['upstream']['nodes']
         host, port = address.rsplit(':', 1)
         assert target['upstream']['nodes'] == [{'host': host, 'port': int(port),

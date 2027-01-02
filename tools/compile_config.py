@@ -210,7 +210,7 @@ def compile_config(config_root):
           "X-OUF-Tenant-ID","X-OUF-Actor-Type","X-OUF-Authentication-Context-Ref",
           "X-OUF-Token-Issuer","X-OUF-Token-Audience","X-OUF-Granted-Scopes"
         }
-        if not required_trusted.issubset(set(stripped)):
+        if not (required_trusted | {"X-OUF-Analysis-Mandate-Authorization"}).issubset(set(stripped)):
             raise ConfigError(f"{path}: all trusted identity headers must be stripped from client input")
         if set(projected) != required_trusted - {"X-OUF-Gateway-Verified"}:
             raise ConfigError(f"{path}: trusted identity claim projection is incomplete")

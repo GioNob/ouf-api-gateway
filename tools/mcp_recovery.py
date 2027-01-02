@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote
@@ -6,6 +7,7 @@ from urllib.parse import quote
 from jsonschema import Draft202012Validator
 
 from tools.compile_config import ROOT
+from tools.retry_after import retry_seconds
 from tools.mcp_dispatch import BackendResponse, DispatchError, TrustedIdentity
 
 
@@ -57,7 +59,10 @@ class MCPRecoveryMediator:
             "X-OUF-Recovery-For": request["BackendRequestID"],
         }, policy["timeoutSeconds"])
         if response.status != 200:
-            raise DispatchError(503, "OWNER_RECOVERY_UNAVAILABLE", "owner outcome is not authoritatively available")
+            hints = [v for k, v in response.headers.items() if k.lower() == "retry-after"]
+            delay = retry_seconds(hints[0], time.time()) if len(hints) == 1 else 0
+            raise DispatchError(response.status if response.temporary else 503, "OWNER_RECOVERY_UNAVAILABLE",
+                                "owner outcome is not authoritatively available", retry_after=delay or 5)
         if len(response.body) > 65536:
             raise DispatchError(502, "INVALID_OWNER_EVIDENCE", "owner evidence exceeds the bounded response size")
         try:

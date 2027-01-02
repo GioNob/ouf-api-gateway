@@ -8,6 +8,7 @@ from pathlib import Path
 
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.oidc_availability import oidc_options
 from tools.materialize_r4a_identity_preflight import strip_headers
 from tools.r2b_limits import ROUTE_CLASSES, limit_count
 
@@ -133,6 +134,7 @@ def materialize_route(route, installation, oidc_secret_ref, *, release_template=
             "functions":[strip],
         },
         "openid-connect":{
+            **oidc_options(),
             "client_id":audience,
             "client_secret":oidc_secret_ref,
             "discovery":issuer+"/.well-known/openid-configuration",

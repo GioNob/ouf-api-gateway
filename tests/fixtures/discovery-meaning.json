@@ -1,0 +1,11 @@
+{
+  "contract": "ouf.csv.discovery-meaning.v1",
+  "commandKey": "00000000-0000-4000-8000-000000000011",
+  "challengeId": "00000000-0000-4000-8000-000000000006",
+  "expectedVersion": 7,
+  "configurationHash": "sha256:18b4b2d354f169bf6eff80efee2fd984bca404a3d7d059f6e597c1231029059b",
+  "ordinal": 1,
+  "lexiconVersion": "2026-12-01",
+  "lexiconEntryId": "00000000-0000-4000-8000-000000000012",
+  "action": "CONFIRM_MEANING"
+}

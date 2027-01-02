@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -7,15 +8,18 @@ from typing import Protocol
 from jsonschema import Draft202012Validator, FormatChecker
 
 from tools.compile_config import ROOT
+from tools.owner_timeouts import read_seconds
+from tools.retry_after import retry_seconds
 from tools.mcp_dispatch_contract import (
     EXECUTE_PATH, INVALID_TOOL_ARGUMENTS, capability_contracts, result_ceiling,
 )
 
 
 class DispatchError(RuntimeError):
-    def __init__(self, status: int, code: str, detail: str):
+    def __init__(self, status: int, code: str, detail: str, *, retry_after: int | None = None):
         super().__init__(detail)
         self.status, self.code, self.detail = status, code, detail
+        self.retry_after = retry_after
 
     def problem(self) -> dict:
         return {"type": f"urn:ouf:problem:{self.code.lower()}", "title": self.code, "status": self.status, "code": self.code, "detail": self.detail}
@@ -37,6 +41,10 @@ class BackendResponse:
     status: int
     body: bytes
     headers: dict[str, str]
+
+    @property
+    def temporary(self):
+        return self.status in (408, 425, 429) or 500 <= self.status <= 599
 
 
 class UpstreamPort(Protocol):
@@ -148,6 +156,13 @@ class MCPDispatcher:
             "X-OUF-Tenant-ID": identity.tenant_id,
             "X-OUF-Authorization-Decision-Ref": envelope["AuthorizationDecisionRef"],
         }
-        response = self.upstream.execute(route["service_id"], route["plugins"]["proxy-rewrite"]["uri"], json.dumps(envelope["Arguments"], separators=(",", ":")).encode(), downstream_headers, policy["timeoutSeconds"])
+        if capability["capabilityId"] == "urban.object.related_search" and "continuation" in envelope["Arguments"]:
+            downstream_headers["X-OUF-Continuation"] = envelope["Arguments"]["continuation"]
+        response = self.upstream.execute(route["service_id"], route["plugins"]["proxy-rewrite"]["uri"], json.dumps(envelope["Arguments"], separators=(",", ":")).encode(), downstream_headers, read_seconds(route["id"], policy["timeoutSeconds"]))
         safe_headers = {name: value for name, value in response.headers.items() if name.lower() in self.FORWARDED_RESPONSE_HEADERS}
+        for name in list(safe_headers):
+            if name.lower() == 'retry-after':
+                delay = retry_seconds(safe_headers.pop(name), time.time())
+                if delay:
+                    safe_headers[name] = str(delay)
         return BackendResponse(response.status, response.body, safe_headers)

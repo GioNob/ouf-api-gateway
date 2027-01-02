@@ -43,6 +43,7 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import quote, urlencode
 
+from tools.retry_after import retry_seconds
 from tools.semantic_provider_admission import AdmissionDenied, no_duplicates, receipt_key, request_hash
 from tools.semantic_provider_relay import PinnedHTTPSConnection, RelayDenied, request_deadline
 from tools.southbound_security import RegisteredEndpoint, SouthboundDenied, validate_destination
@@ -66,9 +67,6 @@ COLLECTION = re.compile(r'[a-z][a-z0-9_-]{0,62}')
 LABEL = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
 ORIGIN = re.compile(r'https://(' + LABEL + r'(?:\.' + LABEL + r')*)(?::([1-9][0-9]{0,4}))?')
 TENANT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}')
-# Opaque source tokens are always percent-encoded query values; this alphabet covers
-# base64, base64url, hex and UUID tokens and excludes every URL delimiter but '/'.
-TOKEN = re.compile(r'[A-Za-z0-9._~+/=-]{1,4096}')
 BEARER = re.compile(r'[A-Za-z0-9._~+/-]{16,4096}=*')
 CORRELATION = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}')
 OPAQUE = re.compile(r'[A-Za-z0-9._:-]{1,128}')
@@ -80,16 +78,18 @@ CONTROL = re.compile('[\u0000-\u001f\u007f-\u009f]')
 MAX_REGISTRY_BYTES = 1048576
 MAX_CREDENTIAL_BYTES = 8192
 MAX_ERROR_BYTES = 65536
-MAX_RETRY_AFTER = 86400
 PUBLICATIONS_SCHEMA = 'ouf.source-api-active-publications.v1'
 MAX_PUBLICATION_LEASE_SECONDS = 30
+MAX_FIELDS = 1024
+MAX_FIELD_UNITS = 256  # UTF-16 code units, as in Onboarding SourceApiSchema.
+MAX_TARGET_BYTES = 16384
 ITEM_MODES = {
     None: frozenset(),
     'CURSOR': frozenset({'cursor'}),
     'WATERMARK': frozenset({'cursor', 'changedSince', 'afterId'}),
-    'SNAPSHOT': frozenset({'page'}),
+    'SNAPSHOT': frozenset({'cursor'}),
 }
-QUERY_ORDER = ('mode', 'limit', 'cursor', 'changedSince', 'afterId', 'page')
+QUERY_ORDER = ('mode', 'limit', 'cursor', 'changedSince', 'afterId', 'fields')
 
 
 class ConfigurationDenied(ValueError):
@@ -116,16 +116,18 @@ class SourceFailure(Exception):
         'ONB_API_PLAINTEXT_FORBIDDEN': 422,
     }
 
-    def __init__(self, code, *, reason=None, schema_version=None, epoch=None, retry_after=None, log=None):
+    def __init__(self, code, *, reason=None, schema_version=None, epoch=None, retry_after=None, log=None,
+                 upstream_status=None):
         if code not in self.STATUS:
             raise ValueError('SOURCE_CODE_UNKNOWN')
         super().__init__(code)
         self.code, self.reason, self.schema_version, self.epoch = code, reason, schema_version, epoch
         self.retry_after, self.log = retry_after, log or code
+        self.upstream_status = upstream_status
 
     @property
     def status(self):
-        return self.STATUS[self.code]
+        return self.upstream_status or self.STATUS[self.code]
 
     def body(self):
         value = {'code': self.code}
@@ -497,6 +499,18 @@ def _timestamp(value):
     return isinstance(value, str) and len(value) <= 40 and RFC3339.fullmatch(value) is not None
 
 
+def _fields_value(fields):
+    if not isinstance(fields, list) or not 1 <= len(fields) <= MAX_FIELDS:
+        raise invalid('FIELDS')
+    seen = set()
+    for name in fields:
+        if (not _text(name, MAX_FIELD_UNITS) or name.isspace() or ',' in name or name in seen
+                or _utf8_length(name) is None or len(name.encode('utf-16-le')) > 2 * MAX_FIELD_UNITS):
+            raise invalid('FIELDS')
+        seen.add(name)
+    return ','.join(fields)
+
+
 def parse_request(body):
     """Closed grammar of ouf.source-api.v1 section 2.2; the vertical path comes only from fixed templates."""
     if len(body) > MAX_REQUEST_BYTES:
@@ -530,14 +544,15 @@ def parse_request(body):
     mode = parameters.get('mode')
     if 'mode' in parameters and mode not in ('CURSOR', 'WATERMARK', 'SNAPSHOT'):
         raise invalid('MODE')
-    allowed = {'resource', 'collection', 'limit'} | ({'mode'} if 'mode' in parameters else set()) | ITEM_MODES[mode]
+    allowed = {'resource', 'collection', 'limit', 'fields', 'mode'} | ITEM_MODES[mode]
     if set(parameters) - allowed:
         raise invalid('PARAMETERS')
     if 'limit' in parameters and not _int(parameters['limit'], 1, 1000):
         raise invalid('LIMIT')
-    for name in ('cursor', 'page'):
-        if name in parameters and (not isinstance(parameters[name], str) or not TOKEN.fullmatch(parameters[name])):
-            raise invalid('TOKEN')
+    if 'cursor' in parameters and (not _text(parameters['cursor'], 4096) or not _utf8_length(parameters['cursor'])):
+        raise invalid('TOKEN')
+    if 'fields' in parameters:
+        parameters['fields'] = _fields_value(parameters['fields'])
     if mode == 'WATERMARK':
         # First page: changedSince (+ afterId); continuation: cursor only.
         if ('cursor' in parameters) == ('changedSince' in parameters):
@@ -549,7 +564,10 @@ def parse_request(body):
                                         or not 0 < (_utf8_length(parameters['afterId']) or 0) <= 1024):
             raise invalid('AFTER_ID')
     query = tuple((name, str(parameters[name])) for name in QUERY_ORDER if name in parameters)
-    return FetchRequest(ref, resource, collection, '/collections/' + collection + '/items', query, correlation)
+    request = FetchRequest(ref, resource, collection, '/collections/' + collection + '/items', query, correlation)
+    if len(target_of(request)) > MAX_TARGET_BYTES:  # ASCII path and percent-encoded query.
+        raise invalid('TOO_LARGE')
+    return request
 
 
 def target_of(request):
@@ -668,33 +686,18 @@ def exchange(binding, target, token, *, trust_file, resolver, connection_factory
                 })
                 with connection.getresponse() as response:
                     status = response.status
-                    if 300 <= status < 400:
-                        raise SourceFailure('SOURCE_RESPONSE_INVALID', log='REDIRECT_FORBIDDEN')
-                    encoding = response.headers.get_all('Content-Encoding', []) or []
-                    if any(value.strip().lower() != 'identity' for value in encoding):
-                        raise SourceFailure('SOURCE_RESPONSE_INVALID', log='ENCODING_REJECTED')
-                    lengths = response.headers.get_all('Content-Length', []) or []
-                    transfer = response.headers.get_all('Transfer-Encoding', []) or []
-                    if len(lengths) > 1 or (lengths and not lengths[0].strip().isdigit()) \
-                            or (lengths and transfer) or any(v.strip().lower() != 'chunked' for v in transfer):
-                        raise SourceFailure('SOURCE_RESPONSE_INVALID', log='FRAMING_REJECTED')
-                    limit = limit_ok if status == 200 else MAX_ERROR_BYTES
-                    declared = int(lengths[0]) if lengths else None
-                    if declared is not None and declared > limit:
-                        if status == 200:
-                            raise SourceFailure('SOURCE_RESPONSE_TOO_LARGE')
-                        # An oversized error body is not interpreted; the status mapping still applies.
-                        body = b''
-                    else:
-                        body = response.read(limit + 1)
-                        if len(body) > limit:
-                            if status == 200:
-                                raise SourceFailure('SOURCE_RESPONSE_TOO_LARGE')
-                            body = b''
-                        elif declared is not None and len(body) != declared:
-                            raise SourceFailure('SOURCE_UNAVAILABLE', log='RESPONSE_INCOMPLETE')
                     headers = {name: response.headers.get_all(name, []) or []
                                for name in ('Content-Type', 'X-Schema-Version', 'Retry-After')}
+                    wait = status in (408, 425, 429) or 500 <= status <= 599
+                    if wait:
+                        delay = _retry_after(headers)
+                        headers['Retry-After'] = [str(delay)] if delay else []
+                    try:
+                        body = _read_body(response, status, limit_ok)
+                    except (SourceFailure, RelayDenied, http.client.HTTPException, OSError, ValueError):
+                        if not wait:
+                            raise
+                        body = b''
                     return Upstream(status, headers, body)
             finally:
                 connection.close()
@@ -715,13 +718,40 @@ def exchange(binding, target, token, *, trust_file, resolver, connection_factory
         raise SourceFailure('SOURCE_UNAVAILABLE', log='TRANSPORT_FAILED') from None
 
 
+def _read_body(response, status, limit_ok):
+    if 300 <= status < 400:
+        raise SourceFailure('SOURCE_RESPONSE_INVALID', log='REDIRECT_FORBIDDEN')
+    encoding = response.headers.get_all('Content-Encoding', []) or []
+    if any(value.strip().lower() != 'identity' for value in encoding):
+        raise SourceFailure('SOURCE_RESPONSE_INVALID', log='ENCODING_REJECTED')
+    lengths = response.headers.get_all('Content-Length', []) or []
+    transfer = response.headers.get_all('Transfer-Encoding', []) or []
+    if len(lengths) > 1 or (lengths and not lengths[0].strip().isdigit()) \
+            or (lengths and transfer) or any(v.strip().lower() != 'chunked' for v in transfer):
+        raise SourceFailure('SOURCE_RESPONSE_INVALID', log='FRAMING_REJECTED')
+    limit = limit_ok if status == 200 else MAX_ERROR_BYTES
+    declared = int(lengths[0]) if lengths else None
+    if declared is not None and declared > limit:
+        if status == 200:
+            raise SourceFailure('SOURCE_RESPONSE_TOO_LARGE')
+        # An oversized error body is not interpreted; the status mapping still applies.
+        body = b''
+    else:
+        body = response.read(limit + 1)
+        if len(body) > limit:
+            if status == 200:
+                raise SourceFailure('SOURCE_RESPONSE_TOO_LARGE')
+            body = b''
+        elif declared is not None and len(body) != declared:
+            raise SourceFailure('SOURCE_UNAVAILABLE', log='RESPONSE_INCOMPLETE')
+    return body
+
+
 def _retry_after(headers):
     values = headers.get('Retry-After', [])
-    if len(values) == 1 and re.fullmatch(r'[0-9]{1,9}', values[0].strip()):
-        seconds = int(values[0].strip())
-        if seconds > 0:
-            return min(seconds, MAX_RETRY_AFTER)
-    return None
+    if len(values) != 1:
+        return None
+    return retry_seconds(values[0], time.time()) or None
 
 
 def _opaque(value):
@@ -753,8 +783,9 @@ def interpret(request, binding, upstream):
                                  epoch=_opaque(document.get('epoch')))
         if status == 429:
             return SourceFailure('SOURCE_RATE_LIMITED', schema_version=version, retry_after=_retry_after(headers))
-        if status == 503:
-            return SourceFailure('SOURCE_UNAVAILABLE', schema_version=version, retry_after=_retry_after(headers))
+        if status in (408, 425) or 500 <= status <= 599:
+            return SourceFailure('SOURCE_UNAVAILABLE', schema_version=version, retry_after=_retry_after(headers),
+                                 upstream_status=status)
         if status in (401, 403):
             return SourceFailure('SOURCE_CREDENTIAL_REJECTED')
         if status in (400, 404, 409):

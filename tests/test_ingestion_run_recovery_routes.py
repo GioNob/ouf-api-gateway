@@ -86,6 +86,9 @@ def test_ingestion_run_page_preserves_owner_session_and_csrf():
     assert not {'openid-connect', 'proxy-rewrite'} & plugins.keys()
     engine = Engine(human(), {'Cookie': 'SESSION=fixture', 'X-CSRF-TOKEN': 'fixture',
                               'X-OUF-Unknown': 'forged'})
+    var = engine.lua.globals()[b'ngx'][b'var']
+    var[b'uri'] = var[b'request_uri'] = b'/trusted-human/ingestion-run-recovery/'
+    var[b'request_method'] = b'GET'
     engine.lua.execute(plugins['serverless-pre-function']['functions'][0].encode())(None, None)
     assert b'authorization' not in engine.headers and b'x-ouf-unknown' not in engine.headers
     assert engine.headers[b'cookie'] == b'SESSION=fixture'

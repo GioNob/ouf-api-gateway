@@ -1,0 +1,13 @@
+{
+ "original": [
+  {"objectRef": "lake://30000000-0000-4000-8000-000000000001", "part": 1, "contentHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "bytes": 0, "durable": true, "duplicate": true}
+ ],
+ "manifest": [
+  {"manifestHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "declared": 2, "received": 1, "duplicate": false}
+ ],
+ "group": [
+  {"receiptRef": "50000000-0000-4000-8000-000000000001", "itemsHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "received": 1000, "duplicate": false, "rejected": []},
+  {"receiptRef": "50000000-0000-4000-8000-000000000001", "itemsHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "received": 999, "duplicate": true, "rejected": [{"handoffId": "b2fe6bfe-57b3-3ef7-9ee8-1f0d1a7b2ad2", "row": 12, "code": "UDP_LOT_INVALID"}]}
+ ],
+ "error": [{"code": "UDP_LOT_GROUP_UNKNOWN"}]
+}

@@ -88,10 +88,19 @@ La consegna e il rinnovo dell'evidenza sono parte dell'installazione governata.
 | `ITEMS` | `GET /collections/{c}/items` | solo Ingestion |
 
 - `collection` segue il pattern del contratto (`^[a-z][a-z0-9_-]{0,62}$`).
-- `ITEMS` ammette `mode` (`CURSOR`, `WATERMARK`, `SNAPSHOT`) e `limit` (1–1000). `CURSOR`: `cursor`.
-  `WATERMARK`: prima pagina con `changedSince` (RFC 3339) ed eventuale `afterId`, poi solo `cursor`.
-  `SNAPSHOT`: `page`. Senza `mode` vale solo `limit`.
-- I token (`cursor`, `page`) sono opachi, nell'alfabeto `[A-Za-z0-9._~+/=-]`, fino a 4096 caratteri.
+- `ITEMS` ammette `limit` (1–1000) e `fields` anche senza `mode`. In `CURSOR` e `SNAPSHOT`
+  si omette `cursor` alla prima lettura. In `WATERMARK` si parte da `changedSince` (RFC 3339)
+  ed eventuale `afterId`. In tutti e tre i modi si prosegue con il solo `cursor` come posizione.
+- Solo per `ITEMS`, `fields` è una lista facoltativa di 1–1024 nomi distinti del piano approvato.
+  Come per i nomi dello schema di `ouf.vertical-source.v1` (§1) letti da Onboarding
+  (`SourceApiSchema`), ogni nome è Unicode valido, non vuoto né di soli spazi, lungo al massimo
+  256 unità UTF-16. Si escludono inoltre la virgola (separatore) e i controlli C0, DEL e C1.
+  Il Gateway conserva ordine, maiuscole, accenti, punti e spazi senza normalizzare né verificare
+  l'appartenenza al piano. Unisce i nomi con virgole e codifica l'intero valore in UTF-8
+  (`fields=Citt%C3%A0%20di%20nascita%2CID.ext`). Corpo in ingresso e percorso con query
+  codificata hanno ciascuno un limite di 16 384 byte. Le [prove comuni](../contracts/ouf.source-fetch.v1/vectors.json)
+  riportano la query senza il punto interrogativo iniziale.
+- Il token `cursor` è opaco e contiene da 1 a 4096 caratteri Unicode validi, senza controlli C0, DEL o C1. Il Gateway lo codifica come singolo parametro della query.
   Ogni valore è codificato in query senza caratteri sicuri, quindi un token non cambia mai percorso
   né host. Ogni altro campo, intestazione o percorso del chiamante è rifiutato con
   `SOURCE_REQUEST_INVALID` **prima** di DNS e connessione.
@@ -121,6 +130,11 @@ La consegna e il rinnovo dell'evidenza sono parte dell'installazione governata.
   `X-Ouf-Catalog-Filtered: true`.
 
 ## Errori
+
+Per `Retry-After` valgono sia i secondi sia la data HTTP. Le attese oltre
+31 giorni vengono limitate a 2.678.400 secondi, il tetto di prudenza comune
+del Gateway. Il corpo e l'intestazione espongono la stessa attesa.
+
 Corpo chiuso `{"code","reason"?,"schemaVersion"?,"epoch"?,"retryAfter"?}`.
 
 | Causa | `code` | HTTP |

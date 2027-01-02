@@ -18,7 +18,7 @@ BUNDLE_OWNED = {'mcp-managed-file-review-prepare', 'mcp-semantic-discovery-reque
                 'public-mcp-endpoint', 'public-mcp-oauth-protected-resource',
                 'trusted-human-onboarding-review', 'trusted-human-semantic-review', 'trusted-human-managed-file-picker',
                 'trusted-human-onboarding-approvals-get', 'trusted-human-onboarding-approvals-post',
-                'authorization-ths-login', 'authorization-ths-page', 'authorization-ths-api',
+                'authorization-ths-login', 'authorization-ths-page', 'authorization-ths-api', 'authorization-ths-logout',
                 'trusted-human-authorization-get', 'trusted-human-authorization-post',
                 'trusted-human-authorization-put', 'trusted-human-authorization-delete',
                 'trusted-human-managed-file-actions-post', 'trusted-human-managed-file-preview-get',
@@ -27,6 +27,8 @@ BUNDLE_OWNED = {'mcp-managed-file-review-prepare', 'mcp-semantic-discovery-reque
                 'trusted-human-onboarding-lifecycle-put', 'trusted-human-onboarding-sources-get',
                 'trusted-human-onboarding-sources-post',
                 'semantic-human-card', 'semantic-human-decision', 'semantic-human-publish',
+                'semantic-discovery-operations-read', 'semantic-discovery-operations-resume',
+                'r4a-ingestion-human-quarantine-list', 'r4a-udp-human-materialization-list',
                 'r4a-ingestion-human-quarantine-read', 'r4a-ingestion-human-quarantine-retry',
                 'r4a-udp-human-materialization-review', 'r4a-udp-human-materialization-retry',
                 'trusted-human-ingestion-onboarding-readiness', 'ths-identity-preflight-read', 'ths-identity-preflight-create'}

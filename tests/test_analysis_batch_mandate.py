@@ -1,10 +1,13 @@
 import base64
 import concurrent.futures
 import http.client
+import os
 import secrets
 import socket
 import sqlite3
 import ssl
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -22,9 +25,11 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.x509.oid import NameOID
 
-from tools.analysis_batch_mandate import DISCOVERY_BINDING_HEADER, BatchMandates, Clock
+from tools.analysis_batch_mandate import (
+    DISCOVERY_BINDING_HEADER, MANDATE_BINDING, START_BINDING, BatchMandates, Clock,
+)
 from tools.analysis_batch_protocol import (
-    Denied, OPERATIONS, START_DOMAIN, TTL_MS, arguments, digest, mac, parse, sign_binding, wire,
+    Denied, OPERATIONS, START_DOMAIN, TTL_MS, arguments, digest, mac, parse, sign_binding, verify_binding, wire,
 )
 from tools.analysis_batch_service import AUTHORIZATION_PATH, BASE, Authorization, Listener, tls_context
 from tools.analysis_batch_store import BatchMandateAudit
@@ -126,6 +131,10 @@ class AuthorizationOwner:
             return self.decide(action, dict(payload), bearer)
 
     def decide(self, action, q, bearer):
+        if action == 'mine':
+            if bearer != 'Bearer holder':
+                raise Denied(403, 'OPERATION_DENIED')
+            return self.page
         if action == 'issue':
             proof = q.pop('proof', None)
             key_used = tuple(q[k] for k in ('issuer', 'tenant', 'subject', 'issueKey'))
@@ -194,7 +203,7 @@ class AuthorizationHandler(BaseHTTPRequestHandler):
         try:
             if not cert or self.server.pins.get(digest(cert)) != 'gateway':
                 raise Denied(403, 'GATEWAY_WORKLOAD_DENIED')
-            if action not in ('issue', 'admit', 'revoke', 'expire', 'read') or (bearer and action != 'revoke'):
+            if action not in ('issue', 'admit', 'revoke', 'expire', 'read', 'mine') or (bearer and action not in ('revoke', 'mine')):
                 raise Denied(400, 'INVALID_REQUEST')
             result = self.server.owner.execute(action, parse(body), bearer)
             if self.server.owner.lost_reply == action:
@@ -269,18 +278,23 @@ class TLSFixture:
         self.ca = directory / 'ca.pem'
         self.ca.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
         self.profiles, self.pins = {}, {}
-        for role in ('server', 'mcp', 'human', 'foreign', 'gateway'):
+        for role in ('server', 'mcp', 'mcp-renewed', 'human', 'foreign', 'gateway'):
             private = Ed25519PrivateKey.generate()
             subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, role)])
+            names = [x509.IPAddress(ip_address(self.address[0]))]
+            if role in ('mcp', 'mcp-renewed'):
+                names.append(x509.UniformResourceIdentifier('spiffe://site.test/ouf/mcp'))
             cert = (certificate(subject, private.public_key())
-                    .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ip_address(self.address[0]))]), False)
+                    .add_extension(x509.SubjectAlternativeName(names), False)
                     .sign(ca_key, None))
             cert_file, key_file = directory / (role + '-cert.pem'), directory / (role + '-key.pem')
             cert_file.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
             key_file.write_bytes(private.private_bytes(serialization.Encoding.PEM,
                                                        serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
             self.profiles[role] = dict(caFile=str(self.ca), certFile=str(cert_file), keyFile=str(key_file))
-            if role in ('human', 'mcp', 'gateway'):
+            if role == 'mcp':
+                self.pins[digest(b'spiffe://site.test/ouf/mcp')] = role
+            elif role in ('human', 'gateway'):
                 self.pins[digest(cert.public_bytes(serialization.Encoding.DER))] = role
 
     def server(self, api):
@@ -290,6 +304,74 @@ class TLSFixture:
         context = (tls_context(self.profiles[role], server=False) if role
                    else ssl.create_default_context(cafile=self.ca))
         return http.client.HTTPSConnection(*server.server_address, context=context, timeout=5)
+
+
+class AnalysisBatchCommandSmoke(unittest.TestCase):
+    def test_analysis_batch_command_prepares_csv_and_xlsx(self):
+        entrypoint = os.environ.get('OUF_TEST_AUTHORITY_ENTRYPOINT')
+        command = [sys.executable, entrypoint] if entrypoint else [sys.executable, '-m', 'deploy.authority.entrypoint']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tls = TLSFixture(root)
+            with socket.socket() as reserve:
+                reserve.bind(tls.address)
+                host, port = reserve.getsockname()
+            peer = dict(url=f'https://{host}:1', **tls.profiles['gateway'])
+            cert_pin = {role: pin for pin, role in tls.pins.items()}
+            identity = dict(issuer='test-issuer', audience='test-gateway', workload='test-mcp')
+            profile = dict(contract='ouf.analysis.batch.installation.v2', installationId='test-installation',
+                           **identity, authorization=peer, rights=peer, mcpState=peer, semantic=peer,
+                           clockSkewMs=1000, timeoutSeconds=1, readinessSeconds=1, maxResultBytes=1024,
+                           dispatchCapacity=2, listen=dict(**tls.profiles['server'], host=host, port=port,
+                                                           mcpCertSha256=cert_pin['mcp'],
+                                                           humanRelayCertSha256=cert_pin['human']))
+            start_key = key()
+            for name, value in (('startKey', start_key), ('bindingKey', key()), ('semanticReadKey', key()),
+                                ('semanticDiscoveryKey', key())):
+                path = root / name
+                path.write_bytes(value + b'\n')
+                profile[name + 'File'] = str(path)
+            profile_path = root / 'analysis-batch.json'
+            profile_path.write_bytes(wire(profile))
+            env = dict(os.environ, OUF_ANALYSIS_BATCH_PROFILE=str(profile_path))
+            server = SimpleNamespace(server_address=(host, port))
+
+            def request(method, path, body=None, role=None):
+                with closing(tls.client(server, role)) as client:
+                    client.request(method, path, body, {'Content-Type': 'application/json'})
+                    with client.getresponse() as response:
+                        return response.status, response.read()
+
+            with subprocess.Popen([*command, 'analysis-batch'], env=env) as listener:
+                try:
+                    deadline = time.monotonic() + 10
+                    while True:
+                        try:
+                            live = request('GET', '/health/live')
+                            break
+                        except ConnectionRefusedError:
+                            if listener.poll() is not None or time.monotonic() >= deadline:
+                                raise
+                            time.sleep(0.05)
+                    self.assertEqual(live, (204, b''))
+                    self.assertEqual(request('GET', '/health/ready'), (503, b''))
+                    self.assertEqual(request('POST', BASE + 'prepare', b'{}')[0], 403)
+                    for unit in ('table:0', 'sheet:3'):
+                        with self.subTest(unit=unit):
+                            ref = dict(unitRef=unit, profileId=new_id(), profileVersion=1,
+                                       schemaHash='sha256:' + hash_text(unit))
+                            plan = dict(mode='BATCH_V1', commandKey=new_id(), tableDiscoveryVersion=1,
+                                        assetId=new_id(), unitProfileRef=ref)
+                            now = int(time.time())
+                            proof = dict(v=1, installation=profile['installationId'], **identity,
+                                         tenant='tenant-one', subject='human-one', client='fixture-client',
+                                         actor='HUMAN', scope=SCOPE, iat=now, exp=now + 60, authTime=now, plan=plan)
+                            signed = sign_binding(start_key, START_DOMAIN, proof)
+                            status, raw = request('POST', BASE + 'prepare', wire(dict(startProof=signed)), role='mcp')
+                            self.assertEqual(status, 200)
+                            self.assertEqual(parse(raw)['state'], 'PENDING')
+                finally:
+                    listener.kill()
 
 
 class BatchMandatePET(unittest.TestCase):
@@ -382,7 +464,7 @@ class BatchMandatePET(unittest.TestCase):
     def save_mcp(self, plan, issue, *, immutable=True):
         args = plan['plan']
         ref = args.get('unitProfileRef')
-        if ref is not None:
+        if ref is not None and ref['unitRef'] == 'collection:0':
             args = dict(args, assetId='', profileId=ref['profileId'], schemaHash=ref['schemaHash'][7:])
         self.work.plans[plan['tenant'], plan['subject'], args['commandKey']] = {
             **args, 'analysisId': issue['analysisId'], 'phase': 'FIRST_ROUND', 'immutable': immutable,
@@ -431,6 +513,12 @@ class BatchMandatePET(unittest.TestCase):
     def events(self, name):
         with closing(sqlite3.connect(self.directory / (name + '.db'))) as db:
             return [parse(event) for event, in db.execute('select event from analysis_batch_audit_v1 order by sequence')]
+
+    def test_renewed_mcp_reads_active_mandate(self):
+        view = self.active()
+        request = {k: view[k] for k in ('mandateRef', 'generation', 'mandateBinding')}
+        status, current = self.call(1, 'read', request, role='mcp-renewed')
+        self.assertEqual((status, current['state']), (200, 'ACTIVE'))
 
     def test_issue_attests_human_and_replays_after_lost_response_and_restart(self):
         plan = self.plan()
@@ -484,6 +572,37 @@ class BatchMandatePET(unittest.TestCase):
         self.assertEqual(self.revoke(view)[1]['state'], 'REVOKED')
         self.denied(self.dispatch_data(view), (403, 'MANDATE_REVOKED'))
 
+    def test_file_units_issue_with_the_asset_and_exact_unit_binding(self):
+        for unit, discovery in (('table:0', False), ('sheet:3', False), ('table:0', True), ('sheet:3', True)):
+            with self.subTest(unit=unit, discovery=discovery):
+                plan = self.plan()
+                args = plan['plan']
+                ref = dict(unitRef=unit, profileId=args['profileId'], profileVersion=2,
+                           schemaHash='sha256:' + args['schemaHash'])
+                args['unitProfileRef'] = ref
+                if discovery:
+                    args['tableDiscoveryVersion'] = 1
+                issue = self.prepare(plan)
+                self.save_mcp(plan, issue)
+                for change in (dict(assetId=new_id()), dict(unitProfileRef=dict(ref, profileVersion=3))):
+                    changed = dict(plan, plan=dict(args, **change))
+                    changed_proof = sign_binding(self.settings.start_key, START_DOMAIN, changed)
+                    self.assertEqual(self.call(1, 'issue', dict(issue, startProof=changed_proof)),
+                                     (403, {'code': 'ANALYSIS_MANDATE_BINDING_MISMATCH'}))
+                status, active = self.call(1, 'issue', issue)
+                self.assertEqual((status, active['state']), (200, 'ACTIVE'))
+                action, sent, _ = self.authorization.calls[-1]
+                self.assertEqual(action, 'issue')
+                for signed, domain in ((issue['startBinding'], START_BINDING),
+                                       (active['mandateBinding'], MANDATE_BINDING)):
+                    bound = verify_binding(signed, self.settings.binding_key, domain, 'TEST_BINDING_INVALID')
+                    for field in ('assetId', 'profileId', 'schemaHash', 'unitProfileRef'):
+                        self.assertEqual(bound[field], args[field])
+                        self.assertEqual(sent[field], args[field])
+                    self.assertEqual(bound.get('tableDiscoveryVersion'), args.get('tableDiscoveryVersion'))
+                replay = {k: v for k, v in issue.items() if k != 'startProof'}
+                self.assertEqual(self.call(0, 'issue', replay), (200, active))
+
     def test_api_collection_requires_owned_immutable_work_and_a_matching_start(self):
         for case in ('tenant', 'subject', 'mutable', 'owner digest', 'signed version'):
             with self.subTest(case=case):
@@ -525,6 +644,50 @@ class BatchMandatePET(unittest.TestCase):
                 self.assertEqual(self.call(0, 'prepare', {'startProof': proof}),
                                  (403, {'code': 'ANALYSIS_START_PROOF_DENIED'}))
         self.assertEqual(self.authorization.calls, [])
+
+    def test_d129_compact_plan_issues_with_evidence_for_the_signed_asset(self):
+        for unit in ('table:0', 'sheet:3'):
+            with self.subTest(unit=unit):
+                plan = self.plan()
+                args = plan['plan']
+                ref = dict(unitRef=unit, profileId=args['profileId'], profileVersion=2,
+                           schemaHash='sha256:' + args['schemaHash'])
+                compact = dict(mode='BATCH_V1', tableDiscoveryVersion=1, commandKey=args['commandKey'],
+                               assetId=args['assetId'], unitProfileRef=ref)
+                issue = self.prepare(dict(plan, plan=compact))
+                bound = verify_binding(issue['startBinding'], self.settings.binding_key, START_BINDING,
+                                       'TEST_BINDING_INVALID')
+                self.assertEqual(bound['profileId'], args['profileId'])
+                self.assertEqual(bound['schemaHash'], args['schemaHash'])
+                self.assertEqual(bound['assetId'], args['assetId'])
+                self.assertEqual(bound['unitProfileRef'], ref)
+                self.assertEqual(bound['tableDiscoveryVersion'], 1)
+
+                without_asset = {k: v for k, v in compact.items() if k != 'assetId'}
+                for bad in (without_asset, dict(compact, assetId='invalid'), dict(compact, unknown=True),
+                            dict(compact, schemaHash=hash_text('other schema')),
+                            dict(compact, tableDiscoveryVersion=2)):
+                    proof = sign_binding(self.settings.start_key, START_DOMAIN, dict(plan, plan=bad))
+                    self.assertEqual(self.call(0, 'prepare', {'startProof': proof}),
+                                     (403, {'code': 'ANALYSIS_START_PROOF_DENIED'}))
+
+                saved = dict(plan, plan=dict(args, unitProfileRef=ref))
+                other_asset = dict(saved, plan=dict(saved['plan'], assetId=new_id()))
+                call_count = len(self.authorization.calls)
+                self.save_mcp(other_asset, issue)
+                self.assertEqual(self.call(1, 'issue', issue), (403, {'code': 'ANALYSIS_WORK_NOT_BOUND'}))
+                self.assertEqual(len(self.authorization.calls), call_count)
+
+                self.save_mcp(saved, issue)
+                status, active = self.call(1, 'issue', issue)
+                self.assertEqual((status, active['state']), (200, 'ACTIVE'))
+                action, sent, _ = self.authorization.calls[-1]
+                self.assertEqual(action, 'issue')
+                issued = verify_binding(active['mandateBinding'], self.settings.binding_key, MANDATE_BINDING,
+                                        'TEST_BINDING_INVALID')
+                for field in ('assetId', 'profileId', 'schemaHash', 'unitProfileRef'):
+                    self.assertEqual(sent[field], bound[field])
+                    self.assertEqual(issued[field], bound[field])
 
     def test_positive_all_four_operations_and_receipts(self):
         active = self.active()
@@ -639,14 +802,49 @@ class BatchMandatePET(unittest.TestCase):
         self.assertEqual(len(self.authorization.admissions), 2)
         self.assertEqual(sum(action == 'admit' for action, *_ in self.authorization.calls), 3)
 
+    def test_mine_then_revoke_from_another_conversation(self):
+        # LocalMandatePostgresTest sends {} and uses MandateRecovery.Item.id for Revoke.
+        active = self.active()
+        row = dict(id=active['mandateRef'], generation=1, version=1, assetId=None,
+                   profileId=new_id(), expiresAtMs=active['expiresAtMs'])
+        page = self.authorization.page = dict(items=[row], truncated=False, canWrite=False)
+        auth = {'Authorization': 'Bearer holder'}
+        self.assertEqual(self.call(1, 'mine', {}, **auth), (200, page))
+        self.assertEqual(self.authorization.calls[-1], ('mine', {}, 'Bearer holder'))
+        cursor = dict(after=row['id'], expiry=row['expiresAtMs'])
+        self.authorization.page = dict(page, items=[])
+        self.assertEqual(self.call(0, 'mine', cursor, role='human', **auth), (200, self.authorization.page))
+        self.assertEqual(self.authorization.calls[-1], ('mine', cursor, 'Bearer holder'))
+        command = dict(mandateRef=row['id'], generation=row['generation'], expectedVersion=row['version'])
+        self.assertEqual(self.call(1, 'revoke', command, **auth)[1]['state'], 'REVOKED')
+
+    def test_mine_denies_impersonation_and_invalid_pages(self):
+        auth = {'Authorization': 'Bearer holder'}
+        self.assertEqual(self.call(0, 'mine', {}), (403, {'code': 'ANALYSIS_HUMAN_REQUIRED'}))
+        for body in [dict(subject='alice'), dict(after=new_id()), dict(expiry=1), dict(expiry=False),
+                     dict(after='bad', expiry=1), dict(after=new_id(), expiry=2**63)]:
+            self.assertEqual(self.call(0, 'mine', body, **auth)[0], 400)
+        self.assertFalse(self.authorization.calls)
+        self.assertEqual(self.call(0, 'mine', {}, Authorization='Bearer unauthorized'),
+                         (403, {'code': 'OPERATION_DENIED'}))
+        item = dict(id=new_id(), generation=1, version=1, assetId=new_id(), profileId=new_id(), expiresAtMs=1)
+        page = dict(items=[item], truncated=False, canWrite=False)
+        self.authorization.page = dict(page, items=[item]*50, truncated=True)
+        self.assertEqual(self.call(0, 'mine', {}, **auth), (200, self.authorization.page))
+        for invalid in [dict(canWrite=True), dict(items=[item]*51), dict(items=[dict(item, subject='other')]),
+                        dict(items=[dict(item, generation=True)]), dict(truncated='false')]:
+            self.authorization.page = {**page, **invalid}
+            self.assertEqual(self.call(0, 'mine', {}, **auth),
+                             (502, {'code': 'ANALYSIS_AUTHORIZATION_RESPONSE_INVALID'}))
+
     def test_remote_outage_retry_after_restart_and_recovery(self):
         data = self.dispatch_data(self.active())
         self.authorization.failure = (503, 'CURRENT_RIGHTS_UNAVAILABLE', '300')
         status, result, headers = self.call(0, 'dispatch', data, with_headers=True)
-        self.assertEqual((status, result['code'], headers['Retry-After']), (503, 'CURRENT_RIGHTS_UNAVAILABLE', '300'))
+        self.assertEqual((status, result['code'], headers['Retry-After']), (503, 'ANALYSIS_AUTHORIZATION_UNAVAILABLE', '300'))
         self.time.advance(3 * 60 * 60 * 1000)
         self.servers.append(self.replica('restarted'))
-        self.denied(data, (503, 'CURRENT_RIGHTS_UNAVAILABLE'), replica=2)
+        self.denied(data, (503, 'ANALYSIS_AUTHORIZATION_UNAVAILABLE'), replica=2)
         self.authorization.failure = None
         self.assertEqual(self.call(2, 'dispatch', data)[0], 200)
         self.assertEqual(len(self.semantic.calls), 1)

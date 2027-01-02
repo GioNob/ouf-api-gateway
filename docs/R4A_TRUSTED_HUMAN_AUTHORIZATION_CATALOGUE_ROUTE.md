@@ -24,6 +24,13 @@ Onboarding is itself the authoritative trusted-HUMAN resource server:
 Onboarding revalidates issuer, audience, identity and scope and establishes the
 server-side `TrustedWriteProof` required for state-changing calls.
 
+## Internet exposure in the release bundle
+
+The [release bundle](GATEWAY_RELEASE_BUNDLE.md#esposizione-delle-rotte-apisix)
+marks all four administrative methods as `internal`. The browser uses the
+Onboarding session under `/trusted-human/authorization/`. A HUMAN bearer
+identifies the actor on the separate administrative API.
+
 ## Repeatable deployment
 
 1. Compile `ouf-config`.

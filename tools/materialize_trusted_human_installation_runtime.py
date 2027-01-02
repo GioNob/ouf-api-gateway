@@ -12,6 +12,7 @@ import copy
 import json
 from pathlib import Path
 
+from tools.oidc_availability import oidc_options
 from tools.materialize_apisix_runtime import (
     MaterializationError,
     SECRET_REF_PREFIXES,
@@ -74,6 +75,7 @@ def materialize(installation, oidc_secret_ref):
             "methods": [method],
             "labels": {
                 "ouf-managed": "true",
+                "ouf-exposure": "internal",
                 "ouf-installation": installation_id,
                 "ouf-installation-revision": str(installation.get("revision")),
                 "ouf-surface": "TRUSTED_HUMAN",
@@ -99,6 +101,7 @@ def materialize(installation, oidc_secret_ref):
                     "functions": [trusted_pre_function(TRUSTED_HEADERS)],
                 },
                 "openid-connect": {
+                    **oidc_options(),
                     "client_id": audience,
                     "client_secret": oidc_secret_ref,
                     "discovery": issuer + "/.well-known/openid-configuration",

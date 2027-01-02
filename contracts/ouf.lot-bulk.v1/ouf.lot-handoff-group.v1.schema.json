@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ouf.trieste.it/contracts/udp/ouf.lot-handoff-group.v1.schema.json",
+  "title": "ouf.lot-handoff-group.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "lotId",
+    "itemsHash",
+    "rows",
+    "elements"
+  ],
+  "properties": {
+    "contract": {
+      "const": "ouf.lot-handoff-group.v1"
+    },
+    "lotId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "itemsHash": {
+      "$ref": "#/$defs/hash"
+    },
+    "rows": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5000,
+      "items": {
+        "$ref": "#/$defs/row"
+      }
+    },
+    "elements": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5000,
+      "items": {
+        "$ref": "#/$defs/element"
+      }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "ascii": {
+      "type": "string",
+      "pattern": "^[!-~]{1,512}$"
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+    },
+    "lakeRef": {
+      "type": "string",
+      "pattern": "^lake://[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{1,80}$"
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ordinal",
+        "group",
+        "part",
+        "recordHash",
+        "record"
+      ],
+      "properties": {
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "group": {
+          "$ref": "#/$defs/text"
+        },
+        "part": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "recordHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "record": {
+          "type": "string",
+          "minLength": 2
+        },
+        "bytes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "handoffId",
+        "lineageId",
+        "payloadHash",
+        "typeCode",
+        "sourceObjectId"
+      ],
+      "properties": {
+        "handoffId": {
+          "$ref": "#/$defs/ascii"
+        },
+        "lineageId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "payloadHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "typeCode": {
+          "$ref": "#/$defs/text"
+        },
+        "sourceObjectId": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "element": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "row",
+        "idempotencyKey",
+        "item",
+        "payload"
+      ],
+      "properties": {
+        "row": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "idempotencyKey": {
+          "$ref": "#/$defs/ascii"
+        },
+        "item": {
+          "$ref": "#/$defs/item"
+        },
+        "payload": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "Solo le chiavi assenti da common. Il payload completo si valida contro handoff-payload-v1."
+        }
+      }
+    }
+  }
+}
